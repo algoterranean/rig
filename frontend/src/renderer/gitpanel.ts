@@ -73,22 +73,22 @@ export class GitPanel {
 
   constructor(host: GitPanelHost) {
     this.host = host;
-    this.tools = el("div", "nm-pane-tools");
+    this.tools = el("div", "rig-pane-tools");
     this.commitButton = this.tool("✓", "Commit what is staged", () => this.run({ command: "git.commit", args: [] }));
-    this.commitButton.classList.add("nm-git-commit-button");
+    this.commitButton.classList.add("rig-git-commit-button");
     this.tools.append(
       this.commitButton,
       this.tool("⟳", "Ask git again", () => host.command("git.refresh")),
     );
 
-    this.element = el("div", "nm-git-panel");
-    this.hint = el("div", "nm-pane-hint");
-    this.list = el("div", "nm-git-list");
+    this.element = el("div", "rig-git-panel");
+    this.hint = el("div", "rig-pane-hint");
+    this.list = el("div", "rig-git-list");
     this.list.setAttribute("role", "tree");
     this.list.setAttribute("aria-label", "Git status");
     this.element.append(this.hint, this.list);
     this.element.addEventListener("click", (event) => {
-      const row = (event.target as Element).closest<HTMLElement>(".nm-git-line");
+      const row = (event.target as Element).closest<HTMLElement>(".rig-git-line");
       const line = row ? this.lines.find((candidate) => candidate.id === row.dataset["id"]) : undefined;
       if (!line) return;
       this.setPoint(line.id);
@@ -99,7 +99,7 @@ export class GitPanel {
   }
 
   private tool(text: string, title: string, run: () => void): HTMLButtonElement {
-    const button = el("button", "nm-pane-tool", text);
+    const button = el("button", "rig-pane-tool", text);
     button.type = "button";
     button.title = title;
     button.setAttribute("aria-label", title);
@@ -159,7 +159,7 @@ export class GitPanel {
       this.lines.findIndex((line) => line.id === this.point),
     );
     const made = this.sections.map((section) => {
-      const group = el("div", "nm-git-section");
+      const group = el("div", "rig-git-section");
       group.dataset["section"] = section.name;
       group.setAttribute("role", "group");
       const closed = folded.has(section.name);
@@ -170,44 +170,44 @@ export class GitPanel {
     const files = info.staged.length + info.changes.length + info.untracked.length + info.conflicted.length;
     if (files === 0) {
       // Said under the header, where the lists of files would be.
-      made.splice(1, 0, el("div", "nm-git-clean", "Nothing has changed."));
+      made.splice(1, 0, el("div", "rig-git-clean", "Nothing has changed."));
     }
     this.list.replaceChildren(...made);
     this.markPoint();
   }
 
   private line(line: Line, first: boolean, closed: boolean): HTMLElement {
-    const row = el("div", `nm-git-line nm-git-${line.kind}`);
+    const row = el("div", `rig-git-line rig-git-${line.kind}`);
     row.dataset["id"] = line.id;
     row.dataset["section"] = line.section;
     row.setAttribute("role", "treeitem");
     if (first) row.setAttribute("aria-expanded", String(!closed));
-    const twist = el("span", "nm-git-twist", first ? (closed ? "▸" : "▾") : "");
+    const twist = el("span", "rig-git-twist", first ? (closed ? "▸" : "▾") : "");
     row.append(twist);
     switch (line.kind) {
       case "heading":
         // A list that was cut short says so: the count is of them all.
-        row.append(el("span", "nm-git-heading", line.title), el("span", "nm-git-count", line.count > line.listed ? ` (${line.count}, first ${line.listed} listed)` : ` (${line.count})`));
+        row.append(el("span", "rig-git-heading", line.title), el("span", "rig-git-count", line.count > line.listed ? ` (${line.count}, first ${line.listed} listed)` : ` (${line.count})`));
         if (line.section === "staged") row.append(this.actions(["−", "Unstage all", "unstage_all", unstageAction(line)]));
         if (line.section === "changes") row.append(this.actions(["+", "Stage all changes", "stage_all", stageAction(line)]));
         if (line.section === "untracked") row.append(this.actions(["+", "Stage all new files", "stage_all", stageAction(line)]));
         break;
       case "head":
-        row.append(el("span", "nm-git-label", "Head:"));
-        if (line.branch !== null) row.append(el("span", "nm-git-ref nm-git-ref-local", line.branch));
-        else if (line.hash !== null) row.append(el("span", "nm-git-hash", line.hash));
-        row.append(el("span", "nm-git-subject", line.hash === null ? " (no commits yet)" : ` ${line.subject}`));
+        row.append(el("span", "rig-git-label", "Head:"));
+        if (line.branch !== null) row.append(el("span", "rig-git-ref rig-git-ref-local", line.branch));
+        else if (line.hash !== null) row.append(el("span", "rig-git-hash", line.hash));
+        row.append(el("span", "rig-git-subject", line.hash === null ? " (no commits yet)" : ` ${line.subject}`));
         break;
       case "merge":
-        row.append(el("span", "nm-git-label", "Merge:"), el("span", "nm-git-ref nm-git-ref-remote", line.upstream), el("span", "nm-git-subject", ` ${line.subject}`));
+        row.append(el("span", "rig-git-label", "Merge:"), el("span", "rig-git-ref rig-git-ref-remote", line.upstream), el("span", "rig-git-subject", ` ${line.subject}`));
         break;
       case "file": {
-        row.classList.add(`nm-git-is-${line.state}`);
+        row.classList.add(`rig-git-is-${line.state}`);
         row.dataset["path"] = line.path;
         row.title = `${line.path} (${line.state})`;
         // An untracked file has no state to say beyond the section it is in.
-        if (line.section !== "untracked") row.append(el("span", "nm-git-state", line.state));
-        row.append(el("span", "nm-git-path", line.path));
+        if (line.section !== "untracked") row.append(el("span", "rig-git-state", line.state));
+        row.append(el("span", "rig-git-path", line.path));
         if (line.section === "staged") {
           row.append(this.actions(["−", "Unstage", "unstage", unstageAction(line)]));
         } else {
@@ -219,7 +219,7 @@ export class GitPanel {
       }
       case "stash":
         row.title = line.subject;
-        row.append(el("span", "nm-git-hash", line.ref), el("span", "nm-git-subject", ` ${line.subject}`));
+        row.append(el("span", "rig-git-hash", line.ref), el("span", "rig-git-subject", ` ${line.subject}`));
         break;
       case "commit":
         row.title = line.commit.subject;
@@ -232,19 +232,19 @@ export class GitPanel {
 
   /** A commit's line: its hash, the refs at it, its subject. */
   private commit(commit: GitCommit): HTMLElement[] {
-    const out: HTMLElement[] = [el("span", "nm-git-hash", commit.hash)];
+    const out: HTMLElement[] = [el("span", "rig-git-hash", commit.hash)];
     for (const ref of commit.refs) {
-      out.push(el("span", "nm-git-gap", " "), el("span", `nm-git-ref nm-git-ref-${ref.kind}`, ref.name));
+      out.push(el("span", "rig-git-gap", " "), el("span", `rig-git-ref rig-git-ref-${ref.kind}`, ref.name));
     }
-    out.push(el("span", "nm-git-subject", ` ${commit.subject}`));
+    out.push(el("span", "rig-git-subject", ` ${commit.subject}`));
     return out;
   }
 
   /** The buttons at the right of a line, there when the pointer is on it. */
   private actions(...buttons: [text: string, title: string, name: string, action: Action][]): HTMLElement {
-    const box = el("span", "nm-git-actions");
+    const box = el("span", "rig-git-actions");
     for (const [text, title, name, action] of buttons) {
-      const button = el("button", "nm-git-action", text);
+      const button = el("button", "rig-git-action", text);
       button.type = "button";
       button.title = title;
       button.dataset["action"] = name;
@@ -298,8 +298,8 @@ export class GitPanel {
   }
 
   private markPoint(): void {
-    this.element.classList.toggle("nm-keyboard", this.active);
-    for (const [id, row] of this.lineEls) row.classList.toggle("nm-point", id === this.point);
+    this.element.classList.toggle("rig-keyboard", this.active);
+    for (const [id, row] of this.lineEls) row.classList.toggle("rig-point", id === this.point);
   }
 
   /**
@@ -392,28 +392,28 @@ export class GitPanel {
       folded: [...this.folded].sort(),
       commitEnabled: !this.commitButton.disabled && !this.commitButton.hidden,
       commitRect: rect(this.commitButton),
-      clean: this.list.querySelector(".nm-git-clean") !== null,
-      sections: [...this.list.querySelectorAll<HTMLElement>(".nm-git-section")].map((group) => ({
+      clean: this.list.querySelector(".rig-git-clean") !== null,
+      sections: [...this.list.querySelectorAll<HTMLElement>(".rig-git-section")].map((group) => ({
         name: group.dataset["section"],
         rect: rect(group),
-        lines: [...group.querySelectorAll<HTMLElement>(".nm-git-line")].map((row) => ({
+        lines: [...group.querySelectorAll<HTMLElement>(".rig-git-line")].map((row) => ({
           id: row.dataset["id"],
-          kind: [...row.classList].find((name) => name !== "nm-git-line" && name.startsWith("nm-git-") && !name.startsWith("nm-git-is-"))?.slice(7),
+          kind: [...row.classList].find((name) => name !== "rig-git-line" && name.startsWith("rig-git-") && !name.startsWith("rig-git-is-"))?.slice("rig-git-".length),
           path: row.dataset["path"] ?? null,
-          state: row.querySelector(".nm-git-state")?.textContent ?? "",
+          state: row.querySelector(".rig-git-state")?.textContent ?? "",
           text: [...row.children]
-            .filter((child) => !child.classList.contains("nm-git-actions") && !child.classList.contains("nm-git-twist"))
+            .filter((child) => !child.classList.contains("rig-git-actions") && !child.classList.contains("rig-git-twist"))
             .map((child) => child.textContent)
             .join(""),
-          twist: row.querySelector(".nm-git-twist")?.textContent ?? "",
+          twist: row.querySelector(".rig-git-twist")?.textContent ?? "",
           rect: rect(row),
           // Wider than the panel means cut at its edge, not wrapped.
           cut: row.scrollWidth > row.clientWidth + 1,
-          point: row.classList.contains("nm-point"),
-          refs: [...row.querySelectorAll<HTMLElement>(".nm-git-ref")].map((ref) => ({ name: ref.textContent, kind: [...ref.classList].find((name) => name.startsWith("nm-git-ref-"))?.slice(11), look: look(ref) })),
-          hash: look(row.querySelector(".nm-git-hash")),
-          heading: look(row.querySelector(".nm-git-heading")),
-          actions: Object.fromEntries([...row.querySelectorAll<HTMLElement>(".nm-git-action")].map((b) => [b.dataset["action"], rect(b)])),
+          point: row.classList.contains("rig-point"),
+          refs: [...row.querySelectorAll<HTMLElement>(".rig-git-ref")].map((ref) => ({ name: ref.textContent, kind: [...ref.classList].find((name) => name.startsWith("rig-git-ref-"))?.slice("rig-git-ref-".length), look: look(ref) })),
+          hash: look(row.querySelector(".rig-git-hash")),
+          heading: look(row.querySelector(".rig-git-heading")),
+          actions: Object.fromEntries([...row.querySelectorAll<HTMLElement>(".rig-git-action")].map((b) => [b.dataset["action"], rect(b)])),
         })),
       })),
     };

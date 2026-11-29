@@ -45,7 +45,7 @@ interface Snapshot {
 const LINES = 100_000;
 
 function bigFile(): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "nm-smoke-"));
+  const dir = mkdtempSync(path.join(os.tmpdir(), "rig-smoke-"));
   const file = path.join(dir, "big.txt");
   const parts: string[] = [];
   for (let n = 1; n <= LINES; n++) {
@@ -256,12 +256,12 @@ export async function runSmoke(
     check("f1.dom_is_virtual", v.domElements > 5 && v.domElements < 400, v.domElements);
     check("f1.held_is_partial", v.held !== null && v.held[1] < 2000, v.held);
     const fonts = await js<{ family: string; narrow: number; wide: number; base: number; heading: number }>(`(() => {
-      const content = document.querySelector('.nm-line .nm-content');
+      const content = document.querySelector('.rig-line .rig-content');
       const measure = (text) => { const s = document.createElement('span'); s.textContent = text;
         content.append(s); const w = s.getBoundingClientRect().width; s.remove(); return w; };
-      const heading = document.querySelector('.nm-line .nm-content span[class^="f"]');
+      const heading = document.querySelector('.rig-line .rig-content span[class^="f"]');
       return { family: getComputedStyle(content).fontFamily, narrow: measure('iiiiiiii'), wide: measure('MMMMMMMM'),
-               base: parseFloat(getComputedStyle(document.querySelector('.nm-frame')).fontSize),
+               base: parseFloat(getComputedStyle(document.querySelector('.rig-frame')).fontSize),
                heading: heading ? parseFloat(getComputedStyle(heading).fontSize) : 0 };
     })()`);
     check("f1.proportional_font", fonts.wide > fonts.narrow * 1.5, fonts);
@@ -305,7 +305,7 @@ export async function runSmoke(
     v = await view();
     check("f1.end_of_file", v.visible[1] === LINES && v.missingVisible === 0, v.visible);
     const lastText = await js<string | null>(
-      `document.querySelector('.nm-lines [data-line="${LINES}"] .nm-content')?.textContent ?? null`,
+      `document.querySelector('.rig-lines [data-line="${LINES}"] .rig-content')?.textContent ?? null`,
     );
     check("f1.last_line_text", lastText !== null && lastText.startsWith(`line ${LINES}`), lastText);
 
@@ -352,7 +352,7 @@ export async function runSmoke(
       { text: [base.firstVisibleText, near.firstVisibleText], y: [baseY, nearY], top: [top, near.visible[0]] },
     );
     const aboveText = await js<string | null>(
-      `document.querySelector('.nm-lines [data-line="${top}"] .nm-content')?.textContent ?? null`,
+      `document.querySelector('.rig-lines [data-line="${top}"] .rig-content')?.textContent ?? null`,
     );
     check("gateA.edit_just_above_is_drawn", aboveText === "inserted directly above", aboveText);
 
@@ -370,7 +370,7 @@ export async function runSmoke(
     await control.eval(`_big.insert(_big.line_start(${target}), 'EDITED ')`);
     await settle();
     const edited = await js<string | null>(
-      `document.querySelector('.nm-lines [data-line="${target}"] .nm-content')?.textContent ?? null`,
+      `document.querySelector('.rig-lines [data-line="${target}"] .rig-content')?.textContent ?? null`,
     );
     check("f1.edit_on_screen", edited !== null && edited.startsWith("EDITED line"), edited);
 
@@ -437,7 +437,7 @@ export async function runSmoke(
     // is not left hidden for the rest of a blink that began where it was (ALG-30).
     const blink = () =>
       js<{ now: number; age: number | null }>(
-        `(() => { const b = document.querySelector('.nm-window .nm-primary')?.getAnimations().find((a) => a instanceof CSSAnimation);` +
+        `(() => { const b = document.querySelector('.rig-window .rig-primary')?.getAnimations().find((a) => a instanceof CSSAnimation);` +
           ` return { now: performance.now(), age: b ? Number(b.currentTime) : null }; })()`,
       );
     const beforeMove = await blink();
@@ -448,11 +448,11 @@ export async function runSmoke(
     // A move glides from where the cursor was last put, and a glide that is
     // still running when the next move comes is ended (FRONTEND F12).  Each
     // glide is paused as it starts, so that the first is running at the second.
-    const primary = `document.querySelector('.nm-window .nm-primary')`;
+    const primary = `document.querySelector('.rig-window .rig-primary')`;
     const glideStart = await js<{ transform: string; left: number }>(
       `(() => { const real = Element.prototype.animate; const seen = []; window.__glides = { real, seen };` +
         ` Element.prototype.animate = function (frames, options) { const a = real.call(this, frames, options);` +
-        ` if (this.classList.contains('nm-primary')) { seen.push({ a, from: frames[0].transform, to: frames[1].transform, duration: options.duration }); a.pause(); } return a; };` +
+        ` if (this.classList.contains('rig-primary')) { seen.push({ a, from: frames[0].transform, to: frames[1].transform, duration: options.duration }); a.pause(); } return a; };` +
         ` const el = ${primary}; return { transform: el.style.transform, left: el.getBoundingClientRect().left }; })()`,
     );
     press("Left");
@@ -727,7 +727,7 @@ export async function runSmoke(
     await settle();
     const metrics = await js<{ charWidth: number; lineHeight: number; rows: number; contentWidth: number }>("window.rigDebug.metrics()");
     const gutterPx = await js<number>(
-      "document.querySelector('.nm-line .nm-content').getBoundingClientRect().left - document.querySelector('.nm-scroller').getBoundingClientRect().left",
+      "document.querySelector('.rig-line .rig-content').getBoundingClientRect().left - document.querySelector('.rig-scroller').getBoundingClientRect().left",
     );
     const cols = Math.floor(metrics.contentWidth / metrics.charWidth + 1e-6);
     await control.eval(
@@ -808,8 +808,8 @@ export async function runSmoke(
     await settle();
     const hostile = await js<{ pwned: unknown; elements: number; text: string | null; display: string }>(`(() => ({
       pwned: window.__pwned ?? null,
-      elements: document.querySelectorAll('.nm-content img, .nm-content script, .nm-content a, .nm-content style').length,
-      text: document.querySelector('.nm-lines [data-line="1"] .nm-content')?.textContent ?? null,
+      elements: document.querySelectorAll('.rig-content img, .rig-content script, .rig-content a, .rig-content style').length,
+      text: document.querySelector('.rig-lines [data-line="1"] .rig-content')?.textContent ?? null,
       display: getComputedStyle(document.body).display,
     }))()`);
     check(
@@ -877,7 +877,7 @@ export async function runSmoke(
     const stack = shown.views.find((v) => v.name === "*debug*");
     const bottom = shown.panels.find((p) => p.name === "bottom");
     const gutterMarks = await js<string[]>(
-      "[...document.querySelectorAll('.nm-window .nm-gutter-col[data-column=\"signs\"]')].map((c) => c.textContent).filter((t) => t)",
+      "[...document.querySelectorAll('.rig-window .rig-gutter-col[data-column=\"signs\"]')].map((c) => c.textContent).filter((t) => t)",
     );
     await shot("1-debugger");
     check(
@@ -926,7 +926,7 @@ export async function runSmoke(
     const quick = await pyText(`${win}.selections.primary.text`);
     check("f4.a_quick_drag_selects_too", quick === "'third'", quick);
     const gutterBox = await js<number[]>(
-      "(() => { const r = document.querySelector('.nm-window .nm-line[data-line=\"3\"] .nm-gutter-col').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()",
+      "(() => { const r = document.querySelector('.rig-window .rig-line[data-line=\"3\"] .rig-gutter-col').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()",
     );
     await mouseAt(gutterBox[0] as number, gutterBox[1] as number);
     const afterGutter = (await ui()).chrome.message;
@@ -1019,7 +1019,7 @@ export async function runSmoke(
     await shot("3-side-panel");
     const rebuildsBefore = (await js<{ layoutRebuilds: number }>("window.rigDebug.snapshot()")).layoutRebuilds;
     const tabPoint = await js<number[]>(
-      "(() => { const r = [...document.querySelectorAll('.nm-tab')].find((t) => t.textContent.includes('*one*')).getBoundingClientRect(); return [r.left + 12, r.top + r.height / 2]; })()",
+      "(() => { const r = [...document.querySelectorAll('.rig-tab')].find((t) => t.textContent.includes('*one*')).getBoundingClientRect(); return [r.left + 12, r.top + r.height / 2]; })()",
     );
     await mouseAt(tabPoint[0] as number, tabPoint[1] as number);
     shown = await arrangement();
@@ -1031,7 +1031,7 @@ export async function runSmoke(
       { active: side?.active },
     );
     const floatPoint = await js<number[]>(
-      "(() => { const r = document.querySelector('.nm-tab-tool[data-action=\"float\"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()",
+      "(() => { const r = document.querySelector('.rig-tab-tool[data-action=\"float\"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()",
     );
     await mouseAt(floatPoint[0] as number, floatPoint[1] as number);
     shown = await arrangement();
@@ -1047,7 +1047,7 @@ export async function runSmoke(
     );
     // Drag its tab strip to the bottom edge: it docks there.
     const stripPoint = await js<number[]>(
-      "(() => { const r = document.querySelector('.nm-floating .nm-tabs').getBoundingClientRect(); return [r.left + r.width * 0.6, r.top + r.height / 2]; })()",
+      "(() => { const r = document.querySelector('.rig-floating .rig-tabs').getBoundingClientRect(); return [r.left + r.width * 0.6, r.top + r.height / 2]; })()",
     );
     await dragFrom(stripPoint[0] as number, stripPoint[1] as number, (ws[0] as number) + (ws[2] as number) / 2, (ws[1] as number) + (ws[3] as number) - 12);
     shown = await arrangement();
@@ -1059,7 +1059,7 @@ export async function runSmoke(
       { side },
     );
     const closePoint = await js<number[]>(
-      "(() => { const r = document.querySelector('.nm-tab-active .nm-tab-close').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()",
+      "(() => { const r = document.querySelector('.rig-tab-active .rig-tab-close').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()",
     );
     await mouseAt(closePoint[0] as number, closePoint[1] as number);
     shown = await arrangement();
@@ -1068,14 +1068,14 @@ export async function runSmoke(
     await settle();
 
     // -- margins, a maximum width, paragraph attributes, an embedded minibuffer --
-    const plainLeft = await js<number>("document.querySelector('.nm-window .nm-content').getBoundingClientRect().left");
+    const plainLeft = await js<number>("document.querySelector('.rig-window .rig-content').getBoundingClientRect().left");
     await control.eval(
       `_k.replace(0, len(_k), 'Title\\nbody')\n_k.locals['margins'] = {'left': 4, 'right': 2}; _k.locals['max_width'] = 30\n` +
         `_al = _k.layer('para').add(0, 5, line={'align': 'center'}); _k.invalidate(0, len(_k))`,
     );
     await settle();
     const laid = await js<{ left: number; width: number; align: string; em: number }>(
-      "(() => { const c = document.querySelector('.nm-window .nm-line[data-line=\"1\"] .nm-content'); const r = c.getBoundingClientRect(); return { left: r.left, width: r.width, align: getComputedStyle(c).textAlign, em: parseFloat(getComputedStyle(document.querySelector('.nm-frame')).fontSize) }; })()",
+      "(() => { const c = document.querySelector('.rig-window .rig-line[data-line=\"1\"] .rig-content'); const r = c.getBoundingClientRect(); return { left: r.left, width: r.width, align: getComputedStyle(c).textAlign, em: parseFloat(getComputedStyle(document.querySelector('.rig-frame')).fontSize) }; })()",
     );
     check(
       "f3.margins_max_width_and_alignment",
@@ -1171,14 +1171,14 @@ export async function runSmoke(
     for (let i = 0; i < 100; i++) {
       await new Promise((resolve) => setTimeout(resolve, 30));
       late = await js(`(() => {
-        const img = document.querySelector('img.nm-image');
-        const line = document.querySelector('.nm-window .nm-line[data-line="2"]');
-        const cursor = document.querySelector('.nm-window .nm-primary');
+        const img = document.querySelector('img.rig-image');
+        const line = document.querySelector('.rig-window .rig-line[data-line="2"]');
+        const cursor = document.querySelector('.rig-window .rig-primary');
         return {
           loaded: !!img && img.complete && img.naturalWidth === 60,
           lineTop: line ? line.getBoundingClientRect().top : -1,
           cursorTop: cursor ? cursor.getBoundingClientRect().top : -2,
-          lineHeight: document.querySelector('.nm-window .nm-line[data-line="1"]').getBoundingClientRect().height,
+          lineHeight: document.querySelector('.rig-window .rig-line[data-line="1"]').getBoundingClientRect().height,
         };
       })()`);
       if (late.loaded && Math.abs(late.lineTop - late.cursorTop) < 3) break;
@@ -1333,7 +1333,7 @@ export async function runSmoke(
     type("typed in the first, ");
     await settle();
     await js2<void>("window.rigDebug.frames(4)");
-    const inSecond = await js2<string>("document.querySelector('.nm-window .nm-content').textContent");
+    const inSecond = await js2<string>("document.querySelector('.rig-window .rig-content').textContent");
     check(
       "f4.second_window_same_buffer",
       shell.windows.size === windowsBefore + 1 && secondFrame > 0 && secondFrame !== frame &&
@@ -1355,7 +1355,7 @@ export async function runSmoke(
         statusLeft: string[]; statusRight: string[];
       }
       const bench = async () => (await js<{ workbench: Bench }>("window.rigDebug.snapshot()")).workbench;
-      const mainRect = () => js<Box>(`(() => { const r = document.querySelector('.nm-main-area').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })()`);
+      const mainRect = () => js<Box>(`(() => { const r = document.querySelector('.rig-main-area').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })()`);
       const rectOf = (selector: string) => js<Box>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
       const plain = await bench();
       const plainMain = await mainRect();
@@ -1409,14 +1409,14 @@ export async function runSmoke(
 
       // The status bar has a little room above and below what it shows.
       const statusRoom = await js<number[]>(
-        `(() => { const bar = document.querySelector('.nm-status-bar').getBoundingClientRect();
-            return [...document.querySelectorAll('.nm-status-bar .nm-status-item')].flatMap((i) => { const r = i.getBoundingClientRect(); return [r.top - bar.top, bar.bottom - r.bottom]; }); })()`,
+        `(() => { const bar = document.querySelector('.rig-status-bar').getBoundingClientRect();
+            return [...document.querySelectorAll('.rig-status-bar .rig-status-item')].flatMap((i) => { const r = i.getBoundingClientRect(); return [r.top - bar.top, bar.bottom - r.bottom]; }); })()`,
       );
       check("workbench.status_bar_is_padded", statusRoom.length > 0 && statusRoom.every((room) => room >= 3), statusRoom);
 
       // A window with no modeline has no bar where one would be: its text has the room.
       const modelineRoom = () =>
-        js<number[]>(`[...document.querySelectorAll('.nm-window .nm-view')].map((v) => v.getBoundingClientRect().bottom - v.querySelector('.nm-scroller').getBoundingClientRect().bottom)`);
+        js<number[]>(`[...document.querySelectorAll('.rig-window .rig-view')].map((v) => v.getBoundingClientRect().bottom - v.querySelector('.rig-scroller').getBoundingClientRect().bottom)`);
       const withModeline = await modelineRoom();
       await control.call("engine.call", "view.toggle_modeline", []);
       await frames(6);
@@ -1432,15 +1432,15 @@ export async function runSmoke(
       );
 
       // The command field has room above and below it in the meta bar.
-      const commandField = await rectOf(".nm-meta-centre");
+      const commandField = await rectOf(".rig-meta-centre");
       const above = (commandField[1] as number) - my;
       const below = my + mh - ((commandField[1] as number) + (commandField[3] as number));
       check("workbench.the_command_field_has_room_around_it", above >= 5 && below >= 5 && Math.abs(above - below) <= 1.5, { commandField, meta: [mx, my, mw, mh], above, below });
 
       // The toggles at the right of the meta bar are drawn icons, filled for a region that is shown.
       const icons = await js<{ region: string; drawn: boolean; filled: boolean; width: number }[]>(
-        `[...document.querySelectorAll('.nm-meta-toggle')].map((b) => ({ region: b.dataset.region, drawn: b.querySelector('svg.nm-toggle-icon rect.nm-toggle-frame') !== null && b.textContent === '',
-           filled: getComputedStyle(b.querySelector('.nm-toggle-pane')).fill !== 'none', width: b.querySelector('svg').getBoundingClientRect().width }))`,
+        `[...document.querySelectorAll('.rig-meta-toggle')].map((b) => ({ region: b.dataset.region, drawn: b.querySelector('svg.rig-toggle-icon rect.rig-toggle-frame') !== null && b.textContent === '',
+           filled: getComputedStyle(b.querySelector('.rig-toggle-pane')).fill !== 'none', width: b.querySelector('svg').getBoundingClientRect().width }))`,
       );
       check(
         "workbench.the_toggles_are_icons_filled_when_their_region_is_shown",
@@ -1449,8 +1449,8 @@ export async function runSmoke(
       );
 
       // The button that adds a project is in the Projects heading, at its right.
-      const addAt = await rectOf(".nm-project-sidebar .nm-project-add");
-      const headingAt = await rectOf(".nm-project-sidebar .nm-sidebar-heading");
+      const addAt = await rectOf(".rig-project-sidebar .rig-project-add");
+      const headingAt = await rectOf(".rig-project-sidebar .rig-sidebar-heading");
       check(
         "workbench.the_add_button_is_at_the_right_of_the_projects_heading",
         (addAt[1] as number) >= (headingAt[1] as number) - 1 && (addAt[1] as number) + (addAt[3] as number) <= (headingAt[1] as number) + (headingAt[3] as number) + 1 &&
@@ -1463,7 +1463,7 @@ export async function runSmoke(
       await mouseAt(centre(alpha.rect)[0], centre(alpha.rect)[1]);
       await settle();
       const switched = await bench();
-      const shownText = await js<string>("document.querySelector('.nm-window .nm-content')?.textContent ?? ''");
+      const shownText = await js<string>("document.querySelector('.rig-window .rig-content')?.textContent ?? ''");
       check(
         "workbench.a_click_on_a_project_switches_to_it",
         switched.projects[1]?.current === true && switched.centre === "alpha" && shownText === "in alpha" &&
@@ -1496,7 +1496,7 @@ export async function runSmoke(
       await settle();
       const noDetails = await bench();
       const widerMain = await mainRect();
-      const button = await rectOf('.nm-meta-toggle[data-region="project"]');
+      const button = await rectOf('.rig-meta-toggle[data-region="project"]');
       await mouseAt((button[0] as number) + (button[2] as number) / 2, (button[1] as number) + (button[3] as number) / 2);
       await settle();
       const noProject = await bench();
@@ -1527,7 +1527,7 @@ export async function runSmoke(
       await settle();
 
       // Dragging a sidebar's edge resizes it, and the engine keeps the width.
-      const edge = await rectOf('.nm-sidebar-resizer[data-region="project"]');
+      const edge = await rectOf('.rig-sidebar-resizer[data-region="project"]');
       const before = (await bench()).project as Box;
       // A press and release with no movement changes nothing.
       const widthBefore = await pyText("_wf.regions['project']['width']");
@@ -1553,13 +1553,13 @@ export async function runSmoke(
       );
 
       // The palette field and the position in the status bar are commands.
-      const field = await rectOf(".nm-meta-centre");
+      const field = await rectOf(".rig-meta-centre");
       await mouseAt((field[0] as number) + (field[2] as number) / 2, (field[1] as number) + (field[3] as number) / 2);
       await settle();
       const palette = (await ui()).chrome.prompt;
       press("g", ["control"]);
       await settle();
-      const position = await rectOf(".nm-status-right .nm-status-button");
+      const position = await rectOf(".rig-status-right .rig-status-button");
       await mouseAt((position[0] as number) + (position[2] as number) / 2, (position[1] as number) + (position[3] as number) / 2);
       await settle();
       const goto = (await ui()).chrome.prompt;
@@ -1589,9 +1589,9 @@ export async function runSmoke(
       const first = await treeIcon();
       const firstTree = await hasTree();
       await shot("14-tree-sitter-icon");
-      const barText = await js<string>("getComputedStyle(document.querySelector('.nm-status-bar')).color");
+      const barText = await js<string>("getComputedStyle(document.querySelector('.rig-status-bar')).color");
       const modeBox = await js<Box>(
-        `(() => { const r = [...document.querySelectorAll('.nm-status-right .nm-status-item')].find((i) => i.textContent === 'Python').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`,
+        `(() => { const r = [...document.querySelectorAll('.rig-status-right .rig-status-item')].find((i) => i.textContent === 'Python').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`,
       );
       let second: Pictured | null = null;
       let third: Pictured | null = null;
@@ -1655,14 +1655,14 @@ export async function runSmoke(
       await settle();
       await frames(6);
       const atSetting = await js<{ open: boolean; search: string | null; rows: number }>(
-        `(() => { const r = document.querySelector('.nm-settings');
-          return { open: !!r && !r.hidden, search: document.querySelector('.nm-settings-search')?.value ?? null, rows: document.querySelectorAll('.nm-settings [data-setting]').length }; })()`,
+        `(() => { const r = document.querySelector('.rig-settings');
+          return { open: !!r && !r.hidden, search: document.querySelector('.rig-settings-search')?.value ?? null, rows: document.querySelectorAll('.rig-settings [data-setting]').length }; })()`,
       );
       await shot("14b-search-opens-a-setting");
       await control.call("engine.call", "settings.close", []);
       await frames(6);
       await settle();
-      const closedAgain = await js<boolean>("document.querySelector('.nm-settings').hidden");
+      const closedAgain = await js<boolean>("document.querySelector('.rig-settings').hidden");
       check(
         "search.a_setting_found_in_the_field_opens_the_settings_view_at_it",
         offered !== null && offered[0] === "wrap" && atSetting.open && atSetting.search === "wrap" && closedAgain,
@@ -1716,11 +1716,11 @@ export async function runSmoke(
         // Each row has an icon for what it is, by its name: between the twist and the name (icons.ts).
         {
           interface IconShown { path: string; shape: string | null; letters: string | null; colour: string | null; box: number[]; twistRight: number; nameLeft: number; hidden: string | null }
-          const icons = () => js<IconShown[]>(`[...document.querySelectorAll('.nm-file')].map((row) => {
-            const svg = row.querySelector('svg.nm-file-icon'); const r = svg ? svg.getBoundingClientRect() : null;
+          const icons = () => js<IconShown[]>(`[...document.querySelectorAll('.rig-file')].map((row) => {
+            const svg = row.querySelector('svg.rig-file-icon'); const r = svg ? svg.getBoundingClientRect() : null;
             return { path: row.dataset.path, shape: svg ? svg.dataset.shape : null, letters: svg ? (svg.dataset.letters || null) : null,
               colour: svg ? getComputedStyle(svg).color : null, box: r ? [r.left, r.top, r.width, r.height] : [],
-              twistRight: row.querySelector('.nm-file-twist').getBoundingClientRect().right, nameLeft: row.querySelector('.nm-file-name').getBoundingClientRect().left,
+              twistRight: row.querySelector('.rig-file-twist').getBoundingClientRect().right, nameLeft: row.querySelector('.rig-file-name').getBoundingClientRect().left,
               hidden: svg ? svg.getAttribute('aria-hidden') : null };
           })`);
           const kinds = ["main.py", "app.tsx", "lib.rs", "notes.md", "data.json", "photo.png", "song.mp3", "clip.mp4", "bundle.zip", "run.sh", "table.csv", "conf.toml", "Makefile", "mystery"];
@@ -1859,7 +1859,7 @@ export async function runSmoke(
 
         // The button for a new file asks for its name, and the tree shows it once made.
         await clickRow("sub/deep");
-        const plus = await rectOf(".nm-files-pane .nm-pane-tool");
+        const plus = await rectOf(".rig-files-pane .rig-pane-tool");
         await mouseAt((plus[0] as number) + (plus[2] as number) / 2, (plus[1] as number) + (plus[3] as number) / 2);
         await frames(4);
         await settle();
@@ -1902,7 +1902,7 @@ export async function runSmoke(
         await settle();
         const noRepo = await until('"This project is not in a git repository."', async () => (await panel()).hint);
         // With no repository there is nothing to commit to: no lines, no Commit button.
-        const noBox = await js<number>("document.querySelector('.nm-git-commit-button').getBoundingClientRect().height + document.querySelector('.nm-git-list').getBoundingClientRect().height");
+        const noBox = await js<number>("document.querySelector('.rig-git-commit-button').getBoundingClientRect().height + document.querySelector('.rig-git-list').getBoundingClientRect().height");
         await control.call("engine.call", "project.switch", ["alpha"]);
         await control.eval(
           `import os\nfor _gk, _gv in ${gitEnv}.items(): os.environ[_gk] = _gv\n` +
@@ -1986,7 +1986,7 @@ export async function runSmoke(
         await settle();
         const sides = (await arrangement()).views.filter((v) => v.inPanel === null && !v.inline).sort((a, b) => (a.rect[0] ?? 0) - (b.rect[0] ?? 0));
         const rowColours = await js<Record<string, string[]>>(
-          `Object.fromEntries([...document.querySelectorAll('.nm-window .nm-view')].map((v, i) => [i, [...new Set([...v.querySelectorAll('.nm-line')].map((l) => getComputedStyle(l).backgroundColor))]]))`,
+          `Object.fromEntries([...document.querySelectorAll('.rig-window .rig-view')].map((v, i) => [i, [...new Set([...v.querySelectorAll('.rig-line')].map((l) => getComputedStyle(l).backgroundColor))]]))`,
         );
         const marks = await pyJson<{ old: number[]; fresh: number[] }>(
           `{'old': sorted(_wf.diff.old_buffer.line_offset(s.start)[0] for s in _wf.diff.old_buffer.layer(_wf.diff.layer)), 'fresh': sorted(_wf.diff.new_buffer.line_offset(s.start)[0] for s in _wf.diff.new_buffer.layer(_wf.diff.layer))}`,
@@ -2193,7 +2193,7 @@ export async function runSmoke(
       const look = () =>
         js<Record<string, string>>(
           `(() => { const c = (s) => getComputedStyle(document.querySelector(s)).backgroundColor;
-            return { meta: c('.nm-meta-bar'), sidebar: c('.nm-project-sidebar'), status: c('.nm-status-bar'), modeline: c('.nm-window .nm-modeline') }; })()`,
+            return { meta: c('.rig-meta-bar'), sidebar: c('.rig-project-sidebar'), status: c('.rig-status-bar'), modeline: c('.rig-window .rig-modeline') }; })()`,
         );
       const darkLook = await look();
       // (Earlier checks gave the default face colours of their own, which a theme does not override.)
@@ -2204,7 +2204,7 @@ export async function runSmoke(
       await control.eval("ed.options.theme = 'dark'");
       await settle();
       const labels = await js<(string | null)[]>(
-        `['.nm-meta-bar', '.nm-project-sidebar', '.nm-details-sidebar', '.nm-status-bar', '.nm-project-list'].map((s) => document.querySelector(s).getAttribute('aria-label'))`,
+        `['.rig-meta-bar', '.rig-project-sidebar', '.rig-details-sidebar', '.rig-status-bar', '.rig-project-list'].map((s) => document.querySelector(s).getAttribute('aria-label'))`,
       );
       check(
         "workbench.follows_the_theme_and_is_labelled",
@@ -2230,36 +2230,36 @@ export async function runSmoke(
       interface Row { name: string; modified: boolean; value: string | boolean | null; error: string | null; notes: string[]; reset: boolean }
       interface Settings { open: boolean; rect: number[]; main: number[]; focus: string; search: string; count: string; tabs: string[]; on: string; groups: string[]; rows: Row[]; notice: string | null; gear: boolean }
       const view = () => js<Settings>(`(() => {
-        const root = document.querySelector('.nm-settings');
+        const root = document.querySelector('.rig-settings');
         const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
         const active = document.activeElement;
         const value = (row) => {
-          const c = row.querySelector('.nm-setting-box, .nm-setting-number, .nm-setting-select, .nm-setting-doc ~ .nm-setting-text');
+          const c = row.querySelector('.rig-setting-box, .rig-setting-number, .rig-setting-select, .rig-setting-doc ~ .rig-setting-text');
           if (c) return c.type === 'checkbox' ? c.checked : c.value;
-          const items = row.querySelectorAll('.nm-setting-item-text');
-          return row.querySelector('.nm-setting-list') ? JSON.stringify([...items].map((i) => i.textContent)) : null;
+          const items = row.querySelectorAll('.rig-setting-item-text');
+          return row.querySelector('.rig-setting-list') ? JSON.stringify([...items].map((i) => i.textContent)) : null;
         };
         return {
-          open: !root.hidden, rect: box(root), main: box(document.querySelector('.nm-main')),
+          open: !root.hidden, rect: box(root), main: box(document.querySelector('.rig-main')),
           focus: active === document.getElementById('root') ? 'root' : (active && active.className) || '',
-          search: root.querySelector('.nm-settings-search').value, count: root.querySelector('.nm-settings-count').textContent,
-          tabs: [...root.querySelectorAll('.nm-settings-tab')].map((t) => t.textContent),
-          on: (root.querySelector('.nm-settings-tab.nm-on') || {}).textContent || '',
-          groups: [...root.querySelectorAll('.nm-settings-toc-name')].map((g) => g.textContent),
-          rows: [...root.querySelectorAll('.nm-setting')].map((row) => ({
-            name: row.dataset.name, modified: row.classList.contains('nm-modified'), value: value(row),
-            error: (row.querySelector('.nm-setting-error') || {}).textContent || null,
-            notes: [...row.querySelectorAll('.nm-setting-note')].map((n) => n.textContent),
-            reset: row.querySelector('.nm-setting-reset') !== null,
+          search: root.querySelector('.rig-settings-search').value, count: root.querySelector('.rig-settings-count').textContent,
+          tabs: [...root.querySelectorAll('.rig-settings-tab')].map((t) => t.textContent),
+          on: (root.querySelector('.rig-settings-tab.rig-on') || {}).textContent || '',
+          groups: [...root.querySelectorAll('.rig-settings-toc-name')].map((g) => g.textContent),
+          rows: [...root.querySelectorAll('.rig-setting')].map((row) => ({
+            name: row.dataset.name, modified: row.classList.contains('rig-modified'), value: value(row),
+            error: (row.querySelector('.rig-setting-error') || {}).textContent || null,
+            notes: [...row.querySelectorAll('.rig-setting-note')].map((n) => n.textContent),
+            reset: row.querySelector('.rig-setting-reset') !== null,
           })),
-          notice: root.querySelector('.nm-settings-notice').hidden ? null : root.querySelector('.nm-settings-notice').textContent,
-          gear: document.querySelector('.nm-meta-settings').classList.contains('nm-on'),
+          notice: root.querySelector('.rig-settings-notice').hidden ? null : root.querySelector('.rig-settings-notice').textContent,
+          gear: document.querySelector('.rig-meta-settings').classList.contains('rig-on'),
         };
       })()`);
       const row = async (name: string) => (await view()).rows.find((r) => r.name === name) as Row;
       // Where a control of a setting is, scrolled to if it is out of sight.
       const at = (name: string, selector: string) =>
-        js<[number, number]>(`(() => { const e = document.querySelector('.nm-setting[data-name="${name}"] ${selector}'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        js<[number, number]>(`(() => { const e = document.querySelector('.rig-setting[data-name="${name}"] ${selector}'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
       const centreOf = (selector: string) =>
         js<[number, number]>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
       // Keys for a control of the page's own: the engine is not sent them, so `press`, which counts what it is sent, is not used.
@@ -2279,7 +2279,7 @@ export async function runSmoke(
       };
       // Put a number in a setting's field as a person does: select what is there, type, press Enter.
       const enter = async (name: string, text: string) => {
-        const [x, y] = await at(name, ".nm-setting-number");
+        const [x, y] = await at(name, ".rig-setting-number");
         await mouseAt(x, y);
         await js<void>(`document.activeElement.select()`);
         await native(text);
@@ -2301,15 +2301,15 @@ export async function runSmoke(
       await shot("20-settings");
       check(
         "settings.a_key_opens_it_over_the_main_area_with_the_search_ready",
-        !closedAtFirst.open && s.open && s.gear && JSON.stringify(s.rect) === JSON.stringify(s.main) && s.focus === "nm-settings-search" &&
+        !closedAtFirst.open && s.open && s.gear && JSON.stringify(s.rect) === JSON.stringify(s.main) && s.focus === "rig-settings-search" &&
           JSON.stringify(s.tabs) === '["User","Project (sproj)"]' && s.on === "User" &&
           s.groups[0] === "Editor" && s.groups.includes("Appearance") && s.rows.length > 20 && s.count === `${s.rows.length} settings` && s.notice === null,
         { closedAtFirst: closedAtFirst.open, open: s.open, gear: s.gear, rect: s.rect, main: s.main, focus: s.focus, tabs: s.tabs, groups: s.groups, count: s.count },
       );
       const labelled = await js<string[]>(
-        `[...document.querySelectorAll('.nm-settings input, .nm-settings select, .nm-settings button')].filter((e) => !(e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.textContent.trim() || (e.closest('label') && e.closest('label').textContent.trim()))).map((e) => e.className)`,
+        `[...document.querySelectorAll('.rig-settings input, .rig-settings select, .rig-settings button')].filter((e) => !(e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.textContent.trim() || (e.closest('label') && e.closest('label').textContent.trim()))).map((e) => e.className)`,
       );
-      check("settings.every_control_is_labelled", labelled.length === 0 && (await js<string | null>("document.querySelector('.nm-settings').getAttribute('aria-label')")) === "Settings", labelled);
+      check("settings.every_control_is_labelled", labelled.length === 0 && (await js<string | null>("document.querySelector('.rig-settings').getAttribute('aria-label')")) === "Settings", labelled);
 
       // Typing is the search field's: the engine is not sent it.
       await native("tab wid");
@@ -2342,32 +2342,32 @@ export async function runSmoke(
       await shot("21-settings-refused");
 
       // Escape in the search field clears it, and the view stays.
-      await mouseAt(...(await centreOf(".nm-settings-search")));
+      await mouseAt(...(await centreOf(".rig-settings-search")));
       await nativeKey("Escape");
       s = await view();
       check("settings.escape_clears_a_search_first", s.open && s.search === "" && s.rows.length > 20 && s.count === `${s.rows.length} settings`, { open: s.open, search: s.search, count: s.count });
 
       // A tick box.
-      await mouseAt(...(await at("wrap", ".nm-setting-box")));
+      await mouseAt(...(await at("wrap", ".rig-setting-box")));
       const wrapNow = await pyText("ed.options.wrap");
       const wrapRow = await row("wrap");
       check("settings.a_tick_box_is_written", wrapNow === "False" && wrapRow.value === false && wrapRow.modified && (await pyText("_su.read_text()")).includes("wrap = false"), { wrapNow, wrapRow });
 
       // A drop-down.  (Its handler is what is tried: the list a system draws for one is not the page's to click.)
-      const choices = await js<string[]>(`[...document.querySelectorAll('.nm-setting[data-name="line_numbers"] option')].map((o) => o.textContent)`);
-      await js<void>(`(() => { const e = document.querySelector('.nm-setting[data-name="line_numbers"] select'); e.value = JSON.stringify('relative'); e.dispatchEvent(new Event('change')); })()`);
+      const choices = await js<string[]>(`[...document.querySelectorAll('.rig-setting[data-name="line_numbers"] option')].map((o) => o.textContent)`);
+      await js<void>(`(() => { const e = document.querySelector('.rig-setting[data-name="line_numbers"] select'); e.value = JSON.stringify('relative'); e.dispatchEvent(new Event('change')); })()`);
       await settle();
       const numbers = await pyText("ed.options.line_numbers");
       check("settings.a_choice_is_a_drop_down", JSON.stringify(choices) === '["off","absolute","relative"]' && numbers === "'relative'" && (await row("line_numbers")).value === '"relative"', { choices, numbers });
 
       // A list: an item added by typing it, one removed by its button, and the whole reset.
-      await mouseAt(...(await at("gutter_columns", ".nm-setting-add .nm-setting-text")));
+      await mouseAt(...(await at("gutter_columns", ".rig-setting-add .rig-setting-text")));
       await native("marks");
       await nativeKey("Enter");
       const added = await pyText("ed.options.gutter_columns");
-      await mouseAt(...(await at("gutter_columns", ".nm-setting-remove")));
+      await mouseAt(...(await at("gutter_columns", ".rig-setting-remove")));
       const removed = await pyText("ed.options.gutter_columns");
-      await mouseAt(...(await at("gutter_columns", ".nm-setting-reset")));
+      await mouseAt(...(await at("gutter_columns", ".rig-setting-reset")));
       const gutter = await row("gutter_columns");
       const resetTo = await pyText("(ed.options.gutter_columns, 'gutter_columns' in _su.read_text())");
       check(
@@ -2375,16 +2375,16 @@ export async function runSmoke(
         added === "['numbers', 'marks']" && removed === "['marks']" && resetTo === "(['numbers'], False)" && gutter.value === '["numbers"]' && !gutter.modified && !gutter.reset,
         { added, removed, resetTo, gutter },
       );
-      const other = await js<string>(`document.querySelector('.nm-setting[data-name="placement"] .nm-setting-edit').textContent`);
+      const other = await js<string>(`document.querySelector('.rig-setting[data-name="placement"] .rig-setting-edit').textContent`);
       check("settings.what_has_no_control_is_sent_to_the_file", other === "Edit in settings.toml", other);
 
       // The project's tab: only what a project may set; a value there is that project's, in its own file.
-      await mouseAt(...(await centreOf('.nm-settings-tab[data-scope="project"]')));
+      await mouseAt(...(await centreOf('.rig-settings-tab[data-scope="project"]')));
       s = await view();
       // The tab that was clicked was drawn again: the keyboard is still the view's, and a key is not the text's underneath.
       const keysAtTab = (await ui()).input.keys;
       await native("z");
-      const tabKept = s.focus.includes("nm-settings-tab") && (await ui()).input.keys === keysAtTab && (await pyText("_sn.text")) === "'a note\\n'";
+      const tabKept = s.focus.includes("rig-settings-tab") && (await ui()).input.keys === keysAtTab && (await pyText("_sn.text")) === "'a note\\n'";
       check("settings.a_click_on_a_tab_leaves_the_keyboard_with_the_view", tabKept, { focus: s.focus, text: await pyText("_sn.text") });
       const inherited = await row("tab_width");
       await enter("tab_width", "2");
@@ -2401,15 +2401,15 @@ export async function runSmoke(
       );
 
       // The file itself is a click away, and takes the view's place.
-      await mouseAt(...(await centreOf(".nm-settings-open-file")));
+      await mouseAt(...(await centreOf(".rig-settings-open-file")));
       const shownFile = await pyText(`(str(${win}.buffer.file) == str(_sd / '.rig' / 'settings.toml'), _sf.settings_open)`);
       s = await view();
       check("settings.the_file_is_a_click_away", shownFile === "(True, False)" && !s.open && s.focus === "root", { shownFile, open: s.open, focus: s.focus });
 
       // The gear opens it too; in the light theme it is light; Escape closes it and the keyboard is the text's again.
-      await mouseAt(...(await centreOf(".nm-meta-settings")));
+      await mouseAt(...(await centreOf(".rig-meta-settings")));
       const byGear = await view();
-      const look = () => js<string[]>(`[getComputedStyle(document.querySelector('.nm-settings')).backgroundColor, getComputedStyle(document.querySelector('.nm-settings')).color]`);
+      const look = () => js<string[]>(`[getComputedStyle(document.querySelector('.rig-settings')).backgroundColor, getComputedStyle(document.querySelector('.rig-settings')).color]`);
       const dark = await look();
       await control.eval("ed.faces.load_theme('light'); ed.update_frames()");
       await settle();
@@ -2426,7 +2426,7 @@ export async function runSmoke(
       const typed = await pyText("_sn.text");
       check(
         "settings.the_gear_opens_it_escape_closes_it_and_it_follows_the_theme",
-        byGear.open && byGear.focus === "nm-settings-search" && !s.open && !s.gear && s.focus === "root" && typed === "'xa note\\n'" &&
+        byGear.open && byGear.focus === "rig-settings-search" && !s.open && !s.gear && s.focus === "root" && typed === "'xa note\\n'" &&
           dark[0] === "rgb(30, 30, 30)" && light[0] !== dark[0] && light[1] !== dark[1],
         { byGear: byGear.open, open: s.open, focus: s.focus, typed, dark, light },
       );
@@ -2459,11 +2459,11 @@ export async function runSmoke(
         js<Sized>(`(() => {
           const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? { width: 0, height: 0 };
           const m = window.rigDebug.metrics();
-          const bar = document.querySelector('.nm-meta-bar');
-          return { ownTitleBar: bar.classList.contains('nm-own-title-bar'), barHeight: bar.getBoundingClientRect().height,
+          const bar = document.querySelector('.rig-meta-bar');
+          return { ownTitleBar: bar.classList.contains('rig-own-title-bar'), barHeight: bar.getBoundingClientRect().height,
                    barInset: parseFloat(getComputedStyle(bar).paddingLeft), ratio: window.devicePixelRatio, inner: window.innerWidth,
-                   font: parseFloat(getComputedStyle(document.querySelector('.nm-frame')).fontSize),
-                   char: m.charWidth, line: m.lineHeight, sidebar: box('.nm-sidebar').width, status: box('.nm-status-bar').height };
+                   font: parseFloat(getComputedStyle(document.querySelector('.rig-frame')).fontSize),
+                   char: m.charWidth, line: m.lineHeight, sidebar: box('.rig-sidebar').width, status: box('.rig-status-bar').height };
         })()`);
       // The zoom reaches the page a moment after the key: wait for the page to see it.
       const scaledTo = async (factor: number, from: Sized) => {
@@ -2580,18 +2580,18 @@ export async function runSmoke(
         frame: string | null; problem: string | null; tools: string[]; scrollable: boolean; activeIsRoot: boolean;
       }
       const media = () => js<Media>(`(() => {
-        const root = document.querySelector('.nm-media');
+        const root = document.querySelector('.rig-media');
         const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
         const none = { present: false, kind: null, label: null, rect: [], view: [], facts: '', zoom: null, zoomLabel: null, image: null, player: null, frame: null, problem: null, tools: [], scrollable: false, activeIsRoot: document.activeElement === document.getElementById('root') };
         if (!root) return none;
         const img = root.querySelector('img'); const player = root.querySelector('audio, video'); const frame = root.querySelector('iframe');
-        const stage = root.querySelector('.nm-media-stage'); const problem = root.querySelector('.nm-media-problem'); const zoom = root.querySelector('.nm-media-zoom');
-        return { ...none, present: true, kind: root.dataset.kind, label: root.getAttribute('aria-label'), rect: box(root), view: box(root.parentElement.querySelector('.nm-scroller')),
-          facts: root.querySelector('.nm-media-facts').textContent, zoom: root.dataset.zoom || null, zoomLabel: zoom ? zoom.textContent : null,
+        const stage = root.querySelector('.rig-media-stage'); const problem = root.querySelector('.rig-media-problem'); const zoom = root.querySelector('.rig-media-zoom');
+        return { ...none, present: true, kind: root.dataset.kind, label: root.getAttribute('aria-label'), rect: box(root), view: box(root.parentElement.querySelector('.rig-scroller')),
+          facts: root.querySelector('.rig-media-facts').textContent, zoom: root.dataset.zoom || null, zoomLabel: zoom ? zoom.textContent : null,
           image: img ? { natural: [img.naturalWidth, img.naturalHeight], drawn: [Math.round(img.getBoundingClientRect().width), Math.round(img.getBoundingClientRect().height)], complete: img.complete } : null,
           player: player ? { ready: player.readyState, duration: player.duration, paused: player.paused, time: player.currentTime, size: [player.videoWidth || 0, player.videoHeight || 0], controls: player.controls } : null,
           frame: frame ? frame.getAttribute('src') : null, problem: problem ? problem.textContent : null,
-          tools: [...root.querySelectorAll('.nm-media-tool')].map((b) => b.textContent),
+          tools: [...root.querySelectorAll('.rig-media-tool')].map((b) => b.textContent),
           scrollable: stage.scrollWidth > stage.clientWidth + 1 || stage.scrollHeight > stage.clientHeight + 1 };
       })()`);
       // Wait until what is shown has been fetched and read, or is known not to be readable.
@@ -2639,7 +2639,7 @@ export async function runSmoke(
       press("-");
       await settle();
       const smaller = await media();
-      const oneToOne = await js<[number, number]>(`(() => { const r = document.querySelector('.nm-media-tool[data-action="zoom_actual"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      const oneToOne = await js<[number, number]>(`(() => { const r = document.querySelector('.rig-media-tool[data-action="zoom_actual"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
       await mouseAt(...oneToOne);
       const byButton = await media();
       await shot("25-media-image-actual-size");
@@ -2689,7 +2689,7 @@ export async function runSmoke(
       // A film: its size and length are known, and it can be moved about in, which is by asking for parts of the file.
       m = await open("clip.webm");
       const film = m;
-      const sought = await js<number>(`new Promise((resolve) => { const v = document.querySelector('.nm-media video'); v.addEventListener('seeked', () => resolve(v.currentTime), { once: true }); v.currentTime = 1.4; setTimeout(() => resolve(-1), 5000); })`);
+      const sought = await js<number>(`new Promise((resolve) => { const v = document.querySelector('.rig-media video'); v.addEventListener('seeked', () => resolve(v.currentTime), { once: true }); v.currentTime = 1.4; setTimeout(() => resolve(-1), 5000); })`);
       await shot("28-media-video");
       check(
         "media.a_film_is_played_from_its_file_and_can_be_moved_about_in",
@@ -2729,7 +2729,7 @@ export async function runSmoke(
       );
       await settle();
       const gone = await media();
-      check("media.the_viewer_goes_with_its_buffer", !gone.present && (await js<number>("document.querySelectorAll('.nm-has-media').length")) === 0, gone.present);
+      check("media.the_viewer_goes_with_its_buffer", !gone.present && (await js<number>("document.querySelectorAll('.rig-has-media').length")) === 0, gone.present);
     }
 
     // -- a Markdown file drawn as a document, in the same window (doc/PREVIEW.md) --
@@ -2785,27 +2785,27 @@ export async function runSmoke(
       }
       const shown = (lines: number[] = []) =>
         js<Shown>(`(() => {
-        const root = document.querySelector('.nm-preview');
+        const root = document.querySelector('.rig-preview');
         const box = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
         const none = { present: false, rect: [], view: [], tags: [], scrollTop: 0, pwned: window.__pwned ?? null, forbidden: 0, images: [], missing: [], links: [], htmlText: null, tops: {}, here: null, tasks: [] };
         if (!root) return none;
         const tops = {};
         for (const line of ${JSON.stringify(lines)}) { const e = root.querySelector('[data-line="' + line + '"]'); if (e) tops[line] = Math.round(e.getBoundingClientRect().top); }
-        const here = root.querySelector('.nm-preview-here');
-        return { ...none, present: true, rect: box(root), view: box(root.parentElement.querySelector('.nm-scroller')),
+        const here = root.querySelector('.rig-preview-here');
+        return { ...none, present: true, rect: box(root), view: box(root.parentElement.querySelector('.rig-scroller')),
           tags: [...new Set([...root.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()))].sort(),
           scrollTop: Math.round(root.scrollTop),
           forbidden: root.querySelectorAll('script, a, iframe, style, [onerror], [href]').length,
           images: [...root.querySelectorAll('img')].map((i) => ({ src: i.src, natural: i.complete ? i.naturalWidth : -1 })),
-          missing: [...root.querySelectorAll('.nm-preview-missing')].map((e) => e.textContent), links: [...root.querySelectorAll('.nm-preview-link')].map((e) => e.dataset.href),
-          htmlText: root.querySelector('.nm-preview-html')?.textContent ?? null, tops,
+          missing: [...root.querySelectorAll('.rig-preview-missing')].map((e) => e.textContent), links: [...root.querySelectorAll('.rig-preview-link')].map((e) => e.dataset.href),
+          htmlText: root.querySelector('.rig-preview-html')?.textContent ?? null, tops,
           here: here ? Number(here.dataset.line) : null,
-          tasks: [...root.querySelectorAll('.nm-preview-box')].map((e) => e.getAttribute('aria-checked')) };
+          tasks: [...root.querySelectorAll('.rig-preview-box')].map((e) => e.getAttribute('aria-checked')) };
       })()`);
       // Where a character of the first piece of text of a block is, for aiming the mouse.
       const charAt = (line: number, index: number) =>
         js<{ x: number; y: number } | null>(`(() => {
-        const e = document.querySelector('.nm-preview [data-line="${line}"]');
+        const e = document.querySelector('.rig-preview [data-line="${line}"]');
         const node = e && e.firstChild;
         if (!node || node.nodeType !== 3) return null;
         const range = document.createRange(); range.setStart(node, ${index}); range.setEnd(node, ${index} + 1);
@@ -2838,7 +2838,7 @@ export async function runSmoke(
       );
 
       // What is drawn: elements of the document, and nothing that the file's own markup asked for.
-      await js<void>("document.querySelector('.nm-preview').scrollTop = 0");
+      await js<void>("document.querySelector('.rig-preview').scrollTop = 0");
       await frames(4);
       await settle();
       d = await loaded([]);
@@ -2853,7 +2853,7 @@ export async function runSmoke(
       );
 
       // A link to a heading of the document goes there.
-      const link = await js<number[]>(`(() => { const r = document.querySelector('.nm-preview-link[data-href="#the-middle"]').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+      const link = await js<number[]>(`(() => { const r = document.querySelector('.rig-preview-link[data-href="#the-middle"]').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
       await mouseAt(...centre(link), 1);
       const middle = (lineOf["p40"] as number) - 2;
       d = await shown([middle]);
@@ -2873,7 +2873,7 @@ export async function runSmoke(
       check("preview.typing_changes_nothing_and_a_key_that_moves_scrolls", d.present && untouched === "(True, False)" && d.scrollTop > scrolledTo + 100, { untouched, before: scrolledTo, after: d.scrollTop });
 
       // A double click in the document: the text, with the cursor at that character, where it was clicked.
-      await js<void>(`document.querySelector('.nm-preview [data-line="${back}"]').scrollIntoView({ block: 'center' })`);
+      await js<void>(`document.querySelector('.rig-preview [data-line="${back}"]').scrollIntoView({ block: 'center' })`);
       await frames(4);
       await settle();
       // The engine has been told which lines of the text the document shows now.
@@ -2890,7 +2890,7 @@ export async function runSmoke(
         "preview.a_double_click_in_the_document_shows_the_text_with_the_cursor_there",
         seen.length === 2 && (seen[0] ?? 0) > 23 && (seen[0] ?? 0) < back && (seen[1] ?? 0) > back && (seen[1] ?? 0) < back + 40 &&
           afterOne === `(True, (${back}, 10))` && !d.present && (await pyText(`${win}.preview`)) === "False" && cursor === `(${back}, 10)` &&
-          drawn !== null && Math.abs(drawn.y - (word?.y ?? -999)) <= 20 && (await js<number>("document.querySelectorAll('.nm-has-preview').length")) === 0,
+          drawn !== null && Math.abs(drawn.y - (word?.y ?? -999)) <= 20 && (await js<number>("document.querySelectorAll('.rig-has-preview').length")) === 0,
         { seen, afterOne, present: d.present, cursor, drawnAt: drawn?.y, clickedAt: word?.y },
       );
 
@@ -2916,7 +2916,7 @@ export async function runSmoke(
       const windows = async () => (await arrangement()).views.filter((v) => v.inPanel === null && !v.inline && v.tabs !== null);
       const drawn = async (index = 0) => ((await windows())[index]?.tabs ?? []).map((t) => (t.active ? `[${t.title}]` : t.title) + (t.modified ? "*" : ""));
       const tabAt = async (title: string, index = 0) => ((await windows())[index]?.tabs ?? []).find((t) => t.title === title) as TabShown;
-      const noStrips = (await windows()).length === 0 && (await js<number>("document.querySelectorAll('.nm-window-tabs:not([hidden])').length")) === 0;
+      const noStrips = (await windows()).length === 0 && (await js<number>("document.querySelectorAll('.rig-window-tabs:not([hidden])').length")) === 0;
       await control.eval(
         // A project of its own: a window's tabs are its project's open buffers.
         `import tempfile, pathlib\n_td = (pathlib.Path(tempfile.mkdtemp()) / 'tabbed').resolve()\n_td.mkdir()\n_tf = ed.frames[${frame}]\n` +
@@ -2926,8 +2926,8 @@ export async function runSmoke(
       );
       await settle();
       const first = (await windows())[0] as Shown;
-      const strip = await js<number[]>(`(() => { const r = document.querySelector('.nm-window-tabs').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
-      const stripRole = await js<string | null>("document.querySelector('.nm-window-tabs').getAttribute('role')");
+      const strip = await js<number[]>(`(() => { const r = document.querySelector('.rig-window-tabs').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+      const stripRole = await js<string | null>("document.querySelector('.rig-window-tabs').getAttribute('role')");
       // The same buffers, in the same order, as are listed under the project in the project sidebar.
       const listedUnder = async () =>
         ((await js<{ workbench: { projects: { name: string; buffers: { name: string; active: boolean }[] }[] } }>("window.rigDebug.snapshot()")).workbench.projects.find((p) => p.name === "tabbed")?.buffers ?? []).map((b) =>
@@ -3006,10 +3006,10 @@ export async function runSmoke(
       // Hidden, they give their room back.
       await control.call("engine.call", "view.toggle_tabs", []);
       await settle();
-      const hidden = await js<number>("document.querySelectorAll('.nm-window-tabs:not([hidden])').length");
+      const hidden = await js<number>("document.querySelectorAll('.rig-window-tabs:not([hidden])').length");
       // Hidden means no room taken: each window's text starts where the window does.
       const room = await js<number[]>(
-        `[...document.querySelectorAll('.nm-window')].map((w) => Math.max(w.querySelector('.nm-window-tabs').getBoundingClientRect().height, w.querySelector('.nm-view').getBoundingClientRect().top - w.getBoundingClientRect().top))`,
+        `[...document.querySelectorAll('.rig-window')].map((w) => Math.max(w.querySelector('.rig-window-tabs').getBoundingClientRect().height, w.querySelector('.rig-view').getBoundingClientRect().top - w.getBoundingClientRect().top))`,
       );
       await control.eval(
         `_tw.frame.delete_window(_tw2)\n_tf.switch(ed.workspaces.meta)\n` +
@@ -3042,7 +3042,7 @@ export async function runSmoke(
         await settle();
         const moved = await chooserUi();
         const keyword = await js<string>(
-          `(() => { const k = [...document.querySelectorAll('.nm-chooser-preview .nm-content span')].find((e) => e.textContent === 'def'); return k ? getComputedStyle(k).color : ''; })()`,
+          `(() => { const k = [...document.querySelectorAll('.rig-chooser-preview .rig-content span')].find((e) => e.textContent === 'def'); return k ? getComputedStyle(k).color : ''; })()`,
         );
         await shot("13-kill-ring-chooser");
         press("Return");
@@ -3083,9 +3083,9 @@ export async function runSmoke(
       await settle();
       const look = () =>
         js<{ bg: string; fg: string; surface: string; scheme: string; keyword: string }>(
-          `(() => { const f = getComputedStyle(document.querySelector('.nm-frame')); const r = getComputedStyle(document.documentElement);
-            const k = [...document.querySelectorAll('.nm-content span')].find((e) => e.textContent === 'def');
-            return { bg: f.backgroundColor, fg: f.color, surface: r.getPropertyValue('--nm-surface').trim(), scheme: r.getPropertyValue('color-scheme').trim(), keyword: k ? getComputedStyle(k).color : '' }; })()`,
+          `(() => { const f = getComputedStyle(document.querySelector('.rig-frame')); const r = getComputedStyle(document.documentElement);
+            const k = [...document.querySelectorAll('.rig-content span')].find((e) => e.textContent === 'def');
+            return { bg: f.backgroundColor, fg: f.color, surface: r.getPropertyValue('--rig-surface').trim(), scheme: r.getPropertyValue('color-scheme').trim(), keyword: k ? getComputedStyle(k).color : '' }; })()`,
         );
       const dark = await look();
       const before12 = await js<{ resets: number; layoutRebuilds: number }>("window.rigDebug.snapshot()");
@@ -3113,14 +3113,14 @@ export async function runSmoke(
       const labels = await js<Record<string, unknown>>(
         `(() => { const a = (sel, name) => document.querySelector(sel)?.getAttribute(name) ?? null;
           return { root: [a('#root', 'role'), a('#root', 'aria-label')],
-            view: [a('.nm-window .nm-view', 'role'), a('.nm-window .nm-view', 'aria-label')],
-            modeline: a('.nm-window .nm-modeline', 'aria-label'),
-            message: [a('.nm-message', 'role'), a('.nm-message', 'aria-live'), document.querySelector('.nm-message')?.textContent],
-            toast: [...document.querySelectorAll('.nm-toast-error')].map((t) => t.getAttribute('role')).slice(-1),
-            palette: [a('.nm-palette', 'role'), a('.nm-palette', 'aria-label')],
-            popup: [a('.nm-popup', 'role'), document.querySelectorAll('.nm-popup-item[role=option]').length > 5,
-              document.querySelectorAll('.nm-popup-item[aria-selected=true]').length],
-            prompt: a('.nm-palette .nm-view', 'aria-label') }; })()`,
+            view: [a('.rig-window .rig-view', 'role'), a('.rig-window .rig-view', 'aria-label')],
+            modeline: a('.rig-window .rig-modeline', 'aria-label'),
+            message: [a('.rig-message', 'role'), a('.rig-message', 'aria-live'), document.querySelector('.rig-message')?.textContent],
+            toast: [...document.querySelectorAll('.rig-toast-error')].map((t) => t.getAttribute('role')).slice(-1),
+            palette: [a('.rig-palette', 'role'), a('.rig-palette', 'aria-label')],
+            popup: [a('.rig-popup', 'role'), document.querySelectorAll('.rig-popup-item[role=option]').length > 5,
+              document.querySelectorAll('.rig-popup-item[aria-selected=true]').length],
+            prompt: a('.rig-palette .rig-view', 'aria-label') }; })()`,
       );
       press("g", ["control"]);
       await settle();
@@ -3199,8 +3199,8 @@ export async function runSmoke(
       const grounds = () =>
         js<Grounds>(
           `(() => { const bg = (q) => { const e = document.querySelector(q); return e ? getComputedStyle(e).backgroundColor : ''; };
-            const k = [...document.querySelectorAll('.nm-content span')].find((e) => e.textContent === 'import' || e.textContent === 'export');
-            return { frame: bg('.nm-frame'), text: getComputedStyle(document.querySelector('.nm-frame')).color, sidebar: bg('.nm-sidebar'), status: bg('.nm-status-bar'), meta: bg('.nm-meta-bar'), popup: bg('.nm-palette'), keyword: k ? getComputedStyle(k).color : '' }; })()`,
+            const k = [...document.querySelectorAll('.rig-content span')].find((e) => e.textContent === 'import' || e.textContent === 'export');
+            return { frame: bg('.rig-frame'), text: getComputedStyle(document.querySelector('.rig-frame')).color, sidebar: bg('.rig-sidebar'), status: bg('.rig-status-bar'), meta: bg('.rig-meta-bar'), popup: bg('.rig-palette'), keyword: k ? getComputedStyle(k).color : '' }; })()`,
         );
       const rgb = (hex: string) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
       // What each theme says, from the engine: the page is checked against it.
@@ -3212,7 +3212,7 @@ export async function runSmoke(
       const beforeThemes = await js<{ resets: number; layoutRebuilds: number }>("window.rigDebug.snapshot()");
       control.notify("engine.call", "theme.select", []);
       await settle();
-      const highlighted = () => js<string>("document.querySelector('.nm-popup-item.nm-selected .nm-popup-text')?.textContent ?? ''");
+      const highlighted = () => js<string>("document.querySelector('.rig-popup-item.rig-selected .rig-popup-text')?.textContent ?? ''");
       const opened = { on: await highlighted(), look: await grounds() };
       // With pictures asked for, every theme; without, a few is enough to know that it works.
       const steps = process.env["RIG_SMOKE_SHOTS"] ? names.length : Math.min(names.length, 4);
@@ -3269,20 +3269,20 @@ export async function runSmoke(
       await settle();
       const onPoint = () =>
         js<{ heading: string; ground: string; row: string; wanted: string } | null>(
-          `(() => { const row = document.querySelector('.nm-git-panel.nm-keyboard .nm-git-line.nm-point'); const h = row?.querySelector('.nm-git-heading');
+          `(() => { const row = document.querySelector('.rig-git-panel.rig-keyboard .rig-git-line.rig-point'); const h = row?.querySelector('.rig-git-heading');
             if (!row || !h) return null; const r = getComputedStyle(row);
-            return { heading: getComputedStyle(h).color, ground: r.backgroundColor, row: r.color, wanted: getComputedStyle(document.documentElement).getPropertyValue('--nm-list-selected-fg').trim() }; })()`,
+            return { heading: getComputedStyle(h).color, ground: r.backgroundColor, row: r.color, wanted: getComputedStyle(document.documentElement).getPropertyValue('--rig-list-selected-fg').trim() }; })()`,
         );
       // A click on a section's heading gives the panel the keyboard, on that line.
       const headingRect = await js<number[]>(
-        "(() => { const h = document.querySelector('.nm-git-line .nm-git-heading'); const r = h.closest('.nm-git-line').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()",
+        "(() => { const h = document.querySelector('.rig-git-line .rig-git-heading'); const r = h.closest('.rig-git-line').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()",
       );
       await mouseAt(headingRect[0]! + 30, headingRect[1]! + headingRect[3]! / 2);
       await settle();
       const pointed = await onPoint();
-      const apart = await js<string>("getComputedStyle(document.querySelector('.nm-git-line:not(.nm-point) .nm-git-heading')).color");
+      const apart = await js<string>("getComputedStyle(document.querySelector('.rig-git-line:not(.rig-point) .rig-git-heading')).color");
       // (A press of the mouse in the text takes the keyboard back.)
-      const textRect = await js<number[]>("(() => { const r = document.querySelector('.nm-main-area').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()");
+      const textRect = await js<number[]>("(() => { const r = document.querySelector('.rig-main-area').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()");
       await mouseAt(textRect[0]! + textRect[2]! / 2, textRect[1]! + textRect[3]! - 60);
       await settle();
       await control.eval("ed.options.theme = 'dark'");
@@ -3318,7 +3318,7 @@ export async function runSmoke(
       "f4.socket_killed_and_recovered",
       afterDrop.attaches === beforeDrop.attaches + 1 && state.frame === frame && (await pyText("len(ed.frames)")) === "1" &&
         (await pyText("_k.text")) === "'typed in the first, back shared text'" &&
-        (await js<string>("document.querySelector('.nm-window .nm-content').textContent")) === "typed in the first, back shared text",
+        (await js<string>("document.querySelector('.rig-window .rig-content').textContent")) === "typed in the first, back shared text",
       { before: beforeDrop.attaches, after: afterDrop.attaches, frame: state.frame, text: await pyText("_k.text") },
     );
 
@@ -3364,7 +3364,7 @@ export async function runSmoke(
       "f4.engine_gone_and_restarted",
       shell.engineRestarts === 1 && shell.engine() !== oldEngine && revived === "(1, True, True)" &&
         shell.lastEngineGoneDetail.includes("The engine stopped (SIGKILL)") &&
-        (await js<boolean>("[...document.querySelectorAll('.nm-window .nm-content')].some((c) => c.textContent.includes('alive'))")),
+        (await js<boolean>("[...document.querySelectorAll('.rig-window .rig-content')].some((c) => c.textContent.includes('alive'))")),
       { restarts: shell.engineRestarts, revived, detail: shell.lastEngineGoneDetail.slice(0, 80) },
     );
   } catch (error) {

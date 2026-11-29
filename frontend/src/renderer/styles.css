@@ -6,12 +6,12 @@ body {
 }
 
 /* Face 0 is applied here by the generated sheet; these are the fallbacks. */
-.nm-frame {
+.rig-frame {
   height: 100%;
   display: flex;
   flex-direction: column;
-  color: var(--nm-fg);
-  background: var(--nm-bg);
+  color: var(--rig-fg);
+  background: var(--rig-bg);
   font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
   font-size: 14px;
   line-height: 1.4;
@@ -19,14 +19,14 @@ body {
   user-select: none;
 }
 
-.nm-view {
+.rig-view {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.nm-scroller {
+.rig-scroller {
   flex: 1 1 0;
   min-height: 0;
   position: relative;
@@ -36,25 +36,25 @@ body {
   overflow-anchor: none;
 }
 
-.nm-spacer {
+.rig-spacer {
   width: 1px;
   visibility: hidden;
 }
 
-.nm-lines {
+.rig-lines {
   position: absolute;
   left: 0;
   right: 0;
   top: 0;
 }
 
-.nm-line {
+.rig-line {
   display: flex;
   /* A line's number sits on the baseline of its first row, however tall that row is. */
   align-items: baseline;
 }
 
-.nm-gutter-col {
+.rig-gutter-col {
   flex: none;
   box-sizing: border-box;
   padding-right: 1ch;
@@ -63,25 +63,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.nm-content {
+.rig-content {
   flex: 1 1 0;
   min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.nm-nowrap .nm-content {
+.rig-nowrap .rig-content {
   white-space: pre;
 }
 
 /* An empty line still takes up a line. */
-.nm-content:empty::before {
+.rig-content:empty::before {
   content: "\200b";
 }
 
 /* A window's modeline: a bar like the status bar, each run the engine sends
    an item of it, in the face the engine gave it. */
-.nm-modeline {
+.rig-modeline {
   flex: none;
   display: flex;
   align-items: center;
@@ -91,9 +91,9 @@ body {
   box-sizing: border-box;
   white-space: pre;
   overflow: hidden;
-  background: var(--nm-modeline);
-  color: var(--nm-modeline-fg);
-  border-top: 1px solid var(--nm-divider);
+  background: var(--rig-modeline);
+  color: var(--rig-modeline-fg);
+  border-top: 1px solid var(--rig-divider);
   font-family: system-ui, sans-serif;
   font-size: 0.9em;
   cursor: default;
@@ -103,48 +103,48 @@ body {
 
 /* `display: flex` above would otherwise outdo the `hidden` attribute, and a
    window with no modeline would keep an empty bar where its text could be. */
-.nm-modeline[hidden] {
+.rig-modeline[hidden] {
   display: none;
 }
 
-.nm-modeline-left,
-.nm-modeline-right {
+.rig-modeline-left,
+.rig-modeline-right {
   display: flex;
   align-items: center;
   gap: 1.8ch;
 }
 
-.nm-modeline-left {
+.rig-modeline-left {
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
 }
 
-.nm-modeline-right {
+.rig-modeline-right {
   flex: none;
 }
 
 /* An item keeps its own colour and weight; the bar's background shows through. */
-.nm-modeline-left > span,
-.nm-modeline-right > span {
+.rig-modeline-left > span,
+.rig-modeline-right > span {
   flex: none;
   background: transparent;
   font-family: inherit;
   font-size: inherit;
 }
 
-.nm-status {
+.rig-status {
   padding: 1em;
   white-space: pre-wrap;
 }
 
 /* -- the frame: main area and message strip ------------------------------- */
 
-.nm-frame:focus {
+.rig-frame:focus {
   outline: none;
 }
 
-.nm-main {
+.rig-main {
   flex: 1 1 0;
   min-height: 0;
   position: relative;
@@ -154,17 +154,17 @@ body {
 
 /* -- the workbench: meta bar, sidebars, status bar (WORKSPACE 5) ----------------- */
 
-.nm-body {
+.rig-body {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
 }
 
-.nm-main-area {
+.rig-main-area {
   min-width: 0;
 }
 
-.nm-meta-bar {
+.rig-meta-bar {
   flex: none;
   display: flex;
   align-items: center;
@@ -172,8 +172,8 @@ body {
   /* Tall enough that the field in its middle has room above and below it. */
   height: 2.9em;
   padding: 0 0.6em;
-  background: var(--nm-meta);
-  color: var(--nm-meta-fg);
+  background: var(--rig-meta);
+  color: var(--rig-meta-fg);
   font-family: system-ui, sans-serif;
   font-size: 0.9em;
   cursor: default;
@@ -184,13 +184,13 @@ body {
    (FRONTEND 8.5), so the room for them is divided by the scale, which makes
    it the same in the window's pixels: as wide, and no shorter than the bar
    is at the usual size. */
-.nm-meta-bar.nm-own-title-bar {
+.rig-meta-bar.rig-own-title-bar {
   -webkit-app-region: drag;
-  padding-left: calc(80px / var(--nm-scale, 1));
-  min-height: calc(2.9em / var(--nm-scale, 1));
+  padding-left: calc(80px / var(--rig-scale, 1));
+  min-height: calc(2.9em / var(--rig-scale, 1));
 }
 
-.nm-meta-bar button {
+.rig-meta-bar button {
   -webkit-app-region: no-drag;
   font: inherit;
   color: inherit;
@@ -200,35 +200,35 @@ body {
   cursor: pointer;
 }
 
-.nm-meta-left {
+.rig-meta-left {
   flex: 1 1 0;
 }
 
-.nm-meta-centre {
+.rig-meta-centre {
   flex: 0 1 34em;
   min-width: 8em;
   padding: 0.15em 1em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-color: var(--nm-border) !important;
-  color: var(--nm-input-fg) !important;
-  background: var(--nm-input) !important;
+  border-color: var(--rig-border) !important;
+  color: var(--rig-input-fg) !important;
+  background: var(--rig-input) !important;
 }
 
-.nm-meta-centre:hover,
-.nm-meta-toggle:hover {
-  background: var(--nm-hover) !important;
+.rig-meta-centre:hover,
+.rig-meta-toggle:hover {
+  background: var(--rig-hover) !important;
 }
 
-.nm-meta-toggles {
+.rig-meta-toggles {
   flex: 1 1 0;
   display: flex;
   justify-content: flex-end;
   gap: 0.2em;
 }
 
-.nm-meta-toggle {
+.rig-meta-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -236,86 +236,86 @@ body {
   opacity: 0.6;
 }
 
-.nm-meta-toggle.nm-on {
+.rig-meta-toggle.rig-on {
   opacity: 1;
 }
 
 /* The icon: the window in outline, its region marked off, and filled while
    that region is shown. */
-.nm-toggle-icon {
+.rig-toggle-icon {
   display: block;
   width: 1.35em;
   height: 1.35em;
 }
 
-.nm-toggle-frame,
-.nm-toggle-line {
+.rig-toggle-frame,
+.rig-toggle-line {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.1;
   stroke-linecap: round;
 }
 
-.nm-toggle-pane {
+.rig-toggle-pane {
   fill: none;
   stroke: none;
 }
 
-.nm-meta-toggle.nm-on .nm-toggle-pane {
+.rig-meta-toggle.rig-on .rig-toggle-pane {
   fill: currentColor;
   opacity: 0.75;
 }
 
-.nm-sidebar {
+.rig-sidebar {
   flex: none;
   min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--nm-sidebar);
-  color: var(--nm-sidebar-fg);
+  background: var(--rig-sidebar);
+  color: var(--rig-sidebar-fg);
   font-family: system-ui, sans-serif;
   font-size: 0.9em;
   cursor: default;
 }
 
-.nm-sidebar[hidden],
-.nm-sidebar-resizer[hidden],
-.nm-meta-bar[hidden] {
+.rig-sidebar[hidden],
+.rig-sidebar-resizer[hidden],
+.rig-meta-bar[hidden] {
   display: none;
 }
 
-.nm-sidebar-resizer {
+.rig-sidebar-resizer {
   flex: none;
   width: 4px;
   margin: 0 -2px;
   z-index: 5;
   cursor: col-resize;
   background: transparent;
-  border-left: 1px solid var(--nm-divider);
+  border-left: 1px solid var(--rig-divider);
   box-sizing: border-box;
 }
 
-.nm-sidebar-resizer:hover {
-  background: var(--nm-accent);
+.rig-sidebar-resizer:hover {
+  background: var(--rig-accent);
 }
 
-.nm-sidebar-heading {
+.rig-sidebar-heading {
   flex: none;
   padding: 0.5em 0.9em 0.3em;
   font-size: 0.8em;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--nm-sidebar-heading);
+  color: var(--rig-sidebar-heading);
 }
 
-.nm-project-list {
+.rig-project-list {
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
 }
 
-.nm-project {
+.rig-project {
   display: flex;
   justify-content: space-between;
   gap: 0.6em;
@@ -325,18 +325,18 @@ body {
   border-left: 2px solid transparent;
 }
 
-.nm-project:hover {
-  background: var(--nm-hover);
+.rig-project:hover {
+  background: var(--rig-hover);
 }
 
-.nm-project.nm-current {
-  color: var(--nm-list-selected-fg, inherit);
-  background: var(--nm-list-selected);
-  border-left-color: var(--nm-accent);
+.rig-project.rig-current {
+  color: var(--rig-list-selected-fg, inherit);
+  background: var(--rig-list-selected);
+  border-left-color: var(--rig-accent);
 }
 
 /* A project's open buffers, under it. */
-.nm-project-buffer {
+.rig-project-buffer {
   display: flex;
   justify-content: space-between;
   gap: 0.6em;
@@ -347,33 +347,33 @@ body {
   opacity: 0.8;
 }
 
-.nm-project-buffer:hover {
-  background: var(--nm-hover);
+.rig-project-buffer:hover {
+  background: var(--rig-hover);
   opacity: 1;
 }
 
 /* The one the window with the keyboard is showing. */
-.nm-project-buffer.nm-active {
+.rig-project-buffer.rig-active {
   opacity: 1;
-  color: var(--nm-list-selected-fg, inherit);
-  background: var(--nm-list-selected);
+  color: var(--rig-list-selected-fg, inherit);
+  background: var(--rig-list-selected);
 }
 
 /* Where the theme says what colour the text of the current row is, its name
    is in that colour whatever git says of it: the row's ground was chosen
    for that text and may be a strong colour. */
-.nm-list-selected-has-fg .nm-project-buffer.nm-active > .nm-buffer-name,
-.nm-list-selected-has-fg .nm-file-tree.nm-keyboard .nm-file.nm-selected .nm-file-name,
-.nm-list-selected-has-fg .nm-git-panel.nm-keyboard .nm-git-line.nm-point span {
-  color: var(--nm-list-selected-fg);
+.rig-list-selected-has-fg .rig-project-buffer.rig-active > .rig-buffer-name,
+.rig-list-selected-has-fg .rig-file-tree.rig-keyboard .rig-file.rig-selected .rig-file-name,
+.rig-list-selected-has-fg .rig-git-panel.rig-keyboard .rig-git-line.rig-point span {
+  color: var(--rig-list-selected-fg);
 }
 
-.nm-project-buffer-name {
+.rig-project-buffer-name {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.nm-project-name {
+.rig-project-name {
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 700;
@@ -383,67 +383,67 @@ body {
    sidebar, and on its tab.  The two are styled by one rule, so that a buffer
    looks the same in both.  Slanted while it has changes that are not saved;
    coloured by what git says of its file, as the file tree colours it. */
-.nm-unsaved > .nm-buffer-name {
+.rig-unsaved > .rig-buffer-name {
   font-style: italic;
 }
 
-.nm-git-modified > .nm-buffer-name {
-  color: var(--nm-git-modified);
+.rig-git-modified > .rig-buffer-name {
+  color: var(--rig-git-modified);
 }
 
-.nm-git-staged > .nm-buffer-name {
-  color: var(--nm-git-staged);
+.rig-git-staged > .rig-buffer-name {
+  color: var(--rig-git-staged);
 }
 
-.nm-git-untracked > .nm-buffer-name {
-  color: var(--nm-git-untracked);
+.rig-git-untracked > .rig-buffer-name {
+  color: var(--rig-git-untracked);
 }
 
-.nm-git-conflicted > .nm-buffer-name {
-  color: var(--nm-git-conflicted);
+.rig-git-conflicted > .rig-buffer-name {
+  color: var(--rig-git-conflicted);
 }
 
 /* The dot of one that is not saved. */
-.nm-unsaved > .nm-project-unsaved,
-.nm-unsaved > .nm-tab-dot {
-  color: var(--nm-warning);
+.rig-unsaved > .rig-project-unsaved,
+.rig-unsaved > .rig-tab-dot {
+  color: var(--rig-warning);
 }
 
-.nm-project-unsaved {
+.rig-project-unsaved {
   flex: none;
   font-size: 0.7em;
   align-self: center;
 }
 
 /* The details sidebar: two panes, each half its height. */
-.nm-details-pane {
+.rig-details-pane {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.nm-pane-body {
+.rig-pane-body {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
 }
 
 /* A pane's heading with its buttons at the right. */
-.nm-pane-heading {
+.rig-pane-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.nm-pane-tools {
+.rig-pane-tools {
   display: flex;
   gap: 0.2em;
   font-size: 1.25em; /* the heading is small; its buttons are not */
   letter-spacing: 0;
 }
 
-.nm-pane-tool {
+.rig-pane-tool {
   font: inherit;
   color: inherit;
   background: transparent;
@@ -453,18 +453,18 @@ body {
   cursor: pointer;
 }
 
-.nm-pane-tool:hover {
-  background: var(--nm-hover);
+.rig-pane-tool:hover {
+  background: var(--rig-hover);
 }
 
-.nm-pane-hint {
+.rig-pane-hint {
   padding: 0.6em 0.9em;
-  color: var(--nm-dim);
+  color: var(--rig-dim);
   white-space: normal;
 }
 
 /* The file tree (WORKSPACE 5.4). */
-.nm-file-tree {
+.rig-file-tree {
   min-height: 100%;
   padding-bottom: 0.6em;
   box-sizing: border-box;
@@ -472,7 +472,7 @@ body {
   -webkit-user-select: none;
 }
 
-.nm-file {
+.rig-file {
   display: flex;
   align-items: center;
   padding: 0.12em 0.6em 0.12em 0;
@@ -480,23 +480,23 @@ body {
   cursor: pointer;
 }
 
-.nm-file:hover {
-  background: var(--nm-hover);
+.rig-file:hover {
+  background: var(--rig-hover);
 }
 
-.nm-file.nm-selected {
-  background: var(--nm-hover);
+.rig-file.rig-selected {
+  background: var(--rig-hover);
 }
 
 /* The tree has the keyboard: the row the arrows are on stands out. */
-.nm-file-tree.nm-keyboard .nm-file.nm-selected {
-  color: var(--nm-list-selected-fg, inherit);
-  background: var(--nm-list-selected);
-  outline: 1px solid var(--nm-accent);
+.rig-file-tree.rig-keyboard .rig-file.rig-selected {
+  color: var(--rig-list-selected-fg, inherit);
+  background: var(--rig-list-selected);
+  outline: 1px solid var(--rig-accent);
   outline-offset: -1px;
 }
 
-.nm-file-twist {
+.rig-file-twist {
   flex: none;
   width: 1.1em;
   text-align: center;
@@ -504,7 +504,7 @@ body {
 }
 
 /* What kind of thing the row is (icons.ts): between the twist and the name. */
-.nm-file-icon {
+.rig-file-icon {
   flex: none;
   width: 1.15em;
   height: 1.15em;
@@ -513,87 +513,87 @@ body {
 }
 
 /* One with no colour of its own has the row's, a little quieter. */
-.nm-file-icon.nm-icon-plain {
-  color: var(--nm-hue-grey);
+.rig-file-icon.rig-icon-plain {
+  color: var(--rig-hue-grey);
 }
 
-.nm-file-name {
+.rig-file-name {
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.nm-file-mark {
+.rig-file-mark {
   flex: none;
   padding-left: 0.6em;
   font-size: 0.8em;
   opacity: 0.9;
 }
 
-.nm-file.nm-git-modified .nm-file-name,
-.nm-file.nm-git-modified .nm-file-mark {
-  color: var(--nm-git-modified);
+.rig-file.rig-git-modified .rig-file-name,
+.rig-file.rig-git-modified .rig-file-mark {
+  color: var(--rig-git-modified);
 }
 
-.nm-file.nm-git-staged .nm-file-name,
-.nm-file.nm-git-staged .nm-file-mark {
-  color: var(--nm-git-staged);
+.rig-file.rig-git-staged .rig-file-name,
+.rig-file.rig-git-staged .rig-file-mark {
+  color: var(--rig-git-staged);
 }
 
-.nm-file.nm-git-untracked .nm-file-name,
-.nm-file.nm-git-untracked .nm-file-mark {
-  color: var(--nm-git-untracked);
+.rig-file.rig-git-untracked .rig-file-name,
+.rig-file.rig-git-untracked .rig-file-mark {
+  color: var(--rig-git-untracked);
 }
 
-.nm-file.nm-git-conflicted .nm-file-name,
-.nm-file.nm-git-conflicted .nm-file-mark {
-  color: var(--nm-git-conflicted);
+.rig-file.rig-git-conflicted .rig-file-name,
+.rig-file.rig-git-conflicted .rig-file-mark {
+  color: var(--rig-git-conflicted);
 }
 
 /* An ignored file: its name in the theme's colour for one, and its icon faint. */
-.nm-file.nm-file-ignored {
-  color: var(--nm-git-ignored);
+.rig-file.rig-file-ignored {
+  color: var(--rig-git-ignored);
 }
 
-.nm-file.nm-file-ignored .nm-file-icon {
+.rig-file.rig-file-ignored .rig-file-icon {
   opacity: 0.5;
 }
 
 /* The git panel (WORKSPACE 5.5): lines of text in sections that fold, as
    Magit's status buffer has them.  Colour says what each piece of a line is. */
 /* `display` on these would otherwise outdo the `hidden` attribute. */
-.nm-git-list[hidden],
-.nm-pane-hint[hidden],
-.nm-pane-tool[hidden] {
+.rig-git-list[hidden],
+.rig-pane-hint[hidden],
+.rig-pane-tool[hidden] {
   display: none;
 }
 
-.nm-pane-tool:disabled {
+.rig-pane-tool:disabled {
   opacity: 0.35;
   cursor: default;
 }
 
-.nm-git-panel {
+.rig-git-panel {
   user-select: none;
   -webkit-user-select: none;
   padding: 0.15em 0 0.6em;
 }
 
 /* A blank line between sections. */
-.nm-git-section + .nm-git-section,
-.nm-git-clean + .nm-git-section {
+.rig-git-section + .rig-git-section,
+.rig-git-clean + .rig-git-section {
   margin-top: 0.75em;
 }
 
-.nm-git-clean {
+.rig-git-clean {
   margin-top: 0.75em;
   padding: 0 0.7em 0 1.5em;
   opacity: 0.6;
 }
 
 /* One line, never wrapped: what does not fit is cut at the panel's edge. */
-.nm-git-line {
+.rig-git-line {
   position: relative;
   display: block;
   padding: 0.05em 0.5em 0.05em 0.4em;
@@ -603,109 +603,109 @@ body {
   cursor: pointer;
 }
 
-.nm-git-line:hover {
-  background: var(--nm-hover);
+.rig-git-line:hover {
+  background: var(--rig-hover);
 }
 
 /* The panel has the keyboard: the line the keys are about stands out. */
-.nm-git-panel.nm-keyboard .nm-git-line.nm-point {
-  color: var(--nm-list-selected-fg, inherit);
-  background: var(--nm-list-selected);
-  outline: 1px solid var(--nm-accent);
+.rig-git-panel.rig-keyboard .rig-git-line.rig-point {
+  color: var(--rig-list-selected-fg, inherit);
+  background: var(--rig-list-selected);
+  outline: 1px solid var(--rig-accent);
   outline-offset: -1px;
 }
 
-.nm-git-twist {
+.rig-git-twist {
   display: inline-block;
   width: 1.1em;
   text-align: center;
   opacity: 0.7;
 }
 
-.nm-git-heading {
-  color: var(--nm-git-heading);
+.rig-git-heading {
+  color: var(--rig-git-heading);
   font-weight: bold;
 }
 
-.nm-git-count {
+.rig-git-count {
   opacity: 0.6;
 }
 
 /* `Head:` and `Merge:`, in a column so that what follows them lines up. */
-.nm-git-label {
+.rig-git-label {
   display: inline-block;
   min-width: 4.4em;
 }
 
-.nm-git-hash {
-  color: var(--nm-git-hash);
+.rig-git-hash {
+  color: var(--rig-git-hash);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   font-size: 0.95em;
 }
 
-.nm-git-ref-local {
-  color: var(--nm-git-local);
+.rig-git-ref-local {
+  color: var(--rig-git-local);
 }
 
 /* The branch that is checked out has a box around it. */
-.nm-git-ref-current {
-  color: var(--nm-git-current);
+.rig-git-ref-current {
+  color: var(--rig-git-current);
   border: 1px solid currentColor;
   padding: 0 0.15em;
 }
 
-.nm-git-ref-remote,
-.nm-git-ref-remote-head {
-  color: var(--nm-git-remote);
+.rig-git-ref-remote,
+.rig-git-ref-remote-head {
+  color: var(--rig-git-remote);
 }
 
 /* The branch a remote's HEAD points at. */
-.nm-git-ref-remote-head {
+.rig-git-ref-remote-head {
   font-style: italic;
 }
 
-.nm-git-ref-tag {
-  color: var(--nm-git-tag);
+.rig-git-ref-tag {
+  color: var(--rig-git-tag);
 }
 
 /* What has happened to a file, in a column before its path. */
-.nm-git-state {
+.rig-git-state {
   display: inline-block;
   min-width: 5.6em;
   opacity: 0.85;
 }
 
-.nm-git-is-modified .nm-git-state {
-  color: var(--nm-git-modified);
+.rig-git-is-modified .rig-git-state {
+  color: var(--rig-git-modified);
 }
 
-.nm-git-is-renamed .nm-git-state {
-  color: var(--nm-git-renamed);
+.rig-git-is-renamed .rig-git-state {
+  color: var(--rig-git-renamed);
 }
 
-.nm-git-is-added .nm-git-state,
-.nm-git-is-copied .nm-git-state {
-  color: var(--nm-git-staged);
+.rig-git-is-added .rig-git-state,
+.rig-git-is-copied .rig-git-state {
+  color: var(--rig-git-staged);
 }
 
-.nm-git-is-untracked .nm-git-path {
-  color: var(--nm-git-untracked);
+.rig-git-is-untracked .rig-git-path {
+  color: var(--rig-git-untracked);
 }
 
-.nm-git-is-deleted .nm-git-state {
-  color: var(--nm-git-deleted);
+.rig-git-is-deleted .rig-git-state {
+  color: var(--rig-git-deleted);
 }
 
-.nm-git-is-conflicted .nm-git-state {
-  color: var(--nm-git-conflicted);
+.rig-git-is-conflicted .rig-git-state {
+  color: var(--rig-git-conflicted);
 }
 
-.nm-git-is-deleted .nm-git-path {
+.rig-git-is-deleted .rig-git-path {
   text-decoration: line-through;
 }
 
 /* A line's buttons are there when the pointer is on it, over the end of its text. */
-.nm-git-actions {
+.rig-git-actions {
   position: absolute;
   right: 0.3em;
   top: 0;
@@ -715,14 +715,14 @@ body {
   align-items: center;
   gap: 0.1em;
   padding-left: 0.4em;
-  background: var(--nm-sidebar);
+  background: var(--rig-sidebar);
 }
 
-.nm-git-line:hover .nm-git-actions {
+.rig-git-line:hover .rig-git-actions {
   visibility: visible;
 }
 
-.nm-git-action {
+.rig-git-action {
   font: inherit;
   color: inherit;
   background: transparent;
@@ -732,17 +732,17 @@ body {
   cursor: pointer;
 }
 
-.nm-git-action:hover {
-  background: var(--nm-hover);
+.rig-git-action:hover {
+  background: var(--rig-hover);
 }
 
-.nm-pane-divider {
+.rig-pane-divider {
   flex: none;
   height: 1px;
-  background: var(--nm-divider);
+  background: var(--rig-divider);
 }
 
-.nm-status-bar {
+.rig-status-bar {
   flex: none;
   display: flex;
   align-items: center;
@@ -750,20 +750,20 @@ body {
   /* A little room above and below, so that the text is not against the edges. */
   padding: 0.3em 1ch;
   min-height: 1.6em;
-  background: var(--nm-status);
-  color: var(--nm-status-fg);
+  background: var(--rig-status);
+  color: var(--rig-status-fg);
   font-size: 0.9em;
   cursor: default;
 }
 
-.nm-status-items {
+.rig-status-items {
   flex: none;
   display: flex;
   gap: 1.6ch;
   white-space: pre;
 }
 
-.nm-status-item {
+.rig-status-item {
   font: inherit;
   color: inherit;
   background: transparent;
@@ -771,51 +771,51 @@ body {
   padding: 0 0.3ch;
 }
 
-.nm-status-button {
+.rig-status-button {
   cursor: pointer;
 }
 
-.nm-status-button:hover {
-  background: var(--nm-hover);
+.rig-status-button:hover {
+  background: var(--rig-hover);
 }
 
 /* An item drawn as a picture (the tree-sitter icon): in colour while what it
    stands for is on, and greyed while it is off or there is nothing to turn on.
    The colour is a hue of the theme, drawn towards the bar's own text so that
    it can be seen on a bar of any colour. */
-.nm-status-pictured {
+.rig-status-pictured {
   display: flex;
   align-items: center;
 }
 
-.nm-status-pictured.nm-on {
-  color: color-mix(in srgb, var(--nm-hue-green) 75%, var(--nm-status-fg));
+.rig-status-pictured.rig-on {
+  color: color-mix(in srgb, var(--rig-hue-green) 75%, var(--rig-status-fg));
 }
 
-.nm-status-pictured.nm-off {
+.rig-status-pictured.rig-off {
   opacity: 0.45;
 }
 
-.nm-status-icon {
+.rig-status-icon {
   display: block;
   width: 1.2em;
   height: 1.2em;
 }
 
-.nm-status-icon-line {
+.rig-status-icon-line {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.1;
   stroke-linecap: round;
 }
 
-.nm-status-icon-node {
+.rig-status-icon-node {
   fill: currentColor;
 }
 
 /* With the status bar hidden, the strip is as it was before there was one:
    the latest message and the keys typed so far, on the frame's own colours. */
-.nm-status-bar.nm-status-plain {
+.rig-status-bar.rig-status-plain {
   background: transparent;
   color: inherit;
   font-size: inherit;
@@ -823,11 +823,11 @@ body {
   padding: 0;
 }
 
-.nm-status-plain .nm-status-items {
+.rig-status-plain .rig-status-items {
   display: none;
 }
 
-.nm-strip {
+.rig-strip {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
@@ -840,15 +840,15 @@ body {
   opacity: 0.85;
 }
 
-.nm-message[data-kind="error"] {
-  color: var(--nm-error);
+.rig-message[data-kind="error"] {
+  color: var(--rig-error);
 }
 
-.nm-message[data-kind="warning"] {
-  color: var(--nm-warning);
+.rig-message[data-kind="warning"] {
+  color: var(--rig-warning);
 }
 
-.nm-toasts {
+.rig-toasts {
   position: absolute;
   right: 1em;
   bottom: 1em;
@@ -859,23 +859,23 @@ body {
   pointer-events: none;
 }
 
-.nm-toast {
-  color: var(--nm-raised-fg);
+.rig-toast {
+  color: var(--rig-raised-fg);
   max-width: 60ch;
   padding: 0.4em 0.8em;
   border-radius: 4px;
-  background: var(--nm-raised);
-  border-left: 3px solid var(--nm-warning);
+  background: var(--rig-raised);
+  border-left: 3px solid var(--rig-warning);
   white-space: pre-wrap;
 }
 
-.nm-toast-error {
-  border-left-color: var(--nm-error);
+.rig-toast-error {
+  border-left-color: var(--rig-error);
 }
 
 /* -- selections and cursors ----------------------------------------------- */
 
-.nm-layer {
+.rig-layer {
   position: absolute;
   left: 0;
   top: 0;
@@ -884,94 +884,94 @@ body {
   pointer-events: none;
 }
 
-.nm-lines {
+.rig-lines {
   z-index: 1;
 }
 
-.nm-cursors {
+.rig-cursors {
   z-index: 2;
 }
 
-.nm-selection,
-.nm-cursor,
-.nm-preedit {
+.rig-selection,
+.rig-cursor,
+.rig-preedit {
   position: absolute;
   left: 0;
   top: 0;
 }
 
-.nm-selection {
+.rig-selection {
   color: inherit;
 }
 
 /* A cursor glides to a new place by an animation that view.ts starts
    (glide.ts says when), not by a transition. */
-.nm-cursor {
+.rig-cursor {
   box-sizing: border-box;
 }
 
-.nm-cursor-block {
+.rig-cursor-block {
   opacity: 0.55;
 }
 
-.nm-cursor-hollow {
+.rig-cursor-hollow {
   background: transparent !important;
   border: 1px solid currentColor;
   opacity: 0.7;
 }
 
-.nm-cursor-hidden {
+.rig-cursor-hidden {
   display: none;
 }
 
 /* Two blinks that are the same but for the name.  view.ts changes a cursor
    from one to the other when it moves, which starts the blink again: the
    cursor shows at once in its new place. */
-.nm-blink-0 {
-  animation: nm-blink-0 1.1s steps(1) infinite;
+.rig-blink-0 {
+  animation: rig-blink-0 1.1s steps(1) infinite;
 }
 
-.nm-blink-1 {
-  animation: nm-blink-1 1.1s steps(1) infinite;
+.rig-blink-1 {
+  animation: rig-blink-1 1.1s steps(1) infinite;
 }
 
-@keyframes nm-blink-0 {
+@keyframes rig-blink-0 {
   50% {
     visibility: hidden;
   }
 }
 
-@keyframes nm-blink-1 {
+@keyframes rig-blink-1 {
   50% {
     visibility: hidden;
   }
 }
 
-.nm-preedit {
+.rig-preedit {
   text-decoration: underline;
-  background: var(--nm-bg);
+  background: var(--rig-bg);
   white-space: pre;
 }
 
 /* -- the prompt palette ----------------------------------------------------- */
 
-.nm-palette {
-  color: var(--nm-surface-fg);
+.rig-palette {
+  color: var(--rig-surface-fg);
   position: absolute;
   top: 12%;
   left: 50%;
   transform: translateX(-50%);
   width: min(720px, 86%);
   z-index: 20;
-  background: var(--nm-surface);
-  border: 1px solid var(--nm-border);
+  background: var(--rig-surface);
+  border: 1px solid var(--rig-border);
   border-radius: 6px;
-  box-shadow: 0 8px 28px color-mix(in srgb, var(--nm-shadow) 50%, transparent);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--rig-shadow) 50%, transparent);
   overflow: hidden;
 }
 
 /* A chooser: the prompt and its list on the left, a preview on the right. */
-.nm-palette.nm-chooser {
+.rig-palette.rig-chooser {
   width: min(1100px, 92%);
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
@@ -979,74 +979,74 @@ body {
   height: min(26em, 70%);
 }
 
-.nm-palette.nm-chooser[hidden] {
+.rig-palette.rig-chooser[hidden] {
   display: none;
 }
 
-.nm-chooser .nm-palette-row {
+.rig-chooser .rig-palette-row {
   grid-column: 1;
   grid-row: 1;
 }
 
-.nm-chooser .nm-popup {
+.rig-chooser .rig-popup {
   grid-column: 1;
   grid-row: 2;
   max-height: none;
 }
 
-.nm-chooser-preview {
+.rig-chooser-preview {
   grid-column: 2;
   grid-row: 1 / span 2;
   display: flex;
   min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--nm-border);
-  background: var(--nm-bg);
-  color: var(--nm-fg);
+  border-left: 1px solid var(--rig-border);
+  background: var(--rig-bg);
+  color: var(--rig-fg);
   padding: 0.4em 0 0 0.7em;
 }
 
-.nm-chooser-preview[hidden] {
+.rig-chooser-preview[hidden] {
   display: none;
 }
 
-.nm-chooser .nm-popup-item {
+.rig-chooser .rig-popup-item {
   overflow: hidden;
 }
 
-.nm-palette-row {
+.rig-palette-row {
   display: flex;
   align-items: flex-start;
   padding: 0.5em 0.8em;
   gap: 0;
 }
 
-.nm-palette-label {
+.rig-palette-label {
   flex: none;
   white-space: pre;
-  color: var(--nm-prompt);
+  color: var(--rig-prompt);
   /* A theme may give the label a ground of its own, and its text is then read on that. */
-  background: var(--nm-prompt-bg, transparent);
-  font-weight: var(--nm-prompt-weight, normal);
+  background: var(--rig-prompt-bg, transparent);
+  font-weight: var(--rig-prompt-weight, normal);
 }
 
-.nm-palette-input {
+.rig-palette-input {
   flex: 1 1 0;
   min-width: 0;
 }
 
-.nm-mini .nm-scroller {
+.rig-mini .rig-scroller {
   flex: none;
   overflow: hidden;
 }
 
-.nm-popup {
+.rig-popup {
   max-height: 16em;
   overflow-y: auto;
-  border-top: 1px solid var(--nm-border);
+  border-top: 1px solid var(--rig-border);
 }
 
-.nm-popup-item {
+.rig-popup-item {
   display: flex;
   justify-content: space-between;
   gap: 2ch;
@@ -1054,13 +1054,13 @@ body {
   white-space: pre;
 }
 
-.nm-popup-item.nm-selected {
-  color: var(--nm-selected-fg, inherit);
-  background: var(--nm-selected);
+.rig-popup-item.rig-selected {
+  color: var(--rig-selected-fg, inherit);
+  background: var(--rig-selected);
 }
 
-.nm-popup-note {
-  color: var(--nm-popup-note);
+.rig-popup-note {
+  color: var(--rig-popup-note);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1068,112 +1068,112 @@ body {
 /* On the highlighted row the annotation is in the row's own text colour,
    where the theme gives it one: the note's colour was chosen for the
    popup's ground, not for the highlight's. */
-.nm-popup-item.nm-selected .nm-popup-note {
-  color: var(--nm-selected-fg, var(--nm-popup-note));
+.rig-popup-item.rig-selected .rig-popup-note {
+  color: var(--rig-selected-fg, var(--rig-popup-note));
 }
 
 /* -- the main area: windows, dividers, panels (FRONTEND 5.6) ------------------ */
 
-.nm-workspace {
+.rig-workspace {
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
   display: flex;
 }
 
-.nm-workspace > * {
+.rig-workspace > * {
   flex: 1 1 0;
 }
 
-.nm-window,
-.nm-split,
-.nm-dock,
-.nm-dock-rest {
+.rig-window,
+.rig-split,
+.rig-dock,
+.rig-dock-rest {
   display: flex;
   min-width: 0;
   min-height: 0;
 }
 
-.nm-window {
+.rig-window {
   flex-direction: column;
 }
 
-.nm-split-h,
-.nm-dock-row {
+.rig-split-h,
+.rig-dock-row {
   flex-direction: row;
 }
 
-.nm-split-v,
-.nm-dock-column {
+.rig-split-v,
+.rig-dock-column {
   flex-direction: column;
 }
 
-.nm-dock-rest {
+.rig-dock-rest {
   flex: 1 1 0;
 }
 
-.nm-divider {
+.rig-divider {
   flex: 0 0 5px;
-  background: var(--nm-divider);
+  background: var(--rig-divider);
   z-index: 3;
 }
 
-.nm-split-h > .nm-divider {
+.rig-split-h > .rig-divider {
   cursor: col-resize;
 }
 
-.nm-split-v > .nm-divider {
+.rig-split-v > .rig-divider {
   cursor: row-resize;
 }
 
-.nm-divider:hover,
-.nm-panel-grip:hover {
-  background: var(--nm-accent);
+.rig-divider:hover,
+.rig-panel-grip:hover {
+  background: var(--rig-accent);
 }
 
-.nm-panel {
+.rig-panel {
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
-  background: var(--nm-bg);
+  background: var(--rig-bg);
 }
 
-.nm-panel-bottom {
-  border-top: 1px solid var(--nm-border);
+.rig-panel-bottom {
+  border-top: 1px solid var(--rig-border);
 }
 
-.nm-panel-top {
-  border-bottom: 1px solid var(--nm-border);
+.rig-panel-top {
+  border-bottom: 1px solid var(--rig-border);
 }
 
-.nm-panel-left {
-  border-right: 1px solid var(--nm-border);
+.rig-panel-left {
+  border-right: 1px solid var(--rig-border);
 }
 
-.nm-panel-right {
-  border-left: 1px solid var(--nm-border);
+.rig-panel-right {
+  border-left: 1px solid var(--rig-border);
 }
 
-.nm-panel-body {
+.rig-panel-body {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.nm-panel.nm-dragging {
+.rig-panel.rig-dragging {
   opacity: 0.6;
 }
 
-.nm-panel-grip {
+.rig-panel-grip {
   position: absolute;
   z-index: 4;
 }
 
-.nm-panel-bottom > .nm-panel-grip {
+.rig-panel-bottom > .rig-panel-grip {
   left: 0;
   right: 0;
   top: -3px;
@@ -1181,7 +1181,7 @@ body {
   cursor: row-resize;
 }
 
-.nm-panel-top > .nm-panel-grip {
+.rig-panel-top > .rig-panel-grip {
   left: 0;
   right: 0;
   bottom: -3px;
@@ -1189,7 +1189,7 @@ body {
   cursor: row-resize;
 }
 
-.nm-panel-left > .nm-panel-grip {
+.rig-panel-left > .rig-panel-grip {
   top: 0;
   bottom: 0;
   right: -3px;
@@ -1197,7 +1197,7 @@ body {
   cursor: col-resize;
 }
 
-.nm-panel-right > .nm-panel-grip {
+.rig-panel-right > .rig-panel-grip {
   top: 0;
   bottom: 0;
   left: -3px;
@@ -1205,84 +1205,84 @@ body {
   cursor: col-resize;
 }
 
-.nm-tabs {
-  color: var(--nm-tabbar-fg);
+.rig-tabs {
+  color: var(--rig-tabbar-fg);
   flex: none;
   display: flex;
   align-items: stretch;
-  background: var(--nm-tabbar);
+  background: var(--rig-tabbar);
   white-space: pre;
   overflow: hidden;
   cursor: default;
 }
 
-.nm-tab {
+.rig-tab {
   display: flex;
   align-items: center;
   gap: 1ch;
   padding: 0.1em 1ch;
-  color: var(--nm-tab-fg);
-  background: var(--nm-tab);
-  border-right: 1px solid var(--nm-divider);
+  color: var(--rig-tab-fg);
+  background: var(--rig-tab);
+  border-right: 1px solid var(--rig-divider);
 }
 
-.nm-tab-active {
-  color: var(--nm-tab-active-fg);
-  background: var(--nm-tab-active);
-  font-weight: var(--nm-tab-active-weight, normal);
+.rig-tab-active {
+  color: var(--rig-tab-active-fg);
+  background: var(--rig-tab-active);
+  font-weight: var(--rig-tab-active-weight, normal);
 }
 
-.nm-tab-close,
-.nm-tab-tool {
+.rig-tab-close,
+.rig-tab-tool {
   opacity: 0.6;
   padding: 0 0.3ch;
   border-radius: 3px;
 }
 
-.nm-tab-close:hover,
-.nm-tab-tool:hover {
+.rig-tab-close:hover,
+.rig-tab-tool:hover {
   opacity: 1;
-  background: var(--nm-border);
+  background: var(--rig-border);
 }
 
 /* A window's tabs (WORKSPACE 7): more than fit can be scrolled along. */
-.nm-window-tabs {
+.rig-window-tabs {
   overflow-x: auto;
   scrollbar-width: none;
   /* The face of the project sidebar, whose rows these tabs are the same list as. */
   font-family: system-ui, sans-serif;
   font-size: calc(0.9em * 0.95);
-  border-bottom: 1px solid var(--nm-border);
+  border-bottom: 1px solid var(--rig-border);
   user-select: none;
   -webkit-user-select: none;
 }
 
 /* `display: flex` above would otherwise outdo the `hidden` attribute, and
    the border would still take a pixel. */
-.nm-window-tabs[hidden] {
+.rig-window-tabs[hidden] {
   display: none;
 }
 
-.nm-window-tabs::-webkit-scrollbar {
+.rig-window-tabs::-webkit-scrollbar {
   display: none;
 }
 
-.nm-window-tabs .nm-tab {
+.rig-window-tabs .rig-tab {
   flex: none;
   padding: 0.3em 1ch;
   cursor: default;
   border-top: 2px solid transparent;
 }
 
-.nm-window-tabs .nm-tab-active {
-  border-top-color: var(--nm-accent);
+.rig-window-tabs .rig-tab-active {
+  border-top-color: var(--rig-accent);
 }
 
-.nm-window-tabs .nm-tab:hover:not(.nm-tab-active) {
-  color: var(--nm-tab-active-fg);
+.rig-window-tabs .rig-tab:hover:not(.rig-tab-active) {
+  color: var(--rig-tab-active-fg);
 }
 
-.nm-window-tabs .nm-tab.nm-dragging {
+.rig-window-tabs .rig-tab.rig-dragging {
   opacity: 0.8;
   z-index: 1;
   position: relative;
@@ -1290,25 +1290,25 @@ body {
 
 /* One mark at the right of a tab: a dot while the buffer is unsaved, the
    close button otherwise and whenever the pointer is over the tab. */
-.nm-tab-dot {
+.rig-tab-dot {
   display: none;
   padding: 0 0.3ch;
   font-size: 0.8em;
 }
 
-.nm-window-tabs .nm-tab-modified:not(:hover) .nm-tab-dot {
+.rig-window-tabs .rig-tab-modified:not(:hover) .rig-tab-dot {
   display: inline;
 }
 
-.nm-window-tabs .nm-tab-modified:not(:hover) .nm-tab-close {
+.rig-window-tabs .rig-tab-modified:not(:hover) .rig-tab-close {
   display: none;
 }
 
-.nm-window-tabs .nm-tab:not(.nm-tab-active):not(:hover) .nm-tab-close {
+.rig-window-tabs .rig-tab:not(.rig-tab-active):not(:hover) .rig-tab-close {
   visibility: hidden;
 }
 
-.nm-tab-tools {
+.rig-tab-tools {
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -1316,109 +1316,109 @@ body {
   padding: 0 1ch;
 }
 
-.nm-floating-layer {
+.rig-floating-layer {
   position: absolute;
   inset: 0;
   z-index: 15;
   pointer-events: none;
 }
 
-.nm-floating {
+.rig-floating {
   position: absolute;
   pointer-events: auto;
   min-height: 6em;
-  border: 1px solid var(--nm-border);
+  border: 1px solid var(--rig-border);
   border-radius: 6px;
-  box-shadow: 0 8px 28px color-mix(in srgb, var(--nm-shadow) 50%, transparent);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--rig-shadow) 50%, transparent);
   overflow: hidden;
 }
 
 /* A view that does not have the keyboard is a little quieter. */
 /* The window with the keyboard is marked along the top of its modeline. */
-.nm-window .nm-view.nm-focused .nm-modeline {
-  border-top-color: var(--nm-accent);
+.rig-window .rig-view.rig-focused .rig-modeline {
+  border-top-color: var(--rig-accent);
 }
 
-.nm-window .nm-view:not(.nm-focused) .nm-modeline > * {
+.rig-window .rig-view:not(.rig-focused) .rig-modeline > * {
   opacity: 0.55;
 }
 
 /* A theme's box around its modeline is around the whole line in Emacs.  Here
    it would be drawn around each thing the line says, so it is not drawn. */
-.nm-modeline * {
+.rig-modeline * {
   outline: none !important;
 }
 
 /* -- margins, maximum width, inline objects ---------------------------------- */
 
-.nm-lines {
+.rig-lines {
   box-sizing: border-box;
 }
 
-.nm-capped .nm-content {
-  max-width: var(--nm-max-width);
+.rig-capped .rig-content {
+  max-width: var(--rig-max-width);
   margin-left: auto;
   margin-right: auto;
 }
 
-.nm-object {
+.rig-object {
   display: inline-block;
   vertical-align: bottom;
 }
 
-.nm-image {
+.rig-image {
   display: block;
   max-width: 100%;
 }
 
-.nm-gutter-image {
+.rig-gutter-image {
   height: 1em;
   vertical-align: middle;
 }
 
-.nm-inline-minibuffer {
+.rig-inline-minibuffer {
   min-width: 12ch;
   vertical-align: top;
-  border: 1px solid var(--nm-border);
+  border: 1px solid var(--rig-border);
   border-radius: 3px;
 }
 
-.nm-inline-minibuffer .nm-view {
+.rig-inline-minibuffer .rig-view {
   display: block;
 }
 
 /* -- scroll bars, in keeping with the rest ------------------------------------- */
 
-.nm-scroller::-webkit-scrollbar,
-.nm-preview::-webkit-scrollbar,
-.nm-popup::-webkit-scrollbar {
+.rig-scroller::-webkit-scrollbar,
+.rig-preview::-webkit-scrollbar,
+.rig-popup::-webkit-scrollbar {
   width: 10px;
 }
 
-.nm-scroller::-webkit-scrollbar-track,
-.nm-preview::-webkit-scrollbar-track,
-.nm-popup::-webkit-scrollbar-track {
+.rig-scroller::-webkit-scrollbar-track,
+.rig-preview::-webkit-scrollbar-track,
+.rig-popup::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.nm-scroller::-webkit-scrollbar-thumb,
-.nm-preview::-webkit-scrollbar-thumb,
-.nm-popup::-webkit-scrollbar-thumb {
-  background: var(--nm-scroll);
+.rig-scroller::-webkit-scrollbar-thumb,
+.rig-preview::-webkit-scrollbar-thumb,
+.rig-popup::-webkit-scrollbar-thumb {
+  background: var(--rig-scroll);
   border-radius: 5px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
-.nm-scroller::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--nm-scroll) 70%, var(--nm-fg));
+.rig-scroller::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--rig-scroll) 70%, var(--rig-fg));
   background-clip: content-box;
 }
 
 /* -- the search box -------------------------------------------------------------- */
 
-.nm-searchbox {
-  color: var(--nm-surface-fg);
+.rig-searchbox {
+  color: var(--rig-surface-fg);
   position: absolute;
   top: 6px;
   right: 22px;
@@ -1427,41 +1427,41 @@ body {
   display: flex;
   align-items: flex-start;
   padding: 0.35em 0.7em;
-  background: var(--nm-surface);
-  border: 1px solid var(--nm-border);
+  background: var(--rig-surface);
+  border: 1px solid var(--rig-border);
   border-radius: 6px;
-  box-shadow: 0 6px 20px color-mix(in srgb, var(--nm-shadow) 45%, transparent);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--rig-shadow) 45%, transparent);
 }
 
-.nm-searchbox-label {
+.rig-searchbox-label {
   flex: none;
   white-space: pre;
   opacity: 0.8;
 }
 
-.nm-searchbox-input {
+.rig-searchbox-input {
   flex: 1 1 0;
   min-width: 0;
 }
 
-.nm-searchbox-failing {
-  border-color: var(--nm-error);
+.rig-searchbox-failing {
+  border-color: var(--rig-error);
 }
 
-.nm-searchbox-failing .nm-searchbox-label {
-  color: var(--nm-error);
+.rig-searchbox-failing .rig-searchbox-label {
+  color: var(--rig-error);
   opacity: 1;
 }
 
 /* `display: flex` above would otherwise show a box that is meant to be hidden. */
-.nm-searchbox[hidden] {
+.rig-searchbox[hidden] {
   display: none;
 }
 
 /* -- the settings view (doc/SETTINGS.md 5) ---------------------------------------- */
 
 /* The gear in the meta bar: a button as the toggles beside it are, and not one of them. */
-.nm-meta-settings {
+.rig-meta-settings {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1470,45 +1470,45 @@ body {
   opacity: 0.6;
 }
 
-.nm-meta-settings:hover {
-  background: var(--nm-hover) !important;
+.rig-meta-settings:hover {
+  background: var(--rig-hover) !important;
 }
 
-.nm-meta-settings.nm-on {
+.rig-meta-settings.rig-on {
   opacity: 1;
 }
 
-.nm-gear-teeth {
+.rig-gear-teeth {
   fill: currentColor;
 }
 
-.nm-gear-ring {
-  fill: var(--nm-meta);
+.rig-gear-ring {
+  fill: var(--rig-meta);
   stroke: currentColor;
   stroke-width: 1.7;
 }
 
 /* Over the main area: the windows are under it, and come back as they were. */
-.nm-settings {
+.rig-settings {
   position: absolute;
   inset: 0;
   z-index: 12;
   display: flex;
   flex-direction: column;
-  background: var(--nm-bg);
-  color: var(--nm-fg);
+  background: var(--rig-bg);
+  color: var(--rig-fg);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 13px;
   line-height: 1.45;
 }
 
-.nm-settings[hidden] {
+.rig-settings[hidden] {
   display: none;
 }
 
-.nm-settings-head,
-.nm-settings-tabs,
-.nm-settings-notice {
+.rig-settings-head,
+.rig-settings-tabs,
+.rig-settings-notice {
   flex: none;
   box-sizing: border-box;
   width: 100%;
@@ -1517,19 +1517,19 @@ body {
   padding: 0 1.8em;
 }
 
-.nm-settings-head {
+.rig-settings-head {
   display: flex;
   align-items: center;
   gap: 1em;
   padding-top: 1.1em;
 }
 
-.nm-settings input,
-.nm-settings select {
+.rig-settings input,
+.rig-settings select {
   font: inherit;
-  color: var(--nm-input-fg);
-  background: var(--nm-input);
-  border: 1px solid var(--nm-border);
+  color: var(--rig-input-fg);
+  background: var(--rig-input);
+  border: 1px solid var(--rig-border);
   border-radius: 3px;
   padding: 0.3em 0.5em;
   box-sizing: border-box;
@@ -1537,40 +1537,40 @@ body {
   -webkit-user-select: text;
 }
 
-.nm-settings input:focus,
-.nm-settings select:focus,
-.nm-settings button:focus-visible {
-  outline: 1px solid var(--nm-accent);
+.rig-settings input:focus,
+.rig-settings select:focus,
+.rig-settings button:focus-visible {
+  outline: 1px solid var(--rig-accent);
   outline-offset: -1px;
 }
 
-.nm-settings-search {
+.rig-settings-search {
   flex: 1 1 0;
   min-width: 0;
   padding: 0.45em 0.6em !important;
 }
 
-.nm-settings-count {
+.rig-settings-count {
   flex: none;
-  color: var(--nm-dim);
+  color: var(--rig-dim);
   font-variant-numeric: tabular-nums;
 }
 
-.nm-settings-tabs {
+.rig-settings-tabs {
   display: flex;
   align-items: flex-end;
   gap: 0.6em;
   margin-top: 0.7em;
-  border-bottom: 1px solid var(--nm-border);
+  border-bottom: 1px solid var(--rig-border);
 }
 
-.nm-settings-tab-strip {
+.rig-settings-tab-strip {
   flex: 1 1 0;
   display: flex;
   gap: 1.4em;
 }
 
-.nm-settings button {
+.rig-settings button {
   font: inherit;
   color: inherit;
   background: transparent;
@@ -1578,51 +1578,51 @@ body {
   cursor: pointer;
 }
 
-.nm-settings-tab {
+.rig-settings-tab {
   padding: 0.45em 0.1em;
   opacity: 0.7;
   border-bottom: 2px solid transparent !important;
   margin-bottom: -1px;
 }
 
-.nm-settings-tab:hover {
+.rig-settings-tab:hover {
   opacity: 1;
 }
 
-.nm-settings-tab.nm-on {
+.rig-settings-tab.rig-on {
   opacity: 1;
-  border-bottom-color: var(--nm-accent) !important;
+  border-bottom-color: var(--rig-accent) !important;
 }
 
-.nm-settings-link {
-  color: var(--nm-link) !important;
+.rig-settings-link {
+  color: var(--rig-link) !important;
   padding: 0.45em 0.2em;
 }
 
-.nm-settings-link:hover {
+.rig-settings-link:hover {
   text-decoration: underline;
 }
 
-.nm-settings-close {
+.rig-settings-close {
   font-size: 1.35em !important;
   line-height: 1;
   padding: 0.2em 0.35em;
   opacity: 0.7;
 }
 
-.nm-settings-close:hover {
+.rig-settings-close:hover {
   opacity: 1;
 }
 
-.nm-settings-notice {
+.rig-settings-notice {
   margin-top: 0.7em;
   padding-top: 0.5em;
   padding-bottom: 0.5em;
-  color: var(--nm-warning);
+  color: var(--rig-warning);
   overflow-wrap: anywhere;
 }
 
-.nm-settings-body {
+.rig-settings-body {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
@@ -1633,7 +1633,7 @@ body {
   padding: 0 0.6em 0 1.8em;
 }
 
-.nm-settings-toc {
+.rig-settings-toc {
   flex: none;
   width: 15em;
   overflow-y: auto;
@@ -1642,7 +1642,7 @@ body {
   flex-direction: column;
 }
 
-.nm-settings-toc-item {
+.rig-settings-toc-item {
   display: flex;
   justify-content: space-between;
   gap: 1em;
@@ -1652,65 +1652,65 @@ body {
   opacity: 0.85;
 }
 
-.nm-settings-toc-item:hover {
+.rig-settings-toc-item:hover {
   opacity: 1;
-  background: var(--nm-hover) !important;
+  background: var(--rig-hover) !important;
 }
 
-.nm-settings-toc-count {
-  color: var(--nm-dim);
+.rig-settings-toc-count {
+  color: var(--rig-dim);
   font-variant-numeric: tabular-nums;
 }
 
-.nm-settings-list {
+.rig-settings-list {
   flex: 1 1 0;
   min-width: 0;
   overflow-y: auto;
   padding: 0.4em 1.2em 3em 0.4em;
 }
 
-.nm-settings-group {
+.rig-settings-group {
   font-size: 1.5em;
   font-weight: 600;
   margin: 0.9em 0 0.3em 0.75em;
 }
 
-.nm-settings-empty {
+.rig-settings-empty {
   padding: 2em 0.75em;
-  color: var(--nm-dim);
+  color: var(--rig-dim);
 }
 
 /* A setting.  The bar at its left says the file of this tab sets it. */
-.nm-setting {
+.rig-setting {
   position: relative;
   padding: 0.75em 0.9em 0.85em 0.75em;
   border-left: 2px solid transparent;
   border-radius: 0 3px 3px 0;
 }
 
-.nm-setting:hover,
-.nm-setting:focus-within {
-  background: color-mix(in srgb, var(--nm-fg) 5%, transparent);
+.rig-setting:hover,
+.rig-setting:focus-within {
+  background: color-mix(in srgb, var(--rig-fg) 5%, transparent);
 }
 
-.nm-setting.nm-modified {
-  border-left-color: var(--nm-accent);
+.rig-setting.rig-modified {
+  border-left-color: var(--rig-accent);
 }
 
-.nm-setting-title {
+.rig-setting-title {
   display: flex;
   align-items: baseline;
   gap: 0.25em;
   font-weight: 600;
 }
 
-.nm-setting-group {
-  color: var(--nm-dim);
+.rig-setting-group {
+  color: var(--rig-dim);
   font-weight: 400;
   white-space: pre;
 }
 
-.nm-setting-reset {
+.rig-setting-reset {
   margin-left: auto;
   font-weight: 400 !important;
   font-size: 0.92em !important;
@@ -1718,18 +1718,18 @@ body {
   padding: 0 0.3em;
 }
 
-.nm-setting-reset:hover {
+.rig-setting-reset:hover {
   opacity: 1;
   text-decoration: underline;
 }
 
-.nm-setting-doc {
+.rig-setting-doc {
   margin: 0.15em 0 0.45em;
   opacity: 0.85;
   max-width: 62em;
 }
 
-.nm-setting-check {
+.rig-setting-check {
   display: flex;
   align-items: flex-start;
   gap: 0.6em;
@@ -1737,125 +1737,125 @@ body {
   cursor: pointer;
 }
 
-.nm-setting-check .nm-setting-doc {
+.rig-setting-check .rig-setting-doc {
   margin: 0;
 }
 
-.nm-setting-box {
+.rig-setting-box {
   flex: none;
   width: 1.15em;
   height: 1.15em;
   margin: 0.15em 0 0;
   padding: 0 !important;
-  accent-color: var(--nm-accent);
+  accent-color: var(--rig-accent);
   cursor: pointer;
 }
 
-.nm-setting-number {
+.rig-setting-number {
   width: 11em;
 }
 
-.nm-setting-text {
+.rig-setting-text {
   width: 100%;
   max-width: 34em;
 }
 
-.nm-setting-select {
+.rig-setting-select {
   min-width: 14em;
   max-width: 34em;
 }
 
-.nm-setting-list {
+.rig-setting-list {
   max-width: 34em;
   display: flex;
   flex-direction: column;
   gap: 1px;
 }
 
-.nm-setting-item {
+.rig-setting-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0.2em 0.3em 0.2em 0.6em;
-  background: color-mix(in srgb, var(--nm-fg) 6%, transparent);
+  background: color-mix(in srgb, var(--rig-fg) 6%, transparent);
   border-radius: 3px;
 }
 
-.nm-setting-item:hover {
-  background: var(--nm-hover);
+.rig-setting-item:hover {
+  background: var(--rig-hover);
 }
 
-.nm-setting-remove {
+.rig-setting-remove {
   font-size: 1.15em !important;
   line-height: 1;
   padding: 0 0.35em;
   opacity: 0.6;
 }
 
-.nm-setting-remove:hover {
+.rig-setting-remove:hover {
   opacity: 1;
 }
 
-.nm-setting-add {
+.rig-setting-add {
   display: flex;
   gap: 0.5em;
   margin-top: 0.4em;
 }
 
-.nm-setting-add .nm-setting-text {
+.rig-setting-add .rig-setting-text {
   flex: 1 1 0;
   min-width: 0;
 }
 
-.nm-setting-add-button {
+.rig-setting-add-button {
   flex: none;
-  color: var(--nm-button-fg) !important;
-  background: var(--nm-button) !important;
+  color: var(--rig-button-fg) !important;
+  background: var(--rig-button) !important;
   border-radius: 3px;
   padding: 0.3em 1em;
 }
 
-.nm-setting-other {
+.rig-setting-other {
   display: flex;
   align-items: baseline;
   gap: 1em;
 }
 
-.nm-setting-value {
+.rig-setting-value {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 0.92em;
-  color: var(--nm-dim);
+  color: var(--rig-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 34em;
 }
 
-.nm-setting-note {
+.rig-setting-note {
   margin-top: 0.4em;
   font-size: 0.92em;
-  color: var(--nm-dim);
+  color: var(--rig-dim);
 }
 
-.nm-setting-error {
+.rig-setting-error {
   margin-top: 0.45em;
   padding: 0.3em 0.6em;
   max-width: 34em;
   box-sizing: border-box;
-  color: var(--nm-fg);
-  background: color-mix(in srgb, var(--nm-error) 18%, transparent);
-  border: 1px solid var(--nm-error);
+  color: var(--rig-fg);
+  background: color-mix(in srgb, var(--rig-error) 18%, transparent);
+  border: 1px solid var(--rig-error);
   border-radius: 3px;
 }
 
 /* -- a file that is looked at, not edited (doc/MEDIA.md) -------------------------- */
 
-.nm-view.nm-has-media {
+.rig-view.rig-has-media {
   position: relative;
 }
 
 /* Over the view's text, which is a note about the file for a frontend that draws nothing. */
-.nm-media {
+.rig-media {
   position: absolute;
   top: 0;
   left: 0;
@@ -1864,13 +1864,13 @@ body {
   z-index: 6;
   display: flex;
   flex-direction: column;
-  background: var(--nm-bg);
-  color: var(--nm-fg);
+  background: var(--rig-bg);
+  color: var(--rig-fg);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 12.5px;
 }
 
-.nm-media-stage {
+.rig-media-stage {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
@@ -1878,40 +1878,40 @@ body {
 }
 
 /* In the middle while it fits, and scrolled from its corner when it does not. */
-.nm-media-stage > * {
+.rig-media-stage > * {
   margin: auto;
   flex: none;
 }
 
-.nm-media-image {
+.rig-media-image {
   display: block;
   max-width: none;
   /* What is transparent in it is seen to be: a chequered ground. */
-  --nm-chequer: color-mix(in srgb, var(--nm-fg) 18%, var(--nm-media-backdrop));
-  background-color: var(--nm-media-backdrop);
+  --rig-chequer: color-mix(in srgb, var(--rig-fg) 18%, var(--rig-media-backdrop));
+  background-color: var(--rig-media-backdrop);
   background-image:
-    linear-gradient(45deg, var(--nm-chequer) 25%, transparent 25%, transparent 75%, var(--nm-chequer) 75%),
-    linear-gradient(45deg, var(--nm-chequer) 25%, transparent 25%, transparent 75%, var(--nm-chequer) 75%);
+    linear-gradient(45deg, var(--rig-chequer) 25%, transparent 25%, transparent 75%, var(--rig-chequer) 75%),
+    linear-gradient(45deg, var(--rig-chequer) 25%, transparent 25%, transparent 75%, var(--rig-chequer) 75%);
   background-size: 16px 16px;
   background-position: 0 0, 8px 8px;
-  box-shadow: 0 0 0 1px var(--nm-border);
+  box-shadow: 0 0 0 1px var(--rig-border);
   user-select: none;
   -webkit-user-select: none;
 }
 
-.nm-media-image.nm-media-enlarged {
+.rig-media-image.rig-media-enlarged {
   image-rendering: pixelated;
 }
 
-.nm-media-video {
+.rig-media-video {
   /* A very small one is drawn large enough for its controls to be used. */
   min-width: min(100%, 22em);
   max-width: 100%;
   max-height: 100%;
-  background: var(--nm-media-backdrop);
+  background: var(--rig-media-backdrop);
 }
 
-.nm-media-card {
+.rig-media-card {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1919,33 +1919,33 @@ body {
   padding: 1.8em 2.2em;
   max-width: 90%;
   box-sizing: border-box;
-  border: 1px solid var(--nm-border);
+  border: 1px solid var(--rig-border);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--nm-fg) 5%, transparent);
+  background: color-mix(in srgb, var(--rig-fg) 5%, transparent);
 }
 
-.nm-media-card-name {
+.rig-media-card-name {
   font-size: 1.2em;
   font-weight: 600;
   overflow-wrap: anywhere;
   text-align: center;
 }
 
-.nm-media-audio {
+.rig-media-audio {
   width: 28em;
   max-width: 100%;
 }
 
-.nm-media-stage > .nm-media-pdf {
+.rig-media-stage > .rig-media-pdf {
   margin: 0;
   flex: 1 1 0;
   width: 100%;
   height: 100%;
   border: 0;
-  background: var(--nm-media-backdrop);
+  background: var(--rig-media-backdrop);
 }
 
-.nm-media-problem {
+.rig-media-problem {
   max-width: 40em;
   padding: 1em 1.4em;
   text-align: center;
@@ -1954,7 +1954,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-.nm-media-bar {
+.rig-media-bar {
   flex: none;
   display: flex;
   align-items: center;
@@ -1962,11 +1962,11 @@ body {
   gap: 1.5em;
   min-height: 2.2em;
   padding: 0 0.9em;
-  border-top: 1px solid var(--nm-divider);
-  background: color-mix(in srgb, var(--nm-fg) 4%, var(--nm-bg));
+  border-top: 1px solid var(--rig-divider);
+  background: color-mix(in srgb, var(--rig-fg) 4%, var(--rig-bg));
 }
 
-.nm-media-facts {
+.rig-media-facts {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1975,14 +1975,14 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.nm-media-tools {
+.rig-media-tools {
   flex: none;
   display: flex;
   align-items: center;
   gap: 0.25em;
 }
 
-.nm-media-tool {
+.rig-media-tool {
   font: inherit;
   color: inherit;
   background: transparent;
@@ -1993,11 +1993,11 @@ body {
   cursor: pointer;
 }
 
-.nm-media-tool:hover {
-  background: var(--nm-hover);
+.rig-media-tool:hover {
+  background: var(--rig-hover);
 }
 
-.nm-media-zoom {
+.rig-media-zoom {
   min-width: 3.4em;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -2005,9 +2005,9 @@ body {
 }
 
 /* What an empty field says. */
-.nm-frame ::placeholder,
-.nm-settings ::placeholder {
-  color: var(--nm-placeholder);
+.rig-frame ::placeholder,
+.rig-settings ::placeholder {
+  color: var(--rig-placeholder);
   opacity: 1;
 }
 
@@ -2015,51 +2015,51 @@ body {
    A high contrast theme gives these faces a box.  Each is drawn inside the
    edge of what it is around, so that nothing moves; a theme that gives none
    leaves the property unset, and the declaration then does nothing. */
-.nm-tab {
-  box-shadow: inset 0 0 0 1px var(--nm-tab-box);
+.rig-tab {
+  box-shadow: inset 0 0 0 1px var(--rig-tab-box);
 }
 
-.nm-tab.nm-tab-active {
-  box-shadow: inset 0 0 0 1px var(--nm-tab-active-box);
+.rig-tab.rig-tab-active {
+  box-shadow: inset 0 0 0 1px var(--rig-tab-active-box);
 }
 
-.nm-project:hover,
-.nm-project-buffer:hover,
-.nm-file:hover,
-.nm-git-line:hover {
-  box-shadow: inset 0 0 0 1px var(--nm-hover-box);
+.rig-project:hover,
+.rig-project-buffer:hover,
+.rig-file:hover,
+.rig-git-line:hover {
+  box-shadow: inset 0 0 0 1px var(--rig-hover-box);
 }
 
-.nm-project.nm-current,
-.nm-project-buffer.nm-active,
-.nm-file-tree.nm-keyboard .nm-file.nm-selected,
-.nm-git-panel.nm-keyboard .nm-git-line.nm-point {
-  box-shadow: inset 0 0 0 1px var(--nm-list-selected-box);
+.rig-project.rig-current,
+.rig-project-buffer.rig-active,
+.rig-file-tree.rig-keyboard .rig-file.rig-selected,
+.rig-git-panel.rig-keyboard .rig-git-line.rig-point {
+  box-shadow: inset 0 0 0 1px var(--rig-list-selected-box);
 }
 
-.nm-popup-item.nm-selected {
-  box-shadow: inset 0 0 0 1px var(--nm-selected-box);
+.rig-popup-item.rig-selected {
+  box-shadow: inset 0 0 0 1px var(--rig-selected-box);
 }
 
-.nm-meta-centre,
-.nm-settings input,
-.nm-settings select {
-  box-shadow: inset 0 0 0 1px var(--nm-input-box);
+.rig-meta-centre,
+.rig-settings input,
+.rig-settings select {
+  box-shadow: inset 0 0 0 1px var(--rig-input-box);
 }
 
-.nm-setting-add-button {
-  box-shadow: inset 0 0 0 1px var(--nm-button-box);
+.rig-setting-add-button {
+  box-shadow: inset 0 0 0 1px var(--rig-button-box);
 }
 
 /* -- a buffer drawn as a document, in place of its text (doc/PREVIEW.md) ---------- */
 
-.nm-view.nm-has-preview {
+.rig-view.rig-has-preview {
   position: relative;
 }
 
 /* Over the view's text, which is still there underneath and is shown again
    when the engine says so. */
-.nm-preview {
+.rig-preview {
   position: absolute;
   top: 0;
   left: 0;
@@ -2067,8 +2067,8 @@ body {
   bottom: 0;
   z-index: 6;
   overflow: auto;
-  background: var(--nm-bg);
-  color: var(--nm-fg);
+  background: var(--rig-bg);
+  color: var(--rig-fg);
   cursor: default;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
@@ -2076,7 +2076,7 @@ body {
 }
 
 /* A measure that is comfortable to read, in the middle of a wide window. */
-.nm-preview-page {
+.rig-preview-page {
   position: relative;
   box-sizing: border-box;
   max-width: 50em;
@@ -2085,120 +2085,120 @@ body {
   overflow-wrap: break-word;
 }
 
-.nm-preview-page > :first-child {
+.rig-preview-page > :first-child {
   margin-top: 0;
 }
 
-.nm-preview h1,
-.nm-preview h2,
-.nm-preview h3,
-.nm-preview h4,
-.nm-preview h5,
-.nm-preview h6 {
+.rig-preview h1,
+.rig-preview h2,
+.rig-preview h3,
+.rig-preview h4,
+.rig-preview h5,
+.rig-preview h6 {
   margin: 1.4em 0 0.5em;
   font-weight: 600;
   line-height: 1.25;
 }
 
-.nm-preview h1 {
+.rig-preview h1 {
   font-size: 1.9em;
   padding-bottom: 0.25em;
-  border-bottom: 1px solid var(--nm-border);
+  border-bottom: 1px solid var(--rig-border);
 }
 
-.nm-preview h2 {
+.rig-preview h2 {
   font-size: 1.45em;
   padding-bottom: 0.2em;
-  border-bottom: 1px solid var(--nm-border);
+  border-bottom: 1px solid var(--rig-border);
 }
 
-.nm-preview h3 {
+.rig-preview h3 {
   font-size: 1.2em;
 }
 
-.nm-preview h4 {
+.rig-preview h4 {
   font-size: 1em;
 }
 
-.nm-preview h5 {
+.rig-preview h5 {
   font-size: 0.9em;
 }
 
-.nm-preview h6 {
+.rig-preview h6 {
   font-size: 0.85em;
-  color: var(--nm-dim);
+  color: var(--rig-dim);
 }
 
-.nm-preview p,
-.nm-preview ul,
-.nm-preview ol,
-.nm-preview pre,
-.nm-preview table,
-.nm-preview blockquote {
+.rig-preview p,
+.rig-preview ul,
+.rig-preview ol,
+.rig-preview pre,
+.rig-preview table,
+.rig-preview blockquote {
   margin: 0 0 1em;
 }
 
-.nm-preview ul,
-.nm-preview ol {
+.rig-preview ul,
+.rig-preview ol {
   padding-left: 1.8em;
 }
 
-.nm-preview li > ul,
-.nm-preview li > ol {
+.rig-preview li > ul,
+.rig-preview li > ol {
   margin-bottom: 0;
 }
 
 /* A list with no blank lines between its items is drawn close. */
-.nm-preview-tight > li > p {
+.rig-preview-tight > li > p {
   margin: 0;
 }
 
-.nm-preview li + li {
+.rig-preview li + li {
   margin-top: 0.2em;
 }
 
-.nm-preview-task {
+.rig-preview-task {
   list-style: none;
   position: relative;
 }
 
-.nm-preview-box {
+.rig-preview-box {
   position: absolute;
   left: -1.5em;
   top: 0.3em;
   box-sizing: border-box;
   width: 1em;
   height: 1em;
-  border: 1px solid var(--nm-dim);
+  border: 1px solid var(--rig-dim);
   border-radius: 3px;
   font-size: 0.9em;
   line-height: 0.9em;
   text-align: center;
-  color: var(--nm-accent);
+  color: var(--rig-accent);
 }
 
-.nm-preview code,
-.nm-preview pre {
+.rig-preview code,
+.rig-preview pre {
   font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
   font-size: 0.88em;
 }
 
-.nm-preview code {
+.rig-preview code {
   padding: 0.1em 0.35em;
   border-radius: 4px;
-  background: var(--nm-surface);
+  background: var(--rig-surface);
 }
 
-.nm-preview pre {
+.rig-preview pre {
   padding: 0.8em 1em;
   border-radius: 6px;
-  background: var(--nm-surface);
+  background: var(--rig-surface);
   line-height: 1.45;
   overflow-x: auto;
   white-space: pre;
 }
 
-.nm-preview pre code {
+.rig-preview pre code {
   padding: 0;
   background: none;
   font-size: 1em;
@@ -2206,90 +2206,90 @@ body {
 
 /* HTML in the file, shown as the text that it is, and the settings at the
    top of a file: both are quieter than code that was meant to be read. */
-.nm-preview-html,
-.nm-preview-front {
-  color: var(--nm-dim);
+.rig-preview-html,
+.rig-preview-front {
+  color: var(--rig-dim);
   white-space: pre-wrap;
 }
 
-.nm-preview blockquote {
+.rig-preview blockquote {
   padding: 0 1em;
-  border-left: 3px solid var(--nm-border);
-  color: var(--nm-dim);
+  border-left: 3px solid var(--rig-border);
+  color: var(--rig-dim);
 }
 
-.nm-preview blockquote > :last-child {
+.rig-preview blockquote > :last-child {
   margin-bottom: 0;
 }
 
-.nm-preview hr {
+.rig-preview hr {
   height: 1px;
   margin: 1.6em 0;
   border: 0;
-  background: var(--nm-border);
+  background: var(--rig-border);
 }
 
-.nm-preview table {
+.rig-preview table {
   display: block;
   max-width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
 }
 
-.nm-preview th,
-.nm-preview td {
+.rig-preview th,
+.rig-preview td {
   padding: 0.35em 0.8em;
-  border: 1px solid var(--nm-border);
+  border: 1px solid var(--rig-border);
   text-align: left;
   vertical-align: top;
 }
 
-.nm-preview th {
+.rig-preview th {
   font-weight: 600;
-  background: var(--nm-surface);
+  background: var(--rig-surface);
 }
 
-.nm-preview-link {
-  color: var(--nm-link);
+.rig-preview-link {
+  color: var(--rig-link);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.nm-preview-link[data-href^="#"] {
+.rig-preview-link[data-href^="#"] {
   cursor: pointer;
 }
 
-.nm-preview img {
+.rig-preview img {
   max-width: 100%;
   vertical-align: middle;
 }
 
 /* A picture that is not shown: its description, marked as standing for one. */
-.nm-preview-missing,
-.nm-preview-broken {
+.rig-preview-missing,
+.rig-preview-broken {
   padding: 0.1em 0.5em;
-  border: 1px dashed var(--nm-border);
+  border: 1px dashed var(--rig-border);
   border-radius: 4px;
-  color: var(--nm-dim);
+  color: var(--rig-dim);
   font-size: 0.9em;
 }
 
 /* The block that a place in the text is in, for a moment after going there. */
-@keyframes nm-preview-here {
+@keyframes rig-preview-here {
   from {
-    background: color-mix(in srgb, var(--nm-accent) 28%, transparent);
+    background: color-mix(in srgb, var(--rig-accent) 28%, transparent);
   }
   to {
     background: transparent;
   }
 }
 
-.nm-preview-here {
-  animation: nm-preview-here 0.9s ease-out;
+.rig-preview-here {
+  animation: rig-preview-here 0.9s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nm-preview-here {
+  .rig-preview-here {
     animation: none;
   }
 }

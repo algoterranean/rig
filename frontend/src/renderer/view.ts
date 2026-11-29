@@ -38,7 +38,7 @@ const MAX_IMAGE = 4096; // pixels, either way
 function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
   const span = document.createElement("span");
   const object = run[1] as unknown as Record<string, unknown>;
-  span.className = "nm-object";
+  span.className = "rig-object";
   if (run[0] !== null) {
     span.dataset["o"] = String(run[0]);
     span.dataset["n"] = String(object["covers"] ?? 0);
@@ -50,7 +50,7 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
     const alt = typeof object["alt"] === "string" ? object["alt"] : "";
     if (url) {
       const img = document.createElement("img");
-      img.className = "nm-image";
+      img.className = "rig-image";
       img.alt = alt;
       img.draggable = false;
       const size = (value: unknown) => (typeof value === "number" && value > 0 ? Math.min(MAX_IMAGE, value) : null);
@@ -70,7 +70,7 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
       span.textContent = alt ? `[${alt}]` : "\u25af";
     }
   } else if (typeof minibuffer === "number") {
-    span.classList.add("nm-inline-minibuffer");
+    span.classList.add("rig-inline-minibuffer");
     span.dataset["minibuffer"] = String(minibuffer);
     const root = host?.inlineRoot(minibuffer) ?? null;
     if (root) span.append(root);
@@ -150,24 +150,24 @@ export class ViewElement {
     this.onViewport = onViewport;
     this.requestRender = requestRender;
     this.root = document.createElement("div");
-    this.root.className = mini ? "nm-view nm-mini" : "nm-view";
+    this.root.className = mini ? "rig-view rig-mini" : "rig-view";
     this.root.setAttribute("role", "group");
     this.scroller = document.createElement("div");
-    this.scroller.className = "nm-scroller";
+    this.scroller.className = "rig-scroller";
     this.spacer = document.createElement("div");
-    this.spacer.className = "nm-spacer";
+    this.spacer.className = "rig-spacer";
     this.linesEl = document.createElement("div");
-    this.linesEl.className = "nm-lines";
+    this.linesEl.className = "rig-lines";
     this.modelineEl = document.createElement("div");
-    this.modelineEl.className = "nm-modeline";
+    this.modelineEl.className = "rig-modeline";
     this.modelineEl.setAttribute("aria-label", "Status line");
     this.selectionLayer = document.createElement("div");
-    this.selectionLayer.className = "nm-layer nm-selections";
+    this.selectionLayer.className = "rig-layer rig-selections";
     this.selectionLayer.setAttribute("aria-hidden", "true");
     this.cursorLayer = document.createElement("div");
-    this.cursorLayer.className = "nm-layer nm-cursors";
+    this.cursorLayer.className = "rig-layer rig-cursors";
     this.preeditEl = document.createElement("span");
-    this.preeditEl.className = "nm-preedit";
+    this.preeditEl.className = "rig-preedit";
     this.preeditEl.hidden = true;
     this.cursorLayer.append(this.preeditEl);
     // Selections are drawn under the text and cursors over it.
@@ -209,9 +209,9 @@ export class ViewElement {
   private measureDefaults(): void {
     this.seenStyle = ViewElement.styleVersion;
     const probe = document.createElement("div");
-    probe.className = "nm-line";
+    probe.className = "rig-line";
     const content = document.createElement("div");
-    content.className = "nm-content";
+    content.className = "rig-content";
     content.textContent = "0000000000";
     probe.append(content);
     this.linesEl.append(probe);
@@ -314,14 +314,14 @@ export class ViewElement {
   private gutterCell(line: Line, column: { id: string; kind: string; width: string }): HTMLSpanElement {
     const gutterFace = this.frame.uiFaces["gutter"] ?? 0;
     const cell = document.createElement("span");
-    cell.className = `nm-gutter-col f${gutterFace}`;
+    cell.className = `rig-gutter-col f${gutterFace}`;
     cell.dataset["column"] = column.id;
     cell.dataset["kind"] = column.kind;
     cell.style.width = column.width;
     if (column.kind !== "numbers") {
       const mark = line[0].gutter?.[column.id] as [unknown, number] | undefined;
       if (mark) {
-        if (mark[1] !== 0) cell.className = `nm-gutter-col f${mark[1]}`;
+        if (mark[1] !== 0) cell.className = `rig-gutter-col f${mark[1]}`;
         const what = mark[0];
         if (typeof what === "string") cell.textContent = what;
         else if (what && typeof what === "object" && typeof (what as { image?: unknown }).image === "number") {
@@ -329,7 +329,7 @@ export class ViewElement {
           const url = ViewElement.host?.resourceUrl((what as { image: number }).image);
           if (url) {
             const img = document.createElement("img");
-            img.className = "nm-gutter-image";
+            img.className = "rig-gutter-image";
             img.alt = "";
             img.draggable = false;
             img.addEventListener("load", () => ViewElement.host?.resized());
@@ -344,10 +344,10 @@ export class ViewElement {
 
   private buildLine(line: Line): HTMLDivElement {
     const el = document.createElement("div");
-    el.className = "nm-line";
+    el.className = "rig-line";
     for (const column of this.gutterColumns("left")) el.append(this.gutterCell(line, column));
     const content = document.createElement("div");
-    content.className = "nm-content";
+    content.className = "rig-content";
     // Paragraph attributes (ENGINE 4.3).  Numbers only, in ems of the default face.
     const attrs = line[0];
     // A face for the whole row: its background runs from edge to edge (a diff's marks).
@@ -381,8 +381,8 @@ export class ViewElement {
     this.root.dataset["presentation"] = key;
     this.linesEl.style.paddingLeft = left;
     this.linesEl.style.paddingRight = right;
-    this.root.style.setProperty("--nm-max-width", max || "none");
-    this.root.classList.toggle("nm-capped", max !== "");
+    this.root.style.setProperty("--rig-max-width", max || "none");
+    this.root.classList.toggle("rig-capped", max !== "");
   }
 
   /** The viewer of a file that is looked at, over the text, while the engine says this view shows one (doc/MEDIA.md). */
@@ -395,13 +395,13 @@ export class ViewElement {
       if (this.media) {
         this.media.dispose();
         this.media = null;
-        this.root.classList.remove("nm-has-media");
+        this.root.classList.remove("rig-has-media");
       }
       return;
     }
     if (!this.media) {
       this.media = new MediaView();
-      this.root.classList.add("nm-has-media");
+      this.root.classList.add("rig-has-media");
       this.root.append(this.media.root);
     }
     this.media.update(info, ViewElement.host?.mediaUrl(info.resource, info.version) ?? null);
@@ -425,14 +425,14 @@ export class ViewElement {
         this.pressedInPreview = this.preview.lastPress;
         this.preview.dispose();
         this.preview = null;
-        this.root.classList.remove("nm-has-preview");
+        this.root.classList.remove("rig-has-preview");
       }
       return;
     }
     if (!this.preview) {
       const id = this.model.id;
       this.preview = new PreviewView((first, last) => ViewElement.host?.previewSeen(id, first, last));
-      this.root.classList.add("nm-has-preview");
+      this.root.classList.add("rig-has-preview");
       this.root.append(this.preview.root);
     }
     this.pressedInPreview = null;
@@ -457,8 +457,8 @@ export class ViewElement {
     const model = this.model;
     const h = this.heights;
     const info = model.info;
-    this.root.classList.toggle("nm-nowrap", !info.wrap);
-    this.root.classList.toggle("nm-focused", this.focused);
+    this.root.classList.toggle("rig-nowrap", !info.wrap);
+    this.root.classList.toggle("rig-focused", this.focused);
     // What this view is, for someone who cannot see where it is.
     const label = this.mini ? "Input" : `Buffer ${info.name ?? ""}`;
     if (this.root.getAttribute("aria-label") !== label) this.root.setAttribute("aria-label", label);
@@ -567,18 +567,18 @@ export class ViewElement {
           const bands = geometry.bands(n);
           const first = geometry.bandOf(bands, a);
           const last = geometry.bandOf(bands, b);
-          const content = this.lineElement(n)?.querySelector(".nm-content")?.getBoundingClientRect();
+          const content = this.lineElement(n)?.querySelector(".rig-content")?.getBoundingClientRect();
           for (let i = first; i <= last; i++) {
             const band = bands[i];
             if (!band || !content) continue;
             const left = i === first ? a.left : content.left;
             const right = i === last ? b.left : content.right;
-            highlights.push(box(left, band.top, Math.max(0, right - left), band.bottom - band.top, `nm-selection f${selectionFace}`));
+            highlights.push(box(left, band.top, Math.max(0, right - left), band.bottom - band.top, `rig-selection f${selectionFace}`));
           }
         }
         if (n < endLine) {
           // The line break is selected too: show it as a sliver at the end of the line.
-          highlights.push(box(b.left, b.top, this.charWidth * 0.6, b.bottom - b.top, `nm-selection f${selectionFace}`));
+          highlights.push(box(b.left, b.top, this.charWidth * 0.6, b.bottom - b.top, `rig-selection f${selectionFace}`));
         }
       }
       // The cursor, at the head.
@@ -597,7 +597,7 @@ export class ViewElement {
       const width = shape === "bar" ? 2 : caret.width || this.charWidth;
       el.style.width = `${width}px`;
       el.style.height = `${caret.bottom - caret.top}px`;
-      placed.push({ el, classes: `nm-cursor nm-cursor-${shape} f${cursorFace}${primary ? " nm-primary" : ""}`, at });
+      placed.push({ el, classes: `rig-cursor rig-cursor-${shape} f${cursorFace}${primary ? " rig-primary" : ""}`, at });
     });
     this.placeCursors(placed);
     for (const el of this.cursorEls.splice(shown)) el.remove();
@@ -620,7 +620,7 @@ export class ViewElement {
       this.blinkTurn = 1 - this.blinkTurn;
       this.glided = false;
     }
-    const blink = this.focused ? ` nm-blink-${this.blinkTurn}` : "";
+    const blink = this.focused ? ` rig-blink-${this.blinkTurn}` : "";
     for (const { el, classes } of placed) el.className = classes + blink;
     const relaid = this.drawnDomFirst !== this.domFirst;
     const translate = (at: Point) => `translate(${at.x}px, ${at.y}px)`;
@@ -647,7 +647,7 @@ export class ViewElement {
 
   /** The primary cursor's rectangle in client coordinates, for the input method. */
   cursorRect(): DOMRect | null {
-    const el = this.cursorLayer.querySelector(".nm-primary");
+    const el = this.cursorLayer.querySelector(".rig-primary");
     return el ? el.getBoundingClientRect() : null;
   }
 
@@ -676,7 +676,7 @@ export class ViewElement {
   hit(target: Element | null, x: number, y: number): Hit | null {
     const primary = this.model.selections[this.model.primary];
     if (target && this.modelineEl.contains(target)) return { area: "modeline", line: primary?.[2] ?? 1, offset: 0 };
-    let lineEl = target?.closest<HTMLElement>(".nm-line") ?? null;
+    let lineEl = target?.closest<HTMLElement>(".rig-line") ?? null;
     if (lineEl && !this.linesEl.contains(lineEl)) lineEl = null;
     if (lineEl && lineEl.parentElement !== this.linesEl) {
       // Inside a minibuffer embedded in a line of this view: that view's business.
@@ -696,7 +696,7 @@ export class ViewElement {
     if (!lineEl) return null;
     const line = Number(lineEl.dataset["line"]);
     if (!Number.isInteger(line) || line < 1) return null;
-    const column = target?.closest<HTMLElement>(".nm-gutter-col");
+    const column = target?.closest<HTMLElement>(".rig-gutter-col");
     if (column && lineEl.contains(column)) return { area: `gutter:${column.dataset["column"] ?? ""}`, line, offset: 0 };
     const geometry = this.geometry;
     const bands = geometry.bands(line);
@@ -810,7 +810,7 @@ export class ViewElement {
   }
 
   metrics(): { charWidth: number; lineHeight: number; rows: number; contentWidth: number } {
-    const content = this.linesEl.querySelector<HTMLElement>(".nm-content");
+    const content = this.linesEl.querySelector<HTMLElement>(".rig-content");
     return {
       charWidth: this.charWidth,
       lineHeight: this.lineHeight,
@@ -874,14 +874,14 @@ export class ViewElement {
     this.modelineEl.dataset["key"] = key;
     // Two parts: the right-hand one keeps its width and the other is cut short.
     const left = document.createElement("span");
-    left.className = "nm-modeline-left";
+    left.className = "rig-modeline-left";
     left.append(...runs.map((run) => runSpan(run)));
     const right = document.createElement("span");
-    right.className = "nm-modeline-right";
+    right.className = "rig-modeline-right";
     right.append(...rightRuns.map((run) => runSpan(run)));
     this.modelineEl.replaceChildren(left, right);
     // The bar's own colours are the theme's; each run brings its own face.
-    this.modelineEl.className = "nm-modeline";
+    this.modelineEl.className = "rig-modeline";
   }
 
   private report(scrollTop: number, page: number): void {
@@ -954,10 +954,10 @@ export class ViewElement {
       scrollHeight: this.scroller.scrollHeight,
       clientHeight: page,
       estimate: this.heights.estimate,
-      firstVisibleText: firstEl?.querySelector(".nm-content")?.textContent ?? null,
+      firstVisibleText: firstEl?.querySelector(".rig-content")?.textContent ?? null,
       firstVisibleY: firstEl ? firstEl.getBoundingClientRect().top - scrollerTop : null,
-      modeline: this.modelineEl.querySelector(".nm-modeline-left")?.textContent ?? "",
-      modelineRight: this.modelineEl.querySelector(".nm-modeline-right")?.textContent ?? "",
+      modeline: this.modelineEl.querySelector(".rig-modeline-left")?.textContent ?? "",
+      modelineRight: this.modelineEl.querySelector(".rig-modeline-right")?.textContent ?? "",
       cursors: this.cursorEls.length,
       selections: this.selectionLayer.childElementCount,
       cursorAnimated: this.glided,

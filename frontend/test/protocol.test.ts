@@ -64,7 +64,7 @@ test("abandon rejects what was waiting", async () => {
 });
 
 test("face declarations", () => {
-  assert.equal(selector(0), ".nm-frame");
+  assert.equal(selector(0), ".rig-frame");
   assert.equal(selector(7), ".f7");
   assert.equal(declarations({ fg: "#c586c0", bg: "#1e1e1e" }), "color: #c586c0; background-color: #1e1e1e");
   assert.equal(

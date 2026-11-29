@@ -450,7 +450,7 @@ most is 300.
   whole device pixels and the measurements can differ by a fraction.
 - On macOS the window's own buttons are drawn over the left end of the meta
   bar, and they are the same size at every scale. The renderer therefore
-  also sets the factor as the CSS variable `--nm-scale`, and the room that
+  also sets the factor as the CSS variable `--rig-scale`, and the room that
   the bar leaves for the buttons is divided by it. That room is then the
   same in the window's pixels at every scale: 80 wide, and no shorter than
   the bar is at 100. Above 100 the bar is taller than the buttons need, and
@@ -608,8 +608,8 @@ buffer; kill the socket and recover.
   because `face_define` rewrites rules. What the frontend draws around the
   text follows the same way. The engine names a face for each part
   (`ui_faces`), and the page sets a custom property from each on the root
-  element (`--nm-bg`, `--nm-sidebar`, `--nm-hover`, `--nm-git-modified`,
-  `--nm-button`): the table is in `theme.ts`, and the faces are those of
+  element (`--rig-bg`, `--rig-sidebar`, `--rig-hover`, `--rig-git-modified`,
+  `--rig-button`): the table is in `theme.ts`, and the faces are those of
   `doc/THEMES.md` 5. The stylesheet has no colour of its own, not even as
   a fallback: the engine sends every face. What is left to an opacity is a
   state and not a colour (a button that cannot be pressed, a tab being

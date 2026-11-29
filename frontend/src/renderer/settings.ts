@@ -164,13 +164,13 @@ export class SettingsView {
 
   constructor(host: SettingsHost) {
     this.host = host;
-    this.root = el("div", "nm-settings");
+    this.root = el("div", "rig-settings");
     this.root.setAttribute("role", "dialog");
     this.root.setAttribute("aria-label", "Settings");
     this.root.hidden = true;
 
-    const head = el("div", "nm-settings-head");
-    this.searchField = el("input", "nm-settings-search");
+    const head = el("div", "rig-settings-head");
+    this.searchField = el("input", "rig-settings-search");
     this.searchField.type = "search";
     this.searchField.placeholder = "Search settings";
     this.searchField.setAttribute("aria-label", "Search settings");
@@ -179,19 +179,19 @@ export class SettingsView {
       this.draw(true);
       this.list.scrollTop = 0; // what was found, from its start
     });
-    this.count = el("span", "nm-settings-count");
+    this.count = el("span", "rig-settings-count");
     this.count.setAttribute("aria-live", "polite");
     head.append(this.searchField, this.count);
 
-    this.tabs = el("div", "nm-settings-tabs");
-    this.notice = el("div", "nm-settings-notice");
+    this.tabs = el("div", "rig-settings-tabs");
+    this.notice = el("div", "rig-settings-notice");
     this.notice.setAttribute("role", "alert");
     this.notice.hidden = true;
 
-    const body = el("div", "nm-settings-body");
-    this.toc = el("nav", "nm-settings-toc");
+    const body = el("div", "rig-settings-body");
+    this.toc = el("nav", "rig-settings-toc");
     this.toc.setAttribute("aria-label", "Groups of settings");
-    this.list = el("div", "nm-settings-list");
+    this.list = el("div", "rig-settings-list");
     body.append(this.toc, this.list);
     this.root.append(head, this.tabs, this.notice, body);
   }
@@ -290,16 +290,16 @@ export class SettingsView {
     this.list.replaceChildren();
     for (const group of groups) {
       const inGroup = entries.filter((entry) => entry.group === group);
-      const heading = el("h2", "nm-settings-group", group);
-      const jump = el("button", "nm-settings-toc-item");
+      const heading = el("h2", "rig-settings-group", group);
+      const jump = el("button", "rig-settings-toc-item");
       jump.type = "button";
-      jump.append(el("span", "nm-settings-toc-name", group), el("span", "nm-settings-toc-count", String(inGroup.length)));
+      jump.append(el("span", "rig-settings-toc-name", group), el("span", "rig-settings-toc-count", String(inGroup.length)));
       jump.addEventListener("click", () => heading.scrollIntoView({ block: "start" }));
       this.toc.append(jump);
       this.list.append(heading);
       for (const entry of inGroup) this.list.append(this.row(entry, description));
     }
-    if (entries.length === 0) this.list.append(el("div", "nm-settings-empty", "No settings found."));
+    if (entries.length === 0) this.list.append(el("div", "rig-settings-empty", "No settings found."));
     if (active !== null) {
       // The keyboard stays in the view, whatever became of what had it: with
       // it gone to nothing, the next key would be the text's underneath.
@@ -314,14 +314,14 @@ export class SettingsView {
 
   private drawTabs(description: SettingsDescription): void {
     this.tabs.replaceChildren();
-    const strip = el("div", "nm-settings-tab-strip");
+    const strip = el("div", "rig-settings-tab-strip");
     strip.setAttribute("role", "tablist");
     for (const [name, scope] of Object.entries(description.scopes)) {
-      const tab = el("button", "nm-settings-tab", scope.label);
+      const tab = el("button", "rig-settings-tab", scope.label);
       tab.type = "button";
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-selected", String(name === this.scope));
-      tab.classList.toggle("nm-on", name === this.scope);
+      tab.classList.toggle("rig-on", name === this.scope);
       tab.dataset["scope"] = name;
       tab.dataset["focus"] = `tab/${name}`;
       tab.title = scope.file;
@@ -333,12 +333,12 @@ export class SettingsView {
       });
       strip.append(tab);
     }
-    const file = el("button", "nm-settings-link nm-settings-open-file", "Open settings.toml");
+    const file = el("button", "rig-settings-link rig-settings-open-file", "Open settings.toml");
     file.type = "button";
     file.title = (description.scopes[this.scope] as SettingsScope).file;
     file.dataset["focus"] = "open-file";
     file.addEventListener("click", () => this.host.command("settings.open_file", [this.scope]));
-    const close = el("button", "nm-settings-close", "×");
+    const close = el("button", "rig-settings-close", "×");
     close.type = "button";
     close.title = "Close (Escape)";
     close.setAttribute("aria-label", "Close settings");
@@ -350,15 +350,15 @@ export class SettingsView {
   private row(entry: SettingEntry, description: SettingsDescription): HTMLDivElement {
     const scope = this.scope;
     const modified = scope in entry.values;
-    const row = el("div", "nm-setting");
+    const row = el("div", "rig-setting");
     row.dataset["name"] = entry.name;
-    row.classList.toggle("nm-modified", modified);
+    row.classList.toggle("rig-modified", modified);
 
-    const title = el("div", "nm-setting-title");
-    title.append(el("span", "nm-setting-group", `${entry.group}: `), el("span", "nm-setting-name", entry.title));
-    title.id = `nm-setting-${entry.name}`;
+    const title = el("div", "rig-setting-title");
+    title.append(el("span", "rig-setting-group", `${entry.group}: `), el("span", "rig-setting-name", entry.title));
+    title.id = `rig-setting-${entry.name}`;
     if (modified) {
-      const reset = el("button", "nm-setting-reset", "Reset");
+      const reset = el("button", "rig-setting-reset", "Reset");
       reset.type = "button";
       reset.title = `Remove ${entry.name} from ${(description.scopes[scope] as SettingsScope).file}`;
       reset.setAttribute("aria-label", `Reset ${entry.title}`);
@@ -371,23 +371,23 @@ export class SettingsView {
     const value = shown(entry, scope);
     const commit = (next: SettingValue) => this.ask(entry, this.host.set(scope, entry.name, next));
     if (entry.kind === "boolean") {
-      const label = el("label", "nm-setting-check");
-      const box = el("input", "nm-setting-box");
+      const label = el("label", "rig-setting-check");
+      const box = el("input", "rig-setting-box");
       box.type = "checkbox";
       box.checked = value === true;
       box.dataset["focus"] = entry.name;
       box.setAttribute("aria-labelledby", title.id);
       box.addEventListener("change", () => commit(box.checked));
-      label.append(box, el("span", "nm-setting-doc", entry.doc));
+      label.append(box, el("span", "rig-setting-doc", entry.doc));
       row.append(label);
     } else {
-      row.append(el("div", "nm-setting-doc", entry.doc));
+      row.append(el("div", "rig-setting-doc", entry.doc));
       row.append(this.control(entry, value, commit, title.id));
     }
-    for (const note of notes(entry, scope, description.scopes)) row.append(el("div", "nm-setting-note", note));
+    for (const note of notes(entry, scope, description.scopes)) row.append(el("div", "rig-setting-note", note));
     const error = this.errors.get(entry.name);
     if (error !== undefined) {
-      const said = el("div", "nm-setting-error", error);
+      const said = el("div", "rig-setting-error", error);
       said.setAttribute("role", "alert");
       row.append(said);
     }
@@ -396,7 +396,7 @@ export class SettingsView {
 
   private control(entry: SettingEntry, value: SettingValue, commit: (next: SettingValue) => void, labelledBy: string): HTMLElement {
     if (entry.kind === "choice") {
-      const select = el("select", "nm-setting-select");
+      const select = el("select", "rig-setting-select");
       select.dataset["focus"] = entry.name;
       select.setAttribute("aria-labelledby", labelledBy);
       for (const group of choiceGroups(entry, value)) {
@@ -417,7 +417,7 @@ export class SettingsView {
       return select;
     }
     if (entry.kind === "integer" || entry.kind === "number") {
-      const field = el("input", "nm-setting-number");
+      const field = el("input", "rig-setting-number");
       field.type = "number";
       field.step = entry.kind === "integer" ? "1" : "any";
       if (entry.minimum !== undefined) field.min = String(entry.minimum);
@@ -446,7 +446,7 @@ export class SettingsView {
       return field;
     }
     if (entry.kind === "string") {
-      const field = el("input", "nm-setting-text");
+      const field = el("input", "rig-setting-text");
       field.type = "text";
       field.spellcheck = false;
       field.value = typeof value === "string" ? value : display(value);
@@ -468,29 +468,29 @@ export class SettingsView {
     }
     if (entry.kind === "list") {
       const items = Array.isArray(value) ? value.map((item) => display(item)) : [];
-      const box = el("div", "nm-setting-list");
+      const box = el("div", "rig-setting-list");
       box.setAttribute("role", "group");
       box.setAttribute("aria-labelledby", labelledBy);
       items.forEach((item, index) => {
-        const line = el("div", "nm-setting-item");
-        const remove = el("button", "nm-setting-remove", "×");
+        const line = el("div", "rig-setting-item");
+        const remove = el("button", "rig-setting-remove", "×");
         remove.type = "button";
         remove.title = "Remove";
         remove.setAttribute("aria-label", `Remove ${item}`);
         remove.dataset["focus"] = `${entry.name}/remove/${index}`;
         remove.addEventListener("click", () => commit(items.filter((_, at) => at !== index)));
-        line.append(el("span", "nm-setting-item-text", item), remove);
+        line.append(el("span", "rig-setting-item-text", item), remove);
         box.append(line);
       });
-      const adder = el("div", "nm-setting-add");
-      const field = el("input", "nm-setting-text");
+      const adder = el("div", "rig-setting-add");
+      const field = el("input", "rig-setting-text");
       field.type = "text";
       field.spellcheck = false;
       field.placeholder = "Add an item";
       field.setAttribute("aria-label", `Add to ${entry.title}`);
       field.dataset["focus"] = `${entry.name}/add`;
       field.dataset["shown"] = "";
-      const add = el("button", "nm-setting-add-button", "Add");
+      const add = el("button", "rig-setting-add-button", "Add");
       add.type = "button";
       const push = () => {
         const text = field.value.trim();
@@ -505,12 +505,12 @@ export class SettingsView {
       box.append(adder);
       return box;
     }
-    const link = el("button", "nm-settings-link nm-setting-edit", "Edit in settings.toml");
+    const link = el("button", "rig-settings-link rig-setting-edit", "Edit in settings.toml");
     link.type = "button";
     link.dataset["focus"] = entry.name;
     link.addEventListener("click", () => this.host.command("settings.open_file", [this.scope]));
-    const box = el("div", "nm-setting-other");
-    box.append(el("code", "nm-setting-value", display(value)), link);
+    const box = el("div", "rig-setting-other");
+    box.append(el("code", "rig-setting-value", display(value)), link);
     return box;
   }
 

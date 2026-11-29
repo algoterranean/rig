@@ -30,7 +30,7 @@ test("a file of a language has its letters", () => {
     const icon = iconFor(name, false);
     assert.ok(icon.shape === "letters" && (icon.letters ?? "").length >= 1 && (icon.letters ?? "").length <= 3, name);
     // Its colour is one of the theme's hues (doc/THEMES.md 5.4), not one of its own.
-    assert.ok(typeof icon.colour === "string" && /^(var\(--nm-hue-[a-z]+\)|color-mix\(in srgb, var\(--nm-hue-[a-z]+\) \d+%, var\(--nm-hue-[a-z]+\)\))$/.test(icon.colour), name);
+    assert.ok(typeof icon.colour === "string" && /^(var\(--rig-hue-[a-z]+\)|color-mix\(in srgb, var\(--rig-hue-[a-z]+\) \d+%, var\(--rig-hue-[a-z]+\)\))$/.test(icon.colour), name);
   }
 });
 

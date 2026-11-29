@@ -25,42 +25,42 @@ export class Chrome {
       el.className = className;
       return el;
     };
-    this.main = div("nm-main");
-    this.palette = div("nm-palette");
+    this.main = div("rig-main");
+    this.palette = div("rig-palette");
     this.palette.setAttribute("role", "dialog");
     this.palette.hidden = true;
-    const row = div("nm-palette-row");
+    const row = div("rig-palette-row");
     this.label = document.createElement("span");
-    this.label.className = "nm-palette-label";
-    this.promptSlot = div("nm-palette-input");
+    this.label.className = "rig-palette-label";
+    this.promptSlot = div("rig-palette-input");
     row.append(this.label, this.promptSlot);
-    this.popup = div("nm-popup");
+    this.popup = div("rig-popup");
     this.popup.setAttribute("role", "listbox");
     this.popup.setAttribute("aria-label", "Completions");
     this.popup.hidden = true;
-    this.previewSlot = div("nm-chooser-preview");
+    this.previewSlot = div("rig-chooser-preview");
     this.previewSlot.setAttribute("aria-label", "Preview");
     this.previewSlot.hidden = true;
     this.palette.append(row, this.popup, this.previewSlot);
-    this.strip = div("nm-strip");
+    this.strip = div("rig-strip");
     this.messageEl = document.createElement("span");
-    this.messageEl.className = "nm-message";
+    this.messageEl.className = "rig-message";
     // Messages are announced: politely, so that typing is not talked over.
     this.messageEl.setAttribute("role", "status");
     this.messageEl.setAttribute("aria-live", "polite");
     this.strip.setAttribute("aria-label", "Messages");
     this.keysEl = document.createElement("span");
-    this.keysEl.className = "nm-keys";
+    this.keysEl.className = "rig-keys";
     this.keysEl.setAttribute("aria-label", "Keys typed so far");
     this.strip.append(this.messageEl, this.keysEl);
-    this.toasts = div("nm-toasts");
+    this.toasts = div("rig-toasts");
     // The search box: a small window over the top right corner of the main area.
-    this.searchBox = div("nm-searchbox");
+    this.searchBox = div("rig-searchbox");
     this.searchBox.setAttribute("role", "search");
     this.searchBox.hidden = true;
     this.searchLabel = document.createElement("span");
-    this.searchLabel.className = "nm-searchbox-label";
-    this.searchSlot = div("nm-searchbox-input");
+    this.searchLabel.className = "rig-searchbox-label";
+    this.searchSlot = div("rig-searchbox-input");
     this.searchBox.append(this.searchLabel, this.searchSlot);
     this.main.append(this.palette, this.searchBox, this.toasts);
     // Where these go in the window is the workbench's business.
@@ -74,7 +74,7 @@ export class Chrome {
   setPrompt(label: string | null, view: HTMLElement | null, preview: HTMLElement | null = null): void {
     const shown = label !== null && view !== null;
     this.palette.hidden = !shown;
-    this.palette.classList.toggle("nm-chooser", shown && preview !== null);
+    this.palette.classList.toggle("rig-chooser", shown && preview !== null);
     this.previewSlot.hidden = !shown || preview === null;
     if (!shown || preview === null) this.previewSlot.replaceChildren();
     else if (this.previewSlot.firstChild !== preview) this.previewSlot.replaceChildren(preview);
@@ -101,7 +101,7 @@ export class Chrome {
       this.searchLabel.textContent = label;
       this.searchBox.setAttribute("aria-label", label.replace(/[:\s]+$/, "") || "Search");
     }
-    this.searchBox.classList.toggle("nm-searchbox-failing", label.startsWith("No match"));
+    this.searchBox.classList.toggle("rig-searchbox-failing", label.startsWith("No match"));
     if (this.searchSlot.firstChild !== view) this.searchSlot.replaceChildren(view);
   }
 
@@ -121,20 +121,20 @@ export class Chrome {
     }
     const rows = items.map(([text, annotation], index) => {
       const row = document.createElement("div");
-      row.className = index === selected ? "nm-popup-item nm-selected" : "nm-popup-item";
+      row.className = index === selected ? "rig-popup-item rig-selected" : "rig-popup-item";
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", index === selected ? "true" : "false");
       const name = document.createElement("span");
-      name.className = "nm-popup-text";
+      name.className = "rig-popup-text";
       name.textContent = text;
       const note = document.createElement("span");
-      note.className = "nm-popup-note";
+      note.className = "rig-popup-note";
       note.textContent = annotation;
       row.append(name, note);
       return row;
     });
     this.popup.replaceChildren(...rows);
-    this.popup.querySelector(".nm-selected")?.scrollIntoView({ block: "nearest" });
+    this.popup.querySelector(".rig-selected")?.scrollIntoView({ block: "nearest" });
   }
 
   /** The latest message.  Warnings and errors also appear as a toast for a while. */
@@ -143,7 +143,7 @@ export class Chrome {
     this.messageEl.dataset["kind"] = kind;
     if (kind === "warning" || kind === "error") {
       const toast = document.createElement("div");
-      toast.className = `nm-toast nm-toast-${kind}`;
+      toast.className = `rig-toast rig-toast-${kind}`;
       // Shown as well as the message strip, which is what is read out; an
       // error is said at once.
       toast.setAttribute("role", kind === "error" ? "alert" : "note");
@@ -162,17 +162,17 @@ export class Chrome {
   snapshot(): Record<string, unknown> {
     return {
       prompt: this.palette.hidden ? null : this.label.textContent,
-      chooser: this.palette.classList.contains("nm-chooser")
+      chooser: this.palette.classList.contains("rig-chooser")
         ? {
-            preview: this.previewSlot.querySelector(".nm-lines")?.textContent ?? "",
+            preview: this.previewSlot.querySelector(".rig-lines")?.textContent ?? "",
             width: Math.round(this.palette.getBoundingClientRect().width),
             previewWidth: Math.round(this.previewSlot.getBoundingClientRect().width),
             listWidth: Math.round(this.popup.getBoundingClientRect().width),
           }
         : null,
-      promptText: this.palette.hidden ? null : (this.promptSlot.querySelector(".nm-lines")?.textContent ?? ""),
-      popup: this.popup.hidden ? null : [...this.popup.querySelectorAll(".nm-popup-text")].map((el) => el.textContent),
-      popupSelected: this.popup.querySelector(".nm-selected .nm-popup-text")?.textContent ?? null,
+      promptText: this.palette.hidden ? null : (this.promptSlot.querySelector(".rig-lines")?.textContent ?? ""),
+      popup: this.popup.hidden ? null : [...this.popup.querySelectorAll(".rig-popup-text")].map((el) => el.textContent),
+      popupSelected: this.popup.querySelector(".rig-selected .rig-popup-text")?.textContent ?? null,
       message: this.messageEl.textContent,
       messageKind: this.messageEl.dataset["kind"] ?? null,
       keys: this.keysEl.textContent,
@@ -181,7 +181,7 @@ export class Chrome {
         ? null
         : {
             label: this.searchLabel.textContent,
-            text: this.searchSlot.querySelector(".nm-content")?.textContent ?? "",
+            text: this.searchSlot.querySelector(".rig-content")?.textContent ?? "",
             rect: (() => {
               const r = this.searchBox.getBoundingClientRect();
               return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];

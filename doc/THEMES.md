@@ -329,7 +329,7 @@ transparent picture are worked out from it by the frontend.
 `ui_faces` carries every face of 5.1 and 5.3 to 5.6 that a frontend draws on
 its own account. It is a map, so the additions need no new protocol version
 (STABILITY 5.2). In the Electron frontend each becomes a custom property as
-now (`--nm-hover`, `--nm-git-modified`, `--nm-button`, `--nm-button-fg`).
+now (`--rig-hover`, `--rig-git-modified`, `--rig-button`, `--rig-button-fg`).
 The fallback of each property in the stylesheet is removed: the engine
 always sends every face, and a second set of colours in the stylesheet is
 one that can disagree, as it does now in three places.

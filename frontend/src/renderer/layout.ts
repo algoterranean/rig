@@ -68,8 +68,8 @@ export class MainArea {
 
   constructor(host: LayoutHost) {
     this.host = host;
-    this.root = div("nm-workspace");
-    this.floating = div("nm-floating-layer");
+    this.root = div("rig-workspace");
+    this.floating = div("rig-floating-layer");
   }
 
   /** The layer floating panels are drawn in; it goes over the workspace. */
@@ -99,9 +99,9 @@ export class MainArea {
     let inner: HTMLElement = this.tree(layout.main);
     for (const panel of shown.filter((p) => p.mode === "docked").reverse()) {
       const side = (SIDES as readonly string[]).includes(panel.side ?? "") ? (panel.side as string) : "bottom";
-      const wrap = div(side === "left" || side === "right" ? "nm-dock nm-dock-row" : "nm-dock nm-dock-column");
+      const wrap = div(side === "left" || side === "right" ? "rig-dock rig-dock-row" : "rig-dock rig-dock-column");
       const el = this.panel(panel, side);
-      inner.classList.add("nm-dock-rest");
+      inner.classList.add("rig-dock-rest");
       if (side === "left" || side === "top") wrap.append(el, inner);
       else wrap.append(inner, el);
       inner = wrap;
@@ -126,10 +126,10 @@ export class MainArea {
 
   private tree(node: unknown[]): HTMLElement {
     if (node[0] === "win") {
-      const el = div("nm-window");
+      const el = div("rig-window");
       el.dataset["view"] = String(node[1]);
       // The window's tabs go above its text (WORKSPACE 7); `syncTabs` fills them in.
-      const strip = div("nm-tabs nm-window-tabs");
+      const strip = div("rig-tabs rig-window-tabs");
       strip.setAttribute("role", "tablist");
       strip.setAttribute("aria-label", "Tabs");
       strip.hidden = true;
@@ -143,7 +143,7 @@ export class MainArea {
       return el;
     }
     const [, id, direction, ratios, children] = node as [string, number, string, number[], unknown[][]];
-    const el = div(direction === "h" ? "nm-split nm-split-h" : "nm-split nm-split-v");
+    const el = div(direction === "h" ? "rig-split rig-split-h" : "rig-split rig-split-v");
     el.dataset["split"] = String(id);
     const cells: HTMLElement[] = [];
     const shares = [...ratios];
@@ -170,7 +170,7 @@ export class MainArea {
       strip.drawn = tabs;
       strip.el.hidden = tabs === undefined;
       strip.el.replaceChildren(...(tabs ?? []).map((tab, index) => this.windowTab(view, strip.el, tab, index)));
-      const active = strip.el.querySelector<HTMLElement>(".nm-tab-active");
+      const active = strip.el.querySelector<HTMLElement>(".rig-tab-active");
       if (active) {
         // Keep the tab that is showing in sight when there are more than fit.
         const left = active.offsetLeft - strip.el.offsetLeft;
@@ -182,20 +182,20 @@ export class MainArea {
 
   private windowTab(view: number, strip: HTMLDivElement, tab: TabInfo, index: number): HTMLElement {
     // Its name is styled by its state, as its row in the project sidebar is.
-    const button = div("nm-tab" + (tab.active ? " nm-tab-active" : "") + (tab.modified ? " nm-tab-modified nm-unsaved" : "") + (tab.git ? ` nm-git-${tab.git}` : ""));
+    const button = div("rig-tab" + (tab.active ? " rig-tab-active" : "") + (tab.modified ? " rig-tab-modified rig-unsaved" : "") + (tab.git ? ` rig-git-${tab.git}` : ""));
     button.dataset["index"] = String(index);
     button.setAttribute("role", "tab");
     button.setAttribute("aria-selected", tab.active ? "true" : "false");
     button.title = tab.path ?? tab.title;
     const title = document.createElement("span");
-    title.className = "nm-tab-title nm-buffer-name";
+    title.className = "rig-tab-title rig-buffer-name";
     title.textContent = tab.title; // text, never markup
     const dot = document.createElement("span");
-    dot.className = "nm-tab-dot";
+    dot.className = "rig-tab-dot";
     dot.textContent = "●";
     dot.setAttribute("aria-label", "Not saved");
     const close = document.createElement("span");
-    close.className = "nm-tab-close";
+    close.className = "rig-tab-close";
     close.textContent = "×";
     close.title = "Close";
     close.setAttribute("role", "button");
@@ -219,7 +219,7 @@ export class MainArea {
       let moved = false;
       const place = (x: number): number => {
         // The place the tab would take: before the first tab whose middle is right of the pointer.
-        const others = [...strip.querySelectorAll<HTMLElement>(".nm-tab")];
+        const others = [...strip.querySelectorAll<HTMLElement>(".rig-tab")];
         let to = 0;
         for (const other of others) {
           if (other === button) continue;
@@ -233,11 +233,11 @@ export class MainArea {
         (e) => {
           moved ||= Math.abs(e.clientX - from) > 6;
           if (!moved) return;
-          button.classList.add("nm-dragging");
+          button.classList.add("rig-dragging");
           button.style.transform = `translateX(${e.clientX - from}px)`;
         },
         (e) => {
-          button.classList.remove("nm-dragging");
+          button.classList.remove("rig-dragging");
           button.style.transform = "";
           if (e.type === "pointercancel") return;
           if (!moved) {
@@ -260,19 +260,19 @@ export class MainArea {
       const r = el?.getBoundingClientRect();
       return r ? [r.left, r.top, r.width, r.height] : [0, 0, 0, 0];
     };
-    return [...strip.el.querySelectorAll<HTMLElement>(".nm-tab")].map((tab) => ({
-      title: tab.querySelector(".nm-tab-title")?.textContent ?? "",
-      active: tab.classList.contains("nm-tab-active"),
-      modified: tab.classList.contains("nm-tab-modified"),
-      look: ((style) => ({ color: style.color, italic: style.fontStyle === "italic", family: style.fontFamily, size: style.fontSize }))(getComputedStyle(tab.querySelector(".nm-buffer-name") as Element)),
+    return [...strip.el.querySelectorAll<HTMLElement>(".rig-tab")].map((tab) => ({
+      title: tab.querySelector(".rig-tab-title")?.textContent ?? "",
+      active: tab.classList.contains("rig-tab-active"),
+      modified: tab.classList.contains("rig-tab-modified"),
+      look: ((style) => ({ color: style.color, italic: style.fontStyle === "italic", family: style.fontFamily, size: style.fontSize }))(getComputedStyle(tab.querySelector(".rig-buffer-name") as Element)),
       rect: rect(tab),
-      close: rect(tab.querySelector(".nm-tab-close")),
+      close: rect(tab.querySelector(".rig-tab-close")),
     }));
   }
 
   /** The bar between cells `index` and `index + 1`: drag it to share their space differently. */
   private divider(split: number, direction: string, cells: HTMLElement[], shares: number[], index: number): HTMLElement {
-    const bar = div("nm-divider");
+    const bar = div("rig-divider");
     bar.setAttribute("role", "separator");
     bar.setAttribute("aria-orientation", direction === "h" ? "vertical" : "horizontal");
     bar.addEventListener("pointerdown", (event) => {
@@ -301,7 +301,7 @@ export class MainArea {
   }
 
   private panel(panel: PanelInfo, side: string | null): HTMLDivElement {
-    const el = div(side ? `nm-panel nm-panel-${side}` : "nm-panel nm-floating");
+    const el = div(side ? `rig-panel rig-panel-${side}` : "rig-panel rig-floating");
     el.dataset["panel"] = String(panel.id);
     el.dataset["name"] = panel.name;
     el.setAttribute("role", "region");
@@ -310,18 +310,18 @@ export class MainArea {
     if (side) el.style.flex = `0 0 ${size * 100}%`;
     else el.style.height = `${Math.max(20, size * 100)}%`;
 
-    const strip = div("nm-tabs");
+    const strip = div("rig-tabs");
     strip.setAttribute("role", "tablist");
     for (const tab of panel.tabs) {
-      const button = div(tab.view === panel.active ? "nm-tab nm-tab-active" : "nm-tab");
+      const button = div(tab.view === panel.active ? "rig-tab rig-tab-active" : "rig-tab");
       button.dataset["view"] = String(tab.view);
       button.setAttribute("role", "tab");
       button.setAttribute("aria-selected", tab.view === panel.active ? "true" : "false");
       const title = document.createElement("span");
-      title.className = "nm-tab-title";
+      title.className = "rig-tab-title";
       title.textContent = tab.title; // text, never markup
       const close = document.createElement("span");
-      close.className = "nm-tab-close";
+      close.className = "rig-tab-close";
       close.textContent = "×";
       close.title = "Close";
       close.setAttribute("role", "button");
@@ -336,10 +336,10 @@ export class MainArea {
       button.addEventListener("click", () => this.host.panelAction(panel.id, "activate_tab", tab.view));
       strip.append(button);
     }
-    const tools = div("nm-tab-tools");
+    const tools = div("rig-tab-tools");
     const tool = (label: string, title: string, action: string, arg?: string) => {
       const b = document.createElement("span");
-      b.className = "nm-tab-tool";
+      b.className = "rig-tab-tool";
       b.dataset["action"] = action;
       b.textContent = label;
       b.title = title;
@@ -361,10 +361,10 @@ export class MainArea {
         event,
         (e) => {
           moved ||= Math.hypot(e.clientX - from.x, e.clientY - from.y) > 12;
-          el.classList.toggle("nm-dragging", moved);
+          el.classList.toggle("rig-dragging", moved);
         },
         (e) => {
-          el.classList.remove("nm-dragging");
+          el.classList.remove("rig-dragging");
           if (!moved) return;
           const target = this.dropTarget(e.clientX, e.clientY);
           if (target === "float") {
@@ -376,12 +376,12 @@ export class MainArea {
       );
     });
 
-    const body = div("nm-panel-body");
+    const body = div("rig-panel-body");
     if (panel.active !== null) this.place(panel.active, body);
     el.append(strip, body);
     if (side) {
       // The edge facing the main area resizes the panel.
-      const grip = div("nm-panel-grip");
+      const grip = div("rig-panel-grip");
       grip.addEventListener("pointerdown", (event) => {
         const box = this.root.getBoundingClientRect();
         const horizontal = side === "left" || side === "right";

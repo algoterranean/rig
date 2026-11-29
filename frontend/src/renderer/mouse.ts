@@ -59,7 +59,7 @@ export class Mouse {
   private down(event: MouseEvent): void {
     const view = event.target instanceof Element ? this.host.viewOf(event.target) : null;
     if (!view) return; // a tab, a divider, the palette: not text
-    if (event.target instanceof Element && event.target.closest(".nm-media")) {
+    if (event.target instanceof Element && event.target.closest(".rig-media")) {
       // A file that is looked at: the press is its player's or its buttons',
       // and is left to them.  The window it is in is the one to have the keys.
       this.sent += 1;
@@ -70,7 +70,7 @@ export class Mouse {
       window.addEventListener("mouseup", () => this.root.focus({ preventScroll: true }), { once: true });
       return;
     }
-    if (view.preview && event.target instanceof Element && event.target.closest(".nm-preview")) {
+    if (view.preview && event.target instanceof Element && event.target.closest(".rig-preview")) {
       // A buffer drawn as a document (doc/PREVIEW.md).  The press is sent as
       // the place in the text that the point was made from; what a click and
       // a double click do there is the engine's to say.

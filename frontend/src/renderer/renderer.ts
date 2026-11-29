@@ -186,7 +186,7 @@ ViewElement.host = {
 };
 
 function viewOf(target: Element): ViewElement | null {
-  const root = target.closest(".nm-view");
+  const root = target.closest(".rig-view");
   if (!root) return null;
   for (const element of elements.values()) if (element.root === root) return element;
   return null;
@@ -213,7 +213,7 @@ function status(text: string | null): void {
   statusEl = null;
   if (text === null) return;
   statusEl = document.createElement("div");
-  statusEl.className = "nm-status";
+  statusEl.className = "rig-status";
   statusEl.textContent = text;
   chrome.main.prepend(statusEl);
 }
@@ -443,12 +443,12 @@ rpc.onNotification("ui.open_frame", (options) => host.openFrame(options ?? {}));
 // The scale of everything (FRONTEND 8.5).  The main process zooms the page:
 // nothing here changes size in the page's own units, and the page is told of
 // the zoom as a change of its width and height.
-// The page is given the factor too (`--nm-scale`), for the few lengths that are
+// The page is given the factor too (`--rig-scale`), for the few lengths that are
 // the window's and not the page's: the room for the window's own buttons.
 rpc.onNotification("ui.scale", (percent) => {
   const factor = zoomFactor(percent);
   if (factor === null) return;
-  document.documentElement.style.setProperty("--nm-scale", String(factor));
+  document.documentElement.style.setProperty("--rig-scale", String(factor));
   host.setScale(percent);
 });
 // `view.focus_files`, `view.focus_git`: the keyboard goes to the file tree or
@@ -606,23 +606,23 @@ window.rigDebug = {
           id: e.model.id,
           name: e.model.info.name ?? "",
           rect: rect(e.root),
-          focused: e.root.classList.contains("nm-focused"),
+          focused: e.root.classList.contains("rig-focused"),
           modeline: e.snapshot()["modeline"],
           tabs: workspace.tabsDrawn(e.model.id),
-          inPanel: e.root.closest(".nm-panel")?.getAttribute("data-name") ?? null,
-          inline: e.root.closest(".nm-inline-minibuffer") !== null,
+          inPanel: e.root.closest(".rig-panel")?.getAttribute("data-name") ?? null,
+          inline: e.root.closest(".rig-inline-minibuffer") !== null,
           // The text of its lines, without the gutter.
-          text: [...e.root.querySelectorAll(":scope > .nm-scroller > .nm-lines > .nm-line > .nm-content")].map((c) => c.textContent).join("\n"),
+          text: [...e.root.querySelectorAll(":scope > .rig-scroller > .rig-lines > .rig-line > .rig-content")].map((c) => c.textContent).join("\n"),
         })),
-      panels: [...document.querySelectorAll<HTMLElement>(".nm-panel")].map((p) => ({
+      panels: [...document.querySelectorAll<HTMLElement>(".rig-panel")].map((p) => ({
         id: Number(p.dataset["panel"]),
         name: p.dataset["name"],
-        floating: p.classList.contains("nm-floating"),
+        floating: p.classList.contains("rig-floating"),
         rect: rect(p),
-        tabs: [...p.querySelectorAll(".nm-tab-title")].map((t) => t.textContent),
-        active: p.querySelector(".nm-tab-active .nm-tab-title")?.textContent ?? null,
+        tabs: [...p.querySelectorAll(".rig-tab-title")].map((t) => t.textContent),
+        active: p.querySelector(".rig-tab-active .rig-tab-title")?.textContent ?? null,
       })),
-      dividers: [...document.querySelectorAll(".nm-divider")].map(rect),
+      dividers: [...document.querySelectorAll(".rig-divider")].map(rect),
       workspace: rect(workspace.root),
     };
   },
@@ -638,7 +638,7 @@ window.rigDebug = {
     return caret ? { x: caret.left + 1, y: (caret.top + caret.bottom) / 2, width: caret.width } : null;
   },
   images: () =>
-    [...document.querySelectorAll<HTMLImageElement>("img.nm-image, img.nm-gutter-image")].map((img) => ({
+    [...document.querySelectorAll<HTMLImageElement>("img.rig-image, img.rig-gutter-image")].map((img) => ({
       src: img.src,
       complete: img.complete,
       naturalWidth: img.naturalWidth,
@@ -654,7 +654,7 @@ window.rigDebug = {
     const selection = view?.model.selections[view.model.primary];
     if (!view || !selection) return null;
     const caret = view.geometry.caret(selection[2], selection[3]);
-    const content = view.lineElement(selection[2])?.querySelector(".nm-content")?.getBoundingClientRect();
+    const content = view.lineElement(selection[2])?.querySelector(".rig-content")?.getBoundingClientRect();
     return caret && content ? { x: caret.left - content.left, line: selection[2], offset: selection[3], height: caret.bottom - caret.top } : null;
   },
   setCursorAnimation: (on: boolean) => {

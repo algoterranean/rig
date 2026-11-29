@@ -65,9 +65,9 @@ export class FileTree {
 
   constructor(host: FileTreeHost) {
     this.host = host;
-    this.tools = el("div", "nm-pane-tools");
+    this.tools = el("div", "rig-pane-tools");
     const tool = (label: string, title: string, run: () => void) => {
-      const button = el("button", "nm-pane-tool");
+      const button = el("button", "rig-pane-tool");
       button.type = "button";
       button.textContent = label;
       button.title = title;
@@ -80,12 +80,12 @@ export class FileTree {
     tool("⟳", "Read the files again", () => host.command("files.refresh"));
     tool("⊟", "Close every folder", () => this.collapseAll());
 
-    this.element = el("div", "nm-file-tree");
+    this.element = el("div", "rig-file-tree");
     this.element.setAttribute("role", "tree");
     this.element.setAttribute("aria-label", "Files");
     this.element.addEventListener("contextmenu", (event) => {
       event.preventDefault();
-      const row = (event.target as Element).closest<HTMLElement>(".nm-file");
+      const row = (event.target as Element).closest<HTMLElement>(".rig-file");
       this.menu(row ? (this.rows.find((r) => r.path === row.dataset["path"]) ?? null) : null);
     });
     this.render();
@@ -163,7 +163,7 @@ export class FileTree {
     this.rowEls.clear();
     const workspace = this.workspace;
     if (!workspace || workspace.root === null) {
-      const hint = el("div", "nm-pane-hint");
+      const hint = el("div", "rig-pane-hint");
       hint.textContent = "Add a project to see its files.";
       this.element.replaceChildren(hint);
       return;
@@ -171,7 +171,7 @@ export class FileTree {
     this.collect("", 0, this.rows);
     if (this.rows.length === 0 && this.listings.has("")) {
       // Read, and nothing in it: say so, or the pane looks as if it had not been.
-      const hint = el("div", "nm-pane-hint");
+      const hint = el("div", "rig-pane-hint");
       hint.textContent = "This folder is empty.";
       this.element.replaceChildren(hint);
       return;
@@ -180,21 +180,21 @@ export class FileTree {
     const made = this.rows.map((row) => {
       const { entry, path } = row;
       const directory = entry.kind === "directory";
-      const item = el("div", "nm-file" + (directory ? " nm-file-directory" : "") + (entry.ignored ? " nm-file-ignored" : ""));
-      if (entry.git) item.classList.add(`nm-git-${entry.git}`);
+      const item = el("div", "rig-file" + (directory ? " rig-file-directory" : "") + (entry.ignored ? " rig-file-ignored" : ""));
+      if (entry.git) item.classList.add(`rig-git-${entry.git}`);
       item.dataset["path"] = path;
       item.style.paddingLeft = `${0.6 + row.depth * 0.9}em`;
       item.setAttribute("role", "treeitem");
       item.setAttribute("aria-level", String(row.depth + 1));
       if (directory) item.setAttribute("aria-expanded", this.open.has(path) ? "true" : "false");
       item.title = this.absolute(path);
-      const twist = el("span", "nm-file-twist");
+      const twist = el("span", "rig-file-twist");
       twist.textContent = directory ? (this.open.has(path) ? "▾" : "▸") : "";
       // What kind of thing it is, at a glance: by its name alone.
       const icon = iconElement(iconFor(entry.name, directory, directory && this.open.has(path)));
-      const name = el("span", "nm-file-name");
+      const name = el("span", "rig-file-name");
       name.textContent = entry.name; // text, never markup
-      const mark = el("span", "nm-file-mark");
+      const mark = el("span", "rig-file-mark");
       mark.textContent = entry.git ? (directory ? "●" : (GIT_MARKS[entry.git] ?? "")) : "";
       if (entry.git) mark.title = entry.git;
       item.append(twist, icon, name, mark);
@@ -212,10 +212,10 @@ export class FileTree {
   private markSelected(): void {
     for (const [path, item] of this.rowEls) {
       const on = path === this.selected;
-      item.classList.toggle("nm-selected", on);
+      item.classList.toggle("rig-selected", on);
       item.setAttribute("aria-selected", on ? "true" : "false");
     }
-    this.element.classList.toggle("nm-keyboard", this.active);
+    this.element.classList.toggle("rig-keyboard", this.active);
   }
 
   private select(path: string | null, reveal = true): void {
@@ -387,7 +387,7 @@ export class FileTree {
     return {
       active: this.active,
       requests: this.requests,
-      hint: this.element.querySelector(".nm-pane-hint")?.textContent ?? null,
+      hint: this.element.querySelector(".rig-pane-hint")?.textContent ?? null,
       rows: this.rows.map((row) => {
         const item = this.rowEls.get(row.path) as HTMLDivElement;
         const r = item.getBoundingClientRect();
@@ -398,8 +398,8 @@ export class FileTree {
           open: row.entry.kind === "directory" && this.open.has(row.path),
           git: row.entry.git,
           ignored: row.entry.ignored,
-          selected: item.classList.contains("nm-selected"),
-          color: getComputedStyle(item.querySelector(".nm-file-name") as Element).color,
+          selected: item.classList.contains("rig-selected"),
+          color: getComputedStyle(item.querySelector(".rig-file-name") as Element).color,
           rect: [r.left, r.top, r.width, r.height],
         };
       }),

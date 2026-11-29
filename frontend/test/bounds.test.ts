@@ -10,7 +10,7 @@ const screen = { x: 0, y: 25, width: 1512, height: 944 };
 const second = { x: 1512, y: 0, width: 1920, height: 1080 };
 
 test("what is written is what is read", () => {
-  const file = path.join(mkdtempSync(path.join(os.tmpdir(), "nm-bounds-")), "deep", "window.json");
+  const file = path.join(mkdtempSync(path.join(os.tmpdir(), "rig-bounds-")), "deep", "window.json");
   assert.equal(read(file), null); // nothing kept yet
   write(file, { x: 40, y: 60, width: 1280, height: 820 });
   assert.deepEqual(read(file), { x: 40, y: 60, width: 1280, height: 820 });
@@ -19,7 +19,7 @@ test("what is written is what is read", () => {
 });
 
 test("a file that is not bounds is passed over", () => {
-  const file = path.join(mkdtempSync(path.join(os.tmpdir(), "nm-bounds-")), "window.json");
+  const file = path.join(mkdtempSync(path.join(os.tmpdir(), "rig-bounds-")), "window.json");
   for (const text of ["", "not json", "[1, 2]", '{"width": "wide", "height": 3}', '{"width": 1e999, "height": 3}', "null"]) {
     writeFileSync(file, text);
     assert.equal(read(file), null, text);

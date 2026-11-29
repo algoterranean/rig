@@ -177,7 +177,7 @@ def short_tempdir() -> Path:
     """A fresh temporary directory whose path is short enough for a socket."""
     for base in (tempfile.gettempdir(), "/tmp"):
         try:
-            path = Path(tempfile.mkdtemp(prefix="nm", dir=base))
+            path = Path(tempfile.mkdtemp(prefix="rig", dir=base))
         except OSError:
             continue
         if len(os.fsencode(path)) <= 80:

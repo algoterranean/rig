@@ -47,9 +47,9 @@ export class PreviewView {
 
   constructor(onSeen: (first: number, last: number) => void) {
     this.onSeen = onSeen;
-    this.root = el("div", "nm-preview");
+    this.root = el("div", "rig-preview");
     this.root.setAttribute("role", "document");
-    this.page = el("div", "nm-preview-page");
+    this.page = el("div", "rig-preview-page");
     this.root.append(this.page);
     this.root.addEventListener("scroll", () => {
       // A scroll that was not asked for here is the user's: the place is theirs now.
@@ -131,7 +131,7 @@ export class PreviewView {
 
   /** A press on a link to a heading of this document goes there.  Says whether it did. */
   follow(target: Element | null): boolean {
-    const link = target?.closest<HTMLElement>(".nm-preview-link");
+    const link = target?.closest<HTMLElement>(".rig-preview-link");
     const name = link ? headingOf(link.dataset["href"] ?? "") : null;
     const heading = name === null ? undefined : this.headings.get(name);
     if (!heading) return false;
@@ -208,10 +208,10 @@ export class PreviewView {
     const node = found.piece.node;
     const block = (node instanceof Text ? node.parentElement : node)?.closest<HTMLElement>("[data-line]");
     if (!block) return;
-    block.classList.remove("nm-preview-here");
+    block.classList.remove("rig-preview-here");
     void block.offsetWidth; // so that the animation starts again
-    block.classList.add("nm-preview-here");
-    block.addEventListener("animationend", () => block.classList.remove("nm-preview-here"), { once: true });
+    block.classList.add("rig-preview-here");
+    block.addEventListener("animationend", () => block.classList.remove("rig-preview-here"), { once: true });
   }
 
   private queueReport(): void {
@@ -285,14 +285,14 @@ export class PreviewView {
       case "code":
       case "html":
       case "front":
-        made = el("pre", `nm-preview-${block.t}`);
+        made = el("pre", `rig-preview-${block.t}`);
         break;
       case "quote":
         made = el("blockquote");
         break;
       case "list": {
         const list = el(block.ordered ? "ol" : "ul");
-        if (block.tight) list.classList.add("nm-preview-tight");
+        if (block.tight) list.classList.add("rig-preview-tight");
         if (list instanceof HTMLOListElement && block.start !== undefined) list.start = block.start;
         made = list;
         break;
@@ -300,8 +300,8 @@ export class PreviewView {
       case "item": {
         made = el("li");
         if (block.task !== undefined) {
-          made.classList.add("nm-preview-task");
-          const box = el("span", "nm-preview-box");
+          made.classList.add("rig-preview-task");
+          const box = el("span", "rig-preview-box");
           box.setAttribute("role", "checkbox");
           box.setAttribute("aria-checked", String(block.task));
           if (block.task) box.textContent = "✓";
@@ -385,7 +385,7 @@ export class PreviewView {
         }
         case "a": {
           // Not an anchor with an address: nothing in a file is ever navigated to (PREVIEW 6).
-          const link = el("span", "nm-preview-link");
+          const link = el("span", "rig-preview-link");
           link.dataset["href"] = inline[1];
           link.title = inline[2] ? `${inline[2]}\n${inline[1]}` : inline[1];
           this.inlines(link, inline[3], urlOf);
@@ -407,7 +407,7 @@ export class PreviewView {
     const url = resource === null || resource === undefined ? null : urlOf(resource, version);
     if (url === null) {
       // Somewhere else, or not a picture: what it was to show is said in words (PREVIEW P10).
-      const missing = el("span", "nm-preview-missing");
+      const missing = el("span", "rig-preview-missing");
       missing.textContent = description || source;
       missing.title = `Not shown: ${source}`;
       return this.remember(missing, line, col, 0);
@@ -423,7 +423,7 @@ export class PreviewView {
     };
     image.addEventListener("load", settle);
     image.addEventListener("error", () => {
-      image.classList.add("nm-preview-broken");
+      image.classList.add("rig-preview-broken");
       settle();
     });
     image.src = url;

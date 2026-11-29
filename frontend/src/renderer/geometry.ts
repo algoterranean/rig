@@ -34,7 +34,7 @@ export class Geometry {
   }
 
   private content(line: number): HTMLElement | null {
-    return this.view.lineElement(line)?.querySelector<HTMLElement>(".nm-content") ?? null;
+    return this.view.lineElement(line)?.querySelector<HTMLElement>(".rig-content") ?? null;
   }
 
   /** Code points of buffer text on a line, as far as its runs show. */
@@ -63,7 +63,7 @@ export class Geometry {
       last = span;
       if (offset >= start + length) continue;
       const node = span.firstChild;
-      if (!(node instanceof Text) || span.classList.contains("nm-object")) {
+      if (!(node instanceof Text) || span.classList.contains("rig-object")) {
         const r = span.getBoundingClientRect();
         return { left: r.left, top: r.top, bottom: r.bottom, width: r.width };
       }
@@ -82,7 +82,7 @@ export class Geometry {
       // Past the last character: the right edge of the last one.
       const node = last.firstChild;
       let r: DOMRect | undefined;
-      if (node instanceof Text && node.data.length > 0 && !last.classList.contains("nm-object")) {
+      if (node instanceof Text && node.data.length > 0 && !last.classList.contains("rig-object")) {
         const units = node.data.length;
         const lastStart = cpToUtf16(node.data, cpLength(node.data) - 1);
         this.range.setStart(node, lastStart);

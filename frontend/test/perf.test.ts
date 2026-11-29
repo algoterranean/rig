@@ -63,11 +63,11 @@ test("the chrome's colours come from the faces the engine names", () => {
   ]);
   const vars = themeVariables(faces, { popup: 7, "popup-selected": 8, error: 9, accent: 99 });
   assert.deepEqual(vars, {
-    "--nm-bg": "#ffffff",
-    "--nm-fg": "#1f2328",
-    "--nm-surface": "#f6f8fa",
-    "--nm-surface-fg": "#1f2328",
-    "--nm-selected": "#b6d7ff",
+    "--rig-bg": "#ffffff",
+    "--rig-fg": "#1f2328",
+    "--rig-surface": "#f6f8fa",
+    "--rig-surface-fg": "#1f2328",
+    "--rig-selected": "#b6d7ff",
     "color-scheme": "light",
   }); // a value that is not a colour, and a face never defined, give nothing
   assert.equal(themeVariables(new Map([[0, { bg: "#1e1e1e" }]]), {})["color-scheme"], "dark");
@@ -86,18 +86,18 @@ test("every surface has a colour from a face of the theme", () => {
   ]);
   const vars = themeVariables(faces, { "git-modified": 1, button: 2, hover: 3, prompt: 4, "tab-active": 5, "hue-red": 6 });
   assert.deepEqual(vars, {
-    "--nm-bg": "#3f3f3f",
-    "--nm-fg": "#dcdccc",
-    "--nm-git-modified": "#f0dfaf",
-    "--nm-button": "#5f7f5f",
-    "--nm-button-fg": "#ffffff",
-    "--nm-hover": "#4f4f4f",
-    "--nm-prompt": "#8cd0d3",
-    "--nm-prompt-weight": "bold",
-    "--nm-tab-active": "#2b2b2b",
-    "--nm-tab-active-fg": "#dcdccc",
-    "--nm-tab-active-weight": "bold",
-    "--nm-hue-red": "#cc9393",
+    "--rig-bg": "#3f3f3f",
+    "--rig-fg": "#dcdccc",
+    "--rig-git-modified": "#f0dfaf",
+    "--rig-button": "#5f7f5f",
+    "--rig-button-fg": "#ffffff",
+    "--rig-hover": "#4f4f4f",
+    "--rig-prompt": "#8cd0d3",
+    "--rig-prompt-weight": "bold",
+    "--rig-tab-active": "#2b2b2b",
+    "--rig-tab-active-fg": "#dcdccc",
+    "--rig-tab-active-weight": "bold",
+    "--rig-hue-red": "#cc9393",
     "color-scheme": "dark",
   });
 });
@@ -112,10 +112,10 @@ test("a face's box becomes the colour of a line around what it is the face of", 
     [4, { bg: "#000000" }],
   ]);
   const vars = themeVariables(faces, { "tab-active": 1, "list-selected": 2, hover: 3, input: 4 });
-  assert.equal(vars["--nm-tab-active-box"], "#6fc3df");
-  assert.equal(vars["--nm-list-selected-box"], "currentColor"); // a box with no colour of its own
-  assert.equal("--nm-hover-box" in vars, false); // not a colour: nothing
-  assert.equal("--nm-input-box" in vars, false); // no box: nothing
+  assert.equal(vars["--rig-tab-active-box"], "#6fc3df");
+  assert.equal(vars["--rig-list-selected-box"], "currentColor"); // a box with no colour of its own
+  assert.equal("--rig-hover-box" in vars, false); // not a colour: nothing
+  assert.equal("--rig-input-box" in vars, false); // no box: nothing
 });
 
 test("light and dark", () => {

@@ -82,11 +82,11 @@ export class MediaView {
   private observer: ResizeObserver | null = null;
 
   constructor() {
-    this.root = el("div", "nm-media");
-    this.stage = el("div", "nm-media-stage");
-    this.bar = el("div", "nm-media-bar");
-    this.facts = el("span", "nm-media-facts");
-    this.tools = el("div", "nm-media-tools");
+    this.root = el("div", "rig-media");
+    this.stage = el("div", "rig-media-stage");
+    this.bar = el("div", "rig-media-bar");
+    this.facts = el("span", "rig-media-facts");
+    this.tools = el("div", "rig-media-tools");
     this.bar.append(this.facts, this.tools);
     this.root.append(this.stage, this.bar);
     // The wheel with Ctrl or Cmd makes an image larger and smaller, as it does everywhere.
@@ -184,7 +184,7 @@ export class MediaView {
       this.fail(`This file cannot be shown${why ? `: ${why}` : "."}`);
     };
     if (info.kind === "image") {
-      const image = el("img", "nm-media-image");
+      const image = el("img", "rig-media-image");
       image.alt = info.name;
       image.draggable = false;
       // (Only while it is the one shown: one replaced meanwhile says nothing of what replaced it.)
@@ -201,7 +201,7 @@ export class MediaView {
       this.stage.append(image);
       this.zoomTools();
     } else if (info.kind === "audio" || info.kind === "video") {
-      const player = el(info.kind, info.kind === "audio" ? "nm-media-audio" : "nm-media-video");
+      const player = el(info.kind, info.kind === "audio" ? "rig-media-audio" : "rig-media-video");
       player.controls = true;
       player.preload = "metadata";
       player.setAttribute("aria-label", info.name);
@@ -214,13 +214,13 @@ export class MediaView {
       player.src = url;
       this.shown = player;
       if (info.kind === "audio") {
-        const card = el("div", "nm-media-card");
-        card.append(el("div", "nm-media-card-name", info.name), player);
+        const card = el("div", "rig-media-card");
+        card.append(el("div", "rig-media-card-name", info.name), player);
         this.stage.append(card);
       } else this.stage.append(player);
     } else {
       // The browser's own viewer, in a frame the page's policy lets come from nowhere else.
-      const frame = el("iframe", "nm-media-pdf");
+      const frame = el("iframe", "rig-media-pdf");
       frame.title = info.name;
       frame.src = url;
       this.shown = frame;
@@ -230,7 +230,7 @@ export class MediaView {
 
   private zoomTools(): void {
     const button = (label: string, title: string, action: MediaAction) => {
-      const made = el("button", "nm-media-tool", label);
+      const made = el("button", "rig-media-tool", label);
       made.type = "button";
       made.title = title;
       made.setAttribute("aria-label", title);
@@ -238,7 +238,7 @@ export class MediaView {
       made.addEventListener("click", () => this.act(action));
       return made;
     };
-    this.zoomLabel = el("span", "nm-media-zoom");
+    this.zoomLabel = el("span", "rig-media-zoom");
     this.zoomLabel.setAttribute("aria-live", "polite");
     this.tools.append(
       button("−", "Smaller (-)", "zoom_out"),
@@ -254,7 +254,7 @@ export class MediaView {
     this.release();
     this.tools.replaceChildren();
     this.zoomLabel = null;
-    const said = el("div", "nm-media-problem", message);
+    const said = el("div", "rig-media-problem", message);
     said.setAttribute("role", "alert");
     this.stage.replaceChildren(said);
     this.describe();
@@ -275,7 +275,7 @@ export class MediaView {
     shown.style.width = `${Math.max(1, Math.round(width * scale))}px`;
     shown.style.height = `${Math.max(1, Math.round(height * scale))}px`;
     // Drawn larger than it is, each of its dots is a square: nothing is made up between them.
-    shown.classList.toggle("nm-media-enlarged", scale > 1);
+    shown.classList.toggle("rig-media-enlarged", scale > 1);
     this.root.dataset["zoom"] = this.zoom === "fit" ? "fit" : String(scale);
     if (this.zoomLabel) this.zoomLabel.textContent = `${Math.round(scale * 100)}%`;
   }

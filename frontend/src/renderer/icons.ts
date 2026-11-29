@@ -20,16 +20,16 @@ export interface Icon {
 
 // The theme's hues (doc/THEMES.md 5.4), as the custom properties that
 // `theme.ts` sets from the faces `hue-red` and the rest.
-const BLUE = "var(--nm-hue-blue)";
-const YELLOW = "var(--nm-hue-yellow)";
-const ORANGE = "var(--nm-hue-orange)";
-const RED = "var(--nm-hue-red)";
-const GREEN = "var(--nm-hue-green)";
-const TEAL = "var(--nm-hue-cyan)";
-const PURPLE = "var(--nm-hue-magenta)";
-const PINK = "color-mix(in srgb, var(--nm-hue-magenta) 60%, var(--nm-hue-red))";
-const GREY = "var(--nm-hue-grey)";
-const FOLDER = "color-mix(in srgb, var(--nm-hue-yellow) 60%, var(--nm-hue-orange))";
+const BLUE = "var(--rig-hue-blue)";
+const YELLOW = "var(--rig-hue-yellow)";
+const ORANGE = "var(--rig-hue-orange)";
+const RED = "var(--rig-hue-red)";
+const GREEN = "var(--rig-hue-green)";
+const TEAL = "var(--rig-hue-cyan)";
+const PURPLE = "var(--rig-hue-magenta)";
+const PINK = "color-mix(in srgb, var(--rig-hue-magenta) 60%, var(--rig-hue-red))";
+const GREY = "var(--rig-hue-grey)";
+const FOLDER = "color-mix(in srgb, var(--rig-hue-yellow) 60%, var(--rig-hue-orange))";
 
 const letters = (text: string, colour: string): Icon => ({ shape: "letters", colour, letters: text });
 const plain = (shape: Shape, colour: string | null = null): Icon => ({ shape, colour });
@@ -194,10 +194,10 @@ const DRAWINGS: Record<Exclude<Shape, "letters">, () => SVGElement[]> = {
 
 /** ICON drawn, to go at the start of a row.  It says nothing to a screen reader: the name beside it does. */
 export function iconElement(icon: Icon): SVGSVGElement {
-  const svg = make("svg", { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", class: `nm-file-icon nm-icon-${icon.shape}` }) as SVGSVGElement;
+  const svg = make("svg", { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", class: `rig-file-icon rig-icon-${icon.shape}` }) as SVGSVGElement;
   // (Set as a style, which a rule of the sheet does not outdo as it would an attribute.)
   if (icon.colour !== null) svg.style.color = icon.colour;
-  else svg.classList.add("nm-icon-plain");
+  else svg.classList.add("rig-icon-plain");
   svg.dataset["shape"] = icon.shape;
   if (icon.shape === "letters") {
     const written = icon.letters ?? "";

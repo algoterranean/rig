@@ -48,7 +48,7 @@ export function declarations(attrs: FaceAttrs): string {
 }
 
 export function selector(id: number): string {
-  return id === 0 ? ".nm-frame" : `.f${id}`;
+  return id === 0 ? ".rig-frame" : `.f${id}`;
 }
 
 export class FaceSheet {
