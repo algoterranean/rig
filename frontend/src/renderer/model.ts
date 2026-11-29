@@ -27,6 +27,12 @@ export interface ViewInfo {
   tabs?: TabInfo[];
   /** A file drawn in place of the text (doc/MEDIA.md): absent for a view of text. */
   media?: MediaInfo;
+  /**
+   * The text is a grid of cells, such as a terminal's screen (doc/TERMINAL.md 6):
+   * its last `rows` lines are the grid.  With `wheel`, the wheel is the
+   * program's and not for scrolling.  Absent for any other view.
+   */
+  grid?: { rows: number; wheel?: boolean };
 }
 
 export interface TabInfo {
@@ -151,6 +157,8 @@ export interface PanelInfo {
   size: number;
   tabs: { view: number; title: string }[];
   active: number | null;
+  /** Whether the engine has a way to make another tab of it: a button for that is drawn. */
+  new_tab?: boolean;
 }
 
 /** A region of the workbench (WORKSPACE 5.1): shown or not, and how wide in ems if it has a width. */
