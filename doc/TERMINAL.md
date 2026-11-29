@@ -254,14 +254,15 @@ Verified:
   and deleting, the alternate screen, the saved cursor, the modes, the
   answers to queries, strings that are ignored, resets, both directions of
   resizing, keys, pastes and the mouse.
-- `tests/test_terminal.py` (10 tests) runs `/bin/sh` on a pseudo-terminal in
+- `tests/test_terminal.py` (11 tests) runs `/bin/sh` on a pseudo-terminal in
   a running engine: the panel and its place; typing and output; the
   controlling terminal and its size; `C-x`, `M-x` and the arrow keys
   reaching the program while a key with Super stays the editor's; a program
   that uses the alternate screen, colours and a hidden cursor; history and
   its limit; the size reported by a frontend; tabs, the button and the close
   button; a program that fails; hiding and showing; terminals for each
-  project and their removal with it; pastes, the mouse and selections.
+  project and their removal with it; pastes, the mouse and selections;
+  the request for the end of the text after a key.
 - `frontend/test/grid.test.ts` (6 tests) covers the sizes and the wheel.
 - `npm run smoke` has eight checks under `terminal.` in the real
   application: the panel at the bottom with about a quarter of the height;
@@ -287,9 +288,13 @@ Not done, and not verified:
   on purpose), images (Sixel, Kitty), the Kitty keyboard protocol and
   `modifyOtherKeys`, and the legacy UTF-8 and urxvt mouse forms.
 - **A theme cannot yet give the sixteen colours** separately from its hues.
-- **Programs tried by hand:** none in a visible window. The tests drive a
-  shell, `cat`, `stty`, `seq` and `printf` sequences. `vim`, `htop`, `less`
-  and `tmux` were not run.
+- **Programs that draw the whole screen** were run once through a headless
+  engine on macOS, and the rows of the screen were read: `vim` (open a file,
+  go to its end, insert a line, quit), `less` (page forward, quit), `top`,
+  `htop` (which asks for the mouse) and `emacs -nw` (`M->`, typing,
+  `C-x C-c`). Each drew what it should, took the keys and closed its tab on
+  exit. This is not an automated test, because the programs are not on every
+  machine. None was looked at in a visible window, and `tmux` was not run.
 - **Speed** was not measured. A program that writes megabytes is parsed in
   Python on the engine's main loop, one chunk of 64 KB at a time.
 - Linux was not tried by hand. CI runs the smoke test there.
