@@ -42,11 +42,14 @@ four rows.
 | 3. The primitives | The functions that Emacs implements in C. | 1,426 functions and 708 variables (section 3). | Many months. The work cannot be reduced to a small subset (section 4). |
 | 4. The editor model | What the primitives assume: one current buffer with a point, text properties, windows that the engine can measure, a command loop that can block. | Not countable. Section 3 lists the differences. | Never complete. Each difference is a place where a package behaves wrongly. |
 
-The second layer decides the size of the third. The 136 preloaded files call
-1,031 of the 1,426 primitives directly, which is 72%. So an interpreter that
-loads Emacs's own standard library needs most of the primitives to exist
-before the first package is loaded, at least as stubs. Rune and Juicemacs
-are both at that stage (section 7).
+The second layer decides the size of the third. The source of the 136
+preloaded files refers to 1,031 of the 1,426 primitives, which is 72%. That
+is a count of references, and not of calls that are made while the files
+load. An interpreter can load a file whose functions call primitives that
+do not exist yet, and each such function then fails when it is first
+called. So the standard library can be loaded early, but it works only as
+far as the primitives under it exist. Juicemacs is at that stage (section
+7).
 
 ## 3. Emacs's primitives assume an editor that Rig decided not to be
 
@@ -119,7 +122,7 @@ Four results follow from the table.
   680 of the 1,448 primitives and special forms, which is 47%. Each new
   package adds primitives that the others did not need.
 - **The direct count is the smaller part.** A package also calls between 43
-  and 444 functions of the preloaded Lisp, and that Lisp calls 1,031
+  and 444 functions of the preloaded Lisp, and that Lisp refers to 1,031
   primitives.
 - **Only a pure library stays inside the language.** Dash needs 89 language
   primitives and 2 others. A library such as dash has no use by itself: it
@@ -240,7 +243,7 @@ cost.
 | Org | All four layers, with `font-lock`, invisible text and its own parser. 146,548 lines. | A real Emacs in batch mode for export and tangling (section 9), and a native mode for editing. |
 | Vertico, Corfu, Company, Consult | The internals of the minibuffer, overlays, `post-command-hook`, and popups measured in columns. | Rig's own minibuffer, chooser and search field (`SEARCH.md`). |
 | Evil | The command loop in detail: 43 primitives for keys, and 69 C variables. | A modal editing extension written for Rig's selections. |
-| Language modes | `font-lock`, syntax tables and indentation code. | Tree-sitter grammars, which Rig has for some sixty kinds of file. |
+| Language modes | `font-lock`, syntax tables and indentation code. | Tree-sitter grammars, which highlight forty-four languages (`GRAMMARS.md`), and highlighting from tables for the others. |
 | Eglot | Processes and JSON, which are the easy part, and then Flymake, ElDoc, Xref and completion, which are not. | A language server client in Python on the engine's JSON-RPC code (D4). |
 | Small commands from an init file | The language and a few text primitives. | Porting each by hand. A command of twenty lines takes minutes. |
 | An init file's settings and key bindings | A reader for Elisp data. | An importer (section 9). |
