@@ -86,6 +86,9 @@ class View:
         # (first visible line, last visible line, lines per page), as last reported.
         self.viewport: tuple[int, int, int] | None = None
         self.goal_x: float | None = None
+        # The columns and rows of the default face that the view has room
+        # for, as a frontend last said of a view that is a grid (`view.grid`).
+        self.grid: tuple[int, int] | None = None
         self.buffer: Buffer = buffer
         self.selections = SelectionSet(buffer)
         self.jumps = JumpList()
@@ -158,6 +161,14 @@ class View:
     def reveal(self, pos: int | None = None, align: str = "nearest") -> None:
         """Ask the frontend to scroll so POS (default: the cursor) is visible."""
         line, offset = self.buffer.line_offset(self.cursor.pos if pos is None else pos)
+        anchor: Any = self.buffer.locals.get("reveal_anchor")
+        if pos is None and align == "nearest" and callable(anchor):
+            # The buffer says where its views are put: a terminal's is at its
+            # screen when something was typed in it, and is otherwise left.
+            place: Any = anchor(self)
+            if place is None:
+                return
+            line, offset, align = int(place[0]), 0, str(place[1])
         if self._reveal_placed and pos is None and align == "nearest":
             # The cursor is to be shown at a place that was chosen for it
             # (`hide_preview`).  The reveal that follows every command would
@@ -348,6 +359,10 @@ class View:
             "max_width": self.buffer.locals.get("max_width"),
             "tab_width": int(options.tab_width),
         }
+        grid: Any = self.buffer.locals.get("grid")
+        if grid is not None:
+            # A grid of cells, such as a terminal's screen (doc/TERMINAL.md 6).
+            info["grid"] = grid() if callable(grid) else grid
         if self.buffer.media is not None:
             # A file to be drawn in place of the text (doc/MEDIA.md).  The
             # frame is told where it is before it is told to show it.

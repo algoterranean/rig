@@ -170,6 +170,10 @@ class Dispatcher:
             return await self._begin(frame, "key", value["key"], None)
         names = {"text": "insert_text", "paste": "paste", "drop": "drop"}
         if kind in names:
+            # A mode may take these itself: in a terminal they go to the program.
+            mode = frame.focus.buffer.mode
+            if isinstance(mode, Mode):
+                names |= type(mode).input_commands
             command = commands_module.lookup(names[kind])
             if command is None:
                 return False
@@ -266,6 +270,10 @@ class Dispatcher:
             found = keymap.lookup(keys)
             if found is not None:
                 return found
+            if keymap.catch_all is not None and len(keys) == 1:
+                key = keys[0]
+                if "mouse-" not in key and "s" not in keys_module.split(key)[0]:
+                    return keymap.catch_all
         return None
 
     def _resolve(self, frame: Frame, key: str) -> tuple[Command, bool] | None:

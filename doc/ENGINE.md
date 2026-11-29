@@ -182,7 +182,8 @@ timestamp, to a file for debugging.
 | `ui.detach()` | notification | Stop redraw and delete the frame. |
 | `view.viewport(win, first_line, last_line, page_lines)` | notification | The lines now visible in a window, after the UI scrolled, resized or re-wrapped. The engine makes sure the UI holds those lines plus a margin. |
 | `view.split_resized(split, ratios)` | notification or request | The user dragged a divider: the children of that split now share its space in these ratios. The engine normalises them and answers with a new `layout`. Sent as a request, bad ratios or an unknown split come back as an error. |
-| `ui.panel(panel, action, arg)` | request | The user acted on a panel in the frontend: `activate_tab` or `close_tab` (`arg` is the tab's view), `hide`, `dock` (a side), `float`, or `resize` (the fraction of the frame it should take). The engine stays the authority and answers with a new `layout`. |
+| `view.grid(win, cols, rows)` | notification | The columns and rows of the default face that a view has room for. Sent for a view whose `win_info` has `grid`, such as a terminal's (`doc/TERMINAL.md` 6). |
+| `ui.panel(panel, action, arg)` | request | The user acted on a panel in the frontend: `activate_tab` or `close_tab` (`arg` is the tab's view), `new_tab` (for a panel whose `layout` says `new_tab`), `hide`, `dock` (a side), `float`, or `resize` (the fraction of the frame it should take). The engine stays the authority and answers with a new `layout`. |
 | `view.ack(seq)` | notification | The batch whose `flush` carried `seq` has been applied (4.8). |
 | `input.key(key)` | notification | One key in canonical notation (4.7). |
 | `input.text(text)` | notification | Committed text from an input method. |
@@ -214,7 +215,7 @@ decides how it looks on screen.
 | `["lines", win, first, removed, lines]` | Splice: replace `removed` lines starting at line `first` with `lines`, which is either a list of lines or, when the frontend is not to hold them, just a count. See "What a frontend holds" below. |
 | `["held", win, first, last]` | Keep only lines `first` to `last` of what is held and forget the rest; `first` greater than `last` means forget everything. Sent when the view shows another buffer, jumps far away, or is holding far more than it needs. |
 | `["selections", win, primary, ranges, shape]` | Every selection in the window as `[anchor_line, anchor_offset, head_line, head_offset]`, in buffer order. The UI draws a cursor of the given shape (`block`, `bar`, `hollow`, `hidden`) at each head and highlights from anchor to head. `primary` is the index of the primary selection. Sent separately from `lines`, so moving or selecting does not re-send text. |
-| `["reveal", win, line, offset, align]` | Scroll so the position, normally the primary cursor, is visible. `align` is `nearest`, `center`, `top` or `bottom`. |
+| `["reveal", win, line, offset, align]` | Scroll so the position, normally the primary cursor, is visible. `align` is `nearest`, `center`, `top` or `bottom`, or `end` for the end of the text whatever line that is by then (`doc/TERMINAL.md` 6). |
 | `["modeline", win, runs, right]` | The window's status line. `right`, which may be left out, is runs drawn at its right-hand end; where the two do not both fit, `runs` is cut short. |
 | `["popup_show", items, selected, win, line, offset]`, `["popup_hide"]` | A completion or menu popup anchored to a buffer position. The UI draws and places it. |
 | `["minibuffer_show", view, host, options]`, `["minibuffer_hide", view]` | Display or remove a minibuffer that is not inline. `host` is `{"kind": "prompt"}` for the frame's prompt area, or `{"kind": "place", "name": ...}` for a named part of the UI. `options` has `label` (runs), `multiline`, `min_lines`, `max_lines`, `placeholder`, `masked`, and optionally `preview`: the id of a view to draw beside the minibuffer's candidates, showing the whole of the highlighted one (the place `chooser`; KILLRING.md 7.2). Its text arrives through `lines` like any view's. |
@@ -1134,6 +1135,12 @@ While a prefix is pending the engine keeps the partial sequence, shows it as a
 `keys` message after a short delay, and cancels on `C-g`. The global map binds
 printable keys to `self_insert` through a default binding.
 
+A keymap may also name a command for every key that it does not bind
+(`catch_all`). Mouse keys and keys held with Super are not included. The
+maps after such a keymap are not consulted for the keys that it takes. The
+mode of a terminal uses this to send every key to its program
+(`doc/TERMINAL.md` 4.3).
+
 ### 7.3 Modes
 
 ```python
@@ -1520,6 +1527,7 @@ placement = {
     "search": InPanel("bottom", dock="bottom"),
     "repl": InPanel("bottom", dock="bottom"),
     "output": InPanel("bottom", dock="bottom"),
+    "terminal": InPanel("terminal", dock="bottom", size=0.25),  # doc/TERMINAL.md
     "peek": InPanel("peek", floating="cursor", transient=True),
 }
 ```
@@ -2108,6 +2116,9 @@ rig/
   debug/breakpoints.py  debug/ui.py
   clipboard.py           kill ring, clipboard requests
   proc.py  timers.py     processes and timers (section 11)
+  terminal/screen.py     a terminal's screen: the emulator (TERMINAL.md)
+  terminal/keys.py       what a terminal sends for keys, pastes and the mouse
+  terminal/term.py       a program on a pseudo-terminal, shown in a buffer
   journal.py             the recovery journal (11.1)
   disk.py                files that change on disk are read again (11.2)
   project.py             project settings (section 6)

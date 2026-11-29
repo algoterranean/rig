@@ -99,6 +99,10 @@ class Mode:
     # expression and a face, for a string the expression matches the whole of
     # (the key of a JSON object is a string followed by a colon).
     string_rules: ClassVar[tuple[tuple[str, str], ...]] = ()
+    # The commands that are run in a buffer of this mode for what does not
+    # come as a key, where they are not the usual ones: "text" (text from an
+    # input method), "paste" and "drop".
+    input_commands: ClassVar[dict[str, str]] = {}
     # How the mode is named to the user where its `name` will not do ("C++").
     label: ClassVar[str] = ""
 

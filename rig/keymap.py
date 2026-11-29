@@ -22,6 +22,10 @@ class Keymap:
         # The command for a text key nothing else binds (the global map uses
         # this for self-insertion).
         self.default: str | None = None
+        # The command for any key of the keyboard that this map does not
+        # bind and that is not held with Super.  The maps after this one are
+        # then not asked: a terminal's keys are the program's, C-x among them.
+        self.catch_all: str | None = None
 
     @provisional("0.1")
     def bind(self, sequence: str, command: str | Keymap) -> None:

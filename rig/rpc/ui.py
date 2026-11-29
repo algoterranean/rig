@@ -113,6 +113,22 @@ def viewport(conn: Connection, view: int, first: int, last: int, page_lines: int
     frame.schedule_update()
 
 
+@method("view.grid")
+def grid(conn: Connection, view: int, cols: int, rows: int) -> None:
+    """The columns and rows of the default face that a view has room for.
+    Sent for a view whose `win_info` has `grid`, when it is first drawn and
+    when it changes (doc/TERMINAL.md 6)."""
+    target = _frame(conn).views.get(view)
+    if target is None:
+        return
+    size = (max(1, min(1000, int(cols))), max(1, min(500, int(rows))))
+    if target.grid != size:
+        target.grid = size
+        from rig.hooks import view_grid_changed
+
+        view_grid_changed.run(target)
+
+
 @method("preview.viewport")
 def preview_viewport(conn: Connection, view: int, first: int, last: int) -> None:
     """The lines of the text that a view's preview now shows (doc/PREVIEW.md)."""
@@ -343,9 +359,10 @@ def interrupt(conn: Connection) -> None:
 @method("ui.panel")
 def panel(conn: Connection, panel: int, action: str, arg: Any = None) -> None:
     """The user acted on a panel in the frontend: `activate_tab` or `close_tab`
-    (ARG is the tab's view), `hide`, `dock` (ARG is a side), `float`, or
-    `resize` (ARG is the fraction of the frame it should take).  The
-    engine stays the authority and answers with a new `layout`."""
+    (ARG is the tab's view), `new_tab` (for a panel whose `layout` says it
+    has one), `hide`, `dock` (ARG is a side), `float`, or `resize` (ARG is
+    the fraction of the frame it should take).  The engine stays the
+    authority and answers with a new `layout`."""
     frame = _frame(conn)
     target = next((p for p in frame.panels.values() if p.id == panel), None)
     if target is None:
@@ -359,6 +376,11 @@ def panel(conn: Connection, panel: int, action: str, arg: Any = None) -> None:
             frame.focus_view(view)
         else:
             target.close(view)
+    elif action == "new_tab":
+        if target.new_tab is None:
+            raise RpcError(f"panel {target.name} has no way to make a tab")
+        # As the command's key would: in its turn, after what was typed before it.
+        conn.editor.dispatcher.put(frame, "call", (target.new_tab, []))
     elif action == "hide":
         target.hide()
     elif action == "dock":
