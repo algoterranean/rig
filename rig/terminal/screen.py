@@ -200,21 +200,35 @@ class Screen:
         for grid, active in ((self.grid, True), (self._other, False)):
             for row in grid:
                 row.resize(cols)
+            # The screen that is not on show has its cursor where it was
+            # saved when the other took its place (or, if it was not saved,
+            # where the cursor is now: the two then share it).
+            saved = self._saved if active else self._saved_other
+            y = self.y if active or saved is None else int(saved[1])
+            y = max(0, min(len(grid) - 1, y))
             excess = len(grid) - rows
+            above = 0
             if excess > 0:
-                y = self.y if active else rows - 1
                 below = min(excess, len(grid) - 1 - y)
                 if below > 0:
                     del grid[len(grid) - below :]
                 above = excess - below
                 if above > 0:
-                    if active and not self.alternate:
+                    if active != self.alternate:  # the main screen: its rows are history
                         self.scrolled.extend(grid[:above])
                     del grid[:above]
-                    if active:
-                        self.y = max(0, self.y - above)
             else:
                 grid.extend(Row(cols) for _ in range(-excess))
+            if above > 0:
+                # What moved up takes the cursors that were on it along.
+                if active:
+                    self.y = max(0, self.y - above)
+                if saved is not None:
+                    moved = (saved[0], max(0, int(saved[1]) - above), *saved[2:])
+                    if active:
+                        self._saved = moved
+                    else:
+                        self._saved_other = moved
         was = self.cols
         self.cols, self.rows = cols, rows
         self.top, self.bottom = 0, rows - 1

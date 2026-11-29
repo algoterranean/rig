@@ -1164,6 +1164,31 @@ export async function runSmoke(
       shown = await arrangement();
       termPanel = shown.panels.find((p) => p.name === "terminal");
       check("terminal.close_button_closes_one", JSON.stringify(termPanel?.tabs) === '["sh"]' && (await pyText(`len(${terms})`)) === "1", { termPanel });
+      // The wheel over a terminal whose program has the whole screen is that program's, though a window has the keyboard.
+      await control.eval(
+        `${fr}.focus_view(${fr}.window)\nfrom rig.std.terminal import open_terminal as _ot\n` +
+          `_ot(${fr}, ['/bin/sh', '-c', "printf '\\\\033[?1049h'; exec cat -v"], focus=False)`,
+      );
+      let whole = false;
+      for (let i = 0; i < 400 && !whole; i++) {
+        whole = (await pyText(`${term}.screen.alternate`)) === "True";
+        await frames(2);
+      }
+      await settle();
+      const over = await js<number[]>(
+        `(() => { const r = document.querySelector('.rig-panel[data-name="terminal"] .rig-scroller').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+      );
+      contents.sendInputEvent({ type: "mouseWheel", x: Math.round(over[0] as number), y: Math.round(over[1] as number), deltaX: 0, deltaY: -240, canScroll: true });
+      const wheeled = (await termHas("^[[B")) || (await pyText(`'^[[A' in ${term}.buffer.text`)) === "True";
+      await settle();
+      shown = await arrangement();
+      check(
+        "terminal.wheel_goes_to_a_program_with_the_whole_screen",
+        whole && wheeled && shown.views.some((v) => v.name === "keys" && v.focused),
+        { whole, wheeled, text: (await pyText(`${term}.buffer.text[:80]`)) },
+      );
+      await control.eval(`ed.buffers.kill(${terms}[-1]); ${fr}.focus_view(${fr}.panels['terminal'].active)`);
+      await settle();
       // The command hides the panel from inside it, and shows it again with what was in it.
       await control.call("engine.call", "terminal.toggle", []);
       await settle();

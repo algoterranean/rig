@@ -1135,6 +1135,9 @@ While a prefix is pending the engine keeps the partial sequence, shows it as a
 `keys` message after a short delay, and cancels on `C-g`. The global map binds
 printable keys to `self_insert` through a default binding.
 
+A mouse key is looked up in the keymaps of the view that the mouse is over,
+which need not be the focused view: steps 2 to 5 are then that view's.
+
 A keymap may also name a command for every key that it does not bind
 (`catch_all`). Mouse keys and keys held with Super are not included. The
 maps after such a keymap are not consulted for the keys that it takes. The

@@ -230,13 +230,7 @@ def open_terminal(
 
 
 def _close(buffer: Buffer) -> None:
-    """Close a terminal: its program is stopped and its buffer goes."""
-    if buffer in list(ed.buffers):
-        for frame in list(ed.frames.values()):
-            for view in list(frame.views.values()):
-                panel: Any = getattr(view, "panel", None)
-                if view.buffer is buffer and isinstance(panel, Panel):
-                    panel.close(view)
+    """Close a terminal: its program is stopped, and its buffer and its tabs go."""
     if buffer in list(ed.buffers):
         ed.buffers.kill(buffer)
 
@@ -270,10 +264,18 @@ def _exited(terminal: Terminal) -> None:
 
 
 def _killed(buffer: Buffer) -> None:
+    """The buffer of a terminal is being killed, by whatever means: its
+    program is stopped, and the tabs that showed it are closed."""
     terminal = terminal_of(buffer)
-    if terminal is not None:
-        del buffer.locals["terminal"]
-        terminal.kill()
+    if terminal is None:
+        return
+    del buffer.locals["terminal"]
+    terminal.kill()
+    for frame in list(ed.frames.values()):
+        for view in list(frame.views.values()):
+            panel: Any = getattr(view, "panel", None)
+            if view.buffer is buffer and isinstance(panel, Panel):
+                panel.close(view)
 
 
 def _workspaces_changed() -> None:
@@ -431,14 +433,18 @@ async def terminal_paste(text: str = "") -> None:
 
 @command(name="terminal.drop")
 def terminal_drop() -> None:
-    """Type the names of the files that were dropped on this terminal."""
-    terminal = _here()
-    event: Any = ed.frame.last_event if ed.frame is not None else None
-    paths: list[Any] = (
-        cast(dict[str, Any], event).get("paths", []) if isinstance(event, dict) else []
-    )
-    if paths:
-        _send(terminal, " ".join(shlex.quote(str(path)) for path in paths) + " ")
+    """Type the names of the files that were dropped on a terminal, which
+    need not be the view with the keyboard."""
+    event = _event()
+    frame = _frame()
+    view = frame.views.get(int(event.get("view", 0)))
+    terminal = terminal_of(view.buffer) if view is not None else None
+    if terminal is None or view is None:
+        raise RigError("This is not a terminal")
+    paths: list[Any] = event.get("paths", [])
+    if paths and terminal.running:
+        terminal.snap.add(view.id)
+        terminal.write(" ".join(shlex.quote(str(path)) for path in paths) + " ")
 
 
 @command(name="terminal.clear")

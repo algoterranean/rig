@@ -183,7 +183,13 @@ Each of these is general, and the terminal is its first user.
   bind, except mouse keys and keys held with Super. The keymaps after it are
   not consulted.
 - `Mode.input_commands` names the commands that a mode runs for text from an
-  input method, a paste and a drop, in place of the usual ones.
+  input method, a paste and a drop, in place of the usual ones. Text and a
+  paste belong to the view that has the keyboard. A drop belongs to the view
+  that the files were dropped on.
+- A mouse key is looked up in the keymaps of the view that the mouse is
+  over, and no longer in those of the view that has the keyboard. The wheel
+  over a terminal therefore reaches its program while a window has the
+  keyboard, and a click in a window is that window's while a terminal has it.
 - `rig.display.faces.computed` holds functions that compute the attributes
   of a face from its name (T11).
 - A buffer may set these in its `locals`: `grid` (what `win_info` says of a
@@ -247,14 +253,15 @@ All three stages were built as designed.
 
 Verified:
 
-- `tests/test_terminal_screen.py` (25 tests) covers the emulator and the key
+- `tests/test_terminal_screen.py` (26 tests) covers the emulator and the key
   encoding without an engine: text, wrapping, wide and joining characters,
   the line-drawing set, colours in every form, rendering of rows, erasing
   with a background, cursor movement, history, scrolling regions, inserting
   and deleting, the alternate screen, the saved cursor, the modes, the
   answers to queries, strings that are ignored, resets, both directions of
-  resizing, keys, pastes and the mouse.
-- `tests/test_terminal.py` (11 tests) runs `/bin/sh` on a pseudo-terminal in
+  resizing, resizing while the alternate screen is on show, keys, pastes
+  and the mouse.
+- `tests/test_terminal.py` (13 tests) runs `/bin/sh` on a pseudo-terminal in
   a running engine: the panel and its place; typing and output; the
   controlling terminal and its size; `C-x`, `M-x` and the arrow keys
   reaching the program while a key with Super stays the editor's; a program
@@ -262,14 +269,18 @@ Verified:
   its limit; the size reported by a frontend; tabs, the button and the close
   button; a program that fails; hiding and showing; terminals for each
   project and their removal with it; pastes, the mouse and selections;
-  the request for the end of the text after a key.
+  the request for the end of the text after a key; a terminal that is
+  closed before its program has started; the wheel, a press and a drop over
+  a view that does not have the keyboard.
 - `frontend/test/grid.test.ts` (6 tests) covers the sizes and the wheel.
-- `npm run smoke` has eight checks under `terminal.` in the real
+- `npm run smoke` has nine checks under `terminal.` in the real
   application: the panel at the bottom with about a quarter of the height;
   the screen having the size of its view, as `stty size` prints it; the
   first row of the screen at the top of the view after 300 lines of output;
-  keys reaching the program; the **+** button; the close button; hiding and
-  showing; the panel going when its terminals are closed.
+  keys reaching the program; the **+** button; the close button; the wheel
+  reaching a program that has the whole screen while a window has the
+  keyboard; hiding and showing; the panel going when its terminals are
+  closed.
 
 Not done, and not verified:
 

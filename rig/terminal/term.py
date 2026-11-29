@@ -181,6 +181,7 @@ class Terminal:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._unsent = bytearray()
         self._writing = False
+        self._closed = False  # `kill` was called: the program is not to run
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self._flush: asyncio.TimerHandle | None = None
         self._held_since: float | None = None
@@ -211,6 +212,8 @@ class Terminal:
         loop = self._loop = asyncio.get_running_loop()
         process: asyncio.subprocess.Process | None = None
         try:
+            if self._closed:
+                return  # closed before its program had been started
             try:
                 master, slave = pty.openpty()
             except OSError as exc:
@@ -232,6 +235,8 @@ class Terminal:
                 os.close(slave)
             self._process = process
             self.pid = process.pid
+            if self._closed:
+                self.kill()  # closed while it was being started
             loop.add_reader(master, self._readable)
             if self._unsent:
                 self._send()
@@ -283,7 +288,9 @@ class Terminal:
 
     def kill(self) -> None:
         """Stop the program, as closing a terminal's window does: it is told
-        that the terminal has gone, and then made to go."""
+        that the terminal has gone, and then made to go.  One whose program
+        has not been started yet never starts it."""
+        self._closed = True
         self._signal(signal.SIGHUP)
         loop = self._loop
         if loop is not None and self.running:

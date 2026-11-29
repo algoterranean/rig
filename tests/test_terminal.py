@@ -315,6 +315,69 @@ def test_each_project_has_its_own_terminals(ui: HeadlessUI, tmp_path: Path) -> N
     assert value(ui, "sum(1 for b in ed.buffers if terminal_of(b) is not None)") == 0
 
 
+def test_a_terminal_closed_before_its_program_starts_never_starts_it(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    mark = tmp_path / "ran"
+    ui.eval(
+        f"_t = open_terminal(_fr, ['/bin/sh', '-c', 'touch {mark}; sleep 30'])\n"
+        "ed.buffers.kill(_t.buffer)"
+    )
+    wait_for(lambda: value(ui, "_t.running") is False)
+    assert value(ui, "_t.pid") is None and not mark.exists()
+    assert not ui.panels()["terminal"]["visible"]
+
+
+def test_the_mouse_and_drops_are_for_the_view_they_are_over(ui: HeadlessUI, tmp_path: Path) -> None:
+    dropped = tmp_path / "a file.txt"
+    dropped.write_text("in the file")
+    ui.keys("C-`")
+    wait_text(ui, "ready> ")
+    view = value(ui, "_fr.focus.id")
+    window = value(ui, "_fr.window.id")
+    t = f"terminal_of(_fr.views[{view}].buffer)"
+    text = lambda: value(ui, f"{t}.buffer.text")  # noqa: E731
+    ui.type("cat -v")
+    ui.keys("<return>")
+    ui.eval(f"{t}.feed('\\x1b[?1000h\\x1b[?1006h')")
+    ui.keys("C-<tab>")  # the keyboard is the window's now
+    assert value(ui, "_fr.focus is _fr.window") is True
+    base = value(ui, f"{t}.base")
+    # The wheel over the terminal is its program's, though the window has the keyboard.
+    ui.client.notify("input.mouse", 5, "press", 1, "", view, "text", base + 1, 0)
+    ui.idle()
+    assert value(ui, "_fr.focus is _fr.window") is True
+    # A file dropped on it is typed there, and is not opened.
+    ui.client.notify("input.drop", [str(dropped)], view, base + 1, 0)
+    ui.idle()
+    assert value(ui, "_fr.focus is _fr.window") is True
+    # A press goes to the program too, and gives the terminal the keyboard.
+    ui.client.notify("input.mouse", 1, "press", 1, "", view, "text", base + 2, 3)
+    ui.client.notify("input.mouse", 1, "release", 1, "", view, "text", base + 2, 3)
+    ui.idle()
+    assert value(ui, "_fr.focus.id") == view
+    ui.keys("<return>")
+    wait_for(
+        lambda: (
+            "^[[<65;1;1M" in text()
+            and "a file.txt' ^[[<0;4;2M^[[<0;4;2m" in text().replace("\n", "")
+        )
+    )
+    assert value(ui, "any(b.name == 'a file.txt' for b in ed.buffers)") is False
+    # With the terminal focused, a file dropped on the window is opened, and a
+    # click in the window is the window's.
+    ui.client.notify("input.drop", [str(dropped)], window, 1, 0)
+    ui.idle()
+    assert value(ui, "_fr.window.buffer.text") == "in the file"
+    ui.keys("C-`")
+    assert value(ui, "_fr.focus.id") == view
+    ui.client.notify("input.mouse", 1, "press", 1, "", window, "text", 1, 3)
+    ui.client.notify("input.mouse", 1, "release", 1, "", window, "text", 1, 3)
+    ui.idle()
+    assert value(ui, "(_fr.focus is _fr.window, _fr.window.cursor.pos)") == (True, 3)
+    ui.eval("ed.buffers.kill(_fr.window.buffer)")
+
+
 def test_pasting_and_the_mouse(ui: HeadlessUI) -> None:
     ui.keys("C-`")
     wait_text(ui, "ready> ")

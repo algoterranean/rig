@@ -224,6 +224,25 @@ def test_a_smaller_screen_keeps_the_cursor_and_what_is_above_it() -> None:
     assert text(s) == ["1", "2"] and s.take_scrolled() == []
 
 
+def test_the_screen_that_is_not_on_show_keeps_its_cursor_and_the_rows_above_it() -> None:
+    # A shell with its prompt on the last row, and then a program with the
+    # whole screen, in a panel that is made smaller.
+    s = fed("1\r\n2\r\n3\r\n4\r\nprompt> \x1b[?1049h\x1b[Hvim")
+    s.resize(20, 2)
+    assert text(s) == ["vim", ""]
+    # What was above the prompt is history at once; nothing of the program's is.
+    assert [row.render()[0] for row in s.take_scrolled()] == ["1", "2", "3"]
+    s.feed("\x1b[?1049l")
+    # The prompt is still there, with the cursor after it.
+    assert text(s) == ["4", "prompt>"] and (s.x, s.y) == (8, 1)
+    assert s.take_scrolled() == []
+    # A cursor that a program saved moves with the rows it was on.
+    t = fed("1\r\n2\r\n3\r\n4\r\n\x1b[4;3H\x1b7\x1b[5;1H")
+    t.resize(20, 3)
+    t.feed("\x1b8X")
+    assert text(t) == ["3", "4 X", ""]
+
+
 def test_a_larger_or_narrower_screen() -> None:
     s = fed("abcdefgh\r\nxy")
     s.resize(4, 7)
