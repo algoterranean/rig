@@ -14,7 +14,7 @@ and video in the GUI.
 - A line of a buffer can show an image (ENGINE 4.3, FRONTEND 9): the engine
   defines a *resource* for a frame, and the Electron frontend's main process
   serves that file, and no other, to the page at
-  `neomacs-resource://frame-N/ID`.
+  `rig-resource://frame-N/ID`.
 - A window's tab is a buffer of the project (WORKSPACE 7), and the file
   tree, the project sidebar and the session all deal in buffers.
 
@@ -33,7 +33,7 @@ and video in the GUI.
 
 ## 3. The engine
 
-- `neomacs/media.py`: the kinds and their endings; `Media` (kind, path,
+- `rig/media.py`: the kinds and their endings; `Media` (kind, path,
   type); what the buffer's text says.
 - `BufferList.visit(path)` makes a media buffer for such a file, unless
   asked for it `as_text`. `Buffer.media` is set, the buffer is read-only,

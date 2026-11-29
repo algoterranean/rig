@@ -1,0 +1,146 @@
+# The faces of the sanityinc Tomorrow themes: a port of
+# color-theme-sanityinc-tomorrow for Emacs.  The five variants give the
+# palette; this file is not offered.
+
+[theme]
+title = "Tomorrow (sanityinc)"
+family = "Tomorrow (sanityinc)"
+abstract = true
+
+[source]
+package = "color-theme-sanityinc-tomorrow"
+url = "https://github.com/purcell/color-theme-sanityinc-tomorrow"
+version = "1.19"
+commit = "3b7af32"
+author = "Steve Purcell <steve@sanityinc.com>"
+copyright = "Copyright (C) 2012-2026 Steve Purcell"
+licence = "GPL-3.0-or-later"
+ported = "2026-11-29"
+notes = "A port to Rig of the faces of color-theme-sanityinc-tomorrow.el. Colour selection by Chris Kempson (https://github.com/ChrisKempson/Tomorrow-Theme), whose Tomorrow Theme is under the MIT licence."
+
+[palette]
+# The names the package's faces are written in, in terms of the names of its
+# table of colours, which the variants give
+# (color-theme-sanityinc-tomorrow--with-colors).
+"contrast-bg" = "selection"
+highlight = "current-line"
+"low-contrast-bg" = "alt-background"
+# The roles.  The package's red, orange, yellow, green and blue have the
+# names of the roles and are the roles.
+bg = "background"
+fg = "foreground"
+cyan = "aqua"
+magenta = "purple"
+"bg-alt" = "low-contrast-bg"   # fringe, line-number, header-line
+"bg-raised" = "contrast-bg"    # widget-field
+"bg-hover" = "highlight"       # highlight
+"bg-selected" = "contrast-bg"  # region
+"fg-dim" = "comment"           # shadow
+"fg-faint" = "comment"         # line-number
+border = "contrast-bg"         # vertical-border
+divider = "contrast-bg"
+cursor = "red"
+error = "red"
+warning = "orange"
+success = "green"
+# diff-added, -removed and -changed are foregrounds in the package.
+"diff-added-bg" = "blend(green, background, 0.20)"
+"diff-removed-bg" = "blend(orange, background, 0.20)"
+"diff-changed-bg" = "blend(blue, background, 0.20)"
+"match-bg" = "aqua"            # lazy-highlight, which is inverse
+# The ground and the text of the modeline, from which base works out the
+# dim text on it (the package has no colour for that pair).
+"modeline-fg" = "foreground"
+"modeline-bg" = "contrast-bg"
+
+[palette-dark]
+"term-white" = "comment"
+"term-black" = "contrast-bg"
+
+[palette-light]
+"term-white" = "contrast-bg"
+"term-black" = "comment"
+
+[faces]
+# -- text --
+default = { fg = "foreground", bg = "background" }
+cursor = { fg = "background", bg = "red" }
+selection = { bg = "contrast-bg" }
+gutter = { fg = "comment", bg = "low-contrast-bg" }
+placeholder = { fg = "comment" }
+dim = { fg = "comment" }
+# The three below are inverse-video in the package, and are written swapped.
+match = { fg = "background", bg = "aqua" }
+"match-current" = { fg = "background", bg = "yellow" }
+"bracket-match" = { fg = "background", bg = "purple" }
+error = { fg = "red" }
+warning = { fg = "orange" }
+added = { fg = "green" }
+link = { underline = true }
+breakpoint = { fg = "red" }
+"diff-added" = { bg = "diff-added-bg" }
+"diff-removed" = { bg = "diff-removed-bg" }
+"diff-changed" = { bg = "diff-changed-bg" }
+
+# -- syntax --
+keyword = { fg = "green" }
+string = { fg = "aqua" }
+comment = { fg = "comment" }
+"comment.doc" = { fg = "purple" }
+function = { fg = "orange" }
+variable = { fg = "yellow" }
+type = { fg = "blue" }
+constant = { fg = "blue" }
+number = { fg = "blue" }
+builtin = { fg = "purple" }
+preprocessor = { fg = "purple" }
+decorator = { fg = "purple" }
+operator = { fg = "orange" }
+punctuation = { fg = "foreground" }
+property = "variable"
+"string.escape" = { fg = "yellow" }
+"string.regexp" = "string"
+tag = "function"
+attribute = "variable"
+heading = { fg = "blue" }
+
+# -- the modeline --
+modeline = { fg = "foreground", bg = "contrast-bg", box = "contrast-bg" }
+"modeline-bar" = { fg = "foreground", bg = "contrast-bg", box = "contrast-bg" }
+"modeline-name" = { fg = "purple" }
+
+# -- the workbench --
+metabar = { fg = "aqua", bg = "low-contrast-bg", box = "contrast-bg" }
+statusbar = { fg = "legible(comment, highlight, fg)", bg = "highlight", box = "contrast-bg" }
+tabbar = { fg = "comment", bg = "highlight" }
+# tab-line-tab-inactive is inverse-video in the package: written swapped.
+tab = { fg = "comment", bg = "highlight", box = true }
+"tab-active" = { fg = "purple", bg = "contrast-bg", box = true }
+hover = { bg = "highlight" }
+"list-selected" = { bg = "highlight" }
+input = { fg = "foreground", bg = "contrast-bg", box = "foreground" }
+"chrome-border" = { fg = "comment" }
+divider = { fg = "comment" }
+# The diff-hl faces are fringe marks whose colour is their background.
+"git-modified" = { fg = "blue" }
+"git-staged" = { fg = "green" }
+"git-deleted" = { fg = "red" }
+# The magit faces.
+"git-heading" = { fg = "yellow", weight = "bold" }
+"git-hash" = { fg = "comment" }
+"git-tag" = { fg = "yellow" }
+"git-branch-local" = { fg = "aqua" }
+"git-branch-remote" = { fg = "green" }
+"git-branch-current" = { fg = "blue" }
+# The ansi-color and term-color faces have the same colour twice (bars never
+# written on) and are not taken: the six hues are base's, from the roles.
+"hue-orange" = { fg = "orange" }
+"hue-grey" = { fg = "comment" }
+
+# -- prompts, popups and notices --
+popup = { fg = "foreground", bg = "contrast-bg" }
+# company-tooltip-selection is inverse-video in the package: written swapped.
+"popup-selected" = { fg = "contrast-bg", bg = "comment" }
+"popup-note" = { fg = "green" }
+prompt = { fg = "blue" }
+toast = { fg = "foreground", bg = "contrast-bg" }

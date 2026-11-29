@@ -8,12 +8,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from neomacs import _owner
-from neomacs.errors import ReadOnly
-from neomacs.hooks import Hook
-from neomacs.text import Buffer, BufferList, Change
-from neomacs.text import buffer as buffer_module
-from neomacs.text.buffer import decode
+from rig import _owner
+from rig.errors import ReadOnly
+from rig.hooks import Hook
+from rig.text import Buffer, BufferList, Change
+from rig.text import buffer as buffer_module
+from rig.text.buffer import decode
 
 TEXT = st.text(st.sampled_from(list("ab \n\néß👍")), max_size=40)
 EDITS = st.lists(st.tuples(st.floats(0, 1), st.floats(0, 1), TEXT), max_size=20)

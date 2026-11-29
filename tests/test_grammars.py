@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from neomacs.syntax import grammars
-from neomacs.syntax.grammars import GrammarError, Pin
+from rig.syntax import grammars
+from rig.syntax.grammars import GrammarError, Pin
 
 STUB = """
 #include "tree_sitter/parser.h"

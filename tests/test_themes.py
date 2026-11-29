@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
-from neomacs.display import faces, themes
-from neomacs.testing import Client, RemoteError, running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.display import faces, themes
+from rig.testing import Client, RemoteError, running_engine
+from rig.testing.headless import HeadlessUI
 
 
 def value(client: Client, expr: str) -> Any:
@@ -97,7 +97,7 @@ def test_a_face_the_user_defined_keeps_its_attributes_across_themes(ui: Headless
 
 def test_a_theme_can_be_defined_and_goes_with_whoever_defined_it(ui: HeadlessUI) -> None:
     ui.eval(
-        "from neomacs.display.faces import define_theme\n"
+        "from rig.display.faces import define_theme\n"
         "define_theme('sepia', {'default': {'fg': '#433422', 'bg': '#f4ecd8'}}, base='light')"
     )
     ui.eval("ed.options.theme = 'sepia'")
@@ -109,10 +109,9 @@ def test_a_theme_can_be_defined_and_goes_with_whoever_defined_it(ui: HeadlessUI)
     with pytest.raises(RemoteError, match="no theme called nowhere"):
         ui.client.eval("define_theme('bad', {}, base='nowhere')")
     ui.eval("ed.options.theme = 'dark'")
-    ui.eval("__import__('neomacs.ownership').ownership.ownership.release('neomacs_scratch')")
+    ui.eval("__import__('rig.ownership').ownership.ownership.release('rig_scratch')")
     assert (
-        value(ui.client, "'sepia' in __import__('neomacs.display.faces').display.faces.themes")
-        is False
+        value(ui.client, "'sepia' in __import__('rig.display.faces').display.faces.themes") is False
     )
 
 
@@ -123,14 +122,14 @@ def test_a_theme_that_does_not_exist_is_kept_until_there_is_one(ui: HeadlessUI) 
     assert value(ui.client, "ed.faces.theme") == "dark"
     assert colours(ui)["default"] == {"fg": "#d4d4d4", "bg": "#1e1e1e"}
     ui.eval(
-        "from neomacs.display.faces import define_theme\n"
+        "from rig.display.faces import define_theme\n"
         "define_theme('no-such-theme', {'default': {'fg': '#111111', 'bg': '#eeeeee'}},"
         " base='light')"
     )
     assert value(ui.client, "ed.faces.theme") == "no-such-theme"
     assert colours(ui)["default"] == {"fg": "#111111", "bg": "#eeeeee"}
     # Taken away while it is shown: the editor goes to the one of the two that it was like.
-    ui.eval("__import__('neomacs.ownership').ownership.ownership.release('neomacs_scratch')")
+    ui.eval("__import__('rig.ownership').ownership.ownership.release('rig_scratch')")
     assert colours(ui)["default"] == {"fg": "#1f2328", "bg": "#ffffff"}
     ui.eval("ed.options.theme = 'dark'")
     ui.keys("M-x")
@@ -143,7 +142,7 @@ def test_a_theme_that_does_not_exist_is_kept_until_there_is_one(ui: HeadlessUI) 
 
 def test_a_theme_made_in_code_may_write_its_colours_as_a_file_does(ui: HeadlessUI) -> None:
     ui.eval(
-        "from neomacs.display.faces import define_theme\n"
+        "from rig.display.faces import define_theme\n"
         "define_theme('roles', {'keyword': {'fg': 'red'}, 'string': {'fg': 'darken(fg, 0.5)'},"
         " 'type': {'fg': 'rebeccapurple'}}, base='light', family='Mine')"
     )
@@ -152,10 +151,10 @@ def test_a_theme_made_in_code_may_write_its_colours_as_a_file_does(ui: HeadlessU
     assert found["string"] == {"fg": themes.blend("#000000", "#1f2328", 0.5)}
     assert found["type"] == {"fg": "rebeccapurple"}  # not one of ours: passed on as it was
     assert value(ui.client, "[(i.family, i.appearance, i.origin) for i in "
-                 "[__import__('neomacs.display.themes').display.themes.info('roles')]]") == [
+                 "[__import__('rig.display.themes').display.themes.info('roles')]]") == [
         ("Mine", "light", "code")
     ]  # fmt: skip
-    ui.eval("__import__('neomacs.ownership').ownership.ownership.release('neomacs_scratch')")
+    ui.eval("__import__('rig.ownership').ownership.ownership.release('rig_scratch')")
 
 
 def test_a_theme_defined_over_itself_is_what_it_was_with_the_faces_over_it(
@@ -163,7 +162,7 @@ def test_a_theme_defined_over_itself_is_what_it_was_with_the_faces_over_it(
 ) -> None:
     # `base` is "dark" when it is not given, so this is `dark` over itself.
     ui.eval(
-        "from neomacs.display.faces import define_theme\n"
+        "from rig.display.faces import define_theme\n"
         "define_theme('dark', {'keyword': {'fg': '#123456'}, 'string': {'fg': 'red'}})"
     )
     found = colours(ui)
@@ -182,14 +181,14 @@ def test_a_theme_defined_over_itself_is_what_it_was_with_the_faces_over_it(
     assert (now["keyword"], now["type"]) == ({"fg": "#123456"}, {"fg": "#654321"})
     assert darker["keyword"] == {"fg": "#123456"} and darker["default"]["bg"] == "#000000"
     # Taken away, the file's own is back.
-    ui.eval("__import__('neomacs.ownership').ownership.ownership.release('neomacs_scratch')")
+    ui.eval("__import__('rig.ownership').ownership.ownership.release('rig_scratch')")
     assert themes_of(ui, "dark")["keyword"] == {"fg": "#c586c0"}
     assert colours(ui)["keyword"] == {"fg": "#c586c0"}
 
 
 def themes_of(ui: HeadlessUI, name: str) -> dict[str, Any]:
     return value(
-        ui.client, f"__import__('neomacs.display.themes').display.themes.resolve({name!r}).faces"
+        ui.client, f"__import__('rig.display.themes').display.themes.resolve({name!r}).faces"
     )
 
 
@@ -223,7 +222,7 @@ def test_a_persons_own_file_is_found_chosen_and_read_again_when_saved(tmp_path: 
     file.write_text(MINE)
     (tmp_path / "meta").mkdir()
     (tmp_path / "meta" / "settings.toml").write_text('[options]\ntheme = "mine"\n')
-    env = {"NEOMACS_CONFIG_DIR": str(config), "NEOMACS_META_DIR": str(tmp_path / "meta")}
+    env = {"RIG_CONFIG_DIR": str(config), "RIG_META_DIR": str(tmp_path / "meta")}
     with running_engine(env=env) as path, HeadlessUI(path, rows=10, cols=70) as ui:
         # Named in the settings, it is the theme from the start.
         assert value(ui.client, "(ed.options.theme, ed.faces.theme)") == ("mine", "mine")
@@ -263,12 +262,12 @@ def test_a_theme_named_in_the_settings_and_defined_by_init_is_shown(tmp_path: Pa
     config = tmp_path / "config"
     config.mkdir()
     (config / "init.py").write_text(
-        "from neomacs.display.faces import define_theme\n"
+        "from rig.display.faces import define_theme\n"
         "define_theme('late', {'default': {'fg': '#010203', 'bg': '#fdfeff'}}, base='light')\n"
     )
     (tmp_path / "meta").mkdir()
     (tmp_path / "meta" / "settings.toml").write_text('[options]\ntheme = "late"\n')
-    env = {"NEOMACS_CONFIG_DIR": str(config), "NEOMACS_META_DIR": str(tmp_path / "meta")}
+    env = {"RIG_CONFIG_DIR": str(config), "RIG_META_DIR": str(tmp_path / "meta")}
     with running_engine(env=env) as path, HeadlessUI(path, rows=6, cols=40) as ui:
         assert value(ui.client, "(ed.options.theme, ed.faces.theme)") == ("late", "late")
         assert ui.model.faces[0] == {"fg": "#010203", "bg": "#fdfeff"}
@@ -301,7 +300,7 @@ def own(tmp_path: Path) -> Iterator[HeadlessUI]:
             f'[palette]\nbg = "{bg}"\nfg = "{fg}"\n'
         )
     (config / "themes" / "broken.toml").write_text("[theme\n")
-    env = {"NEOMACS_CONFIG_DIR": str(config), "NEOMACS_META_DIR": str(tmp_path / "meta")}
+    env = {"RIG_CONFIG_DIR": str(config), "RIG_META_DIR": str(tmp_path / "meta")}
     with running_engine(env=env) as path, HeadlessUI(path, rows=16, cols=70) as ui:
         ui.settings_file = tmp_path / "meta" / "settings.toml"  # type: ignore[attr-defined]
         yield ui
@@ -325,7 +324,7 @@ def test_each_theme_is_shown_as_the_highlight_moves_and_cancelling_goes_back(
     six = ["broken", "isle-dusk", "isle-night", "isle-day", "dark", "light"]
     assert [name for name in ui.candidates() if name in six] == six
     notes = {item[0]: item[1] for item in ui.model.popup["items"]}  # type: ignore[index]
-    assert notes["isle-day"] == "Isle · light" and notes["dark"] == "Neomacs · dark"
+    assert notes["isle-day"] == "Isle · light" and notes["dark"] == "Rig · dark"
     assert notes["broken"].endswith("cannot be read")
     # The list opens on the theme in use, and nothing has changed.
     assert ui.candidates()[ui.model.popup["selected"]] == "dark"  # type: ignore[index]
@@ -368,7 +367,7 @@ def test_return_keeps_the_theme_and_writes_it_to_the_settings(own: HeadlessUI) -
     # With an argument it asks nothing; and the next and the one before, in the same order.
     ui.call("theme.select", "isle-day")
     assert ground(ui) == "#f8f4ec"
-    names = value(ui.client, "__import__('neomacs.display.themes').display.themes.names()")
+    names = value(ui.client, "__import__('rig.display.themes').display.themes.names()")
     after = names[names.index("isle-day") + 1]
     ui.call("theme.next")
     assert ui.message == f"Theme: {after}" and ground(ui) != "#f8f4ec"
@@ -412,7 +411,7 @@ def test_a_pair_of_themes_follows_the_system(own: HeadlessUI, tmp_path: Path) ->
 def test_the_settings_view_is_told_each_themes_family_and_which_it_is(own: HeadlessUI) -> None:
     described = value(
         own.client,
-        f"[e for e in __import__('neomacs.settings').settings.describe(ed.frames[{own.frame_id}])"
+        f"[e for e in __import__('rig.settings').settings.describe(ed.frames[{own.frame_id}])"
         "['settings'] if e['name'] in ('theme', 'theme_dark', 'theme_follows_system')]",
     )
     by_name = {entry["name"]: entry for entry in described}
@@ -420,7 +419,7 @@ def test_the_settings_view_is_told_each_themes_family_and_which_it_is(own: Headl
     assert theme["kind"] == "choice" and theme["group"] == "Appearance"
     shown = dict(zip(theme["choices"], theme["choices_shown"], strict=True))
     assert shown["isle-day"] == ["isle-day (light)", "Isle"]
-    assert shown["dark"] == ["dark (dark)", "Neomacs"]
+    assert shown["dark"] == ["dark (dark)", "Rig"]
     assert by_name["theme_dark"]["choices"] == theme["choices"]
     assert by_name["theme_follows_system"]["kind"] == "boolean"
 

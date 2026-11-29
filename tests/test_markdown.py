@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from neomacs.markdown import parse
+from rig.markdown import parse
 
 
 def one(text: str) -> dict[str, Any]:

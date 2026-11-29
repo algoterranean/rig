@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from neomacs import paths
-from neomacs.testing import Client, RemoteError, running_engine
+from rig import paths
+from rig.testing import Client, RemoteError, running_engine
 
 
 def test_eval_expression(client: Client) -> None:
@@ -44,7 +44,7 @@ def test_syntax_error_is_an_error(client: Client) -> None:
 
 def test_ed_is_available_in_scratch(client: Client) -> None:
     assert client.eval("type(ed).__name__") == "'Editor'"
-    assert client.eval("import neomacs; neomacs.ed.loop is ed.loop") == "True"
+    assert client.eval("import rig; rig.ed.loop is ed.loop") == "True"
 
 
 def test_api_info(client: Client) -> None:
@@ -145,14 +145,14 @@ def test_socket_path_length_check() -> None:
 
 def test_version_flag() -> None:
     out = subprocess.run(
-        [sys.executable, "-m", "neomacs", "--version"], capture_output=True, text=True, check=True
+        [sys.executable, "-m", "rig", "--version"], capture_output=True, text=True, check=True
     ).stdout
-    assert "neomacs" in out and "protocol 1" in out
+    assert "rig" in out and "protocol 1" in out
 
 
 def test_stdio_transport() -> None:
     proc = subprocess.Popen(
-        [sys.executable, "-m", "neomacs", "--stdio"],
+        [sys.executable, "-m", "rig", "--stdio"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -177,7 +177,7 @@ def test_stdio_reply_survives_input_closing_early() -> None:
         b'{"jsonrpc":"2.0","method":"engine.exit","params":[]}\n'
     )
     done = subprocess.run(
-        [sys.executable, "-m", "neomacs", "--stdio"], input=lines, capture_output=True, timeout=10
+        [sys.executable, "-m", "rig", "--stdio"], input=lines, capture_output=True, timeout=10
     )
     assert done.returncode == 0
     assert json.loads(done.stdout)["result"] == "2"
@@ -191,7 +191,7 @@ def test_retrying_a_deferred_request_does_not_hold_a_lock_while_the_handler_runs
     without it.  Each must not wait for the other for ever."""
     import threading
 
-    from neomacs.testing import NotReady
+    from rig.testing import NotReady
 
     outer = threading.Lock()
     entered = threading.Event()

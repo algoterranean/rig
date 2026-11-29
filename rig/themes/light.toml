@@ -1,0 +1,63 @@
+# The editor's own light theme.
+
+[theme]
+title = "Light"
+family = "Rig"
+appearance = "light"
+
+[source]
+licence = "MIT"
+
+[palette]
+bg = "#ffffff"
+fg = "#1f2328"
+accent = "#0969da"
+"bg-alt" = "#f6f8fa"
+"bg-raised" = "#eaeef2"
+"bg-selected" = "#b6d7ff"
+"fg-dim" = "#6e7781"
+"fg-faint" = "#8c959f"
+border = "#d0d7de"
+divider = "#d8dee4"
+
+[faces]
+modeline = { fg = "#1f2328", bg = "#d0d7de" }
+"modeline-bar" = { fg = "#424a53", bg = "#dfe3e8" }
+"modeline-name" = { fg = "#1f2328", weight = "bold" }
+"modeline-dim" = { fg = "#6e7781" }
+"modeline-modified" = { fg = "#9a6700" }
+"modeline-alert" = { fg = "#bc4c00", weight = "bold" }
+cursor = { fg = "#ffffff", bg = "#1f2328" }
+# (On a field's ground, which is where it is read.)
+placeholder = { fg = "#6e7781" }
+keyword = { fg = "#a626a4" }
+string = { fg = "#0a7d33" }
+comment = { fg = "#6e7781", slant = "italic" }
+function = { fg = "#6f42c1" }
+type = { fg = "#0e7490" }
+number = { fg = "#0550ae" }
+constant = { fg = "#0550ae" }
+decorator = { fg = "#953800" }
+heading = { fg = "#a626a4", weight = "bold" }
+match = { bg = "#fff3b0" }
+"match-current" = { fg = "#1f2328", bg = "#ffd33d" }
+"bracket-match" = { bg = "#d0d7de", weight = "bold" }
+"tab-active" = { fg = "#1f2328", bg = "#ffffff", weight = "bold" }
+tab = { fg = "#57606a", bg = "#eaeef2" }
+"debug-line" = { bg = "#fff8c5" }
+"diff-added" = { bg = "#dafbe1" }
+"diff-removed" = { bg = "#ffebe9" }
+"diff-changed" = { bg = "#fff8c5" }
+popup = { fg = "#1f2328", bg = "#f6f8fa" }
+toast = { bg = "#eaeef2" }
+scrollbar = { fg = "#c1c7cd" }
+metabar = { fg = "#1f2328", bg = "#dfe3e8" }
+sidebar = { fg = "#1f2328", bg = "#f3f4f6" }
+statusbar = { fg = "#1f2328", bg = "#e6e9ed" }
+"git-heading" = { fg = "#1f2328", weight = "bold" }
+"git-hash" = { fg = "#7d5a00" }
+"git-branch-local" = { fg = "#0969da" }
+"git-branch-remote" = { fg = "#8250df" }
+"git-branch-current" = { fg = "#0969da" }
+"git-tag" = { fg = "#9a6700" }
+"git-ignored" = { fg = "#7d8590" }

@@ -25,8 +25,8 @@ const entries = [
 ];
 const names = (found: SettingEntry[]) => found.map((e) => e.name);
 const scopes: Record<string, SettingsScope> = {
-  user: { label: "User", file: "/home/u/.neomacs/settings.toml", error: null },
-  project: { label: "Project (p)", file: "/p/.neomacs/settings.toml", error: null },
+  user: { label: "User", file: "/home/u/.rig/settings.toml", error: null },
+  project: { label: "Project (p)", file: "/p/.rig/settings.toml", error: null },
 };
 
 test("a project's tab lists only what a project may set", () => {
@@ -80,11 +80,11 @@ test("a drop-down lists its choices under their headings", () => {
   const themed: SettingEntry = {
     ...entry("theme", { kind: "choice", default: "dark", group: "Appearance", doc: "The theme." }),
     choices: ["solarized-dark", "dark", "solarized-light", "light"],
-    choices_shown: [["solarized-dark (dark)", "Solarized"], ["dark (dark)", "Neomacs"], ["solarized-light (light)", "Solarized"], ["light (light)", "Neomacs"]],
+    choices_shown: [["solarized-dark (dark)", "Solarized"], ["dark (dark)", "Rig"], ["solarized-light (light)", "Solarized"], ["light (light)", "Rig"]],
   };
   assert.deepEqual(choiceGroups(themed, "dark"), [
     { heading: "Solarized", items: [{ value: "solarized-dark", label: "solarized-dark (dark)" }, { value: "solarized-light", label: "solarized-light (light)" }] },
-    { heading: "Neomacs", items: [{ value: "dark", label: "dark (dark)" }, { value: "light", label: "light (light)" }] },
+    { heading: "Rig", items: [{ value: "dark", label: "dark (dark)" }, { value: "light", label: "light (light)" }] },
   ]);
   // One the file names and that is not there (yet) is still shown, under no heading.
   assert.deepEqual(choiceGroups(themed, "mine").at(-1), { heading: "", items: [{ value: "mine", label: "mine" }] });

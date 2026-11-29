@@ -11,13 +11,13 @@ from typing import Any
 
 import pytest
 
-from neomacs.testing import Client, running_engine
-from neomacs.testing.client import short_tempdir
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import Client, running_engine
+from rig.testing.client import short_tempdir
+from rig.testing.headless import HeadlessUI
 
 SETUP = """
-import neomacs.std.movement as _mv, neomacs.std.editing as _ed_mod
-from neomacs.debug import breakpoints as _bp
+import rig.std.movement as _mv, rig.std.editing as _ed_mod
+from rig.debug import breakpoints as _bp
 def _break(buffer, needle, offset=0, condition=None):
     line = next(n for n in range(1, buffer.line_count + 1) if needle in buffer.line_text(n)) + offset
     _bp.toggle(ed.debugger, buffer, line, condition)
@@ -272,14 +272,14 @@ def test_step_into_an_awaited_coroutine_and_back(ui: HeadlessUI) -> None:
 def test_breakpoints_follow_edits_and_survive_reevaluation(ui: HeadlessUI) -> None:
     define(ui, STEPS)
     ui.eval("_break(_s, 'c = b + 1')")
-    assert value(ui, "ed.debugger.breaks") == {"<neomacs:*scratch*>": {11: None}}
+    assert value(ui, "ed.debugger.breaks") == {"<rig:*scratch*>": {11: None}}
     # Two lines go in above it.  The span moves; the running code has not changed yet.
     ui.eval("_s.insert(0, '# one\\n# two\\n')")
     assert value(ui, "_bp.lines_in(_s)") == {13: None}
     ui.eval("_w.show(_s)")
     ui.call("eval_buffer")  # new code objects: the breakpoint is put on them
     ui.eval("_w.show(_t)")
-    assert value(ui, "ed.debugger.breaks") == {"<neomacs:*scratch*>": {13: None}}
+    assert value(ui, "ed.debugger.breaks") == {"<rig:*scratch*>": {13: None}}
     ui.eval("ed.start_task(ed.call('stepper'))")
     ui.idle()
     assert state(ui) == ("paused", "stepper", 13)
@@ -493,11 +493,11 @@ def test_an_engine_that_is_paused_still_exits_when_told() -> None:
 
     tmp = short_tempdir()
     proc = subprocess.Popen(
-        [sys.executable, "-m", "neomacs", "--listen", str(tmp / "e.sock")],
+        [sys.executable, "-m", "rig", "--listen", str(tmp / "e.sock")],
         stdout=subprocess.PIPE,
         text=True,
     )
-    assert proc.stdout is not None and proc.stdout.readline().startswith("NEOMACS-LISTENING")
+    assert proc.stdout is not None and proc.stdout.readline().startswith("RIG-LISTENING")
     with Client(tmp / "e.sock") as c:
         c.notify("engine.eval", "breakpoint()")
         while c.eval("ed.debugger.paused") != "True":
@@ -531,7 +531,7 @@ def test_a_prompt_that_was_open_before_the_pause_can_be_answered_during_it(ui: H
 
 
 def test_ownership_is_checked_and_changes_hands(ui: HeadlessUI) -> None:
-    probe = "(__import__('threading').get_ident(), __import__('neomacs._owner')._owner.owner(), __import__('neomacs._owner')._owner.checking)"
+    probe = "(__import__('threading').get_ident(), __import__('rig._owner')._owner.owner(), __import__('rig._owner')._owner.checking)"
     define(ui, STEPS)
     ui.eval("_break(_s, 'c = b + 1')")
     main = value(ui, probe)

@@ -54,8 +54,8 @@ What each region holds is in `doc/WORKSPACE.md` (section 5). In short:
 | status bar      | Project, branch and tasks; messages; position, mode, encoding. |
 
 "Project" is the word in the interface. In engine code the class is
-`Workspace`, because `neomacs/project.py` already means a directory's
-`.neomacs/settings.toml`.
+`Workspace`, because `rig/project.py` already means a directory's
+`.rig/settings.toml`.
 
 ## Testing: run what the change touches
 
@@ -76,8 +76,8 @@ take care that the related tests and the checks below are the right ones.
 The related tests are the ones that cover the changed code and the ones that
 cover the intent of the change.
 
-- A test file is named for what it covers. A change to `neomacs/git.py` or
-  `neomacs/std/git.py` is covered by `tests/test_git.py`, and a change to
+- A test file is named for what it covers. A change to `rig/git.py` or
+  `rig/std/git.py` is covered by `tests/test_git.py`, and a change to
   `frontend/src/renderer/gitlines.ts` by `frontend/test/gitlines.test.ts`.
 - Search the tests for the names that you changed (a function, a command, an
   option, an RPC method) and run every file that uses them.
@@ -137,18 +137,18 @@ These checks are fast or narrow. Run each one when its condition holds.
 | `ruff check .` and `ruff format .` | Any Python changed. They take about a second for the whole repository. |
 | `npx --yes pyright` | Any Python changed. |
 | `npm run typecheck` in `frontend/` | Any TypeScript changed. |
-| `python -m neomacs.tools.manifest --write` | A command, an option, or anything in the public API was added, removed or changed. |
-| `python -m neomacs.tools.reevaluate` (Gate D) | Module-level state or the way that a module is loaded changed. |
-| `python -m neomacs.tools.bench --keys 2000 --check` | The path from a key press to a redraw changed: dispatch, the buffer, highlighting, the display. |
-| Tests in `tests/test_tree_languages.py` | A grammar, a query or `neomacs/syntax/` changed. They need the grammars built (`doc/GRAMMARS.md`). |
+| `python -m rig.tools.manifest --write` | A command, an option, or anything in the public API was added, removed or changed. |
+| `python -m rig.tools.reevaluate` (Gate D) | Module-level state or the way that a module is loaded changed. |
+| `python -m rig.tools.bench --keys 2000 --check` | The path from a key press to a redraw changed: dispatch, the buffer, highlighting, the display. |
+| Tests in `tests/test_tree_languages.py` | A grammar, a query or `rig/syntax/` changed. They need the grammars built (`doc/GRAMMARS.md`). |
 
 ### When to run more
 
 Run a wider set of tests in these cases, and say in your report that you did.
 
 - The change is to code that most of the engine depends on, such as
-  `neomacs/dispatch.py`, `neomacs/text/buffer.py`, `neomacs/window.py` or
-  `neomacs/rpc/`. Run the tests of everything that uses it.
+  `rig/dispatch.py`, `rig/text/buffer.py`, `rig/window.py` or
+  `rig/rpc/`. Run the tests of everything that uses it.
 - You cannot tell which tests are related. Run the directory, not a guess.
 - The user asks for the full suite.
 

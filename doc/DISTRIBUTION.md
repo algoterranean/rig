@@ -4,7 +4,7 @@ Status: draft 4, 2026-11-27. Nothing is implemented. The decisions in
 section 2 are confirmed. Items marked **to verify** are facts this design relies on
 that have not been checked.
 
-This describes how `neomacs` reaches a user's machine: what is shipped, how it
+This describes how `rig` reaches a user's machine: what is shipped, how it
 is built, signed and updated, and where it puts things. It assumes ENGINE.md,
 FRONTEND.md and EXTENSIONS.md.
 
@@ -39,7 +39,7 @@ Non-goals:
 | P7 | Everything shipped is built in CI from tagged source and lock files, and signed there. | Reproducibility and a single place where signing keys are used. |
 | P8 | One engine per app instance. The app starts its engine as a child process and the engine exits with it. All windows of that instance are frames of the one engine. | The engine's lifetime is the app's; there is no daemon to find, version-match or leave behind. |
 | P9 | Default fonts are bundled: JetBrains Mono as the monospaced family and Inter as the proportional one. More may be added later. | Text and themes look the same on every machine. Both are actively maintained, cover Latin, Greek and Cyrillic, and are published under the SIL Open Font License. |
-| P10 | The app is single-instance per user by default. A second launch, or `neomacs FILE`, opens in the running instance; `--new-instance` starts a separate app and engine. | Files opened from anywhere land in one place, and two instances never edit the same file unknowingly. |
+| P10 | The app is single-instance per user by default. A second launch, or `rig FILE`, opens in the running instance; `--new-instance` starts a separate app and engine. | Files opened from anywhere land in one place, and two instances never edit the same file unknowingly. |
 | P11 | The update feed is GitHub Releases. Nightly builds are public. | Nothing to host; the standard Electron updater supports it. |
 
 ## 3. What is shipped
@@ -48,11 +48,11 @@ Non-goals:
 
 - A pure-Python wheel (`py3-none-any`) that requires Python 3.15 or newer.
 - Contents: the engine, the standard commands and modes, the terminal
-  frontend, `neomacs.testing`.
+  frontend, `rig.testing`.
 - Required dependencies: none. Character widths for the terminal frontend
   come from the standard library's `unicodedata`. `tree-sitter` is an
   optional extra.
-- Entry point: a `neomacs` command.
+- Entry point: a `rig` command.
 - It runs on a build with the GIL as well as a free-threaded one; on a GIL
   build worker threads do not run in parallel, and the engine says so once at
   startup.
@@ -60,17 +60,17 @@ Non-goals:
 Installing it with `uv tool install` or `pipx` gives a working terminal
 editor. This is also what extension authors' CI installs.
 
-The distribution name and the import name are both `neomacs` (EXTENSIONS.md
+The distribution name and the import name are both `rig` (EXTENSIONS.md
 X11).
 
 ### 3.2 The desktop application
 
 ```
-Neomacs.app  (or the equivalent directory on Linux and Windows)
+Rig.app  (or the equivalent directory on Linux and Windows)
 ├── Electron runtime and the frontend bundle
 └── resources/
     ├── python/            a relocatable free-threaded CPython
-    ├── site-packages/     the neomacs wheel and its dependencies, precompiled
+    ├── site-packages/     the rig wheel and its dependencies, precompiled
     ├── bin/uv             pinned
     ├── fonts/             if bundled (section 9)
     └── licenses/          third-party notices
@@ -101,26 +101,26 @@ support when the first build is packaged, and raised if either needs it.
 
 | Purpose | Linux | macOS | Windows |
 |---|---|---|---|
-| Configuration: `init.py`, `extensions.toml`, `extensions.lock`, single-file extensions | `$XDG_CONFIG_HOME/neomacs` | `~/.config/neomacs` | `%APPDATA%\neomacs` |
-| Data: extensions environment, recovery journal | `$XDG_DATA_HOME/neomacs` | `~/Library/Application Support/neomacs` | `%LOCALAPPDATA%\neomacs` |
-| Cache: autoload index, `uv` cache | `$XDG_CACHE_HOME/neomacs` | `~/Library/Caches/neomacs` | `%LOCALAPPDATA%\neomacs\cache` |
-| Runtime: one engine socket per app instance | `$XDG_RUNTIME_DIR/neomacs/<instance>.sock` | the same, in a short per-user directory under the system temporary directory | a named pipe per instance |
+| Configuration: `init.py`, `extensions.toml`, `extensions.lock`, single-file extensions | `$XDG_CONFIG_HOME/rig` | `~/.config/rig` | `%APPDATA%\rig` |
+| Data: extensions environment, recovery journal | `$XDG_DATA_HOME/rig` | `~/Library/Application Support/rig` | `%LOCALAPPDATA%\rig` |
+| Cache: autoload index, `uv` cache | `$XDG_CACHE_HOME/rig` | `~/Library/Caches/rig` | `%LOCALAPPDATA%\rig\cache` |
+| Runtime: one engine socket per app instance | `$XDG_RUNTIME_DIR/rig/<instance>.sock` | the same, in a short per-user directory under the system temporary directory | a named pipe per instance |
 
 - Configuration on macOS is under `~/.config` rather than `Library`, because
   it is meant to be edited and kept in version control.
 - **Socket path length.** Unix socket paths are limited to about 104 bytes on
   macOS and 108 on Linux. The runtime directory is chosen to be short, and if
   the resulting path is still too long the engine falls back to
-  `/tmp/neomacs-<uid>/`, created with mode 0700.
+  `/tmp/rig-<uid>/`, created with mode 0700.
 - The application directory is never written to after installation.
 - The extensions environment is `ext-env/` in the data directory: the
   resolver's working files, the wheels that stand for the engine's own
   packages, and the virtual environment itself (EXTENSIONS 11.1).
-- **Overrides.** `NEOMACS_CONFIG_DIR`, `NEOMACS_DATA_DIR` and
-  `NEOMACS_CACHE_DIR` each put one of these directories somewhere else. The
+- **Overrides.** `RIG_CONFIG_DIR`, `RIG_DATA_DIR` and
+  `RIG_CACHE_DIR` each put one of these directories somewhere else. The
   test suite and the Electron smoke test use them, so that an engine under
   test neither loads the configuration of whoever runs it nor writes among
-  their files. `neomacs/paths.py` is the one module that knows any of this.
+  their files. `rig/paths.py` is the one module that knows any of this.
 
 ## 6. Transport per platform
 
@@ -153,14 +153,14 @@ There is one engine per app instance (P8).
   opens a window or a file in the running instance. `--new-instance` starts
   a separate app with its own engine, sharing nothing in memory with the
   first.
-- **The command.** The desktop app can install a `neomacs` command on the
-  user's `PATH`, on request. `neomacs FILE…` finds the running instance
+- **The command.** The desktop app can install a `rig` command on the
+  user's `PATH`, on request. `rig FILE…` finds the running instance
   through its socket in the runtime directory, the most recently focused one
   if there are several, and asks it to visit the files; if there is none it
-  starts the app. `neomacs ext …` manages extensions (EXTENSIONS.md 4.2).
-- **The terminal frontend.** `neomacs --tui` starts its own engine, as a
+  starts the app. `rig ext …` manages extensions (EXTENSIONS.md 4.2).
+- **The terminal frontend.** `rig --tui` starts its own engine, as a
   child of the terminal program, with the same lifetime rule.
-  `neomacs --tui --attach` attaches to a running instance as another frame.
+  `rig --tui --attach` attaches to a running instance as another frame.
 - **File associations and "open with"** are registered by the installers and
   routed the same way as the command.
 
@@ -202,7 +202,7 @@ engine lifecycle work deferred in ENGINE.md.
   falls outside an installed extension's declared range, the first start
   after updating reports it and offers to upgrade or disable that extension.
 - **The bundled Python** moves to a new minor version only in a major
-  release of `neomacs` (STABILITY.md S10), because that breaks extensions'
+  release of `rig` (STABILITY.md S10), because that breaks extensions'
   compiled modules. On the first start after such a release the extensions
   environment is rebuilt from the lock file.
 
@@ -216,11 +216,11 @@ engine lifecycle work deferred in ENGINE.md.
   `resources/licenses`. The variable-font files are used, one per family and
   style, to keep the size down. Users choose other fonts through face
   settings, and more families may be bundled later.
-- **Licences.** `neomacs` is MIT. The app also contains Electron and Chromium,
+- **Licences.** `rig` is MIT. The app also contains Electron and Chromium,
   CPython, `uv` and fonts, each under its own licence; their notices are
   collected at build time into `resources/licenses` and shown in the About
   window (FRONTEND.md section 8.5). As of ALG-22 that window shows the
-  notices of Neomacs, its themes and Electron. The notices of CPython, `uv`
+  notices of Rig, its themes and Electron. The notices of CPython, `uv`
   and the fonts must be added to it when those are bundled.
 - Nothing from Emacs is included (ENGINE D15).
 
@@ -254,7 +254,7 @@ Targets, to be checked in CI against the packaged app on a reference machine:
 |---|---|
 | Engine process start to socket listening, no extensions | 200 ms |
 | App launch to first painted window | 700 ms |
-| `neomacs FILE` with the engine already running, to the file being visible | 150 ms |
+| `rig FILE` with the engine already running, to the file being visible | 150 ms |
 
 Means: precompiled bytecode; `lazy import` (Python 3.15) for everything not
 needed to open the first buffer; lazy extension loading (EXTENSIONS.md 6.2);
@@ -272,12 +272,12 @@ small beside it.
   to restart it. Unsaved work is recovered from the journal (ENGINE stage 7).
 - A renderer crash reloads the page and resynchronises (FRONTEND.md 3).
 - Electron's crash reporter is not configured to upload anything.
-- `neomacs --version` prints the versions of the engine, protocol, Python,
+- `rig --version` prints the versions of the engine, protocol, Python,
   Electron, and whether the GIL is enabled.
 
 ## 13. Implementation stages
 
-**P0: the wheel** (with engine stage 0). Package metadata, the `neomacs` command,
+**P0: the wheel** (with engine stage 0). Package metadata, the `rig` command,
 CI that tests on free-threaded 3.15 on Linux and macOS, and on Windows
 without release. *Runnable:* install from a built wheel into a clean
 environment and start the engine.
@@ -290,7 +290,7 @@ shell (FRONTEND F0); directories per section 5; packaged smoke test.
 signatures. *Runnable:* installs without security warnings on a clean macOS
 machine.
 
-**P3: command and associations.** The `neomacs` command installer, file
+**P3: command and associations.** The `rig` command installer, file
 associations, extension-environment handling across updates.
 
 **P4: updates and channels.** Release feed, background download, apply on

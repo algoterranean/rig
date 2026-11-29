@@ -51,8 +51,8 @@ on whatever branch it is on with whatever is in it.
 
 - Fetch first, and make the worktree from `origin/main` with a new branch
   named for the ticket: `git fetch origin`, then
-  `git worktree add ../neomacs-<ticket> -b <ticket>-<a-few-words> origin/main`
-  (lower case, for example `../neomacs-alg-123` and `alg-123-fix-tab-order`).
+  `git worktree add ../rig-<ticket> -b <ticket>-<a-few-words> origin/main`
+  (lower case, for example `../rig-alg-123` and `alg-123-fix-tab-order`).
   If that directory or branch is there already, the ticket was started
   before: go on in it, and do not make another.
 - Every command, edit, commit and push for the ticket is run in the worktree.
@@ -61,7 +61,7 @@ on whatever branch it is on with whatever is in it.
   - Python: use the main checkout's interpreter on the worktree's code, with
     `PYTHONPATH` set to the worktree, for example
     `PYTHONPATH="$PWD" /path/to/main/checkout/.venv/bin/python -m pytest -q`.
-    The same goes for ruff and the `neomacs.tools` checks.
+    The same goes for ruff and the `rig.tools` checks.
   - Frontend: run `npm ci` in the worktree's `frontend/` before `npm run
     typecheck`, `npm test` or `npm run smoke`.
 - Leave the worktree in place when the PR is open: review comments are

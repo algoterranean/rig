@@ -37,7 +37,7 @@ This is how Neovim, Helix and Emacs get their grammars.
 | # | Decision | Reason |
 |---|---|---|
 | G1 | Sources come from each grammar's own repository, as the archive of a tagged release. | PyPI's source packages are often incomplete; the repository is what the grammar's authors publish. |
-| G2 | Each grammar is pinned in `neomacs/syntax/grammars.toml` to an address and the SHA-256 of the archive there. An archive with another checksum is refused, and nothing is unpacked or built. | What is compiled is what was looked at when it was pinned, whatever is at the address later. A tag can be moved; a checksum cannot. |
+| G2 | Each grammar is pinned in `rig/syntax/grammars.toml` to an address and the SHA-256 of the archive there. An archive with another checksum is refused, and nothing is unpacked or built. | What is compiled is what was looked at when it was pinned, whatever is at the address later. A tag can be moved; a checksum cannot. |
 | G3 | Nothing is fetched or built unless the user asks for a grammar by name, and says yes to being shown where it comes from. Never at startup, never on opening a file. | It is the network, a compiler, and somebody else's C loaded into the editor's process. |
 | G4 | Only `.c` and `.h` files under the archive's one top-level directory are unpacked, as regular files, and never outside the scratch directory whatever a name in the archive says. | An archive is data from elsewhere. No script in it is run; nothing in it is linked. |
 | G5 | The compiler is `$CC`, or `cc`; it is run with a fixed command line and no shell. `parser.c` and `scanner.c` are compiled, with `-shared -fPIC -O2 -std=c11`. | The least that builds every grammar pinned. A scanner in C++ is not supported: none pinned has one. |
@@ -58,11 +58,11 @@ reviewed. Nothing checks what the C does.
 
 - In the editor: `grammars.install` (asks for a name, then shows the
   address and asks again), `grammars.remove`, `grammars.list`.
-- From a shell: `neomacs grammars list`, `neomacs grammars install NAME...`,
-  `neomacs grammars install --all` for every grammar that is pinned,
-  `neomacs grammars remove NAME...`. Asking by name at a shell is the asking;
+- From a shell: `rig grammars list`, `rig grammars install NAME...`,
+  `rig grammars install --all` for every grammar that is pinned,
+  `rig grammars remove NAME...`. Asking by name at a shell is the asking;
   it does not ask again.
-- `NEOMACS_GRAMMARS_DIR` names another place to keep them than `grammars`
+- `RIG_GRAMMARS_DIR` names another place to keep them than `grammars`
   in the data directory.
 
 A grammar is used only where the parser is loaded (section 2), a mode names
@@ -72,7 +72,7 @@ that builds it, and is highlighted from its table.
 
 ## 6. What is pinned, and what uses it
 
-`neomacs/syntax/grammars.toml`, each at its latest tagged release on
+`rig/syntax/grammars.toml`, each at its latest tagged release on
 2026-11-28, with the checksum of the archive fetched that day. All are
 ABI 14 or 15, which the binding (15, back to 13) takes.
 
@@ -192,7 +192,7 @@ Limits found in the grammars themselves:
   be built saying why; a failed compile leaving nothing behind.
 - By hand, 2026-11-28, macOS arm64, Apple clang: all eleven built by
   `install_pin` from their archives, loaded under `PYTHON_GIL=0` with the
-  lock staying off, and a sample of each parsed without error. `neomacs
+  lock staying off, and a sample of each parsed without error. `rig
   grammars install json toml` fetched, checked and built both over the
   network.
 - `tests/test_tree_languages.py`: a test for each language above, through
@@ -202,12 +202,12 @@ Limits found in the grammars themselves:
   faces of every line, and which characters of a line or two are in a
   string or a comment. They are skipped where the grammar is not built.
 - **CI builds every pinned grammar** in a job of its own, on Linux with
-  gcc, and runs these tests there with `NEOMACS_REQUIRE_GRAMMARS` set, which
+  gcc, and runs these tests there with `RIG_REQUIRE_GRAMMARS` set, which
   makes a pinned grammar that does not load a failure and not a test passed
   over. A grammar that stops compiling, an archive whose checksum has
   changed, or a query that no longer fits its grammar fails that job.
 - By hand, 2026-11-29, macOS arm64, Apple clang: all 46 pinned grammars
-  built with `neomacs grammars install`, and each of the 35 added by ALG-7
+  built with `rig grammars install`, and each of the 35 added by ALG-7
   and ALG-8 loaded and its sample looked at line by line before its test
   was written. Every sample parses without an error.
 

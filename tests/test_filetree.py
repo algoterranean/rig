@@ -12,10 +12,10 @@ from typing import Any
 
 import pytest
 
-from neomacs import git
-from neomacs.testing import running_engine
-from neomacs.testing.client import RemoteError
-from neomacs.testing.headless import HeadlessUI
+from rig import git
+from rig.testing import running_engine
+from rig.testing.client import RemoteError
+from rig.testing.headless import HeadlessUI
 
 WORKBENCH = {"capabilities": ["panels", "workbench"]}
 
@@ -28,7 +28,7 @@ def value(ui: HeadlessUI, expr: str) -> Any:
 def trash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A trash of the test's own: nothing here goes near the real one."""
     where = tmp_path / "the-trash"
-    monkeypatch.setenv("NEOMACS_TRASH_DIR", str(where))
+    monkeypatch.setenv("RIG_TRASH_DIR", str(where))
     return where
 
 
@@ -157,7 +157,7 @@ def test_folders_asked_for_at_once_share_one_question_of_git(ui: HeadlessUI, pro
     run_git(project, "init", "-q")
     workspace = add(ui, project)
     ui.eval(
-        "from neomacs import git as _git\n_asked = []\n_real = _git.status\n"
+        "from rig import git as _git\n_asked = []\n_real = _git.status\n"
         "async def _counting(directory):\n    _asked.append(directory)\n    return await _real(directory)\n"
         "_git.status = _counting"
     )

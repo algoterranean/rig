@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from neomacs.ext.wheel import write_wheel
+from rig.ext.wheel import write_wheel
 
 needs_uv = pytest.mark.skipif(shutil.which("uv") is None, reason="uv is not installed")
 
 COMMAND = """\
-from neomacs import ed
-from neomacs.commands import command
+from rig import ed
+from rig.commands import command
 
 loaded = True
 
@@ -35,20 +35,20 @@ def extension(
     declarations: str | None = None,
     extra: dict[str, str] | None = None,
 ) -> Path:
-    """Write the wheel of an extension called neomacs-NAME, whose package is neomacs_NAME."""
-    package = f"neomacs_{name}"
+    """Write the wheel of an extension called rig-NAME, whose package is rig_NAME."""
+    package = f"rig_{name}"
     files = {f"{package}/__init__.py": source or COMMAND.format(name=name, version=version)}
     if declarations is not None:
-        files[f"{package}/neomacs_extension.toml"] = declarations
+        files[f"{package}/rig_extension.toml"] = declarations
     for path, text in (extra or {}).items():
         files[f"{package}/{path}"] = text
     return write_wheel(
         wheels,
-        f"neomacs-{name}",
+        f"rig-{name}",
         version,
         requires=requires,
         files=files,
-        entry_points={"neomacs.extensions": {name: package}},
+        entry_points={"rig.extensions": {name: package}},
         summary=f"The {name} extension",
     )
 
@@ -71,10 +71,10 @@ def config(directory: Path, wheels: Path, *names: str) -> Path:
 
 
 def dirs(root: Path) -> dict[str, str]:
-    """The environment that keeps an engine, or `neomacs ext`, to directories under ROOT."""
+    """The environment that keeps an engine, or `rig ext`, to directories under ROOT."""
     return {
-        "NEOMACS_CONFIG_DIR": str(root / "config"),
-        "NEOMACS_DATA_DIR": str(root / "data"),
-        "NEOMACS_CACHE_DIR": str(root / "cache"),
-        "NEOMACS_META_DIR": str(root / "meta"),
+        "RIG_CONFIG_DIR": str(root / "config"),
+        "RIG_DATA_DIR": str(root / "data"),
+        "RIG_CACHE_DIR": str(root / "cache"),
+        "RIG_META_DIR": str(root / "meta"),
     }

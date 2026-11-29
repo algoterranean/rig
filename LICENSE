@@ -22,8 +22,8 @@ SOFTWARE.
 
 --------------------------------------------------------------------------
 
-The colour themes in neomacs/themes that were ported from Emacs packages or
+The colour themes in rig/themes that were ported from Emacs packages or
 made from the themes of Visual Studio Code are
 not under the licence above. Each is under the licence of the package it was
 ported from, which the [source] table of the file states. The texts of those
-licences, and the notices of the packages, are in neomacs/themes/licences.
+licences, and the notices of the packages, are in rig/themes/licences.

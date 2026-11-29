@@ -12,9 +12,9 @@ from typing import Any
 
 import pytest
 
-from neomacs import modes
-from neomacs.testing import Client, running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig import modes
+from rig.testing import Client, running_engine
+from rig.testing.headless import HeadlessUI
 
 CODE = '''import os
 
@@ -272,7 +272,7 @@ def test_toggle_comment(ui: HeadlessUI) -> None:
 def test_shipped_queries_compile(ui: HeadlessUI, tree: bool) -> None:
     if not tree:
         pytest.skip("needs the grammar")
-    assert value(ui, "__import__('neomacs.syntax.tree').syntax.tree._failures") == {}
+    assert value(ui, "__import__('rig.syntax.tree').syntax.tree._failures") == {}
     names = value(
         ui, "sorted({c for _, _, c, _ in _b.syntax.tree.captures('textobjects', 0, len(_b))})"
     )
@@ -570,7 +570,7 @@ def test_adding_matches_during_a_search_keeps_the_earlier_ones(ui: HeadlessUI) -
 def test_search_ignores_case_whatever_else_is_in_the_buffer(ui: HeadlessUI) -> None:
     # Lower-casing "İ" gives two characters, which once switched folding off for the whole buffer.
     ui.eval("_b.replace(0, len(_b), 'İ FOO and Foo'); _w.selections.set([(0, 0)])")
-    assert value(ui, "__import__('neomacs.std.search').std.search.find_all(_b, 'foo')") == [
+    assert value(ui, "__import__('rig.std.search').std.search.find_all(_b, 'foo')") == [
         (2, 5),
         (10, 13),
     ]
@@ -655,7 +655,7 @@ def test_without_a_highlight_query_the_table_highlights(ui: HeadlessUI, tree: bo
     if not tree:
         pytest.skip("needs the grammar")
     ui.eval(
-        "from neomacs.syntax import tree as _tm\n"
+        "from rig.syntax import tree as _tm\n"
         "_saved = _tm._queries.get(('python', 'highlights')); _tm._queries[('python', 'highlights')] = None\n"
         "_b.invalidate(0, len(_b))"
     )

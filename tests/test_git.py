@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
 
 WORKBENCH = {"capabilities": ["panels", "workbench"]}
 GIT_ENV = {
@@ -47,7 +47,7 @@ def wait_for(condition: Callable[[], bool], what: str = "it", timeout: float = 1
 @pytest.fixture
 def trash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     where = tmp_path / "the-trash"
-    monkeypatch.setenv("NEOMACS_TRASH_DIR", str(where))
+    monkeypatch.setenv("RIG_TRASH_DIR", str(where))
     return where
 
 
@@ -476,7 +476,7 @@ def test_an_open_diff_does_not_go_on_comparing(ui: HeadlessUI, repo: Path) -> No
     ui.eval(
         "_n = [0]\n_d = _f.diff\n_real = _d.compute\n"
         "def _counting():\n    _n[0] += 1\n    _real()\n_d.compute = _counting\n"
-        "import neomacs.diff as _dm\n_dm.RECOMPUTE_AFTER = 0.1"  # this engine is the test's own
+        "import rig.diff as _dm\n_dm.RECOMPUTE_AFTER = 0.1"  # this engine is the test's own
     )
     time.sleep(0.5)  # longer than it waits after an edit, as it was when the marks were made
     assert value(ui, "_n[0]") == 0  # its own marks are not an edit
@@ -512,10 +512,10 @@ def test_a_frame_that_goes_takes_its_diff_and_leaves_anothers_alone(
     assert second == 0
     ui.eval(
         # The second frame's frontend acknowledges nothing: it is not waited two seconds for.
-        "import neomacs.window as _w\n_w.STALL_SECONDS = 0.05\n"
-        "from neomacs import diff as _dm\n_b = ed.buffers.get('b.txt')\n"
+        "import rig.window as _w\n_w.STALL_SECONDS = 0.05\n"
+        "from rig import diff as _dm\n_b = ed.buffers.get('b.txt')\n"
         "class _Conn:\n    closed = False\n    def notify(self, *a): pass\n"
-        "from neomacs.window import Frame as _Frame\n"
+        "from rig.window import Frame as _Frame\n"
         "_g = _Frame(ed.frames[next(iter(ed.frames))].editor, _Conn(), ['panels', 'workbench'])\n"
         "_g.window.show(_b)\n_left = _g.split(_g.window, 'h', focus=False)\n"
         "_old = ed.buffers.new('*theirs*', 'one\\ntwo\\nthree\\nfour\\nfive\\n')\n_left.show(_old)\n"
@@ -572,7 +572,7 @@ def test_git_is_not_left_running_when_reading_a_version_is_given_up(
     import asyncio
     import stat
 
-    from neomacs import git
+    from rig import git
 
     # A git that says where it is and then never finishes.
     fake = tmp_path / "bin" / "git"
@@ -656,7 +656,7 @@ def detailed(ui: HeadlessUI, ready: Callable[[dict[str, Any]], bool]) -> dict[st
 
 
 def test_parsing_a_log_sorts_the_refs_and_names_their_kinds() -> None:
-    from neomacs import git
+    from rig import git
 
     log = (
         "abc1234\x1fHEAD -> refs/heads/main, tag: refs/tags/v1, refs/remotes/origin/main, "
@@ -826,6 +826,6 @@ def test_the_keyboard_is_given_to_the_git_panel(ui: HeadlessUI, repo: Path) -> N
     # The branch in the status bar is a way there too.
     wait_for(lambda: (ui.idle(), len(ui.model.status[0]) > 1)[1], "the branch in the status bar")
     assert ui.model.status[0][1]["command"] == "view.focus_git"
-    ui.eval("from neomacs import workbench\nworkbench.set_region(_f, 'details', False)")
+    ui.eval("from rig import workbench\nworkbench.set_region(_f, 'details', False)")
     ui.keys("C-c", "g", "g")
     assert value(ui, "_f.regions['details']['shown']") is True

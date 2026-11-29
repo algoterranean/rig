@@ -1,0 +1,31 @@
+# Solarized Dark (sanityinc): a port of the theme `sanityinc-solarized-dark` of
+# color-theme-sanityinc-solarized for Emacs.
+
+[theme]
+title = "Solarized Dark (sanityinc)"
+family = "Solarized (sanityinc)"
+appearance = "dark"
+extends = "sanityinc-solarized-base"
+
+[source]
+package = "color-theme-sanityinc-solarized"
+url = "https://github.com/purcell/color-theme-sanityinc-solarized"
+version = "2.29"
+commit = "f424318"
+author = "Steve Purcell <steve@sanityinc.com>"
+copyright = "Copyright (C) 2011-2014 Steve Purcell"
+licence = "GPL-3.0-or-later"
+ported = "2026-11-29"
+notes = "A port to Rig of the `dark` mode of color-theme-sanityinc-solarized.el; the sixteen colours and the faces are in sanityinc-solarized-base. Colour selection by Ethan Schoonover (http://ethanschoonover.com/solarized), whose Solarized is under an MIT-style licence."
+
+# Which of the sixteen colours of sanityinc-solarized-base are the grounds
+# and the texts in the `dark` mode
+# (color-theme-sanityinc-solarized--with-colors).
+[palette]
+background = "base03"
+"alt-background" = "base02"
+"contrast-background" = "base3"
+strong = "base1"
+normal = "base0"
+faint = "base00"
+faintest = "base01"

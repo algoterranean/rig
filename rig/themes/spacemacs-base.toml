@@ -1,0 +1,125 @@
+# The faces of the Spacemacs themes: a port of spacemacs-theme for Emacs.
+# The two variants give the palette; this file is not offered.
+
+[theme]
+title = "Spacemacs"
+family = "Spacemacs"
+abstract = true
+
+[source]
+package = "spacemacs-theme"
+url = "https://github.com/nashamri/spacemacs-theme"
+version = "0.3"
+commit = "b24b756"
+author = "Nasser Alshammari"
+copyright = "Copyright (C) 2015-2018 Nasser Alshammari"
+licence = "GPL-3.0-or-later"
+ported = "2026-11-29"
+notes = "A port to Rig of the faces of create-spacemacs-theme in spacemacs-theme.el, with the defcustoms at their defaults (a background for comments, no italics, underlined parens). The header of the file says version 0.2; 0.3 is the latest tag. Initially created with the help of emacs-theme-generator (mswift42/theme-creator), as the header says."
+
+# The roles, in terms of the package's names, which the variants give.  The
+# package's red, green, yellow, blue, cyan, magenta, border and cursor have
+# the names of the roles and are the roles.
+[palette]
+bg = "bg1"
+fg = "base"
+orange = "war"             # the package has no orange; `war` is its nearest
+accent = "blue"            # the foreground of `link`
+"bg-alt" = "bg2"           # solaire-default-face, header-line
+"bg-selected" = "highlight"  # region
+# The package's muted text is `base-dim` (shadow), which `dim`, `placeholder`
+# and `hue-grey` have below.  It is under 3 to 1 on `bg1`, so the role, which
+# only base's `sidebar-heading` still uses, is a readable blend instead.
+"fg-dim" = "blend(base, bg1, 0.75)"
+"fg-faint" = "lnum"        # line-number
+divider = "border"         # vertical-border
+error = "err"
+warning = "war"
+success = "suc"
+"diff-added-bg" = "green-bg"
+"diff-removed-bg" = "red-bg"
+"diff-changed-bg" = "blue-bg"
+"match-bg" = "green-bg-s"  # lazy-highlight
+# The ground and the text of the modeline, from which base works out the
+# dim text on it (the package has no colour for that pair).
+"modeline-fg" = "base"
+"modeline-bg" = "act1"
+
+[faces]
+# -- text --
+default = { fg = "base", bg = "bg1" }
+cursor = { fg = "bg1", bg = "cursor" }
+selection = { bg = "highlight" }
+gutter = { fg = "lnum", bg = "bg2" }
+placeholder = { fg = "base-dim" }
+dim = { fg = "base-dim" }
+match = { bg = "green-bg-s" }
+"match-current" = { fg = "bg1", bg = "mat" }
+"bracket-match" = { fg = "mat", weight = "bold", underline = true }
+error = { fg = "err" }
+warning = { fg = "war" }
+added = { fg = "suc" }
+link = { fg = "blue", underline = true }
+breakpoint = { fg = "err" }
+"diff-added" = { bg = "green-bg" }
+"diff-removed" = { bg = "red-bg" }
+"diff-changed" = { bg = "blue-bg" }
+
+# -- syntax --
+keyword = { fg = "keyword", weight = "bold" }
+string = { fg = "str" }
+comment = { fg = "comment", bg = "comment-bg" }
+"comment.doc" = { fg = "meta" }
+function = { fg = "func", weight = "bold" }
+variable = { fg = "var" }
+type = { fg = "type", weight = "bold" }
+constant = { fg = "const" }
+number = "constant"
+builtin = { fg = "keyword" }
+preprocessor = { fg = "func" }
+decorator = { fg = "func" }
+tag = { fg = "keyword" }
+attribute = { fg = "func" }
+heading = { fg = "head1" }
+
+# -- the modeline --
+modeline = { fg = "base", bg = "act1", box = "border" }
+"modeline-bar" = { fg = "base", bg = "act1", box = "border" }
+"modeline-name" = { fg = "func", weight = "bold" }
+
+# -- the workbench --
+metabar = { fg = "base", bg = "bg2" }
+sidebar = { fg = "base", bg = "bg2" }
+statusbar = { fg = "legible(base, bg1, fg)", bg = "bg1", box = "border" }
+tabbar = { fg = "base", bg = "bg1" }
+tab = { fg = "base-dim", bg = "bg2", weight = "light" }
+"tab-active" = { fg = "base", bg = "bg1", weight = "bold" }
+"list-selected" = { fg = "base", bg = "highlight" }
+button = { fg = "base", bg = "bg2", box = true }
+accent = { fg = "blue" }
+"chrome-border" = { fg = "border" }
+divider = { fg = "border" }
+"git-modified" = { fg = "blue", bg = "blue-bg" }
+"git-staged" = { fg = "green", bg = "green-bg" }
+"git-untracked" = { fg = "aqua", bg = "aqua-bg" }
+"git-conflicted" = { fg = "red", bg = "red-bg" }
+# diff-hl-delete is red on red (a bar), so this is `error`.
+"git-deleted" = { fg = "err" }
+"git-ignored" = { fg = "yellow" }
+# The magit faces: foreground and weight.  The package has no magit-tag.
+"git-heading" = { fg = "keyword", weight = "bold" }
+"git-hash" = { fg = "var" }
+"git-branch-local" = { fg = "blue", weight = "bold" }
+"git-branch-remote" = { fg = "aqua", weight = "bold" }
+"git-branch-current" = { fg = "blue", weight = "bold" }
+# The ansi-color and term-color faces have the same colour twice (bars never
+# written on) and are not taken: the six hues are base's, from the roles.
+"hue-orange" = { fg = "war" }
+"hue-grey" = { fg = "base-dim" }
+
+# -- prompts, popups and notices --
+popup = { fg = "ttip", bg = "ttip-bg" }
+"popup-selected" = { fg = "base", bg = "ttip-sl" }
+"popup-note" = { fg = "type" }
+prompt = { fg = "keyword", weight = "bold" }
+toast = { fg = "ttip", bg = "ttip-bg" }

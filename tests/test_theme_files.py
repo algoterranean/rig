@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from neomacs.display import themes
+from rig.display import themes
 
 DATA = Path(__file__).parent / "data"
 SHIPPED = sorted(path.stem for path in themes.BUILTIN.glob("*.toml"))

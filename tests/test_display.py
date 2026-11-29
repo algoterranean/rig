@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from neomacs.display.faces import FaceTable
-from neomacs.display.view import build_line
-from neomacs.frontends.model import FrameModel, ProtocolError, ViewModel
-from neomacs.testing import Client, RemoteError, running_engine
-from neomacs.testing.headless import HeadlessUI
-from neomacs.text import Buffer
+from rig.display.faces import FaceTable
+from rig.display.view import build_line
+from rig.frontends.model import FrameModel, ProtocolError, ViewModel
+from rig.testing import Client, RemoteError, running_engine
+from rig.testing.headless import HeadlessUI
+from rig.text import Buffer
 
 
 @pytest.fixture
@@ -266,7 +266,7 @@ def test_whole_line_edits_are_reported_exactly() -> None:
 
 
 def test_changed_ranges_are_tracked_separately() -> None:
-    from neomacs.window import MAX_DIRTY_RANGES, merge_dirty
+    from rig.window import MAX_DIRTY_RANGES, merge_dirty
 
     ranges = merge_dirty([], 10, 1, 1)
     ranges = merge_dirty(ranges, 50, 1, 3)  # far below: its own range
@@ -440,7 +440,7 @@ def test_a_slow_frontend_does_not_delay_a_fast_one(engine_path: Path) -> None:
 
 def test_stalled_frontend_is_noticed(engine_path: Path) -> None:
     with HeadlessUI(engine_path, rows=8, cols=30, auto_ack=False) as ui:
-        ui.client.eval("import neomacs.window as w; _old = w.STALL_SECONDS; w.STALL_SECONDS = 0.05")
+        ui.client.eval("import rig.window as w; _old = w.STALL_SECONDS; w.STALL_SECONDS = 0.05")
         try:
             ui.ack()
             ui.client.eval("ed.buffers.get('*scratch*').insert(0, 'x')")

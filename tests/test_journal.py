@@ -12,8 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from neomacs.testing import Client, running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import Client, running_engine
+from rig.testing.headless import HeadlessUI
 
 
 def value(client: Client, expr: str) -> Any:
@@ -31,7 +31,7 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
 @contextmanager
 def engine(data: Path, *, quick: bool = True) -> Iterator[HeadlessUI]:
     """An engine keeping its journal under DATA, with a frontend attached."""
-    with running_engine(env={"NEOMACS_DATA_DIR": str(data)}) as path:
+    with running_engine(env={"RIG_DATA_DIR": str(data)}) as path:
         with HeadlessUI(path, rows=12, cols=100) as ui:
             if quick:
                 ui.eval("ed.options.journal_delay = 0.02")
@@ -368,7 +368,7 @@ def test_stopping_waits_for_a_write_that_is_under_way(tmp_path: Path) -> None:
         wait_for(lambda: texts(data) == {"untitled": "first"})
         # Make each write slow, change the text twice with a write between, and stop.
         ui.eval(
-            "import time, neomacs.journal as _j; _w0 = _j._write\n"
+            "import time, rig.journal as _j; _w0 = _j._write\n"
             "def _slow(path, record):\n    time.sleep(0.3)\n    _w0(path, record)\n"
             "_j._write = _slow"
         )

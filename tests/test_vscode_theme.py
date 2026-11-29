@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from neomacs.display import themes
-from neomacs.tools import vscode_theme as vs
+from rig.display import themes
+from rig.tools import vscode_theme as vs
 
 # A table of defaults as small as the tests need, in the shape of the real one.
 DEFAULTS = {

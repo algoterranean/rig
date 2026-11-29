@@ -15,13 +15,13 @@ Goals:
 - A kill ring as in Emacs: everything cut or copied is kept, and any of it
   can be pasted later.
 - `C-y` pastes the newest. `M-y` shows the ring and lets the user choose.
-- What is cut or copied in Neomacs is on the system clipboard.
+- What is cut or copied in Rig is on the system clipboard.
 - What is cut or copied in another program is in the ring, in the ordinary
   case, without the user doing anything.
 
 Non-goals:
 
-- A clipboard manager. Neomacs does not watch the system clipboard while it
+- A clipboard manager. Rig does not watch the system clipboard while it
   is in the background (K2).
 - Anything but text. Images and rich text on the clipboard are ignored.
 - A ring that survives a restart (ENGINE 16, persistent history).
@@ -44,7 +44,7 @@ Non-goals:
 
 ## 3. What existed before
 
-- `KillRing` in `neomacs/clipboard.py`: 60 entries; an entry is a list of
+- `KillRing` in `rig/clipboard.py`: 60 entries; an entry is a list of
   pieces, one for each selection that was killed.
 - `kill_selection`, `copy_selection`, `kill_line`, `kill_word` and
   `backward_kill_word` push an entry and send `clipboard.set` to the frame.
@@ -71,7 +71,7 @@ ed.kill_ring.remove(entry)
   entry's. A match is moved to the top, and nothing is added.
 - **Large entries.** An entry of more than `kill_ring_entry_limit`
   characters (1,000,000) that came from the system clipboard is pasted by
-  the yank that found it and not kept. One cut inside Neomacs is always
+  the yank that found it and not kept. One cut inside Rig is always
   kept: the user would otherwise lose text they just removed.
 - **Empty entries** are not added (as now).
 - An entry records where it came from, `"kill"`, `"copy"` or `"system"`,
@@ -263,8 +263,8 @@ option and view, the box's layout and keys, the preview's highlighting.
 
 Everything above was built as described, with these differences and details.
 
-- **Where things are.** The ring is `neomacs/clipboard.py`; the chooser is
-  `neomacs/std/killring.py`; `yank` is in `neomacs/std/editing.py`. The
+- **Where things are.** The ring is `rig/clipboard.py`; the chooser is
+  `rig/std/killring.py`; `yank` is in `rig/std/editing.py`. The
   commands are `yank`, `yank_from_ring` (`M-y`, and Edit > Paste from
   History), `kill_ring.remove`, `kill_ring.preview_down` and
   `kill_ring.preview_up`.

@@ -1,0 +1,123 @@
+# Quiet Light, a colour theme of VS Code's, made with rig.tools.vscode_theme.
+
+[theme]
+title = "Quiet Light"
+family = "VS Code"
+appearance = "light"
+
+[source]
+package = "vscode"
+url = "https://github.com/microsoft/vscode"
+version = "1.149.0"
+commit = "0364381"
+author = "Microsoft Corporation"
+copyright = "Copyright (c) 2015 - present Microsoft Corporation"
+licence = "MIT"
+notes = "One of the themes VS Code copied from colorsublime.com (Colorsublime-Themes, c10fdd8b), Copyright (c) 2015 Colorsublime.com, MIT: its notice is with VS Code's in licences/vscode.txt."
+ported = "2026-11-29"
+file = "extensions/theme-quietlight/themes/quietlight-color-theme.json"
+
+[palette]
+bg = "#f5f5f5"
+fg = "#333333"
+red = "#e51400"
+orange = "#d18616"
+yellow = "#bf8803"
+green = "#388a34"
+cyan = "#0598bc"
+blue = "#0063d3"
+magenta = "#652d90"
+accent = "#9769dc"
+"bg-alt" = "#f2f2f2"
+"bg-raised" = "#f3f3f3"
+"bg-hover" = "#e0e0e0"
+"bg-selected" = "#c4d9b1"
+"fg-dim" = "#717171"
+"fg-faint" = "#6d705b"
+border = "#d7d7d7"
+divider = "#e7e7e7"
+cursor = "#54494b"
+error = "#e51400"
+warning = "#bf8803"
+success = "#587c0c"
+info = "#0063d3"
+"modeline-fg" = "#333333"
+"modeline-bg" = "#f3f3f3"
+
+[faces]
+default = { fg = "#333333", bg = "#f5f5f5" }
+cursor = { fg = "#f5f5f5", bg = "#54494b" }
+selection = { bg = "#c9d0d9" }
+gutter = { fg = "#6d705b" }
+placeholder = { fg = "#b0b0b0" }
+match = { bg = "#f0dbe4" }
+"match-current" = { bg = "#bf9cac" }
+"bracket-match" = { bg = "#dce6dc", box = "#b9b9b9" }
+error = { fg = "#e51400" }
+warning = { fg = "#bf8803" }
+added = { fg = "#587c0c" }
+info = { fg = "#0063d3" }
+link = { fg = "#006ab1", underline = true }
+dim = { fg = "#717171" }
+breakpoint = { fg = "#e51400" }
+"debug-line" = { bg = "#fafab5" }
+"diff-added" = { bg = "#e3e9d5" }
+"diff-removed" = { bg = "#f7c4c4" }
+"diff-changed" = { bg = "#cae1ee" }
+modeline = { fg = "#ffffff", bg = "#705697" }
+metabar = { fg = "#333333", bg = "#c4b7d7" }
+sidebar = { fg = "#616161", bg = "#f2f2f2" }
+"sidebar-heading" = { fg = "#616161" }
+statusbar = { fg = "#ffffff", bg = "#705697" }
+tabbar = { fg = "#54494b", bg = "#f3f3f3" }
+tab = { fg = "#54494b", bg = "#ececec" }
+"tab-active" = { fg = "#333333", bg = "#f5f5f5" }
+hover = { bg = "#e0e0e0" }
+"list-selected" = { fg = "#6c6c6c", bg = "#c4d9b1" }
+input = { fg = "#616161", bg = "#ffffff" }
+button = { fg = "#ffffff", bg = "#705697" }
+accent = { fg = "#9769dc" }
+"chrome-border" = { fg = "#d7d7d7" }
+divider = { fg = "#e7e7e7" }
+scrollbar = { fg = "#bbbbbb" }
+"git-modified" = { fg = "#895503" }
+"git-staged" = { fg = "#587c0c" }
+"git-untracked" = { fg = "#007100" }
+"git-conflicted" = { fg = "#ad0707" }
+"git-deleted" = { fg = "#ad0707" }
+"git-renamed" = { fg = "#007100" }
+"git-ignored" = { fg = "#8e8e90" }
+"hue-red" = { fg = "#e51400" }
+"hue-orange" = { fg = "#d18616" }
+"hue-yellow" = { fg = "#bf8803" }
+"hue-green" = { fg = "#388a34" }
+"hue-cyan" = { fg = "#0598bc" }
+"hue-blue" = { fg = "#0063d3" }
+"hue-magenta" = { fg = "#652d90" }
+"hue-grey" = { fg = "#424242" }
+popup = { fg = "#616161", bg = "#f3f3f3" }
+"popup-selected" = { fg = "#6c6c6c", bg = "#cadeb9" }
+"popup-note" = { fg = "#717171" }
+prompt = { fg = "#616161", weight = "bold" }
+toast = { fg = "#616161", bg = "#f3f3f3" }
+shadow = { fg = "#cecece" }
+keyword = { fg = "#4b69c6" }
+string = { fg = "#448c27" }
+comment = { fg = "#aaaaaa", slant = "italic" }
+function = { fg = "#aa3731", weight = "bold" }
+type = { fg = "#7a3e9d", weight = "bold" }
+number = { fg = "#9c5d27" }
+constant = { fg = "#9c5d27" }
+decorator = { fg = "#aa3731", weight = "bold" }
+variable = { fg = "#7a3e9d" }
+builtin = { fg = "#aa3731", weight = "bold" }
+preprocessor = { fg = "#4b69c6" }
+operator = { fg = "#777777" }
+punctuation = { fg = "#777777" }
+property = { fg = "#7a3e9d" }
+attribute = { fg = "#8190a0", slant = "italic" }
+tag = { fg = "#4b69c6" }
+heading = { fg = "#aa3731" }
+"comment.doc" = { fg = "#448c27", slant = "italic" }
+"string.escape" = { fg = "#777777" }
+"string.regexp" = { fg = "#4b69c6" }

@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 from langkit import face_of, faces, mode_of
 
-from neomacs import modes
+from rig import modes
 
 # -- web ---------------------------------------------------------------------------------
 
@@ -130,7 +130,7 @@ def test_json() -> None:
 def test_yaml() -> None:
     text = (
         "---\n"
-        "name: neomacs  # the name\n"
+        "name: rig  # the name\n"
         "on: [push, pull_request]\n"
         "jobs:\n"
         "  - run-on: &default ubuntu-latest\n"
@@ -879,7 +879,7 @@ def test_every_mode_that_highlights_is_sound(name: str) -> None:
 def test_tab_in_a_makefile_is_a_tab() -> None:
     """A recipe's lines begin with a tab.  The key that indents a line of a
     program by what is around it would take that tab away here."""
-    from neomacs.keymap import Keymap
+    from rig.keymap import Keymap
 
     def bound(mode: str) -> str | None:
         found = modes.lookup(mode)

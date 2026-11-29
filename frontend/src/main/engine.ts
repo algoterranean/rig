@@ -11,7 +11,7 @@ const MAX_SOCKET_PATH = 100;
 /** A short, private path for this app instance's engine socket. */
 export function socketPath(): string {
   const uid = typeof process.getuid === "function" ? process.getuid() : 0;
-  const candidates = [path.join(os.tmpdir(), `neomacs-${uid}`), `/tmp/neomacs-${uid}`];
+  const candidates = [path.join(os.tmpdir(), `rig-${uid}`), `/tmp/rig-${uid}`];
   for (const dir of candidates) {
     const candidate = path.join(dir, `app-${process.pid}.sock`);
     if (Buffer.byteLength(candidate) > MAX_SOCKET_PATH) continue;
@@ -35,7 +35,7 @@ export interface Engine {
 /** Start the engine as a child and resolve once it is listening. */
 export function startEngine(python: string, cwd: string, env: Record<string, string> = {}): Promise<Engine> {
   const sock = socketPath();
-  const child = spawn(python, ["-m", "neomacs", "--listen", sock, "--exit-with-parent"], {
+  const child = spawn(python, ["-m", "rig", "--listen", sock, "--exit-with-parent"], {
     cwd,
     env: { ...process.env, ...env },
     stdio: ["ignore", "pipe", "pipe"],
@@ -45,7 +45,7 @@ export function startEngine(python: string, cwd: string, env: Record<string, str
     let err = "";
     child.stdout?.on("data", (chunk: Buffer) => {
       out += chunk.toString();
-      if (out.includes("NEOMACS-LISTENING")) resolve({ process: child, socketPath: sock, log: () => err });
+      if (out.includes("RIG-LISTENING")) resolve({ process: child, socketPath: sock, log: () => err });
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       err = (err + chunk.toString()).slice(-24000);

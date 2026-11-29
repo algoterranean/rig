@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
 
 WORKBENCH = {"capabilities": ["panels", "workbench"]}
 
@@ -49,7 +49,7 @@ def test_a_frontend_that_draws_the_workbench_is_told_what_is_in_it(ui: HeadlessU
     assert ui.model.regions["project"]["width"] == 11.0 and "width" not in ui.model.regions["meta"]
     assert len(ui.model.workspaces) == 1
     meta = ui.model.workspaces[0]
-    # It is called by its directory (`~/.neomacs`, but for the test's own).
+    # It is called by its directory (`~/.rig`, but for the test's own).
     assert meta["name"] == meta["root"] == value(ui, "str(ed.workspaces.meta.root)")
     assert (meta["meta"], meta["current"], meta["unsaved"]) == (True, True, 0)
     assert Path(meta["root"]).name == "meta" and meta["folders"] == []
@@ -123,7 +123,7 @@ def test_the_project_list_follows_what_happens(ui: HeadlessUI, tmp_path: Path) -
     listed = [(pn(w), w["current"], w["unsaved"]) for w in ui.model.workspaces]
     assert listed == [("meta", False, 0), ("alpha", False, 0), ("beta", True, 0)]  # meta is first
     assert ui.model.workspaces[1]["root"] == str(alpha.resolve())
-    assert ui.model.title == "beta - Neomacs"
+    assert ui.model.title == "beta - Rig"
     # A click in the sidebar is the command, given the project's id.
     ui.call("project.switch", ui.model.workspaces[1]["id"])
     assert [w["current"] for w in ui.model.workspaces] == [False, True, False]
@@ -144,7 +144,7 @@ def test_the_project_list_follows_what_happens(ui: HeadlessUI, tmp_path: Path) -
     ui.call("project.remove", ident)
     assert [pn(w) for w in ui.model.workspaces] == ["meta", "alpha"]
     ui.call("project.next")
-    assert ui.model.title == "Neomacs"
+    assert ui.model.title == "Rig"
 
 
 def test_the_status_bar_describes_the_frame_and_the_focused_window(
@@ -288,7 +288,7 @@ def test_a_buffer_of_code_has_a_tree_sitter_item_in_the_status_bar(
 
     # A click turns it on for this buffer alone.
     click()
-    ui.eval("from neomacs.syntax import tree as _tm")
+    ui.eval("from rig.syntax import tree as _tm")
     kept = "auto"
     if value(ui, "_tm.why_not('auto') is not None"):
         # On a Python whose lock is off, loading the parser would turn it on
@@ -323,7 +323,7 @@ def test_a_buffer_of_code_has_a_tree_sitter_item_in_the_status_bar(
 def test_a_parser_loaded_for_a_grammar_that_fails_still_serves_the_other_buffers(
     ui: HeadlessUI, tmp_path: Path
 ) -> None:
-    ui.eval("from neomacs.syntax import tree as _tm")
+    ui.eval("from rig.syntax import tree as _tm")
     if not value(ui, "_tm.why_not('auto') is not None"):
         pytest.skip("needs a Python whose lock is off, where the parser waits to be asked for")
     (tmp_path / "code.py").write_text("import os\n")

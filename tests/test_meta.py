@@ -1,5 +1,5 @@
 """The meta project and the application's settings (WORKSPACE 4.5): a project
-that is always there, at `~/.neomacs`, and the settings file in that
+that is always there, at `~/.rig`, and the settings file in that
 directory, which is the whole application's."""
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
 
 WORKBENCH = {"capabilities": ["panels", "workbench"]}
 
@@ -25,7 +25,7 @@ def value(ui: HeadlessUI, expr: str) -> Any:
 @contextmanager
 def engine(meta: Path, **env: str) -> Iterator[HeadlessUI]:
     """An engine whose meta project's directory is META."""
-    with running_engine(env={"NEOMACS_META_DIR": str(meta), **env}) as path:
+    with running_engine(env={"RIG_META_DIR": str(meta), **env}) as path:
         with HeadlessUI(path, rows=14, cols=90, attach=WORKBENCH) as ui:
             ui.eval(f"_f = ed.frames[{ui.frame_id}]")
             yield ui
@@ -48,7 +48,7 @@ def settings(meta: Path, text: str) -> Path:
 
 
 def test_the_meta_project_is_there_from_the_start_with_a_directory(tmp_path: Path) -> None:
-    meta = tmp_path / "home" / ".neomacs"
+    meta = tmp_path / "home" / ".rig"
     with engine(meta) as ui:
         assert meta.is_dir()  # made when the engine starts
         # With the settings file in it, all of it a note until something is written there.
@@ -89,7 +89,7 @@ def test_its_settings_are_the_whole_applications(tmp_path: Path) -> None:
         assert "tabs" not in ui.view.info
         # One not declared yet is kept for whoever declares it.
         ui.eval(
-            "from neomacs.options import Option\nOption('an_extensions_option', int, 1, 'For a test.')"
+            "from rig.options import Option\nOption('an_extensions_option', int, 1, 'For a test.')"
         )
         assert value(ui, "ed.options.an_extensions_option") == 7
         # A mode's table, for every buffer in that mode.
@@ -108,13 +108,13 @@ def test_a_projects_own_settings_and_the_users_code_come_after_it(tmp_path: Path
     settings(meta, '[options]\ntab_width = 3\ntheme = "light"\nfill_column = 60\n')
     config = tmp_path / "config"
     config.mkdir()
-    (config / "init.py").write_text("from neomacs import ed\ned.options.theme = 'dark'\n")
+    (config / "init.py").write_text("from rig import ed\ned.options.theme = 'dark'\n")
     proj = tmp_path / "proj"
-    (proj / ".neomacs").mkdir(parents=True)
-    (proj / ".neomacs" / "settings.toml").write_text("[options]\ntab_width = 6\n")
+    (proj / ".rig").mkdir(parents=True)
+    (proj / ".rig" / "settings.toml").write_text("[options]\ntab_width = 6\n")
     (proj / "in.txt").write_text("x\n")
     (tmp_path / "out.txt").write_text("x\n")
-    with engine(meta, NEOMACS_CONFIG_DIR=str(config)) as ui:
+    with engine(meta, RIG_CONFIG_DIR=str(config)) as ui:
         assert value(ui, "ed.options.theme") == "dark"  # init.py has the last word
         ui.open(proj / "in.txt")
         # The project's file for what it sets; meta's for the rest.
@@ -172,14 +172,14 @@ def test_a_file_that_cannot_be_read_changes_nothing_and_says_so(tmp_path: Path) 
 def test_the_default_project_is_called_by_its_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from neomacs import paths
+    from rig import paths
 
     home = tmp_path / "home"
     monkeypatch.setattr(Path, "home", lambda: home)
-    monkeypatch.delenv("NEOMACS_META_DIR")
-    assert paths.meta_dir() == home / ".neomacs"
-    assert paths.abbreviate(paths.meta_dir()) == "~/.neomacs"  # as it is in the sidebar
-    assert paths.settings_file() == home / ".neomacs" / "settings.toml"
+    monkeypatch.delenv("RIG_META_DIR")
+    assert paths.meta_dir() == home / ".rig"
+    assert paths.abbreviate(paths.meta_dir()) == "~/.rig"  # as it is in the sidebar
+    assert paths.settings_file() == home / ".rig" / "settings.toml"
     assert paths.abbreviate(home) == "~" and paths.abbreviate(tmp_path) == str(tmp_path)
     assert paths.abbreviate(Path(str(home) + "-other")) == str(home) + "-other"
 
@@ -194,7 +194,7 @@ def test_a_modes_table_tells_the_options_it_changes(tmp_path: Path) -> None:
     with engine(meta) as ui:
         ui.open(code)
         ui.eval(
-            "from neomacs import options as _om\n_seen = []\n"
+            "from rig import options as _om\n_seen = []\n"
             "_om.options['wrap'].on_change.add(lambda value, buffer: _seen.append((value, buffer.name if buffer else None)))"
         )
         ui.call("settings.open_file")
@@ -216,16 +216,14 @@ def test_a_modes_value_the_option_does_not_accept_is_passed_over(tmp_path: Path)
     with engine(meta) as ui:
         ui.open(code)
         # Written before the option was declared, and not a value it takes.
-        ui.eval(
-            "from neomacs.options import Option\nOption('later_declared', int, 1, 'For a test.')"
-        )
+        ui.eval("from rig.options import Option\nOption('later_declared', int, 1, 'For a test.')")
         assert value(ui, "ed.buffer.options.later_declared") == 1  # its default, not "seven"
         assert value(ui, "ed.buffer.options.tab_width") == 2  # the rest of the table stands
 
 
 def test_the_default_projects_directory_is_a_root_like_the_rest(tmp_path: Path) -> None:
     home = tmp_path / "home"
-    meta = home / ".neomacs"
+    meta = home / ".rig"
     with engine(meta) as ui:
         ui.eval(f"_s = ed.buffers.visit({str(meta / 'settings.toml')!r})")
         # A project above it does not take its files: its own directory is nearer.

@@ -9,10 +9,10 @@ from dataclasses import replace
 import pytest
 from langkit import faces
 
-from neomacs import modes
-from neomacs.modes import MarkupMode, ProgMode
-from neomacs.syntax.scan import CODE, scan_line
-from neomacs.syntax.table import Syntax
+from rig import modes
+from rig.modes import MarkupMode, ProgMode
+from rig.syntax.scan import CODE, scan_line
+from rig.syntax.table import Syntax
 
 
 @pytest.fixture

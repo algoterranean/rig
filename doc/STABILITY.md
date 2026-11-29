@@ -3,7 +3,7 @@
 Status: draft 3, 2026-11-27. Nothing is implemented. The decisions in
 section 2 are confirmed; section 11 lists what is still open.
 
-This describes what `neomacs` promises not to break, how that is recorded and
+This describes what `rig` promises not to break, how that is recorded and
 checked, and how things change when they must. It assumes ENGINE.md,
 FRONTEND.md and EXTENSIONS.md, and it settles the "protocol compatibility
 rules" item deferred in ENGINE.md section 16.
@@ -63,7 +63,7 @@ A starting list, to be settled before 1.0:
 - The editor object: `ed.frame`, `ed.view`, `ed.window`, `ed.buffer`,
   `ed.show`, `ed.message`, `ed.minibuffer.read`, timers and tasks,
   `ed.run` and `ed.spawn`.
-- `neomacs.testing`.
+- `rig.testing`.
 
 Expected to stay provisional for a while: panels and placement, the
 `BufferSyntax` interface, decoration providers, the debugger's programmatic
@@ -141,7 +141,7 @@ Things a user writes into `init.py`, or types, and expects to keep working:
 | Key notation | Stable. |
 | Role names, face names, gutter column ids, the tree-sitter capture vocabulary | Stable once listed in the manifest; additions are minor changes. |
 | Default key bindings, default option values, default placement | Not covered. Changes are listed in release notes under their own heading. |
-| Command-line flags and `neomacs ext` subcommands | Covered by S3. |
+| Command-line flags and `rig ext` subcommands | Covered by S3. |
 | File formats: `extensions.toml`, `extensions.lock`, the autoload index | Each carries a format version. Old versions are read for at least one major version and rewritten on change. |
 
 Commands, options and hooks are registered at run time, not found by walking
@@ -215,11 +215,11 @@ what the evaluated code can reach is governed by section 3.
 - The resolver enforces it at install time (EXTENSIONS.md section 4), and
   the first start after an engine update re-checks every installed extension
   (DISTRIBUTION.md 8.3).
-- `neomacs ext check` reads the manifest and reports every name the extension
+- `rig ext check` reads the manifest and reports every name the extension
   uses that is provisional, internal or deprecated, and the minimum engine
   version its stable usage implies. Using internal names is allowed; it is
   reported so the author knows the requirement range is not protecting them.
-- Feature detection at run time, `neomacs.has("capability")`, exists for
+- Feature detection at run time, `rig.has("capability")`, exists for
   optional parts such as tree-sitter, not as a substitute for a version
   range.
 
@@ -230,9 +230,9 @@ is the point of the design and is not something to prevent. Three rules keep
 it from undermining the rest:
 
 - Redefining a name does not change its tier or the manifest. The promise is
-  about what `neomacs` ships.
+  about what `rig` ships.
 - An extension that redefines or wraps another package's function, rather
-  than using a hook, is outside any guarantee, and `neomacs ext check` reports
+  than using a hook, is outside any guarantee, and `rig ext check` reports
   it.
 - Bug reports are expected against `--safe`, which starts without extensions
   or the init file.
@@ -267,7 +267,7 @@ module warnings, command and option aliases with value migration.
 **T3: release checks.** The manifest difference classifier, the version bump
 check, changelog generation, the registry dump for the user contract.
 
-**T4: extension-facing tools** (with EXTENSIONS X4). `neomacs ext check`
+**T4: extension-facing tools** (with EXTENSIONS X4). `rig ext check`
 reporting tiers and the implied minimum version.
 
 **T5: 1.0.** Agree the stable list, flip the markers, enable S3 and S5.

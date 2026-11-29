@@ -8,20 +8,20 @@ from typing import Annotated
 
 import pytest
 
-from neomacs import commands as commands_module
-from neomacs import completion, keys, options
-from neomacs.clipboard import KillRing
-from neomacs.commands import Ask, KeyText, Prefix, PrefixArg, RawPrefix, command
-from neomacs.hooks import Hook
-from neomacs.keymap import Keymap
-from neomacs.menu import Menu
-from neomacs.modes import Mode
-from neomacs.options import Option, OptionView
-from neomacs.ownership import Ownership, ownership
-from neomacs.selection import JumpList, Selection, SelectionSet
-from neomacs.stability import deprecated, info
-from neomacs.syntax import Syntax
-from neomacs.text import Buffer
+from rig import commands as commands_module
+from rig import completion, keys, options
+from rig.clipboard import KillRing
+from rig.commands import Ask, KeyText, Prefix, PrefixArg, RawPrefix, command
+from rig.hooks import Hook
+from rig.keymap import Keymap
+from rig.menu import Menu
+from rig.modes import Mode
+from rig.options import Option, OptionView
+from rig.ownership import Ownership, ownership
+from rig.selection import JumpList, Selection, SelectionSet
+from rig.stability import deprecated, info
+from rig.syntax import Syntax
+from rig.text import Buffer
 
 # -- keys and keymaps ---------------------------------------------------------
 
@@ -276,7 +276,7 @@ def test_deprecated() -> None:
     assert len(caught) == 1 and "deprecated since 1.4" in str(caught[0].message)
     assert "removed in 2.0: use shiny" in str(caught[0].message)
     assert old.__doc__ == "Docs survive." and old.__name__ == "old"
-    assert old.__neomacs_deprecated__["removal"] == "2.0"  # type: ignore[attr-defined]
+    assert old.__rig_deprecated__["removal"] == "2.0"  # type: ignore[attr-defined]
     assert info(old) is None
 
 

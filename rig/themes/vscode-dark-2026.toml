@@ -1,0 +1,122 @@
+# Dark 2026, a colour theme of VS Code's, made with rig.tools.vscode_theme.
+
+[theme]
+title = "Dark 2026"
+family = "VS Code"
+appearance = "dark"
+
+[source]
+package = "vscode"
+url = "https://github.com/microsoft/vscode"
+version = "1.149.0"
+commit = "0364381"
+author = "Microsoft Corporation"
+copyright = "Copyright (c) 2015 - present Microsoft Corporation"
+licence = "MIT"
+ported = "2026-11-29"
+file = "extensions/theme-defaults/themes/2026-dark.json"
+
+[palette]
+bg = "#121314"
+fg = "#bbbebf"
+red = "#ef8773"
+orange = "#cd861a"
+yellow = "#e0b97f"
+green = "#86cf86"
+cyan = "#11a8cd"
+blue = "#57a3f8"
+magenta = "#ad80d7"
+accent = "#2d6e8a"
+"bg-alt" = "#191a1b"
+"bg-raised" = "#202122"
+"bg-hover" = "#2b2c2d"
+"bg-selected" = "#383939"
+"fg-dim" = "#8c8c8c"
+"fg-faint" = "#858889"
+border = "#2a2b2c"
+divider = "#2a2b2c"
+cursor = "#bbbebf"
+error = "#f14c4c"
+warning = "#cca700"
+success = "#73c991"
+info = "#59a4f9"
+"modeline-fg" = "#bfbfbf"
+"modeline-bg" = "#191a1b"
+
+[faces]
+default = { fg = "#bbbebf", bg = "#121314" }
+cursor = { fg = "#121314", bg = "#bbbebf" }
+selection = { bg = "#245c73" }
+gutter = { fg = "#858889" }
+placeholder = { fg = "#555555" }
+match = { bg = "#1d3d4b" }
+"match-current" = { bg = "#1e4252", box = "#3994bc" }
+"bracket-match" = { bg = "#1f3e4c", box = "#2a2b2c" }
+error = { fg = "#f14c4c" }
+warning = { fg = "#cca700" }
+added = { fg = "#73c991" }
+info = { fg = "#59a4f9" }
+link = { fg = "#48a0c7", underline = true }
+dim = { fg = "#8c8c8c" }
+breakpoint = { fg = "#e51400" }
+"debug-line" = { bg = "#414210" }
+"diff-added" = { bg = "#17231a" }
+"diff-removed" = { bg = "#2d1919" }
+"diff-changed" = { bg = "#0e273a" }
+modeline = { fg = "#8c8c8c", bg = "#191a1b" }
+metabar = { fg = "#8c8c8c", bg = "#191a1b" }
+sidebar = { fg = "#bfbfbf", bg = "#191a1b" }
+"sidebar-heading" = { fg = "#bfbfbf" }
+statusbar = { fg = "#8c8c8c", bg = "#191a1b" }
+tabbar = { fg = "#8c8c8c", bg = "#191a1b" }
+tab = { fg = "#8c8c8c", bg = "#191a1b" }
+"tab-active" = { fg = "#bfbfbf", bg = "#121314" }
+hover = { bg = "#2b2c2d" }
+"list-selected" = { fg = "#ededed", bg = "#383939" }
+input = { fg = "#bfbfbf", bg = "#191a1b", box = "#333536" }
+button = { fg = "#ffffff", bg = "#297aa0", box = "#297aa0" }
+accent = { fg = "#2d6e8a" }
+"chrome-border" = { fg = "#2a2b2c" }
+divider = { fg = "#2a2b2c" }
+scrollbar = { fg = "#606162" }
+"git-modified" = { fg = "#e5ba7d" }
+"git-staged" = { fg = "#73c991" }
+"git-untracked" = { fg = "#73c991" }
+"git-conflicted" = { fg = "#f48771" }
+"git-deleted" = { fg = "#f48771" }
+"git-renamed" = { fg = "#73c991" }
+"git-ignored" = { fg = "#8c8c8c" }
+"hue-red" = { fg = "#ef8773" }
+"hue-orange" = { fg = "#cd861a" }
+"hue-yellow" = { fg = "#e0b97f" }
+"hue-green" = { fg = "#86cf86" }
+"hue-cyan" = { fg = "#11a8cd" }
+"hue-blue" = { fg = "#57a3f8" }
+"hue-magenta" = { fg = "#ad80d7" }
+"hue-grey" = { fg = "#8c8c8c" }
+popup = { fg = "#bfbfbf", bg = "#202122" }
+"popup-selected" = { fg = "#ffffff", bg = "#297aa0" }
+"popup-note" = { fg = "#8c8c8c" }
+prompt = { fg = "#bfbfbf", weight = "bold" }
+toast = { fg = "#bfbfbf", bg = "#202122" }
+shadow = { fg = "#0c0c0d" }
+keyword = { fg = "#569cd6" }
+string = { fg = "#a5d6ff" }
+comment = { fg = "#8b949e" }
+function = { fg = "#d2a8ff", weight = "bold" }
+type = { fg = "#4ec9b0", weight = "bold" }
+number = { fg = "#b5cea8" }
+constant = { fg = "#569cd6" }
+decorator = { fg = "#d2a8ff", weight = "bold" }
+variable = { fg = "#ffa657" }
+builtin = { fg = "#dcdcaa" }
+preprocessor = { fg = "#569cd6" }
+operator = { fg = "#d4d4d4" }
+punctuation = {}
+property = { fg = "#c9d1d9" }
+attribute = { fg = "#9cdcfe" }
+tag = { fg = "#7ee787", weight = "bold" }
+heading = { fg = "#79c0ff", weight = "bold" }
+"comment.doc" = { fg = "#8b949e" }
+"string.escape" = { fg = "#d7ba7d", weight = "bold" }
+"string.regexp" = { fg = "#a5d6ff" }

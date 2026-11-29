@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from neomacs import media
-from neomacs.testing import running_engine
-from neomacs.testing.client import RemoteError
-from neomacs.testing.headless import HeadlessUI
+from rig import media
+from rig.testing import running_engine
+from rig.testing.client import RemoteError
+from rig.testing.headless import HeadlessUI
 
 WORKBENCH = {"capabilities": ["panels", "workbench"]}
 PNG = bytes.fromhex(
@@ -198,7 +198,7 @@ def test_a_session_brings_one_back(tmp_path: Path) -> None:
     picture = tmp_path / "proj" / "dot.png"
     picture.parent.mkdir()
     picture.write_bytes(PNG)
-    env = {"NEOMACS_DATA_DIR": str(tmp_path / "data"), "NEOMACS_META_DIR": str(tmp_path / "meta")}
+    env = {"RIG_DATA_DIR": str(tmp_path / "data"), "RIG_META_DIR": str(tmp_path / "meta")}
     with (
         running_engine(env=env) as path,
         HeadlessUI(path, rows=14, cols=80, attach=WORKBENCH) as first,

@@ -1,0 +1,123 @@
+# Solarized Dark, a colour theme of VS Code's, made with rig.tools.vscode_theme.
+
+[theme]
+title = "Solarized Dark"
+family = "VS Code"
+appearance = "dark"
+
+[source]
+package = "vscode"
+url = "https://github.com/microsoft/vscode"
+version = "1.149.0"
+commit = "0364381"
+author = "Microsoft Corporation"
+copyright = "Copyright (c) 2015 - present Microsoft Corporation"
+licence = "MIT"
+notes = "One of the themes VS Code copied from colorsublime.com (Colorsublime-Themes, c10fdd8b), Copyright (c) 2015 Colorsublime.com, MIT: its notice is with VS Code's in licences/vscode.txt."
+ported = "2026-11-29"
+file = "extensions/theme-solarized-dark/themes/solarized-dark-color-theme.json"
+
+[palette]
+bg = "#002b36"
+fg = "#839496"
+red = "#f14c4c"
+orange = "#d18616"
+yellow = "#cca700"
+green = "#89d185"
+cyan = "#2aa198"
+blue = "#59a4f9"
+magenta = "#b180d7"
+accent = "#197271"
+"bg-alt" = "#00212b"
+"bg-raised" = "#00212b"
+"bg-hover" = "#003846"
+"bg-selected" = "#005a6f"
+"fg-dim" = "#8f9c9f"
+"fg-faint" = "#858585"
+border = "#294b54"
+divider = "#00212b"
+cursor = "#d30102"
+error = "#f14c4c"
+warning = "#cca700"
+success = "#81b88b"
+info = "#59a4f9"
+"modeline-fg" = "#d6dbdb"
+"modeline-bg" = "#004052"
+
+[faces]
+default = { fg = "#839496", bg = "#002b36" }
+cursor = { fg = "#002b36", bg = "#d30102" }
+selection = { bg = "#274642" }
+gutter = { fg = "#858585" }
+placeholder = { fg = "#627e83" }
+match = { bg = "#4e3b24" }
+"match-current" = { bg = "#515c6a" }
+"bracket-match" = { bg = "#003130", box = "#888888" }
+error = { fg = "#f14c4c" }
+warning = { fg = "#cca700" }
+added = { fg = "#81b88b" }
+info = { fg = "#59a4f9" }
+link = { fg = "#3794ff", underline = true }
+dim = { fg = "#8f9c9f" }
+breakpoint = { fg = "#e51400" }
+"debug-line" = { bg = "#33552b" }
+"diff-added" = { bg = "#1f473c" }
+"diff-removed" = { bg = "#33222b" }
+"diff-changed" = { bg = "#053c4d" }
+modeline = { fg = "#93a1a1", bg = "#00212b" }
+metabar = { fg = "#cccccc", bg = "#002c39" }
+sidebar = { fg = "#cccccc", bg = "#00212b" }
+"sidebar-heading" = { fg = "#93a1a1" }
+statusbar = { fg = "#93a1a1", bg = "#00212b" }
+tabbar = { fg = "#93a1a1", bg = "#004052" }
+tab = { fg = "#93a1a1", bg = "#004052" }
+"tab-active" = { fg = "#d6dbdb", bg = "#002b37" }
+hover = { bg = "#003846" }
+"list-selected" = { fg = "#ffffff", bg = "#005a6f" }
+input = { fg = "#93a1a1", bg = "#003847" }
+button = { fg = "#ffffff", bg = "#197271" }
+accent = { fg = "#197271" }
+"chrome-border" = { fg = "#294b54" }
+divider = { fg = "#00212b" }
+scrollbar = { fg = "#304a51" }
+"git-modified" = { fg = "#e2c08d" }
+"git-staged" = { fg = "#81b88b" }
+"git-untracked" = { fg = "#73c991" }
+"git-conflicted" = { fg = "#e4676b" }
+"git-deleted" = { fg = "#c74e39" }
+"git-renamed" = { fg = "#73c991" }
+"git-ignored" = { fg = "#8c8c8c" }
+"hue-red" = { fg = "#f14c4c" }
+"hue-orange" = { fg = "#d18616" }
+"hue-yellow" = { fg = "#cca700" }
+"hue-green" = { fg = "#89d185" }
+"hue-cyan" = { fg = "#2aa198" }
+"hue-blue" = { fg = "#59a4f9" }
+"hue-magenta" = { fg = "#b180d7" }
+"hue-grey" = { fg = "#c5c5c5" }
+popup = { fg = "#cccccc", bg = "#00212b" }
+"popup-selected" = { fg = "#ffffff", bg = "#005a6f" }
+"popup-note" = { fg = "#8f999c" }
+prompt = { fg = "#cccccc", weight = "bold" }
+toast = { fg = "#cccccc", bg = "#00212b" }
+shadow = { fg = "#001c23" }
+keyword = { fg = "#859900" }
+string = { fg = "#2aa198" }
+comment = { fg = "#586e75", slant = "italic" }
+function = { fg = "#268bd2" }
+type = { fg = "#cb4b16" }
+number = { fg = "#d33682" }
+constant = { fg = "#b58900" }
+decorator = { fg = "#268bd2" }
+variable = { fg = "#839496" }
+builtin = { fg = "#268bd2" }
+preprocessor = { fg = "#b58900" }
+operator = { fg = "#859900" }
+punctuation = { fg = "#839496" }
+property = { fg = "#268bd2" }
+attribute = { fg = "#93a1a1" }
+tag = { fg = "#268bd2" }
+heading = { fg = "#268bd2", weight = "bold" }
+"comment.doc" = { fg = "#586e75", slant = "italic" }
+"string.escape" = { fg = "#cb4b16" }
+"string.regexp" = { fg = "#dc322f" }

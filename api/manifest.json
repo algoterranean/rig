@@ -2,2387 +2,2387 @@
  "format": 1,
  "names": [
   {
-   "name": "neomacs.apropos.Item",
+   "name": "rig.apropos.Item",
    "kind": "class",
    "signature": "(kind: 'str', key: 'str', text: 'str', note: 'str' = '', data: 'Any' = None, same: 'str' = '', also: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.apropos.Usage",
+   "name": "rig.apropos.Usage",
    "kind": "class",
    "signature": "(file: 'Path | None' = None, clock: 'Callable[[], float]' = <built-in function time>) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.apropos.search",
+   "name": "rig.apropos.search",
    "kind": "function",
    "signature": "(editor: 'Editor', frame: 'Frame', query: 'str', limit: 'int' = 50, *, view: 'Any' = None) -> 'list[Item]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.apropos.source",
+   "name": "rig.apropos.source",
    "kind": "function",
    "signature": "(kind: 'str') -> 'Callable[[Source], Source]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.clipboard.Entry",
+   "name": "rig.clipboard.Entry",
    "kind": "class",
    "signature": "(pieces: 'list[str]', source: 'str' = 'kill', time: 'float' = <factory>) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.clipboard.KillRing",
+   "name": "rig.clipboard.KillRing",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.clipboard.KillRing.capture",
+   "name": "rig.clipboard.KillRing.capture",
    "kind": "method",
    "signature": "(self, frame: 'Frame | None') -> 'Entry | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.clipboard.KillRing.current",
+   "name": "rig.clipboard.KillRing.current",
    "kind": "method",
    "signature": "(self, frame: 'Frame | None') -> 'Entry | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.clipboard.KillRing.distribute",
+   "name": "rig.clipboard.KillRing.distribute",
    "kind": "method",
    "signature": "(self, entry: 'Entry', count: 'int') -> 'list[str]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.clipboard.KillRing.push",
+   "name": "rig.clipboard.KillRing.push",
    "kind": "method",
    "signature": "(self, pieces: 'list[str]', frame: 'Frame | None' = None, *, source: 'str' = 'kill') -> 'Entry | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.clipboard.KillRing.remove",
+   "name": "rig.clipboard.KillRing.remove",
    "kind": "method",
    "signature": "(self, entry: 'Entry') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.clipboard.KillRing.take",
+   "name": "rig.clipboard.KillRing.take",
    "kind": "method",
    "signature": "(self, entry: 'Entry', frame: 'Frame | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.clipboard.KillRing.top",
+   "name": "rig.clipboard.KillRing.top",
    "kind": "property",
    "signature": "(self) -> 'Entry | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.commands.Ask",
+   "name": "rig.commands.Ask",
    "kind": "class",
    "signature": "(kind: 'str', prompt: 'str', history: 'str | None' = None, choices: 'tuple[str, ...]' = (), initial: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.commands.Command",
+   "name": "rig.commands.Command",
    "kind": "class",
    "signature": "(name: 'str', fn: 'Callable[..., Any]', doc: 'str' = '', params: 'list[Param]' = <factory>, background: 'bool' = False, prefix: 'bool' = False, amalgamate: 'bool' = False, owner: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.commands.Prefix",
+   "name": "rig.commands.Prefix",
    "kind": "class",
    "signature": "(default: 'int' = 1) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.commands.PrefixArg",
+   "name": "rig.commands.PrefixArg",
    "kind": "class",
    "signature": "(value: 'int', explicit: 'bool', universal: 'int', negative: 'bool' = False) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.commands.alias",
+   "name": "rig.commands.alias",
    "kind": "function",
    "signature": "(old: 'str', new: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.commands.command",
+   "name": "rig.commands.command",
    "kind": "function",
    "signature": "(fn: 'Callable[..., Any] | None' = None, /, *, name: 'str | None' = None, background: 'bool' = False, prefix: 'bool' = False, amalgamate: 'bool' = False) -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.commands.lookup",
+   "name": "rig.commands.lookup",
    "kind": "function",
    "signature": "(name: 'str') -> 'Command | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.completion.Candidate",
+   "name": "rig.completion.Candidate",
    "kind": "class",
    "signature": "(text: 'str', annotation: 'str' = '', value: 'Any' = None) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.completion.Completer",
+   "name": "rig.completion.Completer",
    "kind": "class",
    "signature": "(*args, **kwargs)",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.completion.FunctionCompleter",
+   "name": "rig.completion.FunctionCompleter",
    "kind": "class",
    "signature": "(fn: 'Callable[[str], Iterable[Candidate | str] | Awaitable[Iterable[Candidate | str]]]') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.completion.choices",
+   "name": "rig.completion.choices",
    "kind": "function",
    "signature": "(items: 'Iterable[str]', style: 'str' = 'substring') -> 'FunctionCompleter'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.completion.matches",
+   "name": "rig.completion.matches",
    "kind": "function",
    "signature": "(candidate: 'str', text: 'str', style: 'str' = 'substring') -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.completion.rank",
+   "name": "rig.completion.rank",
    "kind": "function",
    "signature": "(items: 'Iterable[Candidate]', text: 'str', style: 'str' = 'substring') -> 'list[Candidate]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.disk.Disk",
+   "name": "rig.disk.Disk",
    "kind": "class",
    "signature": "(editor: 'Editor') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.disk.Disk.check",
+   "name": "rig.disk.Disk.check",
    "kind": "method",
    "signature": "(self, buffers: 'Iterable[Buffer] | None' = None) -> 'list[Buffer]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.disk.Disk.look",
+   "name": "rig.disk.Disk.look",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.disk.Disk.revert",
+   "name": "rig.disk.Disk.revert",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer') -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.disk.Disk.watched",
+   "name": "rig.disk.Disk.watched",
    "kind": "method",
    "signature": "(self) -> 'list[Buffer]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.display.faces.FaceTable",
+   "name": "rig.display.faces.FaceTable",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.display.faces.FaceTable.attrs",
+   "name": "rig.display.faces.FaceTable.attrs",
    "kind": "method",
    "signature": "(self, face_id: 'int') -> 'Attrs'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.display.faces.FaceTable.define",
+   "name": "rig.display.faces.FaceTable.define",
    "kind": "method",
    "signature": "(self, name: 'str', **attrs: 'Any') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.display.faces.FaceTable.id_for",
+   "name": "rig.display.faces.FaceTable.id_for",
    "kind": "method",
    "signature": "(self, names: 'tuple[str, ...] | str') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.display.faces.FaceTable.load_theme",
+   "name": "rig.display.faces.FaceTable.load_theme",
    "kind": "method",
    "signature": "(self, name: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.display.faces.define_theme",
+   "name": "rig.display.faces.define_theme",
    "kind": "function",
    "signature": "(name: 'str', faces: 'dict[str, Attrs]', *, base: 'str' = 'dark', appearance: 'str | None' = None, family: 'str | None' = None, title: 'str | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.display.resources.Resources",
+   "name": "rig.display.resources.Resources",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.display.resources.Resources.file",
+   "name": "rig.display.resources.Resources.file",
    "kind": "method",
    "signature": "(self, path: 'Path | str', kind: 'str', mime: 'str') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.display.resources.Resources.image",
+   "name": "rig.display.resources.Resources.image",
    "kind": "method",
    "signature": "(self, path: 'Path | str | None' = None, *, data: 'bytes | None' = None, mime: 'str | None' = None) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor",
+   "name": "rig.editor.Editor",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.after",
+   "name": "rig.editor.Editor.after",
    "kind": "method",
    "signature": "(self, seconds: 'float', fn: 'Callable[[], Any]') -> 'Timer'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.buffer",
+   "name": "rig.editor.Editor.buffer",
    "kind": "property",
    "signature": "(self) -> 'Buffer'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.call",
+   "name": "rig.editor.Editor.call",
    "kind": "method",
    "signature": "(self, name: 'str', *args: 'Any') -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.every",
+   "name": "rig.editor.Editor.every",
    "kind": "method",
    "signature": "(self, seconds: 'float', fn: 'Callable[[], Any]') -> 'Timer'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.frame",
+   "name": "rig.editor.Editor.frame",
    "kind": "property",
    "signature": "(self) -> 'Frame | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.in_thread",
+   "name": "rig.editor.Editor.in_thread",
    "kind": "method",
    "signature": "(self, fn: 'Callable[..., T]', *args: 'Any') -> 'T'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.message",
+   "name": "rig.editor.Editor.message",
    "kind": "method",
    "signature": "(self, text: 'str', kind: 'str' = 'info', *, frame: 'Frame | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.read_key",
+   "name": "rig.editor.Editor.read_key",
    "kind": "method",
    "signature": "(self) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.run",
+   "name": "rig.editor.Editor.run",
    "kind": "method",
    "signature": "(self, argv: 'Sequence[str | Path]', *, input: 'str | None' = None, cwd: 'str | Path | None' = None, env: 'Mapping[str, str] | None' = None, check: 'bool' = False, timeout: 'float | None' = None) -> 'Completed'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.show",
+   "name": "rig.editor.Editor.show",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer', role: 'str' = 'document', *, focus: 'bool' = False) -> 'View'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.spawn",
+   "name": "rig.editor.Editor.spawn",
    "kind": "method",
    "signature": "(self, argv: 'Sequence[str | Path]', *, on_output: 'Callable[[str], Any] | None' = None, on_exit: 'Callable[[Process], Any] | None' = None, buffer: 'Buffer | None' = None, cwd: 'str | Path | None' = None, env: 'Mapping[str, str] | None' = None, input: 'bool' = False) -> 'Process'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.start_task",
+   "name": "rig.editor.Editor.start_task",
    "kind": "method",
    "signature": "(self, coro: 'Coroutine[Any, Any, Any]', *, name: 'str | None' = None, frame: 'Frame | None' = None, owner: 'str | None' = None) -> 'TaskInfo'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.toggle_global_mode",
+   "name": "rig.editor.Editor.toggle_global_mode",
    "kind": "method",
    "signature": "(self, mode: 'Any', on: 'bool | None' = None) -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.using",
+   "name": "rig.editor.Editor.using",
    "kind": "method",
    "signature": "(self, view: 'View') -> 'Generator[View]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.view",
+   "name": "rig.editor.Editor.view",
    "kind": "property",
    "signature": "(self) -> 'View'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.when_idle",
+   "name": "rig.editor.Editor.when_idle",
    "kind": "method",
    "signature": "(self, seconds: 'float', fn: 'Callable[[], Any]') -> 'Timer'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.Editor.window",
+   "name": "rig.editor.Editor.window",
    "kind": "property",
    "signature": "(self) -> 'Window'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.editor.TaskInfo",
+   "name": "rig.editor.TaskInfo",
    "kind": "class",
    "signature": "(name: 'str', task: 'asyncio.Task[Any]', progress: 'str' = '', owner: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.Environment",
+   "name": "rig.ext.environment.Environment",
    "kind": "class",
    "signature": "(*, config: 'Path | None' = None, data: 'Path | None' = None, cache: 'Path | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.Environment.apply",
+   "name": "rig.ext.environment.Environment.apply",
    "kind": "method",
    "signature": "(self, plan: 'Plan', *, add: 'Wanted | None' = None, remove: 'str | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.Environment.lock",
+   "name": "rig.ext.environment.Environment.lock",
    "kind": "method",
    "signature": "(self) -> 'Lock | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.Environment.manifest",
+   "name": "rig.ext.environment.Environment.manifest",
    "kind": "method",
    "signature": "(self) -> 'Manifest'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.Environment.plan",
+   "name": "rig.ext.environment.Environment.plan",
    "kind": "method",
    "signature": "(self, manifest: 'Manifest | None' = None, *, upgrade: 'bool | Sequence[str]' = False) -> 'Plan'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.Environment.resolve",
+   "name": "rig.ext.environment.Environment.resolve",
    "kind": "method",
    "signature": "(self, manifest: 'Manifest', *, upgrade: 'bool | Sequence[str]' = False) -> 'Lock'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.Environment.site_packages",
+   "name": "rig.ext.environment.Environment.site_packages",
    "kind": "method",
    "signature": "(self) -> 'Path | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.Environment.stale",
+   "name": "rig.ext.environment.Environment.stale",
    "kind": "method",
    "signature": "(self) -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.Environment.sync",
+   "name": "rig.ext.environment.Environment.sync",
    "kind": "method",
    "signature": "(self, lock: 'Lock | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.environment.ExtensionError",
+   "name": "rig.ext.environment.ExtensionError",
    "kind": "class",
    "signature": "",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.lock.Lock",
+   "name": "rig.ext.lock.Lock",
    "kind": "class",
    "signature": "(distributions: 'dict[str, Locked]' = <factory>, wanted: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.lock.LockError",
+   "name": "rig.ext.lock.LockError",
    "kind": "class",
    "signature": "",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.lock.Locked",
+   "name": "rig.ext.lock.Locked",
    "kind": "class",
    "signature": "(name: 'str', version: 'str', source: 'str' = 'registry', location: 'str' = '', revision: 'str' = '', hashes: 'tuple[str, ...]' = (), wheel: 'bool | None' = None) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.lock.Plan",
+   "name": "rig.ext.lock.Plan",
    "kind": "class",
    "signature": "(lock: 'Lock', added: 'list[Locked]' = <factory>, changed: 'list[tuple[Locked, Locked]]' = <factory>, removed: 'list[Locked]' = <factory>) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.lock.read",
+   "name": "rig.ext.lock.read",
    "kind": "function",
    "signature": "(path: 'Path') -> 'Lock | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.manifest.Manifest",
+   "name": "rig.ext.manifest.Manifest",
    "kind": "class",
    "signature": "(path: 'Path', wanted: 'dict[str, Wanted]' = <factory>, resolver: 'Resolver' = <factory>) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.manifest.ManifestError",
+   "name": "rig.ext.manifest.ManifestError",
    "kind": "class",
    "signature": "",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.manifest.Resolver",
+   "name": "rig.ext.manifest.Resolver",
    "kind": "class",
    "signature": "(index: 'str' = '', extra_index: 'list[str]' = <factory>, find_links: 'list[str]' = <factory>, no_index: 'bool' = False, offline: 'bool' = False) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.manifest.Wanted",
+   "name": "rig.ext.manifest.Wanted",
    "kind": "class",
    "signature": "(name: 'str', version: 'str' = '', git: 'str' = '', rev: 'str' = '', path: 'str' = '', editable: 'bool' = False) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.manifest.edit",
+   "name": "rig.ext.manifest.edit",
    "kind": "function",
    "signature": "(path: 'Path', *, add: 'Wanted | None' = None, remove: 'str | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.manifest.parse_request",
+   "name": "rig.ext.manifest.parse_request",
    "kind": "function",
    "signature": "(text: 'str', *, base: 'Path | None' = None) -> 'Wanted'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.manifest.read",
+   "name": "rig.ext.manifest.read",
    "kind": "function",
    "signature": "(path: 'Path') -> 'Manifest'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.registry.Extension",
+   "name": "rig.ext.registry.Extension",
    "kind": "class",
    "signature": "(name: 'str', module: 'str', kind: 'str' = 'package', distribution: 'str' = '', version: 'str' = '', summary: 'str' = '', file: 'str' = '', commands: 'list[list[str]]' = <factory>, modes: 'list[dict[str, Any]]' = <factory>, requires_restart: 'bool' = False, themes: 'str' = '', themes_error: 'str' = '', needs: 'list[str]' = <factory>, state: 'str' = 'known', error: 'str' = '', gil: 'bool' = False) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.registry.Extensions",
+   "name": "rig.ext.registry.Extensions",
    "kind": "class",
    "signature": "(editor: 'Editor') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.registry.Extensions.disable",
+   "name": "rig.ext.registry.Extensions.disable",
    "kind": "method",
    "signature": "(self, name: 'str') -> 'Extension'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.registry.Extensions.enable",
+   "name": "rig.ext.registry.Extensions.enable",
    "kind": "method",
    "signature": "(self, name: 'str') -> 'Extension'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.registry.Extensions.get",
+   "name": "rig.ext.registry.Extensions.get",
    "kind": "method",
    "signature": "(self, name: 'str') -> 'Extension'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.registry.Extensions.load",
+   "name": "rig.ext.registry.Extensions.load",
    "kind": "method",
    "signature": "(self, extension: 'Extension') -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.registry.Extensions.reload",
+   "name": "rig.ext.registry.Extensions.reload",
    "kind": "method",
    "signature": "(self, name: 'str') -> 'Extension'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ext.wheel.write_wheel",
+   "name": "rig.ext.wheel.write_wheel",
    "kind": "function",
    "signature": "(directory: 'Path', name: 'str', version: 'str', *, requires: 'Sequence[str]' = (), files: 'Mapping[str, str] | None' = None, entry_points: 'Mapping[str, Mapping[str, str]] | None' = None, summary: 'str' = '') -> 'Path'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.hooks.Hook",
+   "name": "rig.hooks.Hook",
    "kind": "class",
    "signature": "(name: 'str', doc: 'str' = '', *, register: 'bool' = True) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.hooks.Hook.add",
+   "name": "rig.hooks.Hook.add",
    "kind": "method",
    "signature": "(self, fn: 'F', *, buffer: 'Any' = None) -> 'F'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.hooks.Hook.arun",
+   "name": "rig.hooks.Hook.arun",
    "kind": "method",
    "signature": "(self, *args: 'Any', buffer: 'Any' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.hooks.Hook.functions",
+   "name": "rig.hooks.Hook.functions",
    "kind": "method",
    "signature": "(self, buffer: 'Any' = None) -> 'list[HookFn]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.hooks.Hook.remove",
+   "name": "rig.hooks.Hook.remove",
    "kind": "method",
    "signature": "(self, fn: 'HookFn', *, buffer: 'Any' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.hooks.Hook.run",
+   "name": "rig.hooks.Hook.run",
    "kind": "method",
    "signature": "(self, *args: 'Any', buffer: 'Any' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.journal.Entry",
+   "name": "rig.journal.Entry",
    "kind": "class",
    "signature": "(path: 'Path', name: 'str', file: 'Path | None', time: 'float', text: 'str', file_changed: 'bool' = False) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.journal.Journal",
+   "name": "rig.journal.Journal",
    "kind": "class",
    "signature": "(editor: 'Editor', root: 'Path') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.journal.Journal.discard",
+   "name": "rig.journal.Journal.discard",
    "kind": "method",
    "signature": "(self, entry: 'Entry') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.journal.Journal.left_behind",
+   "name": "rig.journal.Journal.left_behind",
    "kind": "method",
    "signature": "(self) -> 'list[Entry]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.journal.Journal.recover",
+   "name": "rig.journal.Journal.recover",
    "kind": "method",
    "signature": "(self, entry: 'Entry') -> 'Buffer'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keymap.Keymap",
+   "name": "rig.keymap.Keymap",
    "kind": "class",
    "signature": "(name: 'str' = '') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keymap.Keymap.bind",
+   "name": "rig.keymap.Keymap.bind",
    "kind": "method",
    "signature": "(self, sequence: 'str', command: 'str | Keymap') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keymap.Keymap.bindings",
+   "name": "rig.keymap.Keymap.bindings",
    "kind": "method",
    "signature": "(self, prefix: 'tuple[str, ...]' = ()) -> 'Iterator[tuple[tuple[str, ...], str]]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keymap.Keymap.lookup",
+   "name": "rig.keymap.Keymap.lookup",
    "kind": "method",
    "signature": "(self, keys: 'tuple[str, ...] | list[str]') -> 'str | Keymap | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keymap.Keymap.unbind",
+   "name": "rig.keymap.Keymap.unbind",
    "kind": "method",
    "signature": "(self, sequence: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keymap.Keymap.where_is",
+   "name": "rig.keymap.Keymap.where_is",
    "kind": "method",
    "signature": "(self, command: 'str') -> 'tuple[str, ...] | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keys.describe",
+   "name": "rig.keys.describe",
    "kind": "function",
    "signature": "(keys: 'tuple[str, ...] | list[str]') -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keys.is_printable",
+   "name": "rig.keys.is_printable",
    "kind": "function",
    "signature": "(key: 'str') -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keys.normalize",
+   "name": "rig.keys.normalize",
    "kind": "function",
    "signature": "(key: 'str') -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keys.parse",
+   "name": "rig.keys.parse",
    "kind": "function",
    "signature": "(sequence: 'str') -> 'tuple[str, ...]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keys.split",
+   "name": "rig.keys.split",
    "kind": "function",
    "signature": "(key: 'str') -> 'tuple[str, str]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.keys.text_of",
+   "name": "rig.keys.text_of",
    "kind": "function",
    "signature": "(key: 'str') -> 'str | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.live.forget",
+   "name": "rig.live.forget",
    "kind": "function",
    "signature": "(key: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.live.keep",
+   "name": "rig.live.keep",
    "kind": "function",
    "signature": "(key: 'str', factory: 'Callable[[], T]') -> 'T'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.menu.Menu",
+   "name": "rig.menu.Menu",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.menu.Menu.add",
+   "name": "rig.menu.Menu.add",
    "kind": "method",
    "signature": "(self, path: 'str', command: 'str', *, after: 'str | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.menu.Menu.remove",
+   "name": "rig.menu.Menu.remove",
    "kind": "method",
    "signature": "(self, path: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.minibuffer.Minibuffer",
+   "name": "rig.minibuffer.Minibuffer",
    "kind": "class",
    "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.minibuffer.Minibuffer.cancel",
+   "name": "rig.minibuffer.Minibuffer.cancel",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.minibuffer.Minibuffer.close",
+   "name": "rig.minibuffer.Minibuffer.close",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.minibuffer.Minibuffer.result",
+   "name": "rig.minibuffer.Minibuffer.result",
    "kind": "method",
    "signature": "(self) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.minibuffer.Minibuffer.submit",
+   "name": "rig.minibuffer.Minibuffer.submit",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.minibuffer.Minibuffer.text",
+   "name": "rig.minibuffer.Minibuffer.text",
    "kind": "property",
    "signature": "(self) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.minibuffer.MinibufferAPI",
+   "name": "rig.minibuffer.MinibufferAPI",
    "kind": "class",
    "signature": "(editor: 'Editor') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.minibuffer.MinibufferAPI.read",
+   "name": "rig.minibuffer.MinibufferAPI.read",
    "kind": "method",
    "signature": "(self, label: 'str', *, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', multiline: 'bool' = False, masked: 'bool' = False, submit_selects: 'bool' = False) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.modes.FundamentalMode",
+   "name": "rig.modes.FundamentalMode",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.modes.MarkupMode",
+   "name": "rig.modes.MarkupMode",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.modes.Mode",
+   "name": "rig.modes.Mode",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.modes.Mode.disable",
+   "name": "rig.modes.Mode.disable",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.modes.Mode.enable",
+   "name": "rig.modes.Mode.enable",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.modes.ProgMode",
+   "name": "rig.modes.ProgMode",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.modes.TextMode",
+   "name": "rig.modes.TextMode",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.modes.lookup",
+   "name": "rig.modes.lookup",
    "kind": "function",
    "signature": "(name: 'str') -> 'type[Mode] | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.modes.mode_for",
+   "name": "rig.modes.mode_for",
    "kind": "function",
    "signature": "(filename: 'str | None', first_line: 'str' = '') -> 'type[Mode]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.options.Option",
+   "name": "rig.options.Option",
    "kind": "class",
    "signature": "(name: 'str', type: 'type | tuple[type, ...]', default: 'Any', doc: 'str' = '', *, validate: 'Callable[[Any], bool] | None' = None, project: 'bool' = False, choices: 'Sequence[Any] | Callable[[], Sequence[Any]] | None' = None, minimum: 'float | None' = None, maximum: 'float | None' = None, group: 'str' = '', strict: 'bool' = True, choice_info: 'Callable[[Any], tuple[str, str]] | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.options.Option.allowed",
+   "name": "rig.options.Option.allowed",
    "kind": "method",
    "signature": "(self) -> 'list[Any] | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.options.Option.check",
+   "name": "rig.options.Option.check",
    "kind": "method",
    "signature": "(self, value: 'Any') -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.options.OptionView",
+   "name": "rig.options.OptionView",
    "kind": "class",
    "signature": "(buffer: 'Buffer | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.options.OptionView.get",
+   "name": "rig.options.OptionView.get",
    "kind": "method",
    "signature": "(self, name: 'str', default: 'Any' = None) -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.options.OptionView.origin",
+   "name": "rig.options.OptionView.origin",
    "kind": "method",
    "signature": "(self, name: 'str') -> 'tuple[str, Any]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.options.OptionView.unset",
+   "name": "rig.options.OptionView.unset",
    "kind": "method",
    "signature": "(self, name: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.options.alias",
+   "name": "rig.options.alias",
    "kind": "function",
    "signature": "(old: 'str', new: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ownership.Ownership",
+   "name": "rig.ownership.Ownership",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ownership.Ownership.forget",
+   "name": "rig.ownership.Ownership.forget",
    "kind": "method",
    "signature": "(self, kind: 'str', key: 'Any') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ownership.Ownership.owned",
+   "name": "rig.ownership.Ownership.owned",
    "kind": "method",
    "signature": "(self, owner: 'str') -> 'list[tuple[str, Any]]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ownership.Ownership.owner_of",
+   "name": "rig.ownership.Ownership.owner_of",
    "kind": "method",
    "signature": "(self, kind: 'str', key: 'Any') -> 'str | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ownership.Ownership.owners",
+   "name": "rig.ownership.Ownership.owners",
    "kind": "method",
    "signature": "(self) -> 'list[str]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ownership.Ownership.record",
+   "name": "rig.ownership.Ownership.record",
    "kind": "method",
    "signature": "(self, owner: 'str', kind: 'str', key: 'Any', remove: 'Remover') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.ownership.Ownership.release",
+   "name": "rig.ownership.Ownership.release",
    "kind": "method",
    "signature": "(self, owner: 'str', *, keep: 'set[tuple[str, Any]] | None' = None) -> 'list[tuple[str, Any]]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.InPanel",
+   "name": "rig.panels.InPanel",
    "kind": "class",
    "signature": "(name: 'str', dock: 'str | None' = None, floating: 'Any' = None, transient: 'bool' = False, size: 'float' = 0.3) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.Main",
+   "name": "rig.panels.Main",
    "kind": "class",
    "signature": "(split: 'str | None' = None) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.Panel",
+   "name": "rig.panels.Panel",
    "kind": "class",
    "signature": "(frame: 'Frame', name: 'str', *, mode: 'str' = 'docked', side: 'str' = 'bottom', anchor: 'Any' = 'center', transient: 'bool' = False, size: 'float' = 0.3) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.Panel.activate",
+   "name": "rig.panels.Panel.activate",
    "kind": "method",
    "signature": "(self, view: 'View') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.Panel.close",
+   "name": "rig.panels.Panel.close",
    "kind": "method",
    "signature": "(self, view: 'View') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.Panel.dock",
+   "name": "rig.panels.Panel.dock",
    "kind": "method",
    "signature": "(self, side: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.Panel.float",
+   "name": "rig.panels.Panel.float",
    "kind": "method",
    "signature": "(self, anchor: 'Any' = 'center') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.Panel.hide",
+   "name": "rig.panels.Panel.hide",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.Panel.reveal",
+   "name": "rig.panels.Panel.reveal",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.panels.Panel.show",
+   "name": "rig.panels.Panel.show",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer', *, focus: 'bool' = False) -> 'View'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.Completed",
+   "name": "rig.proc.Completed",
    "kind": "class",
    "signature": "(argv: 'tuple[str, ...]', returncode: 'int', stdout: 'str', stderr: 'str') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.Process",
+   "name": "rig.proc.Process",
    "kind": "class",
    "signature": "(editor: 'Editor', argv: 'list[str]', *, on_output: 'Callable[[str], Any] | None', on_exit: 'Callable[[Process], Any] | None', buffer: 'Buffer | None') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.Process.close_input",
+   "name": "rig.proc.Process.close_input",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.Process.interrupt",
+   "name": "rig.proc.Process.interrupt",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.Process.kill",
+   "name": "rig.proc.Process.kill",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.Process.running",
+   "name": "rig.proc.Process.running",
    "kind": "property",
    "signature": "(self) -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.Process.terminate",
+   "name": "rig.proc.Process.terminate",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.Process.wait",
+   "name": "rig.proc.Process.wait",
    "kind": "method",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.Process.write",
+   "name": "rig.proc.Process.write",
    "kind": "method",
    "signature": "(self, text: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.ProcessError",
+   "name": "rig.proc.ProcessError",
    "kind": "class",
    "signature": "(message: 'str', completed: 'Completed | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.proc.shell_argv",
+   "name": "rig.proc.shell_argv",
    "kind": "function",
    "signature": "(command: 'str') -> 'list[str]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.project.Project",
+   "name": "rig.project.Project",
    "kind": "class",
    "signature": "(root: 'Path', file: 'Path', general: 'dict[str, Any]' = <factory>, by_mode: 'dict[str, dict[str, Any]]' = <factory>, skipped: 'list[str]' = <factory>, error: 'str | None' = None) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.project.Projects",
+   "name": "rig.project.Projects",
    "kind": "class",
    "signature": "(editor: 'Editor') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.project.Projects.of",
+   "name": "rig.project.Projects.of",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer') -> 'Project | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.project.Projects.reload",
+   "name": "rig.project.Projects.reload",
    "kind": "method",
    "signature": "(self, root: 'Path | None' = None) -> 'list[Project]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.JumpList",
+   "name": "rig.selection.JumpList",
    "kind": "class",
    "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.JumpList.back",
+   "name": "rig.selection.JumpList.back",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer', pos: 'int') -> 'Marker | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.JumpList.forward",
+   "name": "rig.selection.JumpList.forward",
    "kind": "method",
    "signature": "(self) -> 'Marker | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.JumpList.push",
+   "name": "rig.selection.JumpList.push",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer', pos: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection",
+   "name": "rig.selection.Selection",
    "kind": "class",
    "signature": "(owner: 'SelectionSet', head: 'int', anchor: 'int | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.backward_char",
+   "name": "rig.selection.Selection.backward_char",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.backward_word",
+   "name": "rig.selection.Selection.backward_word",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.collapse",
+   "name": "rig.selection.Selection.collapse",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.delete",
+   "name": "rig.selection.Selection.delete",
    "kind": "method",
    "signature": "(self) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.empty",
+   "name": "rig.selection.Selection.empty",
    "kind": "property",
    "signature": "(self) -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.end",
+   "name": "rig.selection.Selection.end",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.end_of_line",
+   "name": "rig.selection.Selection.end_of_line",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.forward_char",
+   "name": "rig.selection.Selection.forward_char",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.forward_line",
+   "name": "rig.selection.Selection.forward_line",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.forward_word",
+   "name": "rig.selection.Selection.forward_word",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.insert",
+   "name": "rig.selection.Selection.insert",
    "kind": "method",
    "signature": "(self, text: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.move_to",
+   "name": "rig.selection.Selection.move_to",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.pos",
+   "name": "rig.selection.Selection.pos",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.replace",
+   "name": "rig.selection.Selection.replace",
    "kind": "method",
    "signature": "(self, text: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.select",
+   "name": "rig.selection.Selection.select",
    "kind": "method",
    "signature": "(self, anchor: 'int', head: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.start",
+   "name": "rig.selection.Selection.start",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.start_of_line",
+   "name": "rig.selection.Selection.start_of_line",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.Selection.text",
+   "name": "rig.selection.Selection.text",
    "kind": "property",
    "signature": "(self) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet",
+   "name": "rig.selection.SelectionSet",
    "kind": "class",
    "signature": "(buffer: 'Buffer', pos: 'int' = 0) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet.add",
+   "name": "rig.selection.SelectionSet.add",
    "kind": "method",
    "signature": "(self, head: 'int', anchor: 'int | None' = None) -> 'Selection'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet.collapse",
+   "name": "rig.selection.SelectionSet.collapse",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet.keep_primary",
+   "name": "rig.selection.SelectionSet.keep_primary",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet.normalize",
+   "name": "rig.selection.SelectionSet.normalize",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet.primary",
+   "name": "rig.selection.SelectionSet.primary",
    "kind": "property",
    "signature": "(self) -> 'Selection'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet.ranges",
+   "name": "rig.selection.SelectionSet.ranges",
    "kind": "method",
    "signature": "(self) -> 'list[tuple[int, int]]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet.remove",
+   "name": "rig.selection.SelectionSet.remove",
    "kind": "method",
    "signature": "(self, selection: 'Selection') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet.restore_last",
+   "name": "rig.selection.SelectionSet.restore_last",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.selection.SelectionSet.set",
+   "name": "rig.selection.SelectionSet.set",
    "kind": "method",
    "signature": "(self, ranges: 'list[tuple[int, int]]', primary: 'int' = 0) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.session.Session",
+   "name": "rig.session.Session",
    "kind": "class",
    "signature": "(editor: 'Editor', path: 'Path') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax",
+   "name": "rig.syntax.buffer.BufferSyntax",
    "kind": "class",
    "signature": "(buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.enclosing",
+   "name": "rig.syntax.buffer.BufferSyntax.enclosing",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int') -> 'tuple[int, int] | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.expression_at",
+   "name": "rig.syntax.buffer.BufferSyntax.expression_at",
    "kind": "method",
    "signature": "(self, pos: 'int', direction: 'int' = 1) -> 'tuple[int, int] | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.indent_for",
+   "name": "rig.syntax.buffer.BufferSyntax.indent_for",
    "kind": "method",
    "signature": "(self, line: 'int') -> 'int | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.indentation",
+   "name": "rig.syntax.buffer.BufferSyntax.indentation",
    "kind": "method",
    "signature": "(self, line: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.kind_at",
+   "name": "rig.syntax.buffer.BufferSyntax.kind_at",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.matching_bracket",
+   "name": "rig.syntax.buffer.BufferSyntax.matching_bracket",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.next_word_end",
+   "name": "rig.syntax.buffer.BufferSyntax.next_word_end",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.prev_word_start",
+   "name": "rig.syntax.buffer.BufferSyntax.prev_word_start",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.table",
+   "name": "rig.syntax.buffer.BufferSyntax.table",
    "kind": "property",
    "signature": "(self) -> 'Syntax'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.tree",
+   "name": "rig.syntax.buffer.BufferSyntax.tree",
    "kind": "property",
    "signature": "(self) -> 'BufferTree | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.tree_state",
+   "name": "rig.syntax.buffer.BufferSyntax.tree_state",
    "kind": "method",
    "signature": "(self) -> 'tuple[str, str]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.unit_at",
+   "name": "rig.syntax.buffer.BufferSyntax.unit_at",
    "kind": "method",
    "signature": "(self, pos: 'int', name: 'str') -> 'tuple[int, int] | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.units",
+   "name": "rig.syntax.buffer.BufferSyntax.units",
    "kind": "method",
    "signature": "(self, name: 'str', start: 'int', end: 'int') -> 'list[tuple[int, int]]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.buffer.BufferSyntax.word_at",
+   "name": "rig.syntax.buffer.BufferSyntax.word_at",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'tuple[int, int] | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.table.Syntax",
+   "name": "rig.syntax.table.Syntax",
    "kind": "class",
    "signature": "(word_chars: 'str' = '_', symbol_chars: 'str' = '', symbol_start: 'bool' = False, brackets: 'tuple[tuple[str, str], ...]' = (('(', ')'), ('[', ']'), ('{', '}')), quotes: 'tuple[str, ...]' = ('\"', \"'\"), escape: 'str | None' = '\\\\', raw_quotes: 'tuple[str, ...]' = (), line_comment: 'str | None' = None, more_line_comments: 'tuple[str, ...]' = (), block_comment: 'tuple[str, str] | None' = None, nested_comments: 'bool' = False, comment_guard: 'str | None' = None, spaced_comments: 'bool' = False, escape_in_code: 'bool' = False, multiline_quotes: 'tuple[str, ...]' = (), comment_padding: 'str' = ' ', auto_pairs: 'tuple[tuple[str, str], ...] | None' = None) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.table.Syntax.is_symbol",
+   "name": "rig.syntax.table.Syntax.is_symbol",
    "kind": "method",
    "signature": "(self, ch: 'str') -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.syntax.table.Syntax.is_word",
+   "name": "rig.syntax.table.Syntax.is_word",
    "kind": "method",
    "signature": "(self, ch: 'str') -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer",
+   "name": "rig.text.buffer.Buffer",
    "kind": "class",
    "signature": "(name: 'str', text: 'str' = '', *, file: 'Path | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.changed_since",
+   "name": "rig.text.buffer.Buffer.changed_since",
    "kind": "method",
    "signature": "(self, tick: 'int') -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.clamp",
+   "name": "rig.text.buffer.Buffer.clamp",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.clusters",
+   "name": "rig.text.buffer.Buffer.clusters",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int') -> 'Iterator[tuple[int, int]]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.column",
+   "name": "rig.text.buffer.Buffer.column",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.cursor",
+   "name": "rig.text.buffer.Buffer.cursor",
    "kind": "method",
    "signature": "(self, pos: 'int' = 0) -> 'Cursor'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.delete",
+   "name": "rig.text.buffer.Buffer.delete",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int') -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.disable_minor",
+   "name": "rig.text.buffer.Buffer.disable_minor",
    "kind": "method",
    "signature": "(self, mode: 'Any') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.enable_minor",
+   "name": "rig.text.buffer.Buffer.enable_minor",
    "kind": "method",
    "signature": "(self, mode: 'Any') -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.insert",
+   "name": "rig.text.buffer.Buffer.insert",
    "kind": "method",
    "signature": "(self, pos: 'int', text: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.invalidate",
+   "name": "rig.text.buffer.Buffer.invalidate",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.invalidate_lines",
+   "name": "rig.text.buffer.Buffer.invalidate_lines",
    "kind": "method",
    "signature": "(self, first: 'int', last: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.is_boundary",
+   "name": "rig.text.buffer.Buffer.is_boundary",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.layer",
+   "name": "rig.text.buffer.Buffer.layer",
    "kind": "method",
    "signature": "(self, name: 'str') -> 'SpanLayer'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.line_count",
+   "name": "rig.text.buffer.Buffer.line_count",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.line_end",
+   "name": "rig.text.buffer.Buffer.line_end",
    "kind": "method",
    "signature": "(self, line: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.line_of",
+   "name": "rig.text.buffer.Buffer.line_of",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.line_offset",
+   "name": "rig.text.buffer.Buffer.line_offset",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'tuple[int, int]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.line_start",
+   "name": "rig.text.buffer.Buffer.line_start",
    "kind": "method",
    "signature": "(self, line: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.line_text",
+   "name": "rig.text.buffer.Buffer.line_text",
    "kind": "method",
    "signature": "(self, line: 'int') -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.marker",
+   "name": "rig.text.buffer.Buffer.marker",
    "kind": "method",
    "signature": "(self, pos: 'int', *, advance: 'bool' = False) -> 'Marker'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.minor",
+   "name": "rig.text.buffer.Buffer.minor",
    "kind": "method",
    "signature": "(self, mode: 'Any') -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.modified",
+   "name": "rig.text.buffer.Buffer.modified",
    "kind": "property",
    "signature": "(self) -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.next_boundary",
+   "name": "rig.text.buffer.Buffer.next_boundary",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.options",
+   "name": "rig.text.buffer.Buffer.options",
    "kind": "property",
    "signature": "(self) -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.position",
+   "name": "rig.text.buffer.Buffer.position",
    "kind": "method",
    "signature": "(self, line: 'int', offset: 'int' = 0) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.prev_boundary",
+   "name": "rig.text.buffer.Buffer.prev_boundary",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.replace",
+   "name": "rig.text.buffer.Buffer.replace",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int', text: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.save",
+   "name": "rig.text.buffer.Buffer.save",
    "kind": "method",
    "signature": "(self, path: 'Path | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.search",
+   "name": "rig.text.buffer.Buffer.search",
    "kind": "method",
    "signature": "(self, pattern: 'str | re.Pattern[str]', start: 'int' = 0, end: 'int | None' = None, *, backward: 'bool' = False) -> 're.Match[str] | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.set_mode",
+   "name": "rig.text.buffer.Buffer.set_mode",
    "kind": "method",
    "signature": "(self, mode: 'Any') -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.syntax",
+   "name": "rig.text.buffer.Buffer.syntax",
    "kind": "property",
    "signature": "(self) -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.Buffer.text",
+   "name": "rig.text.buffer.Buffer.text",
    "kind": "property",
    "signature": "(self) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.BufferList",
+   "name": "rig.text.buffer.BufferList",
    "kind": "class",
    "signature": "(editor: 'Editor | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.BufferList.find_file",
+   "name": "rig.text.buffer.BufferList.find_file",
    "kind": "method",
    "signature": "(self, path: 'Path | str') -> 'Buffer | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.BufferList.get",
+   "name": "rig.text.buffer.BufferList.get",
    "kind": "method",
    "signature": "(self, name: 'str') -> 'Buffer | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.BufferList.kill",
+   "name": "rig.text.buffer.BufferList.kill",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.BufferList.new",
+   "name": "rig.text.buffer.BufferList.new",
    "kind": "method",
    "signature": "(self, name: 'str', text: 'str' = '') -> 'Buffer'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.BufferList.rename",
+   "name": "rig.text.buffer.BufferList.rename",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer', name: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.buffer.BufferList.visit",
+   "name": "rig.text.buffer.BufferList.visit",
    "kind": "method",
    "signature": "(self, path: 'Path | str', *, as_text: 'bool' = False) -> 'Buffer'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor",
+   "name": "rig.text.marker.Cursor",
    "kind": "class",
    "signature": "(buffer: 'Buffer', pos: 'int' = 0) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.backward_char",
+   "name": "rig.text.marker.Cursor.backward_char",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.column",
+   "name": "rig.text.marker.Cursor.column",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.delete_backward_char",
+   "name": "rig.text.marker.Cursor.delete_backward_char",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.delete_char",
+   "name": "rig.text.marker.Cursor.delete_char",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.end_of_line",
+   "name": "rig.text.marker.Cursor.end_of_line",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.forward_char",
+   "name": "rig.text.marker.Cursor.forward_char",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.forward_line",
+   "name": "rig.text.marker.Cursor.forward_line",
    "kind": "method",
    "signature": "(self, n: 'int' = 1) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.insert",
+   "name": "rig.text.marker.Cursor.insert",
    "kind": "method",
    "signature": "(self, text: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.line",
+   "name": "rig.text.marker.Cursor.line",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.move_to",
+   "name": "rig.text.marker.Cursor.move_to",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.offset",
+   "name": "rig.text.marker.Cursor.offset",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Cursor.start_of_line",
+   "name": "rig.text.marker.Cursor.start_of_line",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Marker",
+   "name": "rig.text.marker.Marker",
    "kind": "class",
    "signature": "(buffer: 'Buffer', pos: 'int' = 0, *, advance: 'bool' = False) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Marker.detach",
+   "name": "rig.text.marker.Marker.detach",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.marker.Marker.pos",
+   "name": "rig.text.marker.Marker.pos",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.Span",
+   "name": "rig.text.spans.Span",
    "kind": "class",
    "signature": "(layer: 'SpanLayer', start: 'int', end: 'int', priority: 'int', props: 'dict[str, Any]') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.Span.end",
+   "name": "rig.text.spans.Span.end",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.Span.get",
+   "name": "rig.text.spans.Span.get",
    "kind": "method",
    "signature": "(self, name: 'str', default: 'Any' = None) -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.Span.move",
+   "name": "rig.text.spans.Span.move",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.Span.remove",
+   "name": "rig.text.spans.Span.remove",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.Span.set",
+   "name": "rig.text.spans.Span.set",
    "kind": "method",
    "signature": "(self, **props: 'Any') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.Span.start",
+   "name": "rig.text.spans.Span.start",
    "kind": "property",
    "signature": "(self) -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.SpanLayer",
+   "name": "rig.text.spans.SpanLayer",
    "kind": "class",
    "signature": "(buffer: 'Buffer', name: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.SpanLayer.add",
+   "name": "rig.text.spans.SpanLayer.add",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int', *, priority: 'int' = 0, **props: 'Any') -> 'Span'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.SpanLayer.at",
+   "name": "rig.text.spans.SpanLayer.at",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'list[Span]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.SpanLayer.clear",
+   "name": "rig.text.spans.SpanLayer.clear",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.SpanLayer.overlapping",
+   "name": "rig.text.spans.SpanLayer.overlapping",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int') -> 'list[Span]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.spans.SpanLayer.remove",
+   "name": "rig.text.spans.SpanLayer.remove",
    "kind": "method",
    "signature": "(self, span: 'Span') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.undo.UndoLog",
+   "name": "rig.text.undo.UndoLog",
    "kind": "class",
    "signature": "(buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.undo.UndoLog.can_redo",
+   "name": "rig.text.undo.UndoLog.can_redo",
    "kind": "property",
    "signature": "(self) -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.undo.UndoLog.can_undo",
+   "name": "rig.text.undo.UndoLog.can_undo",
    "kind": "property",
    "signature": "(self) -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.undo.UndoLog.clear",
+   "name": "rig.text.undo.UndoLog.clear",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.undo.UndoLog.group",
+   "name": "rig.text.undo.UndoLog.group",
    "kind": "method",
    "signature": "(self) -> 'Generator[None]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.undo.UndoLog.redo",
+   "name": "rig.text.undo.UndoLog.redo",
    "kind": "method",
    "signature": "(self) -> 'UndoGroup | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.text.undo.UndoLog.undo",
+   "name": "rig.text.undo.UndoLog.undo",
    "kind": "method",
    "signature": "(self) -> 'UndoGroup | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.timers.Timer",
+   "name": "rig.timers.Timer",
    "kind": "class",
    "signature": "(timers: 'Timers', kind: 'str', seconds: 'float', fn: 'Callable[[], Any]', owner: 'str', key: 'Any', context: 'contextvars.Context') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.timers.Timer.cancel",
+   "name": "rig.timers.Timer.cancel",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame",
+   "name": "rig.window.Frame",
    "kind": "class",
    "signature": "(editor: 'Editor', conn: 'Connection', capabilities: 'list[str]') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.delete",
+   "name": "rig.window.Frame.delete",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.delete_window",
+   "name": "rig.window.Frame.delete_window",
    "kind": "method",
    "signature": "(self, window: 'Window') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.focus_view",
+   "name": "rig.window.Frame.focus_view",
    "kind": "method",
    "signature": "(self, view: 'View') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.full_sync",
+   "name": "rig.window.Frame.full_sync",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.place",
+   "name": "rig.window.Frame.place",
    "kind": "method",
    "signature": "(self, minibuffer: 'Minibuffer', name: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.prompt",
+   "name": "rig.window.Frame.prompt",
    "kind": "method",
    "signature": "(self, minibuffer: 'Minibuffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.request",
+   "name": "rig.window.Frame.request",
    "kind": "method",
    "signature": "(self, method: 'str', *params: 'Any', timeout: 'float' = 2.0) -> 'Any'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.schedule_update",
+   "name": "rig.window.Frame.schedule_update",
    "kind": "method",
    "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.show_message",
+   "name": "rig.window.Frame.show_message",
    "kind": "method",
    "signature": "(self, text: 'str', kind: 'str' = 'info') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.split",
+   "name": "rig.window.Frame.split",
    "kind": "method",
    "signature": "(self, window: 'Window', direction: 'str' = 'v', *, focus: 'bool' = True) -> 'Window'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.switch",
+   "name": "rig.window.Frame.switch",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.views_in_order",
+   "name": "rig.window.Frame.views_in_order",
    "kind": "method",
    "signature": "(self) -> 'list[View]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Frame.windows",
+   "name": "rig.window.Frame.windows",
    "kind": "method",
    "signature": "(self) -> 'list[Window]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.View",
+   "name": "rig.window.View",
    "kind": "class",
    "signature": "(frame: 'Frame', buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.View.cursor",
+   "name": "rig.window.View.cursor",
    "kind": "property",
    "signature": "(self) -> 'Cursor'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.View.embed",
+   "name": "rig.window.View.embed",
    "kind": "method",
    "signature": "(self, minibuffer: 'Minibuffer', pos: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.View.move_visual",
+   "name": "rig.window.View.move_visual",
    "kind": "method",
    "signature": "(self, count: 'int', unit: 'str' = 'visual_line') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.View.reveal",
+   "name": "rig.window.View.reveal",
    "kind": "method",
    "signature": "(self, pos: 'int | None' = None, align: 'str' = 'nearest') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.View.show",
+   "name": "rig.window.View.show",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.View.visual_line_edge",
+   "name": "rig.window.View.visual_line_edge",
    "kind": "method",
    "signature": "(self, which: 'str') -> 'int'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Window",
+   "name": "rig.window.Window",
    "kind": "class",
    "signature": "(frame: 'Frame', buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Window.move_tab",
+   "name": "rig.window.Window.move_tab",
    "kind": "method",
    "signature": "(self, index: 'int', to: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.window.Window.tabs",
+   "name": "rig.window.Window.tabs",
    "kind": "property",
    "signature": "(self) -> 'list[Buffer]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspace",
+   "name": "rig.workspace.Workspace",
    "kind": "class",
    "signature": "(name: 'str', root: 'Path | None', *, meta: 'bool' = False) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces",
+   "name": "rig.workspace.Workspaces",
    "kind": "class",
    "signature": "(editor: 'Editor') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.add",
+   "name": "rig.workspace.Workspaces.add",
    "kind": "method",
    "signature": "(self, path: 'Path | str', name: 'str | None' = None) -> 'Workspace'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.buffers",
+   "name": "rig.workspace.Workspaces.buffers",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace') -> 'list[Buffer]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.containing",
+   "name": "rig.workspace.Workspaces.containing",
    "kind": "method",
    "signature": "(self, path: 'Path') -> 'Workspace | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.get",
+   "name": "rig.workspace.Workspaces.get",
    "kind": "method",
    "signature": "(self, key: 'int | str') -> 'Workspace | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.listed",
+   "name": "rig.workspace.Workspaces.listed",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace') -> 'list[Buffer]'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.move",
+   "name": "rig.workspace.Workspaces.move",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace', index: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.move_listed",
+   "name": "rig.workspace.Workspaces.move_listed",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace', buffer: 'Buffer', to: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.of",
+   "name": "rig.workspace.Workspaces.of",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer') -> 'Workspace | None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.remove",
+   "name": "rig.workspace.Workspaces.remove",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.rename",
+   "name": "rig.workspace.Workspaces.rename",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace', name: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
   {
-   "name": "neomacs.workspace.Workspaces.unsaved",
+   "name": "rig.workspace.Workspaces.unsaved",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace') -> 'list[Buffer]'",
    "tier": "provisional",

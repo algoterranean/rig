@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 
-from neomacs import settings
-from neomacs.options import Option, options
-from neomacs.settings import REMOVE, SettingsError, edit
-from neomacs.testing import running_engine
-from neomacs.testing.client import RemoteError
-from neomacs.testing.headless import HeadlessUI
+from rig import settings
+from rig.options import Option, options
+from rig.settings import REMOVE, SettingsError, edit
+from rig.testing import running_engine
+from rig.testing.client import RemoteError
+from rig.testing.headless import HeadlessUI
 
 WORKBENCH = {"capabilities": ["panels", "workbench"]}
 
@@ -174,7 +174,7 @@ def value(ui: HeadlessUI, expr: str) -> Any:
 
 @contextmanager
 def engine(meta: Path) -> Iterator[HeadlessUI]:
-    with running_engine(env={"NEOMACS_META_DIR": str(meta)}) as path:
+    with running_engine(env={"RIG_META_DIR": str(meta)}) as path:
         with HeadlessUI(path, rows=14, cols=90, attach=WORKBENCH) as ui:
             ui.eval(f"_f = ed.frames[{ui.frame_id}]")
             yield ui
@@ -271,11 +271,11 @@ def test_a_value_set_for_a_project_is_that_projects_only(tmp_path: Path) -> None
         ui.idle()
         described = ui.model.settings
         assert described is not None and described["scopes"]["project"] == {
-            "label": "Project (proj)", "file": str(root / ".neomacs" / "settings.toml"), "error": None,
+            "label": "Project (proj)", "file": str(root / ".rig" / "settings.toml"), "error": None,
         }  # fmt: skip
         ui.client.call("settings.set", "project", "tab_width", 2)
         ui.client.call("settings.set", "user", "tab_width", 5)
-        assert (root / ".neomacs" / "settings.toml").read_text() == "[options]\ntab_width = 2\n"
+        assert (root / ".rig" / "settings.toml").read_text() == "[options]\ntab_width = 2\n"
         widths = "{b.file.parent.name: b.options.tab_width for b in ed.buffers if b.file and b.file.name == 'a.txt'}"
         assert value(ui, widths) == {"proj": 2, "other": 5}
         assert entry(ui, "tab_width")["values"] == {"user": 5, "project": 2}
@@ -328,7 +328,7 @@ def test_a_file_that_does_not_parse_is_said_and_left(tmp_path: Path) -> None:
 def test_a_frontend_that_draws_no_view_is_shown_the_file(tmp_path: Path) -> None:
     meta = tmp_path / "meta"
     with (
-        running_engine(env={"NEOMACS_META_DIR": str(meta)}) as path,
+        running_engine(env={"RIG_META_DIR": str(meta)}) as path,
         HeadlessUI(path, rows=14, cols=90) as ui,
     ):
         ui.call("settings.open")
@@ -363,13 +363,13 @@ def test_a_link_to_a_settings_file_stays_a_link(tmp_path: Path) -> None:
     meta, dotfiles = tmp_path / "meta", tmp_path / "dotfiles"
     meta.mkdir()
     dotfiles.mkdir()
-    (dotfiles / "neomacs.toml").write_text("[options]\ntabs = true\n")
-    (meta / "settings.toml").symlink_to(dotfiles / "neomacs.toml")
+    (dotfiles / "rig.toml").write_text("[options]\ntabs = true\n")
+    (meta / "settings.toml").symlink_to(dotfiles / "rig.toml")
     with engine(meta) as ui:
         ui.call("settings.open")
         ui.client.call("settings.set", "user", "tab_width", 3)
         assert (meta / "settings.toml").is_symlink()
-        assert (dotfiles / "neomacs.toml").read_text() == "[options]\ntabs = true\ntab_width = 3\n"
+        assert (dotfiles / "rig.toml").read_text() == "[options]\ntabs = true\ntab_width = 3\n"
         assert value(ui, "ed.options.tab_width") == 3
 
 
@@ -378,8 +378,8 @@ def test_what_is_not_a_file_is_not_waited_on(tmp_path: Path) -> None:
     import os
 
     meta, root = tmp_path / "meta", tmp_path / "proj"
-    (root / ".neomacs").mkdir(parents=True)
-    os.mkfifo(root / ".neomacs" / "settings.toml")  # nothing will ever write to it
+    (root / ".rig").mkdir(parents=True)
+    os.mkfifo(root / ".rig" / "settings.toml")  # nothing will ever write to it
     with engine(meta) as ui:
         ui.call("project.add", str(root))
         ui.call("settings.open")

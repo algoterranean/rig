@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from neomacs.testing.headless import HeadlessUI
+from rig.testing.headless import HeadlessUI
 
 
 def value(ui: HeadlessUI, expr: str) -> Any:
@@ -295,7 +295,7 @@ def test_two_frames_each_preview_their_own_choice(ui: HeadlessUI, engine_path: P
 def test_a_preview_sent_to_the_main_area_by_the_user_is_not_shown_there(ui: HeadlessUI) -> None:
     kills(ui, "first", "second")
     ui.eval(
-        "from neomacs.panels import Main\n"
+        "from rig.panels import Main\n"
         "_p = dict(ed.options.placement); _p['preview'] = Main(); ed.options.placement = _p"
     )
     try:

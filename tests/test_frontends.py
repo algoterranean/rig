@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from neomacs.frontends.model import FrameModel, ViewModel
-from neomacs.frontends.monolayout import MonoView, cluster_width
-from neomacs.frontends.tui import parse_keys, sgr
+from rig.frontends.model import FrameModel, ViewModel
+from rig.frontends.monolayout import MonoView, cluster_width
+from rig.frontends.tui import parse_keys, sgr
 
 SESSION = Path(__file__).parent / "data" / "sessions" / "basic.json"
 
@@ -199,9 +199,9 @@ def test_tui_in_a_pseudo_terminal(tmp_path: Path) -> None:
     fd, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
     proc = subprocess.Popen(
-        [sys.executable, "-m", "neomacs", "--tui", str(path)],
+        [sys.executable, "-m", "rig", "--tui", str(path)],
         stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
-        env={**os.environ, "TERM": "xterm-256color", "NEOMACS_COLOURS": "256"},
+        env={**os.environ, "TERM": "xterm-256color", "RIG_COLOURS": "256"},
     )  # fmt: skip
     os.close(slave)
     try:
@@ -241,14 +241,14 @@ def test_geometry_comparison_against_the_reference_frontend() -> None:
     """The tool behind Gate C, run against a frontend that is the reference layout itself."""
     import time
 
-    from neomacs.testing import running_engine
-    from neomacs.testing.headless import HeadlessUI
-    from neomacs.tools import geometry_check
+    from rig.testing import running_engine
+    from rig.testing.headless import HeadlessUI
+    from rig.tools import geometry_check
 
     assert max(len(line) for line in geometry_check.sample_text().split("\n")) > 500
     with running_engine() as path, HeadlessUI(path, rows=24, cols=63) as ui:
         ui.eval(
-            "from neomacs.tools import geometry_check as _gc\n"
+            "from rig.tools import geometry_check as _gc\n"
             f"_g = ed.buffers.new('geometry', _gc.sample_text()); ed.frames[{ui.frame_id}].window.show(_g)\n"
             "_geo = None"
         )
@@ -283,8 +283,8 @@ def test_geometry_comparison_against_the_reference_frontend() -> None:
 
 
 def test_a_frontend_that_cannot_get_the_lines_gives_up_and_the_engine_falls_back() -> None:
-    from neomacs.testing import NotReady, running_engine
-    from neomacs.testing.headless import HeadlessUI
+    from rig.testing import NotReady, running_engine
+    from rig.testing.headless import HeadlessUI
 
     def never(*args: object) -> object:
         raise NotReady("never")
@@ -306,20 +306,20 @@ def test_a_frontend_that_cannot_get_the_lines_gives_up_and_the_engine_falls_back
 
 
 def test_the_terminal_says_what_colours_it_has() -> None:
-    from neomacs.frontends.tui import colour_depth
+    from rig.frontends.tui import colour_depth
 
     assert colour_depth({"COLORTERM": "truecolor"}) == "truecolor"
     assert colour_depth({"COLORTERM": "24bit"}) == "truecolor"
     assert colour_depth({"TERM": "xterm-256color"}) == "256"
     assert colour_depth({}) == "256"
     # What the user says comes before what the terminal says.
-    assert colour_depth({"COLORTERM": "truecolor", "NEOMACS_COLOURS": "256"}) == "256"
-    assert colour_depth({"NEOMACS_COLOURS": "truecolor"}) == "truecolor"
-    assert colour_depth({"NEOMACS_COLOURS": "nonsense", "COLORTERM": "truecolor"}) == "truecolor"
+    assert colour_depth({"COLORTERM": "truecolor", "RIG_COLOURS": "256"}) == "256"
+    assert colour_depth({"RIG_COLOURS": "truecolor"}) == "truecolor"
+    assert colour_depth({"RIG_COLOURS": "nonsense", "COLORTERM": "truecolor"}) == "truecolor"
 
 
 def test_the_nearest_of_256_colours() -> None:
-    from neomacs.frontends.tui import nearest_256
+    from rig.frontends.tui import nearest_256
 
     assert nearest_256(0, 0, 0) == 16 and nearest_256(255, 255, 255) == 231
     assert nearest_256(255, 0, 0) == 196 and nearest_256(0, 0, 255) == 21
@@ -341,7 +341,7 @@ def test_sgr_in_256_colours() -> None:
 
 
 def test_the_selection_a_rows_face_and_a_gutter_mark_are_drawn(engine_path: Path) -> None:
-    from neomacs.testing.headless import HeadlessUI
+    from rig.testing.headless import HeadlessUI
 
     with HeadlessUI(engine_path, rows=8, cols=40) as ui:
         ui.eval(
@@ -391,7 +391,7 @@ def test_the_selection_a_rows_face_and_a_gutter_mark_are_drawn(engine_path: Path
 
 
 def test_faces_laid_over_one_another() -> None:
-    from neomacs.frontends.session import Session
+    from rig.frontends.session import Session
 
     session = Session.__new__(Session)
     session._combined, session._parts = {}, {}  # pyright: ignore[reportPrivateUsage]

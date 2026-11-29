@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from neomacs.testing import running_engine
-from neomacs.testing.client import RemoteError
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import running_engine
+from rig.testing.client import RemoteError
+from rig.testing.headless import HeadlessUI
 
 WORKBENCH = {"capabilities": ["panels", "workbench"]}
 

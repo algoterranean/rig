@@ -18,20 +18,20 @@ import { appIconPath, showAppIcon } from "./appicon.ts";
 import { ABOUT_HOST, aboutResponse, closeAbout, showAbout } from "./about.ts";
 import { runSmoke } from "./smoke.ts";
 
-const SCHEME = "neomacs-app";
-const RESOURCES = "neomacs-resource";
+const SCHEME = "rig-app";
+const RESOURCES = "rig-resource";
 const smoke = process.argv.includes("--smoke");
 
 // The smoke test's engines keep to directories of their own: they neither load
 // the configuration of whoever runs the test nor write among their files.
 function engineEnvironment(): Record<string, string> {
   if (!smoke) return {};
-  const root = mkdtempSync(path.join(os.tmpdir(), "neomacs-smoke-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "rig-smoke-"));
   return {
-    NEOMACS_CONFIG_DIR: path.join(root, "config"),
-    NEOMACS_DATA_DIR: path.join(root, "data"),
-    NEOMACS_CACHE_DIR: path.join(root, "cache"),
-    NEOMACS_META_DIR: path.join(root, "meta"),
+    RIG_CONFIG_DIR: path.join(root, "config"),
+    RIG_DATA_DIR: path.join(root, "data"),
+    RIG_CACHE_DIR: path.join(root, "cache"),
+    RIG_META_DIR: path.join(root, "meta"),
   };
 }
 const engineEnv = engineEnvironment();
@@ -98,7 +98,7 @@ function repoRoot(): string {
 }
 
 function pythonPath(): string {
-  const fromEnv = process.env["NEOMACS_PYTHON"];
+  const fromEnv = process.env["RIG_PYTHON"];
   if (fromEnv) return fromEnv;
   const venv = path.join(repoRoot(), ".venv", "bin", "python");
   return existsSync(venv) ? venv : "python3";
@@ -173,7 +173,7 @@ function connect(state: WindowState): void {
     state.socket = socket;
     socket.onLine = (line) => {
       noteResources(state, line);
-      if (!state.window.isDestroyed()) contents.send("neomacs:line", line);
+      if (!state.window.isDestroyed()) contents.send("rig:line", line);
     };
     socket.onClose = () => {
       if (quitting || restarting || state.window.isDestroyed() || state.socket !== socket) return;
@@ -181,7 +181,7 @@ function connect(state: WindowState): void {
       setTimeout(() => connect(state), 200);
     };
   }
-  contents.send("neomacs:connect", { live: live && state.frame !== null, frame: state.frame, token: state.token });
+  contents.send("rig:connect", { live: live && state.frame !== null, frame: state.frame, token: state.token });
 }
 
 // The window's size and place are kept from one run to the next.  (Not by the
@@ -194,7 +194,7 @@ function keepBounds(window: BrowserWindow): void {
     // The size it has when it is not maximized, so that leaving that state finds it.
     writeBounds(boundsFile(), { ...window.getNormalBounds(), ...(window.isMaximized() ? { maximized: true } : {}) });
   } catch (error) {
-    console.error("neomacs: the window's size could not be kept:", error);
+    console.error("rig: the window's size could not be kept:", error);
   }
 }
 
@@ -264,23 +264,23 @@ function createWindow(file: string | null): WindowState {
 function showMenuOf(state: WindowState): void {
   if (state.window.isDestroyed()) return;
   const run = (command: string) => {
-    if (!state.window.isDestroyed()) state.window.webContents.send("neomacs:menu-command", command);
+    if (!state.window.isDestroyed()) state.window.webContents.send("rig:menu-command", command);
   };
   appMenu = installMenu(state.window, state.menu, run, () => {
     openAbout().catch((error: unknown) => console.error(`the About window: ${String(error)}`));
   });
 }
 
-ipcMain.on("neomacs:ready", (event) => {
+ipcMain.on("rig:ready", (event) => {
   const state = stateOf(event.sender);
   if (state) connect(state);
 });
 
-ipcMain.on("neomacs:line", (event, line: string) => {
+ipcMain.on("rig:line", (event, line: string) => {
   stateOf(event.sender)?.socket?.write(line);
 });
 
-ipcMain.on("neomacs:attached", (event, frame: number, token: string) => {
+ipcMain.on("rig:attached", (event, frame: number, token: string) => {
   const state = stateOf(event.sender);
   if (!state) return;
   state.frame = frame;
@@ -301,12 +301,12 @@ const board = clipboard as unknown as {
   readText(type?: string): string | Promise<string>;
   writeText(text: string, type?: string): void | Promise<void>;
 };
-ipcMain.handle("neomacs:clipboard-read", async (event, which: string) => (stateOf(event.sender) ? await board.readText(clipboardType(which)) : ""));
-ipcMain.on("neomacs:clipboard-write", (event, which: string, text: string) => {
+ipcMain.handle("rig:clipboard-read", async (event, which: string) => (stateOf(event.sender) ? await board.readText(clipboardType(which)) : ""));
+ipcMain.on("rig:clipboard-write", (event, which: string, text: string) => {
   if (stateOf(event.sender) && typeof text === "string") void board.writeText(text, clipboardType(which));
 });
 
-ipcMain.on("neomacs:menu", (event, items: EngineMenuItem[]) => {
+ipcMain.on("rig:menu", (event, items: EngineMenuItem[]) => {
   const state = stateOf(event.sender);
   if (!state || !Array.isArray(items)) return;
   state.menu = items;
@@ -314,13 +314,13 @@ ipcMain.on("neomacs:menu", (event, items: EngineMenuItem[]) => {
 });
 
 // What the workbench needs of the system (WORKSPACE 5).
-ipcMain.handle("neomacs:choose-directory", async (event) => {
+ipcMain.handle("rig:choose-directory", async (event) => {
   const state = stateOf(event.sender);
   if (!state) return null;
   const chosen = await dialog.showOpenDialog(state.window, { title: "Add a project", properties: ["openDirectory", "createDirectory"] });
   return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
 });
-ipcMain.handle("neomacs:context-menu", (event, items: unknown) => {
+ipcMain.handle("rig:context-menu", (event, items: unknown) => {
   const state = stateOf(event.sender);
   if (!state || !Array.isArray(items)) return null;
   return new Promise<string | null>((resolve) => {
@@ -332,17 +332,17 @@ ipcMain.handle("neomacs:context-menu", (event, items: unknown) => {
     Menu.buildFromTemplate(template).popup({ window: state.window, callback: () => setTimeout(() => resolve(chosen), 0) });
   });
 });
-ipcMain.on("neomacs:reveal", (event, target: unknown) => {
+ipcMain.on("rig:reveal", (event, target: unknown) => {
   if (stateOf(event.sender) && typeof target === "string" && path.isAbsolute(target)) systemShell.showItemInFolder(target);
 });
 
-ipcMain.on("neomacs:open-frame", (event) => {
+ipcMain.on("rig:open-frame", (event) => {
   if (stateOf(event.sender)) createWindow(null);
 });
 
 // `ui.scale` (FRONTEND 8.5): the page is zoomed, so that everything on it is
 // scaled by the one factor.
-ipcMain.on("neomacs:scale", (event, percent: unknown) => {
+ipcMain.on("rig:scale", (event, percent: unknown) => {
   const factor = zoomFactor(percent);
   if (stateOf(event.sender) && factor !== null) event.sender.setZoomFactor(factor);
 });
@@ -386,7 +386,7 @@ async function engineGone(gone: Engine, code: number | null, signal: string | nu
   const detail = `The engine stopped (${signal ?? `exit code ${String(code)}`}).\n\n${tail || "It wrote nothing before stopping."}`;
   shell.lastEngineGoneDetail = detail;
   for (const state of windows.values()) {
-    if (!state.window.isDestroyed()) state.window.webContents.send("neomacs:status", "The engine has stopped.");
+    if (!state.window.isDestroyed()) state.window.webContents.send("rig:status", "The engine has stopped.");
   }
   let again: boolean;
   if (shell.answerEngineGone) {
@@ -394,7 +394,7 @@ async function engineGone(gone: Engine, code: number | null, signal: string | nu
   } else {
     const choice = await dialog.showMessageBox({
       type: "error",
-      message: "The Neomacs engine has stopped",
+      message: "The Rig engine has stopped",
       // A new engine has none of the old one's state.
       detail: `${detail}\n\nA new engine starts empty: buffers that were not saved are lost.`,
       buttons: ["Start a New Engine", "Quit"],
@@ -410,7 +410,7 @@ async function engineGone(gone: Engine, code: number | null, signal: string | nu
   try {
     await launchEngine();
   } catch (error) {
-    dialog.showErrorBox("Neomacs could not start its engine", String(error));
+    dialog.showErrorBox("Rig could not start its engine", String(error));
     app.exit(1);
     return;
   }
@@ -439,7 +439,7 @@ async function main(): Promise<void> {
     if (!target.startsWith(pages + path.sep)) return new Response("not found", { status: 404 });
     return electronNet.fetch(pathToFileURL(target).toString());
   });
-  // neomacs-resource://frame-<n>/<id>: a file the engine defined for that frame, and nothing else.
+  // rig-resource://frame-<n>/<id>: a file the engine defined for that frame, and nothing else.
   protocol.handle(RESOURCES, (request) => {
     const url = new URL(request.url);
     // The host is "frame-N": a bare number would be read as an address.

@@ -6,8 +6,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from neomacs.text import store as store_module
-from neomacs.text.store import ChunkedStore
+from rig.text import store as store_module
+from rig.text.store import ChunkedStore
 
 ALPHABET = st.sampled_from(list("ab \n\n\néß中👍́"))
 TEXT = st.text(ALPHABET, max_size=60)

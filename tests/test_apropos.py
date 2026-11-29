@@ -12,10 +12,10 @@ from typing import Any
 
 import pytest
 
-from neomacs import apropos
-from neomacs.apropos import HALF_LIFE, Item, Usage
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig import apropos
+from rig.apropos import HALF_LIFE, Item, Usage
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
 
 WORKBENCH = {"capabilities": ["panels", "workbench"]}
 
@@ -120,7 +120,7 @@ def test_a_thing_that_several_kinds_list_is_listed_once_as_the_nearest() -> None
 def test_a_kind_that_an_extension_adds_is_searched_and_goes_with_the_extension(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from neomacs.ownership import ownership
+    from rig.ownership import ownership
 
     monkeypatch.setattr(apropos, "sources", {k: list(v) for k, v in apropos.sources.items()})
 
@@ -258,7 +258,7 @@ def project(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def ui(tmp_path: Path) -> Iterator[HeadlessUI]:
-    env = {"NEOMACS_DATA_DIR": str(tmp_path / "data")}
+    env = {"RIG_DATA_DIR": str(tmp_path / "data")}
     with (
         running_engine(env=env) as path,
         HeadlessUI(path, rows=14, cols=90, attach=WORKBENCH) as session,
@@ -385,10 +385,10 @@ def test_what_was_chosen_comes_first_the_next_time(ui: HeadlessUI, project: Path
     assert "notes.txt" in [text for text, _ in found(ui, "")]
     ui.keys("C-g")
     # And it is kept in the data directory.
-    kept = value(ui, "sorted(__import__('neomacs.apropos').apropos.usage_of(ed).entries)")
+    kept = value(ui, "sorted(__import__('rig.apropos').apropos.usage_of(ed).entries)")
     assert f"file\t{project / 'notes.txt'}" in kept
     ui.call("apropos.forget")
-    assert value(ui, "__import__('neomacs.apropos').apropos.usage_of(ed).entries") == {}
+    assert value(ui, "__import__('rig.apropos').apropos.usage_of(ed).entries") == {}
 
 
 def test_help_is_asked_for_with_a_question_mark(ui: HeadlessUI) -> None:
@@ -444,7 +444,7 @@ def test_nothing_found_says_so_and_cancelling_does_nothing(ui: HeadlessUI) -> No
 
 
 def test_a_frontend_with_no_settings_view_is_shown_the_options_help(tmp_path: Path) -> None:
-    env = {"NEOMACS_DATA_DIR": str(tmp_path / "data")}
+    env = {"RIG_DATA_DIR": str(tmp_path / "data")}
     with running_engine(env=env) as path, HeadlessUI(path, rows=14, cols=90) as plain:
         choose(plain, "=wrap", "wrap")
         assert value(plain, "ed.buffer.name") == "*help*"
@@ -478,7 +478,7 @@ def test_a_narrowed_search_hides_nothing_that_a_kind_not_asked_for_would_list(
     ui.eval(f"ed.show(ed.buffers.visit({str(project / 'main.py')!r}), focus=True)")
     mode_owned = value(
         ui,
-        "sorted(__import__('neomacs.apropos').apropos._mode_things(ed, ed.buffer)[1])",
+        "sorted(__import__('rig.apropos').apropos._mode_things(ed, ed.buffer)[1])",
     )
     if not mode_owned:
         pytest.skip("no mode of a Python buffer defines an option")
@@ -543,7 +543,7 @@ def test_a_variable_chosen_in_a_search_opened_from_a_search_is_the_buffers(
 
 def test_a_kind_nobody_knows_what_to_do_with_says_so(ui: HeadlessUI) -> None:
     ui.eval(
-        "from neomacs import apropos as _a\n"
+        "from rig import apropos as _a\n"
         "@_a.source('recipe')\n"
         "def _recipes(editor, frame):\n"
         "    return [_a.Item('recipe', 'soup', 'soup-of-the-day')]\n"

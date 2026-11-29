@@ -10,7 +10,7 @@ fourteen most used theme packages of Emacs with their variants.
 ## 1. What is there already
 
 - A theme is a Python dictionary from face names to attributes, in
-  `neomacs/display/faces.py`. There are two, `dark` and `light`, of about 45
+  `rig/display/faces.py`. There are two, `dark` and `light`, of about 45
   faces each. `define_theme(name, faces, base=...)` makes another in code.
 - The option `theme` chooses one for every frame at once. `theme.select`
   asks for a name and shows nothing until Return is pressed.
@@ -35,7 +35,7 @@ What is missing, found by reading the code for this design:
   is read before `init.py` and the extensions run, and the value is refused
   because the theme does not exist yet.
 - **Syntax has eight faces.** A query's capture that is not one of them is
-  dropped (`TREE_FACES`, `neomacs/syntax/highlight.py`). Emacs themes colour
+  dropped (`TREE_FACES`, `rig/syntax/highlight.py`). Emacs themes colour
   more kinds of text than that: variables, builtins, documentation,
   preprocessor lines.
 
@@ -44,7 +44,7 @@ What is missing, found by reading the code for this design:
 | # | Decision | Reason |
 |---|---|---|
 | T1 | A theme is a TOML file named `<name>.toml`: a table about the theme, where it came from, a palette of named colours, and faces given in terms of the palette. | The ticket: data, not code, and TOML as the settings are. The file's name is the theme's, so the themes there are can be listed without reading one. |
-| T2 | Themes are looked for in three places: `neomacs/themes/` in the package, the `themes` directory of each extension that declares one, and `themes/` in the config directory. A name found in more than one place is taken from the last of these that has it. | The person's own file wins, as their settings do. |
+| T2 | Themes are looked for in three places: `rig/themes/` in the package, the `themes` directory of each extension that declares one, and `themes/` in the config directory. A name found in more than one place is taken from the last of these that has it. | The person's own file wins, as their settings do. |
 | T3 | A theme may say `extends = "<theme>"`. It then has that theme's palette and faces, with its own over them, and the faces are worked out after the palettes are merged. A theme marked `abstract = true` is only for extending and is not offered. | A family is one abstract theme with the faces, and each variant is a palette and little else. |
 | T4 | A colour is `#rrggbb`, the name of a palette entry, or one of five functions of colours: `blend(a, b, t)`, `darken(c, t)`, `lighten(c, t)`, `contrast(c)`, `legible(c, ground, otherwise)`. | Doom's themes are written with the first three, so a port can say what the original says. `contrast` gives the text for a coloured button. Six hex digits are the one form that both frontends take. |
 | T5 | Every theme extends `base`, directly or through what it extends. `base` is abstract. It names a standard palette (section 4.2) and gives every face in terms of it. | One place lists the faces. A theme that gives twelve colours and no face is complete and coherent, because the chrome is worked out from its own background and foreground and not from another theme's. |
@@ -59,7 +59,7 @@ What is missing, found by reading the code for this design:
 | T14 | `theme.select` shows each theme as the highlight moves over it, and goes back to the one before if cancelled. | The ticket. The kill-ring chooser (`doc/KILLRING.md` 7.2) already works this way. |
 | T15 | Following the system is three options: `theme_follows_system`, `theme_dark`, `theme_light`. The frontend reports the system's appearance. While following, `theme` is used only when no frontend has reported. | The ticket. The terminal frontend cannot tell and reports nothing. |
 | T16 | A theme file saved from a buffer is read again, and if the theme in use depends on it the colours change at once. A file that is wrong leaves the colours as they were and says what is wrong and on which line. | The ticket, and the way `settings.toml` is read again already. Nothing watches the disk, here as elsewhere. |
-| T17 | The terminal frontend finds out what the terminal can do in its own process: 24-bit colour where `COLORTERM` is `truecolor` or `24bit`, otherwise the nearest of the 256. `NEOMACS_COLOURS` (`truecolor` or `256`) overrides. | The ticket. The engine may be on another machine, so its environment is not the terminal's. |
+| T17 | The terminal frontend finds out what the terminal can do in its own process: 24-bit colour where `COLORTERM` is `truecolor` or `24bit`, otherwise the nearest of the 256. `RIG_COLOURS` (`truecolor` or `256`) overrides. | The ticket. The engine may be on another machine, so its environment is not the terminal's. |
 | T18 | A ported theme keeps the name of the Emacs theme (`zenburn`, `doom-one`, `sanityinc-tomorrow-night`, `modus-operandi`). | The ticket. Emacs's theme names do not collide, so ours do not, and the two Solarized ports and Doom's Gruvbox stay apart without any rule. |
 | T19 | A ported theme's file is under the licence of the package it was ported from, and says so. The engine stays MIT. Decided by the user, 2026-11-29. | Nine of the fourteen packages are GPL. A port copies the package's choice of a colour for each face, which is more than a list of colours. |
 | T20 | The Emacs faces are mapped to ours once, in section 8, and every port follows it. | The ticket: all the ports agree. |
@@ -77,7 +77,7 @@ What is missing, found by reading the code for this design:
 ## 4. The file
 
 ```toml
-# neomacs/themes/zenburn.toml
+# rig/themes/zenburn.toml
 
 [theme]
 title = "Zenburn"
@@ -268,7 +268,7 @@ with no dot are as the table says.
 
 `dark` and `light` set the eight to their present colours.
 
-The queries under `neomacs/syntax/queries` emit the eight names, `bold`,
+The queries under `rig/syntax/queries` emit the eight names, `bold`,
 `italic` and `embedded`. In stage 2 the Markdown query's headings become
 `@heading`, so that one new face is seen to work. Bringing the other queries
 to the finer names is not part of this ticket (section 12).
@@ -336,7 +336,7 @@ one that can disagree, as it does now in three places.
 
 ## 6. The engine
 
-`neomacs/display/themes.py`, new.
+`rig/display/themes.py`, new.
 
 - `catalogue()`: the names there are, each with the file it would be read
   from. It lists directories and reads no file. The title, family and
@@ -355,7 +355,7 @@ as a file does; one that is not a colour of ours (`"rebeccapurple"`) is
 passed to the frontends as it is, as it always was.
 
 **Extensions.** A packaged extension says `themes = "themes"` in its
-`neomacs_extension.toml`: a directory inside the package. It is read without
+`rig_extension.toml`: a directory inside the package. It is read without
 importing the package, as the autoload table is, and is in the autoload
 index, so a theme can be chosen before the extension is loaded. The themes
 are recorded as the extension's (`ownership.record`), and disabling it takes
@@ -573,7 +573,7 @@ What follows from that (T19):
   copyright line as the package has it, the licence as an SPDX identifier,
   the date of the port, and that it is a port (which is the statement of
   change that the GPL asks for).
-- **The licences' texts are shipped.** `neomacs/themes/licences/` holds
+- **The licences' texts are shipped.** `rig/themes/licences/` holds
   `GPL-3.0.txt`, `GPL-2.0.txt`, and for each MIT package its own notice with
   its copyright line, which is what MIT asks to be kept.
 - **The engine stays MIT.** A theme file is data that the engine reads. It
@@ -581,7 +581,7 @@ What follows from that (T19):
   distributed together as an aggregate, which the GPL allows without the
   rest taking its licence. The source of a theme file is the file.
 - **The repository says so.** `LICENSE` gains a paragraph: the files under
-  `neomacs/themes/` are under the licence each one states. The wheel holds
+  `rig/themes/` are under the licence each one states. The wheel holds
   those files, so `pyproject.toml`'s licence becomes the SPDX expression
   `MIT AND GPL-3.0-or-later AND GPL-2.0-or-later`.
 - **The check enforces it.** A theme in the package's directory with no
@@ -598,7 +598,7 @@ Left out for licence reasons until each has been looked at:
 This section is a reading of the licences by the author of the design, who
 is not a lawyer. The alternative, if the user would rather the wheel were
 MIT alone, is to ship the GPL themes as an extension package of their own
-(`neomacs-themes-emacs`, GPL), which T2 already provides for. It costs a
+(`rig-themes-emacs`, GPL), which T2 already provides for. It costs a
 second package to build and install, and the fourteen are then not all in
 the chooser of a fresh installation.
 
@@ -606,7 +606,7 @@ the chooser of a fresh installation.
 
 ### 10.1 The check
 
-`python -m neomacs.tools.themes check [NAME...]` and `theme.check` report,
+`python -m rig.tools.themes check [NAME...]` and `theme.check` report,
 for a theme:
 
 - every error of 4.5;
@@ -652,7 +652,7 @@ for a theme:
 
 ### 10.3 Pictures
 
-`npm run smoke`, when `NEOMACS_SMOKE_SHOTS` names a directory, ends with a
+`npm run smoke`, when `RIG_SMOKE_SHOTS` names a directory, ends with a
 pass over every theme. It opens a fixed sample: a window of Python, one of
 TypeScript and one of Markdown, the workbench with the file tree and the git
 panel showing a modified, a staged and an untracked file, and the prompt of
@@ -927,8 +927,8 @@ it runs.
 
 ### 17.1 The converter
 
-`python -m neomacs.tools.vscode_theme THEME.json --title "Dark+" --type dark
--o neomacs/themes/vscode-dark-plus.toml`, with `--source KEY=VALUE` for each
+`python -m rig.tools.vscode_theme THEME.json --title "Dark+" --type dark
+-o rig/themes/vscode-dark-plus.toml`, with `--source KEY=VALUE` for each
 entry of `[source]`. `--type` is the theme's `uiTheme` in its extension's
 `package.json`: `dark`, `light`, `hc-dark` or `hc-light`.
 
@@ -938,7 +938,7 @@ entry of `[source]`. `--type` is the theme's `uiTheme` in its extension's
   Dark (Visual Studio)). An included theme is read first and the theme's own
   goes over it.
 - **A theme gives only what it changes.** The rest are VS Code's defaults
-  for a theme of its type. They are in `neomacs/tools/vscode_defaults.json`:
+  for a theme of its type. They are in `rig/tools/vscode_defaults.json`:
   133 colours, each with a value for the four types, taken from VS Code's
   source by a script. A value is a colour, nothing, a reference to another
   colour, or one of VS Code's own functions of colours (`transparent`,
@@ -1085,7 +1085,7 @@ Sources and licences:
 - **The nine from colorsublime.com.** VS Code records them as copied from
   Colorsublime-Themes (`c10fdd8b`) and ships that project's MIT notice,
   Copyright (c) 2015 Colorsublime.com, in its `ThirdPartyNotices.txt`. Both
-  notices are in `neomacs/themes/licences/vscode.txt`. VS Code's own record
+  notices are in `rig/themes/licences/vscode.txt`. VS Code's own record
   for the Abyss theme still carries the note "TODO check the licenses, we
   can easily drop the themes": Colorsublime collected themes by many
   authors, and neither it nor VS Code names a licence for each. We rely on

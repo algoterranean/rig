@@ -1,0 +1,297 @@
+"""The workbench (WORKSPACE.md section 5): what a frontend that draws the
+frame around the main area is told, beyond the views themselves.
+
+The frontend draws the regions as its own widgets.  What they show comes from
+here: which regions are open and how wide, the list of projects, and the
+items of the status bar.  Sent only to a frontend that claimed the capability
+`workbench` when it attached.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from rig import vcs
+from rig.options import Option
+
+if TYPE_CHECKING:
+    from rig.editor import Editor
+    from rig.window import Frame
+
+# Every region that can be shown and hidden, and the width in ems of those
+# that have one.  The names are those of CLAUDE.md.
+REGIONS = ("meta", "project", "details", "options", "status")
+WIDTHS = {"project": 11.0, "details": 17.0, "options": 17.0}
+HIDDEN_AT_FIRST = ("options",)  # nothing is in it yet (WORKSPACE W8)
+MIN_WIDTH, MAX_WIDTH = 6.0, 60.0
+
+Option(
+    "workbench",
+    bool,
+    True,
+    "Whether a new window shows the meta bar, the sidebars and the status bar. "
+    "Each can be shown and hidden in a window afterwards.",
+    group="Workbench",
+)
+Option(
+    "tabs",
+    bool,
+    True,
+    "Whether each window has a strip of tabs above it, one for each buffer "
+    "that has been shown in it.",
+    group="Workbench",
+)
+
+
+Option(
+    "modeline",
+    bool,
+    False,
+    "Whether each window has a modeline along its bottom edge, in a frontend "
+    "that has a status bar.  (A frontend without one always shows it.)",
+    group="Workbench",
+)
+
+
+def default_regions(editor: Editor) -> dict[str, dict[str, Any]]:
+    on = bool(editor.options.get("workbench", True))
+    regions: dict[str, dict[str, Any]] = {}
+    for name in REGIONS:
+        region: dict[str, Any] = {"shown": on and name not in HIDDEN_AT_FIRST}
+        if name in WIDTHS:
+            region["width"] = WIDTHS[name]
+        regions[name] = region
+    return regions
+
+
+def describe_regions(frame: Frame) -> dict[str, dict[str, Any]]:
+    described = {name: dict(region) for name, region in frame.regions.items()}
+    # The bottom panel is a panel like any other (ENGINE 8.5); it is here so
+    # that the frontend's toggle for it can show whether it is open.
+    bottom = frame.panels.get("bottom")
+    described["bottom"] = {"shown": bottom is not None and bottom.visible and bool(bottom.tabs)}
+    return described
+
+
+def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
+    from rig import filetree
+
+    editor = frame.editor
+    workspaces = editor.workspaces
+    unsaved: dict[int, int] = {}
+    for buffer in editor.buffers:
+        if buffer.modified:
+            owner = workspaces.of(buffer)
+            if owner is not None:
+                unsaved[owner.id] = unsaved.get(owner.id, 0) + 1
+    showing = frame.window.buffer
+    described: list[dict[str, Any]] = []
+    for workspace in workspaces:
+        # Its buffers, in the order its windows have them as tabs (WORKSPACE 7):
+        # the rows under it in the project sidebar.  The editor's own buffers
+        # (scratch, messages, help) are under the default project.
+        rows: list[dict[str, Any]] = []
+        for buffer in workspaces.listed(workspace):
+            row: dict[str, Any] = {
+                "name": buffer.name,
+                "modified": bool(buffer.modified),
+                "active": buffer is showing and (workspace is frame.workspace or workspace.meta),
+            }
+            if buffer.file is not None:
+                row["path"] = str(buffer.file)
+                state = filetree.state_of(editor, buffer)
+                if state is not None:
+                    row["git"] = state
+            rows.append(row)
+        described.append(
+            {
+                "id": workspace.id,
+                "name": workspace.name,
+                "root": str(workspace.root) if workspace.root is not None else None,
+                "meta": workspace.meta,
+                "current": workspace is frame.workspace,
+                "unsaved": unsaved.get(workspace.id, 0),
+                "folders": sorted(workspace.folders),
+                "git_folded": sorted(workspace.git_folded),
+                "buffers": rows,
+            }
+        )
+    return described
+
+
+# Tasks that are the editor's own business.
+_QUIET = ("timer ", "clipboard", "exit of ", "git status")
+_NEWLINES = {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}
+TREE_TOGGLE = "syntax.toggle_tree_sitter"
+
+
+def _item(text: str, command: str | None = None, title: str = "") -> dict[str, Any]:
+    item: dict[str, Any] = {"text": text}
+    if command:
+        item["command"] = command
+    if title:
+        item["title"] = title
+    return item
+
+
+def _tree_item(buffer: Any) -> dict[str, Any] | None:
+    """The tree-sitter item, for a buffer of source code: whether it is read
+    from a parse tree, and a click to change that.  A frontend that draws
+    pictures draws `icon` in place of the text, in colour if `on`."""
+    from rig.modes import ProgMode
+
+    mode = buffer.mode
+    # A mode for source code; or one for a document that names a grammar,
+    # where there is as much to turn on and off.
+    if not isinstance(mode, ProgMode) and not getattr(mode, "grammar", None):
+        return None
+    state, detail = buffer.syntax.tree_state()
+    if state == "on":
+        item = _item("TS", TREE_TOGGLE, "Tree-sitter: on. Click to use the mode's syntax table")
+    elif state == "off":
+        item = _item("TS", TREE_TOGGLE, f"Tree-sitter: off ({detail}). Click to turn it on")
+    else:  # nothing to turn on: it is not a button
+        item = _item("TS", title=f"Tree-sitter: not available ({detail})")
+    item["icon"] = "tree-sitter"
+    item["on"] = state == "on"
+    return item
+
+
+def described_view(frame: Frame) -> Any:
+    """The view the right-hand end of the status bar is about: the one with
+    the keyboard, be it a window or a panel's tab; or, while a prompt has the
+    keyboard, the window that last had it."""
+    focus = frame.focus
+    return frame.window if focus.id in frame.minibuffers else focus
+
+
+def give_up_questions(frame: Frame) -> None:
+    """The user has turned to something else with the mouse: a question that
+    was being asked is given up.  A prompt left open with the keyboard
+    elsewhere could not be answered or dismissed by typing.  That goes for a
+    box in a named place (the search, the kill ring's chooser) as much as for
+    one in the prompt area, and for whichever has the keyboard now."""
+    for minibuffer in list(frame.minibuffers.values()):
+        if minibuffer.host[0] in ("prompt", "place") or minibuffer.view is frame.focus:
+            minibuffer.close()
+
+
+async def run_status_item(frame: Frame, side: str, index: int) -> None:
+    """A status item was clicked: run its command in the view the bar describes.
+
+    The frontend says which item, not which command: what it may run is
+    what the engine put there."""
+    sent = frame.sent_workbench.get("status")
+    if sent is None or side not in ("left", "right"):
+        return
+    items = sent[0] if side == "left" else sent[1]
+    if not 0 <= index < len(items):
+        return
+    command = items[index].get("command")
+    if not command:
+        return
+    target = described_view(frame)
+    give_up_questions(frame)
+    if target.id in frame.views and frame.focus is not target:
+        frame.focus_view(target)  # what is asked next is asked about this view
+    await frame.editor.dispatcher.call(frame, command, [])
+
+
+def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The status bar's items: at the left what is true of the frame, at the
+    right what is true of the view `described_view` gives."""
+    editor = frame.editor
+    workspace = frame.workspace
+    window = described_view(frame)
+    buffer = window.buffer
+    left = [_item(workspace.name, "project.switch", "Switch project")]
+    probe = workspace.root / "x" if workspace.root is not None else buffer.file
+    branch = vcs.branch(probe)
+    if branch:
+        text = f"{vcs.BRANCH_SYMBOL} {branch}"
+        git = editor.git_states.get(workspace.id)
+        if git is not None and git["branch"] == branch:
+            # How far it is from the branch it follows, when it follows one.
+            text += f" ↑{git['ahead']}" if git["ahead"] else ""
+            text += f" ↓{git['behind']}" if git["behind"] else ""
+        left.append(_item(text, "view.focus_git", "Branch: go to the git panel"))
+    if editor.debugger.status:
+        # With no modeline to say so, this is where a paused program is told of.
+        left.append(_item(f"[{editor.debugger.status}]", title="Debugger"))
+    for info in editor.tasks:
+        if info.name.startswith(_QUIET) or info.task.done():
+            continue
+        text = f"{info.name}: {info.progress}" if info.progress else info.name
+        left.append(_item(f"⟳ {text}", title="Running"))
+        if len(left) >= 5:
+            break
+    line, _ = buffer.line_offset(window.cursor.pos)
+    right = [_item(f"Ln {line}, Col {window.cursor.column + 1}", "goto_line", "Go to line")]
+    count = len(window.selections)
+    if count > 1:
+        right.append(_item(f"{count} selections"))
+    mode = buffer.mode
+    if mode is not None:
+        # A window that shows the document and not the text says so.
+        shown = f"{mode.display()} Preview" if window.preview else mode.display()
+        right.append(_item(shown, title="Mode"))
+        tree = _tree_item(buffer)
+        if tree is not None:
+            right.append(tree)
+    right.append(_item(buffer.encoding.upper(), title="Encoding"))
+    right.append(_item(_NEWLINES.get(buffer.newline, "LF"), title="Line ending"))
+    return left, right
+
+
+def sync(frame: Frame, body: list[Any]) -> None:
+    """Append what the frontend needs to bring its workbench up to date."""
+    regions = describe_regions(frame)
+    if regions != frame.sent_workbench.get("regions"):
+        body.append(["regions", regions])
+        frame.sent_workbench["regions"] = regions
+    workspaces = describe_workspaces(frame)
+    if workspaces != frame.sent_workbench.get("workspaces"):
+        body.append(["workspaces", workspaces])
+        frame.sent_workbench["workspaces"] = workspaces
+    # The file tree asks for its listings; it is told here when to ask again.
+    files = (frame.workspace.id, frame.editor.files_generation)
+    if files != frame.sent_workbench.get("files"):
+        if frame.sent_workbench.get("files") is not None:
+            body.append(["files_changed", frame.workspace.id])
+        frame.sent_workbench["files"] = files
+    # What git says of the project's repository, once it has been asked.
+    git = frame.editor.git_states.get(frame.workspace.id)
+    if "git" not in frame.sent_workbench or git != frame.sent_workbench["git"]:
+        body.append(["git", git])
+        frame.sent_workbench["git"] = git
+    status = describe_status(frame)
+    if status != frame.sent_workbench.get("status"):
+        body.append(["status", status[0], status[1]])
+        frame.sent_workbench["status"] = status
+    # The settings view, while it is open: what there is to set, and what
+    # each file says (doc/SETTINGS.md 4).
+    described = None
+    if frame.settings_open:
+        from rig import settings
+
+        described = settings.describe(frame)
+        if frame.settings_find is not None:
+            # A setting the view is to search for (doc/SEARCH.md 7).
+            described["find"] = [frame.settings_find, frame.settings_finds]
+    if described != frame.sent_workbench.get("settings"):
+        body.append(["settings", described])
+        frame.sent_workbench["settings"] = described
+
+
+def set_region(
+    frame: Frame, name: str, shown: bool | None = None, width: float | None = None
+) -> None:
+    """Show, hide or resize a region of FRAME."""
+    region = frame.regions.get(name)
+    if region is None:
+        raise KeyError(f"no region called {name}")
+    if shown is not None:
+        region["shown"] = bool(shown)
+    if width is not None and "width" in region:
+        region["width"] = round(max(MIN_WIDTH, min(MAX_WIDTH, float(width))), 2)
+    frame.schedule_update()

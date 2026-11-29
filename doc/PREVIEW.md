@@ -29,7 +29,7 @@ takes no more room.
 | # | Decision | Reason |
 |---|---|---|
 | P1 | The engine parses the Markdown and sends a **document**: a tree of blocks (headings, paragraphs, lists, tables, code) as JSON. The frontend makes an element for each block and puts text in it as text. No HTML is made, sent or parsed. | The rule that file content is never markup stays whole, and so the preview cannot run a script or fetch anything. The engine has the whole text, and the frontend does not. |
-| P2 | The parser is the engine's own (`neomacs/markdown.py`), with no dependency. It covers the Markdown that people write: CommonMark's blocks and inlines, and GitHub's tables, task lists, struck-out text and bare addresses. | The engine has no dependencies at run time. The tree-sitter grammar is optional, and it gives a syntax tree, not a document. |
+| P2 | The parser is the engine's own (`rig/markdown.py`), with no dependency. It covers the Markdown that people write: CommonMark's blocks and inlines, and GitHub's tables, task lists, struck-out text and bare addresses. | The engine has no dependencies at run time. The tree-sitter grammar is optional, and it gives a syntax tree, not a document. |
 | P3 | HTML inside a Markdown file is shown as the text that it is. A comment is left out, and `<br>` breaks a line. | P1. A README that centres a logo with `<p align="center">` shows that tag as text. This is the cost of P1, and section 9 lists it. |
 | P4 | Every block carries the line of the source that it starts on, and every run of text carries its line and offset. | A double click in either view is turned into a place in the other by these numbers, to the character where the text is literal. |
 | P5 | The preview belongs to **a window and a buffer**: a window shows either the text of its buffer or the preview of it. Another window on the same buffer is not changed, and a window remembers the choice for each of its tabs. | "In the same window" is the ticket. A split then gives the text and the preview side by side, and the preview follows the typing. |
@@ -43,7 +43,7 @@ takes no more room.
 
 ## 3. The document
 
-`neomacs.markdown.parse(text)` returns a list of blocks. Each is a
+`rig.markdown.parse(text)` returns a list of blocks. Each is a
 dictionary with `t` (its kind) and `line` (the line it starts on, from 1).
 
 | Block | Fields |
@@ -72,11 +72,11 @@ protocol.
 
 ## 4. The engine
 
-- `neomacs/markdown.py` is the parser. It is a pure function of the text.
+- `rig/markdown.py` is the parser. It is a pure function of the text.
 - `Mode.preview(text)` returns the document for a buffer in that mode, or
   None. `MarkdownMode` returns `markdown.parse(text)`. Another mode can be
   given a preview by overriding it.
-- `neomacs/preview.py` holds the document of a buffer, parsed once for each
+- `rig/preview.py` holds the document of a buffer, parsed once for each
   state of its text, and the resources of its pictures. It also holds the
   keymap of a window that shows a preview.
 - `View` has `preview` (whether it shows one), `show_preview` and
@@ -91,7 +91,7 @@ protocol.
   `preview-` in it. `preview.viewport` is how the frontend says which lines
   of the source the preview shows.
 
-Commands, all in `neomacs/std/preview.py`:
+Commands, all in `rig/std/preview.py`:
 
 | Command | Key | Does |
 |---|---|---|

@@ -110,8 +110,8 @@ for the view to search for when it opens (an addition; `doc/SETTINGS.md`).
 
 Built as above, with these details.
 
-- **Where things are.** `neomacs/apropos.py`: items, sources, matching,
-  order, use. `neomacs/std/apropos.py`: the commands `apropos.search` and
+- **Where things are.** `rig/apropos.py`: items, sources, matching,
+  order, use. `rig/std/apropos.py`: the commands `apropos.search` and
   `apropos.forget`, and what choosing an item does. Electron: the field in
   `workbench.ts`, and `settings.ts` for `find`.
 - **The search is about the view that had the keyboard** when it was

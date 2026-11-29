@@ -16,12 +16,12 @@ from typing import Any
 import pytest
 from extkit import config, dirs, extension, library, needs_uv
 
-from neomacs.ext import manifest as manifest_module
-from neomacs.ext.environment import Environment
-from neomacs.testing import Client, running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.ext import manifest as manifest_module
+from rig.ext.environment import Environment
+from rig.testing import Client, running_engine
+from rig.testing.headless import HeadlessUI
 
-OWN = "__import__('neomacs.ownership').ownership.ownership"
+OWN = "__import__('rig.ownership').ownership.ownership"
 MODS = "__import__('sys').modules"
 
 
@@ -59,9 +59,9 @@ modes = [{ name = "lazy-notes", patterns = ["*.lazynotes"] }]
 """
 
 LAZY_SOURCE = """\
-from neomacs import ed
-from neomacs.commands import command
-from neomacs.modes import TextMode
+from rig import ed
+from rig.commands import command
+from rig.modes import TextMode
 
 
 class LazyNotes(TextMode):
@@ -90,13 +90,13 @@ def test_a_lazy_extension_is_not_imported_until_it_is_used(tmp_path: Path) -> No
     wheels = tmp_path / "wheels"
     extension(wheels, "lazy", source=LAZY_SOURCE, declarations=LAZY)
     extension(wheels, "eager")
-    install(tmp_path, "neomacs-lazy", "neomacs-eager")
+    install(tmp_path, "rig-lazy", "rig-eager")
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=70) as ui:
         c = ui.client
         states = "{e.name: e.state for e in ed.extensions}"
         assert value(c, states) == {"eager": "loaded", "lazy": "known"}
         # One that declares nothing is imported; one that declares what it has is not.
-        assert value(c, f"('neomacs_eager' in {MODS}, 'neomacs_lazy' in {MODS})") == (True, False)
+        assert value(c, f"('rig_eager' in {MODS}, 'rig_lazy' in {MODS})") == (True, False)
         # Its commands are there all the same, with the line about them from the index.
         assert value(c, "ed.commands['lazy.hello'].summary") == "Say hello, lazily."
         assert value(c, f"{OWN}.owner_of('command', 'lazy.hello')") == "autoload:lazy"
@@ -105,11 +105,11 @@ def test_a_lazy_extension_is_not_imported_until_it_is_used(tmp_path: Path) -> No
         assert ui.candidates() == ["lazy.hello"]
         ui.keys("<return>")
         assert ui.message == "hello from lazy"
-        assert value(c, f"'neomacs_lazy' in {MODS}") is True
+        assert value(c, f"'rig_lazy' in {MODS}") is True
         assert value(c, states) == {"eager": "loaded", "lazy": "loaded"}
         # The real commands have taken the stand-ins' places, both of them.
         assert value(c, "ed.commands['lazy.hello'].summary").endswith("than the index does.")
-        assert value(c, f"{OWN}.owner_of('command', 'lazy.other')") == "neomacs_lazy"
+        assert value(c, f"{OWN}.owner_of('command', 'lazy.other')") == "rig_lazy"
         assert value(c, f"{OWN}.owned('autoload:lazy')") == []
         ui.call("lazy.other")
         assert ui.message == "the other"
@@ -148,16 +148,16 @@ def test_an_extensions_themes_can_be_chosen_before_it_is_loaded(tmp_path: Path) 
         extra={"themes/sea.toml": SEA},
     )
     extension(wheels, "outside", declarations='themes = "../elsewhere"\n')
-    install(tmp_path, "neomacs-themed", "neomacs-outside")
+    install(tmp_path, "rig-themed", "rig-outside")
     listed = "[(i.name, i.family, i.origin) for i in THEMES.listed()]"
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=70) as ui:
         c = ui.client
-        c.eval("from neomacs.display import themes as THEMES")
-        assert value(c, f"'neomacs_themed' in {MODS}") is False
+        c.eval("from rig.display import themes as THEMES")
+        assert value(c, f"'rig_themed' in {MODS}") is False
         assert ("sea", "Themed", "themes:themed") in value(c, listed)
         ui.eval("ed.options.theme = 'sea'")
         assert ui.model.faces[0] == {"fg": "#cfe8ff", "bg": "#001a2b"}
-        assert value(c, f"'neomacs_themed' in {MODS}") is False  # choosing one loads nothing
+        assert value(c, f"'rig_themed' in {MODS}") is False  # choosing one loads nothing
         # Loading it keeps them; disabling it takes them away, and the editor
         # goes to the one of its own two that the theme was like.
         ui.call("themed.hello")
@@ -189,23 +189,23 @@ def test_an_upgrade_that_moves_an_extensions_themes_is_taken_up(
         declarations=THEMED,
         extra={"themes/sea.toml": SEA},
     )
-    env = install(tmp_path, "neomacs-themed")
+    env = install(tmp_path, "rig-themed")
     site = env.site_packages()
     assert site is not None
     names = "[i.name for i in THEMES.listed() if i.origin == 'themes:themed']"
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=70) as ui:
         c = ui.client
-        c.eval("from neomacs.display import themes as THEMES")
+        c.eval("from rig.display import themes as THEMES")
         if loaded:
             ui.call("themed.hello")
         assert value(c, names) == ["sea"]
         # The new version keeps its themes somewhere else, and has another.
-        package = site / "neomacs_themed"
+        package = site / "rig_themed"
         (package / "looks").mkdir()
         (package / "looks" / "reef.toml").write_text(SEA.replace("Sea", "Reef"))
-        (package / "neomacs_extension.toml").write_text(THEMED.replace('"themes"', '"looks"'))
+        (package / "rig_extension.toml").write_text(THEMED.replace('"themes"', '"looks"'))
         site_expr = f"__import__('pathlib').Path({str(site)!r})"
-        value(c, f"await ed.extensions.refresh({site_expr}, {{'neomacs-themed'}})")
+        value(c, f"await ed.extensions.refresh({site_expr}, {{'rig-themed'}})")
         assert value(c, names) == ["reef"]
         ui.eval("ed.options.theme = 'reef'")
         assert ui.model.faces[0] == {"fg": "#cfe8ff", "bg": "#001a2b"}
@@ -215,15 +215,15 @@ def test_an_upgrade_that_moves_an_extensions_themes_is_taken_up(
 def test_visiting_a_file_loads_the_extension_that_has_its_mode(tmp_path: Path) -> None:
     wheels = tmp_path / "wheels"
     extension(wheels, "lazy", source=LAZY_SOURCE, declarations=LAZY)
-    install(tmp_path, "neomacs-lazy")
+    install(tmp_path, "rig-lazy")
     (tmp_path / "plain.txt").write_text("x\n")
     (tmp_path / "today.lazynotes").write_text("x\n")
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=70) as ui:
         ui.open(tmp_path / "plain.txt")
-        assert value(ui.client, f"'neomacs_lazy' in {MODS}") is False
+        assert value(ui.client, f"'rig_lazy' in {MODS}") is False
         ui.open(tmp_path / "today.lazynotes")
         assert value(ui.client, "ed.buffer.mode.name") == "lazy-notes"
-        assert value(ui.client, f"'neomacs_lazy' in {MODS}") is True
+        assert value(ui.client, f"'rig_lazy' in {MODS}") is True
         assert "(lazy-notes)" in ui.modeline
     # By name, too: an init file may ask for the mode before any file is visited.
     with running_engine(env=dirs(tmp_path)) as path, Client(path) as c:
@@ -236,8 +236,8 @@ def test_extensions_load_in_dependency_order_before_the_users_own_code(tmp_path:
     record = "import builtins\nbuiltins._order = getattr(builtins, '_order', []) + [{name!r}]\n"
     # `base` sorts after `app` by name; `app` depends on it, so `base` goes first.
     extension(wheels, "zbase", source=record.format(name="zbase"))
-    extension(wheels, "app", source=record.format(name="app"), requires=("neomacs-zbase",))
-    install(tmp_path, "neomacs-app")
+    extension(wheels, "app", source=record.format(name="app"), requires=("rig-zbase",))
+    install(tmp_path, "rig-app")
     extensions = tmp_path / "config" / "extensions"
     extensions.mkdir()
     (extensions / "mine.py").write_text(record.format(name="single file"))
@@ -253,7 +253,7 @@ def test_one_that_fails_is_reported_and_the_rest_load_and_safe_loads_none(tmp_pa
     wheels = tmp_path / "wheels"
     extension(wheels, "broken", source="raise RuntimeError('this one is broken')\n")
     extension(wheels, "fine")
-    install(tmp_path, "neomacs-broken", "neomacs-fine")
+    install(tmp_path, "rig-broken", "rig-fine")
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=90) as ui:
         assert ui.message.startswith("extension broken failed to load: RuntimeError: this one")
         states = value(ui.client, "{e.name: (e.state, e.error) for e in ed.extensions}")
@@ -265,20 +265,20 @@ def test_one_that_fails_is_reported_and_the_rest_load_and_safe_loads_none(tmp_pa
         assert ui.message == "hello from fine 0.1"
     with running_engine(env=dirs(tmp_path), args=["--safe"]) as path, Client(path) as c:
         assert value(c, "(list(ed.extensions), 'fine.hello' in ed.commands)") == ([], False)
-        assert value(c, f"[m for m in {MODS} if m.startswith('neomacs_f')]") == []
+        assert value(c, f"[m for m in {MODS} if m.startswith('rig_f')]") == []
 
 
 @needs_uv
 def test_an_extension_cannot_shadow_the_engine(tmp_path: Path) -> None:
     wheels = tmp_path / "wheels"
-    # It ships a package called `neomacs` and a module called `json`.
-    extension(wheels, "shadow", extra={"../neomacs/__init__.py": "raise SystemExit('shadowed')\n",
+    # It ships a package called `rig` and a module called `json`.
+    extension(wheels, "shadow", extra={"../rig/__init__.py": "raise SystemExit('shadowed')\n",
                                        "../json.py": "raise SystemExit('shadowed')\n"})  # fmt: skip
-    install(tmp_path, "neomacs-shadow")
+    install(tmp_path, "rig-shadow")
     with running_engine(env=dirs(tmp_path)) as path, Client(path) as c:
         assert value(c, "ed.extensions.get('shadow').state") == "loaded"
         site = str(Environment(config=tmp_path / "c", data=tmp_path / "data").site_packages())
-        assert value(c, "__import__('neomacs').__file__").startswith(site) is False
+        assert value(c, "__import__('rig').__file__").startswith(site) is False
         assert value(c, "__import__('json').__file__").startswith(site) is False
         assert value(c, "__import__('sys').path[-1]") == site  # after everything of the engine's
 
@@ -289,15 +289,15 @@ def test_global_keys_bound_on_load_are_allowed_and_said(tmp_path: Path) -> None:
     extension(
         wheels,
         "keys",
-        source="from neomacs.keymap import Keymap, global_map\n"
+        source="from rig.keymap import Keymap, global_map\n"
         "global_map.bind('C-c k', 'forward_char')\nglobal_map.bind('<f9>', 'forward_char')\n"
         "own = Keymap('own'); own.bind('x', 'forward_char')\n",
     )
-    install(tmp_path, "neomacs-keys")
+    install(tmp_path, "rig-keys")
     with running_engine(env=dirs(tmp_path)) as path, Client(path) as c:
         said = [m for m in value(c, "ed.messages") if "global map" in m]
         assert said == ["The extension keys bound keys in the global map: <f9>, C-c k"]
-        assert value(c, "__import__('neomacs.keymap').keymap.global_map.lookup(['<f9>'])") == (
+        assert value(c, "__import__('rig.keymap').keymap.global_map.lookup(['<f9>'])") == (
             "forward_char"
         )
 
@@ -315,7 +315,7 @@ def test_the_extension_that_turned_the_gil_back_on_is_recorded(tmp_path: Path) -
     wheels = tmp_path / "wheels"
     extension(wheels, "innocent")
     extension(wheels, "ztree", source="import tree_sitter\n")
-    install(tmp_path, "neomacs-innocent", "neomacs-ztree")
+    install(tmp_path, "rig-innocent", "rig-ztree")
     env = {**dirs(tmp_path), "PYTHON_GIL": ""}
     with running_engine(env=env) as path, HeadlessUI(path, rows=10, cols=100) as ui:
         c = ui.client
@@ -333,12 +333,12 @@ def test_the_extension_that_turned_the_gil_back_on_is_recorded(tmp_path: Path) -
 # -- disabling and reloading (X1) -----------------------------------------------------------
 
 SINGLE = """\
-from neomacs import ed
-from neomacs.commands import command
-from neomacs.hooks import post_command
-from neomacs.keymap import global_map
-from neomacs.modes import Mode, TextMode
-from neomacs.options import Option
+from rig import ed
+from rig.commands import command
+from rig.hooks import post_command
+from rig.keymap import global_map
+from rig.modes import Mode, TextMode
+from rig.options import Option
 
 Option("single_volume", int, 3, "How loud.")
 ticks = []
@@ -388,17 +388,17 @@ def traces(c: Client, module: str) -> dict[str, Any]:
         "commands": value(c, "sorted(n for n in ed.commands if n.startswith('single'))"),
         "options": value(
             c,
-            "sorted(n for n in __import__('neomacs.options').options.options if n.startswith('single'))",
+            "sorted(n for n in __import__('rig.options').options.options if n.startswith('single'))",
         ),
         "modes": value(
             c,
-            "sorted(n for n in __import__('neomacs.modes').modes.modes if n.startswith('single'))",
+            "sorted(n for n in __import__('rig.modes').modes.modes if n.startswith('single'))",
         ),
         "hook": value(
             c,
-            f"[f.__name__ for f in __import__('neomacs.hooks').hooks.post_command.functions() if f.__module__ == {module!r}]",
+            f"[f.__name__ for f in __import__('rig.hooks').hooks.post_command.functions() if f.__module__ == {module!r}]",
         ),
-        "key": value(c, "__import__('neomacs.keymap').keymap.global_map.lookup(['<f6>'])"),
+        "key": value(c, "__import__('rig.keymap').keymap.global_map.lookup(['<f6>'])"),
         "timers": value(c, "[t.name for t in ed.timers if t.name == 'tick']"),
         "tasks": value(c, "[t.name for t in ed.tasks if t.name == 'single forever']"),
     }
@@ -412,7 +412,7 @@ def test_a_single_file_extension_is_disabled_and_enabled_with_no_trace_between(
     (extensions / "single.py").write_text(SINGLE)
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=70) as ui:
         c = ui.client
-        module = "neomacs_user.single"
+        module = "rig_user.single"
         before = traces(c, module)
         assert before == {
             "modules": [module],
@@ -438,7 +438,7 @@ def test_a_single_file_extension_is_disabled_and_enabled_with_no_trace_between(
         # In use: a buffer in its mode with its minor mode on, and its option set.
         ui.eval(
             "_b = ed.buffers.new('in its mode'); _b.set_mode('single'); "
-            "_b.enable_minor(__import__('neomacs.modes').modes.lookup('single-minor')); "
+            "_b.enable_minor(__import__('rig.modes').modes.lookup('single-minor')); "
             "ed.options.single_volume = 11"
         )
         ui.keys("<f6>")
@@ -476,7 +476,7 @@ def test_a_package_extension_is_disabled_reloaded_and_told_to_wait_for_a_restart
 ) -> None:
     wheels = tmp_path / "wheels"
     source = (
-        "from neomacs import ed\nfrom neomacs.commands import command\nfrom . import helper\n"
+        "from rig import ed\nfrom rig.commands import command\nfrom . import helper\n"
         "said = []\ndef activate(): said.append('activated')\n"
         "def deactivate(): __import__('builtins')._deactivated = True\n"
         "@command(name='pack.hello')\ndef hello() -> None: ed.message(helper.WORD)\n"
@@ -484,30 +484,30 @@ def test_a_package_extension_is_disabled_reloaded_and_told_to_wait_for_a_restart
     )
     extension(wheels, "pack", source=source, extra={"helper.py": "WORD = 'first'\n"})
     extension(wheels, "stiff", declarations="requires_restart = true\n")
-    env = install(tmp_path, "neomacs-pack", "neomacs-stiff")
+    env = install(tmp_path, "rig-pack", "rig-stiff")
     site = env.site_packages()
     assert site is not None
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=90) as ui:
         c = ui.client
-        assert value(c, f"{MODS}['neomacs_pack'].said") == ["activated"]
+        assert value(c, f"{MODS}['rig_pack'].said") == ["activated"]
         ui.call("pack.hello")
         assert ui.message == "first"
         # Its files change on disk, as an upgrade would change them.
-        (site / "neomacs_pack" / "helper.py").write_text("WORD = 'second'\n")
-        (site / "neomacs_pack" / "__init__.py").write_text(source.replace("pack.old", "pack.new"))
-        held = value(c, f"id({MODS}['neomacs_pack'].hello)")
+        (site / "rig_pack" / "helper.py").write_text("WORD = 'second'\n")
+        (site / "rig_pack" / "__init__.py").write_text(source.replace("pack.old", "pack.new"))
+        held = value(c, f"id({MODS}['rig_pack'].hello)")
         ui.eval("await ed.extensions.reload('pack')")
         ui.call("pack.hello")
         assert ui.message == "second"
         # The function was updated in place, and the command it no longer defines has gone.
-        assert value(c, f"id({MODS}['neomacs_pack'].hello)") == held
+        assert value(c, f"id({MODS}['rig_pack'].hello)") == held
         assert value(c, "sorted(n for n in ed.commands if n.startswith('pack.'))") == [
             "pack.hello", "pack.new",
         ]  # fmt: skip
 
         ui.eval("ed.extensions.disable('pack')")
         assert value(c, "__import__('builtins')._deactivated") is True
-        assert value(c, f"[m for m in {MODS} if m.startswith('neomacs_pack')]") == []
+        assert value(c, f"[m for m in {MODS} if m.startswith('rig_pack')]") == []
         assert value(c, "[n for n in ed.commands if n.startswith('pack.')]") == []
         ui.eval("await ed.extensions.enable('pack')")
         ui.call("pack.hello")
@@ -533,23 +533,21 @@ def test_a_package_extension_is_disabled_reloaded_and_told_to_wait_for_a_restart
 def test_an_extension_that_fails_part_way_leaves_nothing_registered(tmp_path: Path) -> None:
     wheels = tmp_path / "wheels"
     source = (
-        "from neomacs.commands import command\nfrom neomacs.keymap import global_map\n"
+        "from rig.commands import command\nfrom rig.keymap import global_map\n"
         "from . import part\n"
         "@command(name='half.made')\ndef made() -> None: pass\n"
         "global_map.bind('<f9>', 'half.made')\n"
         "raise RuntimeError('and then it failed')\n"
     )
-    part = (
-        "from neomacs.commands import command\n@command(name='half.part')\ndef p() -> None: pass\n"
-    )
+    part = "from rig.commands import command\n@command(name='half.part')\ndef p() -> None: pass\n"
     extension(wheels, "half", source=source, extra={"part.py": part})
-    install(tmp_path, "neomacs-half")
+    install(tmp_path, "rig-half")
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=90) as ui:
         c = ui.client
         assert value(c, "ed.extensions.get('half').state") == "failed"
         assert value(c, "[n for n in ed.commands if n.startswith('half.')]") == []
-        assert value(c, f"[o for o in {OWN}.owners() if o.startswith('neomacs_half')]") == []
-        assert value(c, f"[m for m in {MODS} if m.startswith('neomacs_half')]") == []
+        assert value(c, f"[o for o in {OWN}.owners() if o.startswith('rig_half')]") == []
+        assert value(c, f"[m for m in {MODS} if m.startswith('rig_half')]") == []
         ui.keys("<f9>")
         assert ui.message == "<f9> is undefined"
 
@@ -558,26 +556,26 @@ def test_an_extension_that_fails_part_way_leaves_nothing_registered(tmp_path: Pa
 def test_an_extension_with_a_compiled_module_is_not_half_reloaded(tmp_path: Path) -> None:
     wheels = tmp_path / "wheels"
     source = (
-        "from neomacs import ed\nfrom neomacs.commands import command\n"
+        "from rig import ed\nfrom rig.commands import command\n"
         "@command(name='mixed.hello')\ndef hello() -> None: ed.message('old source')\n"
     )
     extension(wheels, "mixed", source=source)
-    env = install(tmp_path, "neomacs-mixed")
+    env = install(tmp_path, "rig-mixed")
     site = env.site_packages()
     assert site is not None
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=90) as ui:
         # A compiled module of its own, imported after the package was: later in the order.
         ui.eval(
-            "import sys, types\n_fast = types.ModuleType('neomacs_mixed.fast')\n"
+            "import sys, types\n_fast = types.ModuleType('rig_mixed.fast')\n"
             "_fast.__file__ = '/somewhere/fast.cpython-315t-darwin.so'\n"
-            "sys.modules['neomacs_mixed.fast'] = _fast"
+            "sys.modules['rig_mixed.fast'] = _fast"
         )
-        (site / "neomacs_mixed" / "__init__.py").write_text(source.replace("old source", "NEW"))
+        (site / "rig_mixed" / "__init__.py").write_text(source.replace("old source", "NEW"))
         ui.eval("await ed.extensions.reload('mixed')")
         state = value(
             ui.client, "(ed.extensions.get('mixed').state, ed.extensions.get('mixed').error)"
         )
-        assert state == ("restart", "neomacs_mixed.fast is compiled and cannot be reloaded")
+        assert state == ("restart", "rig_mixed.fast is compiled and cannot be reloaded")
         ui.call("mixed.hello")
         assert ui.message == "old source"  # none of the new source was evaluated
 
@@ -588,7 +586,7 @@ def test_what_was_replaced_is_reloaded_whatever_its_version_says(tmp_path: Path)
     library(wheels, "shared", "1.0")
     extension(wheels, "same", requires=("shared",))
     extension(wheels, "other")
-    env = install(tmp_path, "neomacs-same", "neomacs-other")
+    env = install(tmp_path, "rig-same", "rig-other")
     site = env.site_packages()
     assert site is not None
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=8, cols=100) as ui:
@@ -597,7 +595,7 @@ def test_what_was_replaced_is_reloaded_whatever_its_version_says(tmp_path: Path)
         assert ui.message == "hello from same 0.1"
         # Its files are replaced with the version unchanged, as a git source's
         # are when it moves to another commit.
-        init = site / "neomacs_same" / "__init__.py"
+        init = site / "rig_same" / "__init__.py"
         init.write_text(init.read_text().replace("hello from same", "a later commit of same"))
         site_expr = f"__import__('pathlib').Path({str(site)!r})"
         assert (
@@ -605,7 +603,7 @@ def test_what_was_replaced_is_reloaded_whatever_its_version_says(tmp_path: Path)
         )  # nothing said to have changed
         ui.call("same.hello")
         assert ui.message == "hello from same 0.1"
-        done = value(c, f"await ed.extensions.refresh({site_expr}, {{'neomacs-same'}})")
+        done = value(c, f"await ed.extensions.refresh({site_expr}, {{'rig-same'}})")
         assert done == ["reloaded same at 0.1"]
         ui.call("same.hello")
         assert ui.message == "a later commit of same 0.1"
@@ -649,28 +647,28 @@ def test_adding_and_removing_in_the_running_editor(tmp_path: Path) -> None:
                 ui.type(answer)
                 ui.keys("<return>")
 
-        add("neomacs-a", "no")
+        add("rig-a", "no")
         # It ran in the background, showed what it would do, and did nothing unasked.
-        assert "Adding neomacs-a\n\nTo be added:\n  + neomacs-a 0.1\n  + shared 2.0\n" in value(
+        assert "Adding rig-a\n\nTo be added:\n  + rig-a 0.1\n  + shared 2.0\n" in value(
             c, "ed.buffers.get('*extensions*').text"
         )
         wait_for(lambda: ui.message == "Nothing was installed")
         assert not (tmp_path / "config" / "extensions.lock").exists()
 
-        add("neomacs-a", "yes")
-        wait_for(lambda: ui.message.startswith("Added neomacs-a"))
-        assert ui.message == "Added neomacs-a; added a 0.1"
+        add("rig-a", "yes")
+        wait_for(lambda: ui.message.startswith("Added rig-a"))
+        assert ui.message == "Added rig-a; added a 0.1"
         # Usable at once, with no restart.
         ui.call("a.hello")
         assert ui.message == "hello from a 0.1"
 
-        add("neomacs-b", "yes")
-        wait_for(lambda: ui.message.startswith("Added neomacs-b"))
+        add("rig-b", "yes")
+        wait_for(lambda: ui.message.startswith("Added rig-b"))
         assert value(c, "{e.name: e.state for e in ed.extensions}") == {"a": "loaded", "b": "known"}
         ui.call("b.hello")
         assert ui.message == "hello from b"
 
-        add("neomacs-c", None)  # refused before anything is asked
+        add("rig-c", None)  # refused before anything is asked
         wait_for(lambda: ui.message.startswith("These extensions cannot be installed together."))
         assert ui.message.endswith("See *extensions*.")
         explained = value(c, "ed.buffers.get('*extensions*').text")
@@ -681,15 +679,15 @@ def test_adding_and_removing_in_the_running_editor(tmp_path: Path) -> None:
         ui.keys("M-x")
         ui.type("extensions.remove")
         ui.keys("<return>")
-        ui.type("neomacs-b")
+        ui.type("rig-b")
         ui.keys("<return>")
         wait_for(lambda: ui.prompt is not None and ui.prompt.startswith("Install these?"))
         ui.type("yes")
         ui.keys("<return>")
-        wait_for(lambda: ui.message.startswith("Removed neomacs-b"))
+        wait_for(lambda: ui.message.startswith("Removed rig-b"))
         assert value(c, "sorted(e.name for e in ed.extensions)") == ["a"]
         assert value(c, "[n for n in ed.commands if n.startswith('b.')]") == []
-        assert value(c, f"[m for m in {MODS} if m.startswith('neomacs_b')]") == []
+        assert value(c, f"[m for m in {MODS} if m.startswith('rig_b')]") == []
         ui.call("a.hello")
         assert ui.message == "hello from a 0.1"
         ui.call("extensions.list")
@@ -713,10 +711,10 @@ def test_sync_turns_an_extension_off_before_its_files_are_taken_away(tmp_path: P
     )
     extension(wheels, "tidy", source=source, extra={"late.py": "WORD = 'done properly'\n"})
     extension(wheels, "stays")
-    install(tmp_path, "neomacs-tidy", "neomacs-stays")
+    install(tmp_path, "rig-tidy", "rig-stays")
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=12, cols=100) as ui:
         manifest = tmp_path / "config" / "extensions.toml"
-        manifest.write_text(manifest.read_text().replace('neomacs-tidy = "*"\n', ""))
+        manifest.write_text(manifest.read_text().replace('rig-tidy = "*"\n', ""))
         ui.client.notify("engine.call", "extensions.sync", [])
         wait_for(lambda: ui.prompt is not None and ui.prompt.startswith("Install these?"))
         ui.type("yes")
@@ -734,10 +732,10 @@ def test_installing_shows_in_the_task_list_and_leaves_the_editor_usable(tmp_path
     extension(wheels, "a")
     config(tmp_path / "config", wheels)
     with running_engine(env=dirs(tmp_path)) as path, HeadlessUI(path, rows=10, cols=90) as ui:
-        ui.client.notify("engine.call", "extensions.add", ["neomacs-a"])
+        ui.client.notify("engine.call", "extensions.add", ["rig-a"])
         wait_for(lambda: ui.prompt is not None and ui.prompt.startswith("Install these?"))
         tasks = value(ui.client, "[(t.name, t.progress) for t in ed.tasks]")
-        assert ("extensions: add neomacs-a", "resolving") in tasks
+        assert ("extensions: add rig-a", "resolving") in tasks
         ui.keys("C-g")  # not now
         ui.type("still editing")
         assert value(ui.client, "ed.buffer.text").endswith("still editing")
@@ -751,7 +749,7 @@ def startup_seconds(env: dict[str, str], runs: int) -> list[float]:
     for _ in range(runs):
         began = time.perf_counter()
         proc = subprocess.run(
-            [sys.executable, "-m", "neomacs", "--stdio"],
+            [sys.executable, "-m", "rig", "--stdio"],
             input=b'{"jsonrpc":"2.0","id":1,"method":"engine.eval","params":["len(list(ed.extensions))"]}\n'
             b'{"jsonrpc":"2.0","method":"engine.exit","params":[]}\n',
             capture_output=True, timeout=60, env={**__import__("os").environ, **env},
@@ -775,17 +773,17 @@ def test_fifty_installed_extensions_add_no_measurable_startup_time(tmp_path: Pat
         # Each would take a while to import, as real ones do.
         source = "import time\ntime.sleep(0.05)\n" + LAZY_SOURCE.replace("lazy", name)
         extension(wheels, name, source=source, declarations=declarations)
-    install(tmp_path / "many", *[f"neomacs-{name}" for name in names])
+    install(tmp_path / "many", *[f"rig-{name}" for name in names])
     (tmp_path / "none" / "config").mkdir(parents=True)
 
     def measure(root: Path) -> tuple[float, int]:
         startup_seconds(dirs(root), 1)  # the first start writes the index
         times = startup_seconds(dirs(root), 9)
         probe = subprocess.run(
-            [sys.executable, "-m", "neomacs", "--stdio"],
+            [sys.executable, "-m", "rig", "--stdio"],
             input=b'{"jsonrpc":"2.0","id":1,"method":"engine.eval","params":'
             b'["(len(list(ed.extensions)), sum(n.startswith(\'n\') and \'.\' in n for n in ed.commands), '
-            b"[m for m in __import__('sys').modules if m.startswith('neomacs_n')])\"]}\n"
+            b"[m for m in __import__('sys').modules if m.startswith('rig_n')])\"]}\n"
             b'{"jsonrpc":"2.0","method":"engine.exit","params":[]}\n',
             capture_output=True, timeout=60, env={**__import__("os").environ, **dirs(root)},
         )  # fmt: skip
@@ -806,6 +804,4 @@ def test_fifty_installed_extensions_add_no_measurable_startup_time(tmp_path: Pat
     ):
         ui.call("n37.hello")
         assert ui.message == "hello from n37"
-        assert value(ui.client, f"[m for m in {MODS} if m.startswith('neomacs_n')]") == [
-            "neomacs_n37"
-        ]
+        assert value(ui.client, f"[m for m in {MODS} if m.startswith('rig_n')]") == ["rig_n37"]

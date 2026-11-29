@@ -51,12 +51,12 @@ interface Host {
 
 declare global {
   interface Window {
-    neomacsHost: Host;
-    neomacsDebug: Record<string, unknown>;
+    rigHost: Host;
+    rigDebug: Record<string, unknown>;
   }
 }
 
-const host = window.neomacsHost;
+const host = window.rigHost;
 const root = document.getElementById("root") as HTMLDivElement;
 const rpc = new Rpc((line) => host.send(line));
 const faces = new FaceSheet(document);
@@ -65,7 +65,7 @@ const chrome = new Chrome();
 // Views and regions are labelled, and messages announced (FRONTEND 1): enough
 // to find one's way with a screen reader, not a full treatment.
 root.setAttribute("role", "application");
-root.setAttribute("aria-label", "Neomacs");
+root.setAttribute("aria-label", "Rig");
 let batchSinceRender = false;
 let frame = new FrameModel();
 // The element for each view the frame has, by the model object it draws.
@@ -151,7 +151,7 @@ ViewElement.host = {
     if (!resource || typeof resource.source["path"] !== "string" || attachedFrame === null) return null;
     // Through the main process, which serves only what the engine defined for
     // this frame (FRONTEND 9).  The version makes a file written again another address.
-    return `neomacs-resource://frame-${attachedFrame}/${id}?v=${encodeURIComponent(version)}`;
+    return `rig-resource://frame-${attachedFrame}/${id}?v=${encodeURIComponent(version)}`;
   },
   previewSeen: (view, first, last) => rpc.notify("preview.viewport", view, first, Math.min(last, 2 ** 31 - 1)),
   resourceUrl: (id) => {
@@ -159,7 +159,7 @@ ViewElement.host = {
     if (!resource || resource.kind !== "image") return null;
     // A file is fetched through the main process, which serves only what the
     // engine defined for this frame (FRONTEND 9).
-    if (typeof resource.source["path"] === "string") return attachedFrame === null ? null : `neomacs-resource://frame-${attachedFrame}/${id}`;
+    if (typeof resource.source["path"] === "string") return attachedFrame === null ? null : `rig-resource://frame-${attachedFrame}/${id}`;
     const data = resource.source["data"];
     const mime = resource.source["mime"];
     if (typeof data !== "string" || typeof mime !== "string" || !/^image\/[a-z0-9.+-]+$/i.test(mime)) return null;
@@ -569,7 +569,7 @@ const frames = (count = 2) =>
     step(count);
   });
 
-window.neomacsDebug = {
+window.rigDebug = {
   /** Timings of the renderer's work since `perfReset`, and which are over budget. */
   perf: (scale = 1) => ({ summary: perf.summary(), over: overBudget(perf.summary(), scale as number) }),
   perfReset: () => perf.reset(),

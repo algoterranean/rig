@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from neomacs.std.scale import DEFAULT, STEPS, scale, stepped
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.std.scale import DEFAULT, STEPS, scale, stepped
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
 
 SCALES = {"capabilities": ["panels", "workbench", "scale"]}
 
@@ -23,7 +23,7 @@ def value(ui: HeadlessUI, expr: str) -> Any:
 
 @contextmanager
 def engine(meta: Path, attach: dict[str, Any] | None = None) -> Iterator[HeadlessUI]:
-    with running_engine(env={"NEOMACS_META_DIR": str(meta)}) as path:
+    with running_engine(env={"RIG_META_DIR": str(meta)}) as path:
         with HeadlessUI(path, rows=14, cols=90, attach=attach or SCALES) as ui:
             yield ui
 
@@ -117,7 +117,7 @@ def test_a_scale_that_could_not_be_kept_is_kept_when_the_key_is_pressed_again(
 
 
 def test_setting_the_option_tells_every_frontend_that_scales(tmp_path: Path) -> None:
-    with running_engine(env={"NEOMACS_META_DIR": str(tmp_path / "meta")}) as path:
+    with running_engine(env={"RIG_META_DIR": str(tmp_path / "meta")}) as path:
         with (
             HeadlessUI(path, rows=14, cols=90, attach=SCALES) as one,
             HeadlessUI(path, rows=14, cols=90, attach=SCALES) as two,

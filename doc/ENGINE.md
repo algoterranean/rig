@@ -4,10 +4,10 @@ Status: draft 26, 2026-11-27. Stages 0 to 6 are implemented; see
 IMPLEMENTATION.md for what exists. The decisions in
 section 2 are confirmed; section 16 lists what was deferred.
 
-This describes the backend ("engine") of Neomacs, a new, Python-native
-editor. Despite the name it is not a modification of Emacs and shares no
+This describes the backend ("engine") of Rig, a new, Python-native
+editor. It is not a modification of Emacs and shares no
 code with it. Emacs is a source of ideas and reference material only.
-The project and its Python package are named `neomacs`. Companion documents:
+The project and its Python package are named `rig`. Companion documents:
 FRONTEND.md, EXTENSIONS.md, DISTRIBUTION.md and STABILITY.md. It is MIT licensed, so
 no code or documentation text may be copied from Emacs, which is GPL; Emacs
 is a source of ideas only.
@@ -75,12 +75,12 @@ Non-goals (for this document):
 | D28 | The application menu is defined in the engine and sent to the frontend. | Extensions add items through the same registry as everything else, and labels show the keys actually bound. |
 | D29 | One engine per app instance, started by and exiting with it. | See DISTRIBUTION.md P8. Settles who starts the engine; what happens to unsaved buffers on exit is still deferred. |
 | D30 | Every registration records the module that made it. | Needed to disable, reload and upgrade extensions in a running editor (EXTENSIONS.md X5). |
-| D31 | Options have a project layer between buffer-local and mode default, filled from a project's `.neomacs/settings.toml`. Only options declared with `project=True` can be set there. | Per-project formatting settings without running project code (EXTENSIONS.md X13). |
+| D31 | Options have a project layer between buffer-local and mode default, filled from a project's `.rig/settings.toml`. Only options declared with `project=True` can be set there. | Per-project formatting settings without running project code (EXTENSIONS.md X13). |
 
 ## 3. Process model
 
 ```
- Electron (or TUI)                         Engine (python -m neomacs)
+ Electron (or TUI)                         Engine (python -m rig)
 ┌──────────────────┐    JSON-RPC     ┌───────────────────────────────────┐
 │ lay out and draw │◄── redraw ──────│ reader thread ─► input queue      │
 │ translate keys   │─── input ──────►│                    │              │
@@ -153,18 +153,18 @@ ids. An error's `data` carries the Python exception type and traceback.
 Integers on the wire stay below 2^53 so that a JavaScript frontend reads
 them exactly; buffer positions and ticks are far inside that range.
 
-Transports: stdio (the frontend spawns `python -m neomacs --stdio`), or a Unix
-socket created with mode 0600 (`python -m neomacs --listen PATH`), which lets a
+Transports: stdio (the frontend spawns `python -m rig --stdio`), or a Unix
+socket created with mode 0600 (`python -m rig --listen PATH`), which lets a
 frontend, a test client or a script attach to a running engine. There is no
 TCP listener by default, because the protocol can evaluate arbitrary code.
 
 When it starts with `--listen` the engine prints one line,
-`NEOMACS-LISTENING <path>`, on standard output once the socket is ready; a
+`RIG-LISTENING <path>`, on standard output once the socket is ready; a
 parent process waits for that line before connecting. With
 `--exit-with-parent` the engine exits when the process that started it goes
 away.
 
-Setting `NEOMACS_RPC_LOG=path` copies every message, with a direction and a
+Setting `RIG_RPC_LOG=path` copies every message, with a direction and a
 timestamp, to a file for debugging.
 
 ### 4.2 Client to engine
@@ -174,7 +174,7 @@ timestamp, to a file for debugging.
 | `engine.api_info()` | request | Protocol version and the list of methods, generated from the Python signatures and docstrings. |
 | `engine.eval(source, mode="auto")` | request | Evaluate Python in the scratch module; returns `repr` or an error. Used by scripts and tests. |
 | `engine.call(command, args)` | request | Run a named command. |
-| `engine.about()` | request | The name, version, commit and copyright line of Neomacs, and `notices`: the licences of everything that the Python package contains, each with a title and a text. A frontend shows them in its About window (FRONTEND.md section 8.5). |
+| `engine.about()` | request | The name, version, commit and copyright line of Rig, and `notices`: the licences of everything that the Python package contains, each with a title and a text. A frontend shows them in its About window (FRONTEND.md section 8.5). |
 | `engine.exit()` | notification | Ask the engine to exit. Sent by the app when it quits (DISTRIBUTION.md section 7). |
 | `engine.idle(timeout)` | request | Returns once all input has been handled and every responsive frame is up to date. For tests and scripts. |
 | `ui.attach(options)` | request | Carries the frontend's protocol version and capabilities, which must be compatible (STABILITY.md section 5). Create a frame for this connection and start receiving `redraw` for it. Options name the UI's capabilities, e.g. `{"rich_text": true, "images": true}`. Returns the frame id and a reattach token. With `{"frame": id, "token": ...}` it reattaches to an existing frame instead (4.6). |
@@ -223,7 +223,7 @@ decides how it looks on screen.
 | `["message", runs, kind]` | A transient message for the user. `kind` is `info`, `warning`, `error`, or `keys` for a pending key sequence or prefix argument. The UI chooses where to show it. |
 | `["title", text]`, `["bell"]`, `["busy", bool]` | Window title, alert, busy indicator. |
 | `["reset"]` | Discard everything held for this frame: faces, resources, layout, lines. First event of a full state sync (4.6). |
-| `["ui_faces", names]` | The face ids for what the frontend draws on its own account: `selection`, `cursor`, `gutter`, `placeholder`, `modeline`, and for what a graphical frontend draws around the text: the regions of the workbench, tabs, lists, fields and buttons, the states of a file in git, popups and notices. The names are `UI_FACES` in `neomacs/display/faces.py`, and what each is for is in `doc/THEMES.md` 5. Sent on attach and when the theme changes. A frontend uses the ones it has a use for. |
+| `["ui_faces", names]` | The face ids for what the frontend draws on its own account: `selection`, `cursor`, `gutter`, `placeholder`, `modeline`, and for what a graphical frontend draws around the text: the regions of the workbench, tabs, lists, fields and buttons, the states of a file in git, popups and notices. The names are `UI_FACES` in `rig/display/faces.py`, and what each is for is in `doc/THEMES.md` 5. Sent on attach and when the theme changes. A frontend uses the ones it has a use for. |
 | `["flush", seq]` | End of batch. `seq` increases by one per batch, per frame. |
 
 A line is `[attrs, runs]`. `attrs` holds paragraph-level properties
@@ -429,7 +429,7 @@ Emacs notation, because it is compact and already familiar: `a`, `C-x`,
 `<space>`,
 `M-f`, `C-M-s`, `<return>`, `<f5>`, `S-<left>`. Modifier order is fixed
 (`C-M-S-s-`). The frontend is responsible for turning platform key events
-into this form; `neomacs.keys.parse("C-x C-f")` turns a string into a key
+into this form; `rig.keys.parse("C-x C-f")` turns a string into a key
 sequence on the engine side.
 
 ### 4.8 Pacing and backpressure
@@ -875,7 +875,7 @@ with marks in it (Markdown, LaTeX) and files of lines that are not a program
 (a diff, a CSV file), which are highlighted and otherwise left alone as they
 are typed.
 
-**The languages.** One mode each, in `neomacs/modes/`, chosen by file name
+**The languages.** One mode each, in `rig/modes/`, chosen by file name
 and, where a file may have a `#!` line, by its interpreter:
 
 | Module | Modes |
@@ -1018,7 +1018,7 @@ buf.options.fill_column = 100  # sets the buffer-local value
 ed.options.fill_column = 72  # sets the global value
 ```
 
-The project layer holds values from the nearest `.neomacs/settings.toml`
+The project layer holds values from the nearest `.rig/settings.toml`
 above the buffer's file, and only for options declared with `project=True`
 (D31). EXTENSIONS.md section 8.1 has the file format and the rule for which
 options may opt in. `ed.projects.of(buffer)` is the project a buffer is in,
@@ -1158,7 +1158,7 @@ thing with `minor = True`, may be global or per buffer, and each gets a
 generated toggle command. Modes are registered by `name`; the major mode for
 a file is chosen from `patterns`, then from the interpreter line.
 
-**As built.** `neomacs.modes` is a package: `Mode`, `FundamentalMode`,
+**As built.** `rig.modes` is a package: `Mode`, `FundamentalMode`,
 `TextMode`, `ProgMode`, and `modes/python.py`. Every named mode gets a
 command, `NAME_mode`: a major mode's selects it for the buffer, a minor
 mode's toggles it. Modes the editor sets itself (minibuffer, help,
@@ -1429,7 +1429,7 @@ configuration directory. The `theme` option selects one, for every frame at
 once; `theme.select` asks for one by name. Changing it sends `face_define`
 for the ids in use and `ui_faces`, and no text: the lines a frontend holds
 refer to faces by id. `define_theme(name, faces, base="dark")` in
-`neomacs.display.faces` makes one in code, from an existing one and what
+`rig.display.faces` makes one in code, from an existing one and what
 differs. A face the user gave attributes with `ed.faces.define` keeps them
 whatever the theme.
 
@@ -1593,7 +1593,7 @@ This is the feature the rest of the design exists to support.
 
 ### 9.1 Pipeline
 
-`neomacs.live.evaluate(source, module, filename, first_line, mode)`:
+`rig.live.evaluate(source, module, filename, first_line, mode)`:
 
 1. `ast.parse` the source; shift line numbers by `first_line` so they match
    the buffer.
@@ -1705,7 +1705,7 @@ Differences from the sections above, and details they left open:
   the module was being loaded or evaluated. One made later by a function of
   the module, when called, is left alone: evaluating the module again would
   not have repeated it. (Found by Gate D: the menu, filled by a function in
-  `neomacs.std` at startup, vanished.)
+  `rig.std` at startup, vanished.)
 - **The traceback is not shown automatically.** Until panels exist (8.5)
   showing it would replace the buffer being worked on. The error is shown
   as a message and `show_traceback` shows the buffer.
@@ -1717,12 +1717,12 @@ Differences from the sections above, and details they left open:
   `RawPrefix`, `KeyText`, `Selection`, `global_map`, `Keymap`, `Hook`,
   `Option`, `Mode`, `Candidate`, `keep` and `forget`.
 - **Code from a buffer with no file** is compiled under the name
-  `<neomacs:BUFFER NAME>`; tracebacks, `inspect` and `find_source` resolve
+  `<rig:BUFFER NAME>`; tracebacks, `inspect` and `find_source` resolve
   that back to the buffer. Renaming the buffer breaks the link.
 - **The jump list crosses buffers**, so `jump_back` returns from
   `find_source` or a traceback link.
 - **Not done:** loading the standard modules at startup still uses Python's
-  import; `neomacs.live.run.load_file` is the pipeline's entry for files and
+  import; `rig.live.run.load_file` is the pipeline's entry for files and
   nothing calls it at startup yet (the init file arrives with extensions).
   `eval_definition` on a method evaluates the whole class, as specified;
   nested functions and lambdas held elsewhere are not patched.
@@ -1947,7 +1947,7 @@ Not done, or known to be wrong:
   `on_output` and added to the end of `buffer` as it arrives. Built on
   asyncio subprocesses.
   - `argv` is a list. A command line for the shell is run with
-    `neomacs.proc.shell_argv(text)`.
+    `rig.proc.shell_argv(text)`.
   - `env` is variables added to the engine's own environment.
   - Output is decoded as UTF-8; bytes that are not valid become U+FFFD. A
     spawned program's standard error is merged into its standard output.
@@ -2037,7 +2037,7 @@ journal keeps the text of every buffer with unsaved changes on disk.
 
 A file that another program writes is read again by the buffer that visits
 it, so that an open buffer does not keep showing text that the file no
-longer holds (ALG-25). `neomacs/disk.py` does this.
+longer holds (ALG-25). `rig/disk.py` does this.
 
 - Each buffer keeps the **stamp** that its file had when the text was last
   read or written: the modification time, the size and the inode
@@ -2082,7 +2082,7 @@ disk while its buffer had unsaved changes. The warning is the only notice.
 ## 12. Package layout
 
 ```
-neomacs/
+rig/
   __main__.py            start the engine: parse args, open transport, run loop
   editor.py              Editor: registries, lifecycle, `ed` proxy
   keys.py                key notation
@@ -2121,7 +2121,7 @@ neomacs/
     manifest.py  lock.py   extensions.toml and extensions.lock
     environment.py         the extensions environment; resolving and installing with uv
     registry.py            what is installed; lazy loading, disabling, reloading
-    wheel.py  cli.py       writing a wheel by hand; `neomacs ext`
+    wheel.py  cli.py       writing a wheel by hand; `rig ext`
   std/                   standard commands, written only against the public API
     movement.py  editing.py  cursors.py  files.py  windows.py  help.py
     evalcmds.py
@@ -2129,7 +2129,7 @@ neomacs/
   modes/queries/python/  highlights.scm  textobjects.scm  indents.scm
   frontends/monolayout.py  monospace layout of lines of runs; answers layout.*
   frontends/tui.py         reference terminal frontend, built on monolayout
-  testing/               headless client and fixtures (`neomacs.testing`)
+  testing/               headless client and fixtures (`rig.testing`)
 tests/
 frontend/                the Electron application (FRONTEND.md)
 packaging/               build and signing scripts (DISTRIBUTION.md)
@@ -2279,7 +2279,7 @@ above.
   `from` import; redefine a class with live instances; redefine a coroutine
   command while an invocation of it is suspended; change a closure's free
   variables and check the fallback warning.
-- **Latency benchmark**, `python -m neomacs.tools.bench`, run in CI from
+- **Latency benchmark**, `python -m rig.tools.bench`, run in CI from
   stage 3: time from an `input.key` line arriving on the reader thread to
   the `redraw` batch showing its effect being handed to the writer, for
   self-insert in a 10,000-line file. Scenarios: plain typing, typing with

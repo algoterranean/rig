@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from neomacs.testing import Client, RemoteError
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import Client, RemoteError
+from rig.testing.headless import HeadlessUI
 
 PY = sys.executable
 
@@ -132,11 +132,11 @@ def test_a_timer_set_by_a_command_keeps_its_frame(ui: HeadlessUI) -> None:
 
 def test_a_timers_owner_is_recorded_and_it_goes_with_the_owner(client: Client) -> None:
     client.eval("def _tick(): pass\n_h = ed.every(30, _tick)")
-    owned = "__import__('neomacs.ownership').ownership.ownership"
-    assert value(client, f"[k for k, _ in {owned}.owned('neomacs_scratch') if k == 'timer']") == [
+    owned = "__import__('rig.ownership').ownership.ownership"
+    assert value(client, f"[k for k, _ in {owned}.owned('rig_scratch') if k == 'timer']") == [
         "timer"
     ]
-    client.eval(f"{owned}.release('neomacs_scratch')")
+    client.eval(f"{owned}.release('rig_scratch')")
     assert value(client, "_h.active") is False
 
 
@@ -358,7 +358,7 @@ def test_a_program_the_shell_left_in_the_background_can_still_be_stopped(
 def test_a_running_program_is_killed_when_the_engine_stops(tmp_path: Path) -> None:
     import os
 
-    from neomacs.testing import running_engine
+    from rig.testing import running_engine
 
     marker = tmp_path / "pid"
     code = f"import os, time; open({str(marker)!r}, 'w').write(str(os.getpid())); time.sleep(60)"

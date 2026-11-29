@@ -1,0 +1,36 @@
+# Tomorrow Bright (sanityinc): a port of the theme `sanityinc-tomorrow-bright` of
+# color-theme-sanityinc-tomorrow for Emacs.
+
+[theme]
+title = "Tomorrow Bright (sanityinc)"
+family = "Tomorrow (sanityinc)"
+appearance = "dark"
+extends = "sanityinc-tomorrow-base"
+
+[source]
+package = "color-theme-sanityinc-tomorrow"
+url = "https://github.com/purcell/color-theme-sanityinc-tomorrow"
+version = "1.19"
+commit = "3b7af32"
+author = "Steve Purcell <steve@sanityinc.com>"
+copyright = "Copyright (C) 2012-2026 Steve Purcell"
+licence = "GPL-3.0-or-later"
+ported = "2026-11-29"
+notes = "A port to Rig of the `bright` palette of color-theme-sanityinc-tomorrow.el; the faces are in sanityinc-tomorrow-base. Colour selection by Chris Kempson (https://github.com/ChrisKempson/Tomorrow-Theme), whose Tomorrow Theme is under the MIT licence."
+
+# The package's names and values (color-theme-sanityinc-tomorrow-colors).
+# The roles are given in terms of them in sanityinc-tomorrow-base.
+[palette]
+background = "#000000"
+"alt-background" = "#151515"   # "#151515151515" in the package: the first two digits of each four
+"current-line" = "#2a2a2a"
+selection = "#424242"
+foreground = "#eaeaea"
+comment = "#969896"
+red = "#d54e53"
+orange = "#e78c45"
+yellow = "#e7c547"
+green = "#b9ca4a"
+aqua = "#70c0b1"
+blue = "#7aa6da"
+purple = "#c397d8"

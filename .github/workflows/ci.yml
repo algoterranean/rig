@@ -43,21 +43,21 @@ jobs:
       - name: Test
         run: uv run --python .venv python -m pytest
       - name: API manifest is up to date
-        run: uv run --python .venv python -m neomacs.tools.manifest --check
+        run: uv run --python .venv python -m rig.tools.manifest --check
       - name: Latency benchmark (Gate B)
         # Shared runners are slow and noisy, so the limit here is three times
         # the 5 ms target; the target itself is checked on a development machine.
-        run: uv run --python .venv python -m neomacs.tools.bench --keys 500 --check --limit-ms 15
+        run: uv run --python .venv python -m rig.tools.bench --keys 500 --check --limit-ms 15
 
   grammars:
-    # Every tree-sitter grammar pinned in `neomacs/syntax/grammars.toml` is
+    # Every tree-sitter grammar pinned in `rig/syntax/grammars.toml` is
     # fetched, checked against its checksum and compiled, and each language's
     # highlighting is tested against the grammar built (doc/GRAMMARS.md).
     # Nowhere else in CI is a grammar built: the other jobs skip these tests.
     name: grammars build and highlight
     runs-on: ubuntu-latest
     env:
-      NEOMACS_GRAMMARS_DIR: ${{ github.workspace }}/.grammars
+      RIG_GRAMMARS_DIR: ${{ github.workspace }}/.grammars
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -73,11 +73,11 @@ jobs:
             uv pip install --python .venv "$package" || echo "::warning::$package does not install here"
           done
       - name: Build every pinned grammar
-        run: uv run --python .venv python -m neomacs grammars install --all
+        run: uv run --python .venv python -m rig grammars install --all
       - name: Highlighting from the grammars built
         env:
           # A pinned grammar that does not load fails its test here.
-          NEOMACS_REQUIRE_GRAMMARS: "1"
+          RIG_REQUIRE_GRAMMARS: "1"
         run: uv run --python .venv python -m pytest tests/test_tree_languages.py tests/test_grammars.py -q -rs
 
   frontend:
@@ -120,9 +120,9 @@ jobs:
           # The budgets are for a reference machine.  A shared runner drawing
           # without a graphics card is allowed a multiple, as the engine's
           # latency benchmark is.
-          NEOMACS_BUDGET_SCALE: "4"
+          RIG_BUDGET_SCALE: "4"
           # And longer to get through it all than a developer's machine needs.
-          NEOMACS_SMOKE_TIMEOUT: "1200"
+          RIG_SMOKE_TIMEOUT: "1200"
         run: |
           # Chromium's sandbox needs unprivileged user namespaces, which this
           # image restricts.
@@ -164,10 +164,10 @@ jobs:
         run: |
           uv venv --python 3.15t /tmp/clean
           uv pip install --python /tmp/clean dist/*.whl
-          /tmp/clean/bin/neomacs --version
+          /tmp/clean/bin/rig --version
           /tmp/clean/bin/python - <<'PY'
           import json, subprocess, sys
-          p = subprocess.Popen(["/tmp/clean/bin/neomacs", "--stdio"],
+          p = subprocess.Popen(["/tmp/clean/bin/rig", "--stdio"],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
           p.stdin.write(b'{"jsonrpc":"2.0","id":1,"method":"engine.eval","params":["1 + 1"]}\n')
           p.stdin.flush()

@@ -390,7 +390,7 @@ export class Workbench {
     if (key === this.drawn.workspaces) return;
     this.drawn.workspaces = key;
     const current = workspaces.find((w) => w.current);
-    this.centre.textContent = current ? current.name : "Neomacs"; // text, never markup
+    this.centre.textContent = current ? current.name : "Rig"; // text, never markup
     // A project's place among those that can be moved: meta, at the top, is not one of them.
     const movable = workspaces.filter((w) => !w.meta);
     const rows = workspaces.map((workspace) => {
@@ -425,12 +425,12 @@ export class Workbench {
         });
         // Rows drag to another place in the list.
         row.draggable = true;
-        row.addEventListener("dragstart", (event) => event.dataTransfer?.setData("application/x-neomacs-project", String(workspace.id)));
+        row.addEventListener("dragstart", (event) => event.dataTransfer?.setData("application/x-rig-project", String(workspace.id)));
         row.addEventListener("dragover", (event) => {
-          if (event.dataTransfer?.types.includes("application/x-neomacs-project")) event.preventDefault();
+          if (event.dataTransfer?.types.includes("application/x-rig-project")) event.preventDefault();
         });
         row.addEventListener("drop", (event) => {
-          const moved = Number(event.dataTransfer?.getData("application/x-neomacs-project"));
+          const moved = Number(event.dataTransfer?.getData("application/x-rig-project"));
           if (moved && moved !== workspace.id) this.host.command("project.move", [moved, index]);
           event.preventDefault();
         });

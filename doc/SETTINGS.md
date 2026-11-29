@@ -12,8 +12,8 @@ type, and set a value for everything or for one project.
 - A setting is an `Option` (ENGINE 6): a name, a type, a default, a line of
   documentation, and a check.
 - Values come from, in the order they are looked in: the buffer, its
-  project's `.neomacs/settings.toml`, its mode, the global value, the
-  default. The global value comes from `~/.neomacs/settings.toml`
+  project's `.rig/settings.toml`, its mode, the global value, the
+  default. The global value comes from `~/.rig/settings.toml`
   (WORKSPACE 4.5) and from `init.py`, which has the last word.
 - Both files are TOML with an `[options]` table. They are read when the
   editor starts and when they are saved from a buffer.
@@ -26,7 +26,7 @@ editor is another way to write those two files.
 | # | Decision | Reason |
 |---|---|---|
 | S1 | The settings editor writes the two `settings.toml` files and nothing else. There is no second store. | One place a value lives. What the editor shows and what a text editor shows are the same file. |
-| S2 | Two scopes, as two tabs: **User** (`~/.neomacs/settings.toml`) and **Project** (`<root>/.neomacs/settings.toml` of the frame's project). The default project, whose directory is `~/.neomacs`, has no Project tab. | The ticket; and the precedence that is there already: a project's value comes first for its files. |
+| S2 | Two scopes, as two tabs: **User** (`~/.rig/settings.toml`) and **Project** (`<root>/.rig/settings.toml` of the frame's project). The default project, whose directory is `~/.rig`, has no Project tab. | The ticket; and the precedence that is there already: a project's value comes first for its files. |
 | S3 | The Project tab lists only settings a project may set (`project=True`). | A project's file is read without asking, from a directory that may have come from anywhere. It was never allowed to set the rest, and a tab that offered them would write lines that are skipped. |
 | S4 | More settings are made ones a project may set: `wrap`, `line_numbers`, `auto_pair`, `auto_indent`, `show_matching_bracket`. | Each is how one buffer's text is shown or typed, as `tab_width` is. None reaches outside the buffer. Without them the Project tab would hold three settings. |
 | S5 | A write changes one line of the file and keeps the rest: comments, order, other tables, the `[mode.NAME.options]` tables. | The file is the user's and is also edited by hand. |
@@ -84,7 +84,7 @@ The control is chosen from the type and these:
 
 ## 4. The engine
 
-`neomacs/settings.py`.
+`rig/settings.py`.
 
 - `describe(frame)`: the scopes there are (each with its file, and why it
   cannot be written if it cannot), and for every option its name, title,
@@ -128,7 +128,7 @@ VS Code's:
 ```
 +--------------------------------------------------------------+
 | [ Search settings                              ]  12 found   |
-| User | Project (neomacs)            Open settings.toml    x  |
+| User | Project (rig)                Open settings.toml    x  |
 +--------------+-----------------------------------------------+
 | Editor       |  Editor                                       |
 | Appearance   |  | Tab Width                         (reset)  |

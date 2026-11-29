@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from neomacs.text import Buffer
+from rig.text import Buffer
 
 DATA = Path(__file__).parent / "data" / f"GraphemeBreakTest-{unicodedata.unidata_version}.txt"
 

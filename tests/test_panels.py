@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from neomacs.frontends.screen import arrange, tab_line
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.frontends.screen import arrange, tab_line
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
 
 
 def test_arranging_splits_and_docked_panels() -> None:
@@ -203,7 +203,7 @@ def test_the_frontend_acts_on_a_panel_and_the_engine_answers_with_a_layout(ui: H
 
 def test_placement_is_one_table(ui: HeadlessUI) -> None:
     ui.eval(
-        "from neomacs.panels import Main, InPanel\n"
+        "from rig.panels import Main, InPanel\n"
         "_old = dict(ed.options.placement)\n"
         "ed.options.placement = {**_old, 'help': Main(split='h'), 'notes': InPanel('notes', dock='top', size=0.25)}\n"
         "_h = ed.buffers.new('*h*', 'help in a split'); _hv = ed.show(_h, 'help')"

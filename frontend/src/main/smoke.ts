@@ -77,7 +77,7 @@ export async function runSmoke(
   // Every wait on the page or the engine has a limit of its own, and the run
   // remembers which wait it is in.  A run that stops (ALG-12) then fails in
   // seconds and says where, not twenty minutes later without a word.
-  const waitLimit = Number(process.env["NEOMACS_SMOKE_WAIT"] ?? "60") * 1000;
+  const waitLimit = Number(process.env["RIG_SMOKE_WAIT"] ?? "60") * 1000;
   let doing = "starting";
   const within = <T>(ms: number, what: string, promise: Promise<T>): Promise<T> => {
     let timer: NodeJS.Timeout | undefined;
@@ -99,15 +99,15 @@ export async function runSmoke(
   const control = limitedControl(engineControl);
   const pageJs = <T>(code: string) => state.window.webContents.executeJavaScript(code, true) as Promise<T>;
   const js = <T>(code: string) => limited(`page ${code}`, () => pageJs<T>(code));
-  const snap = () => js<Snapshot>("window.neomacsDebug.snapshot()");
-  const frames = (n: number) => js<void>(`window.neomacsDebug.frames(${n})`);
+  const snap = () => js<Snapshot>("window.rigDebug.snapshot()");
+  const frames = (n: number) => js<void>(`window.rigDebug.frames(${n})`);
   // Keys pressed through Chromium take a while to reach the page.  `settle`
   // first waits until the page has sent as many as were pressed.
   let keysPressed = -1; // -1 until keys are first pressed
   const settle = async () => {
     if (keysPressed >= 0) {
       for (let i = 0; i < 300; i++) {
-        const sent = await js<number>("window.neomacsDebug.snapshot().input.keys");
+        const sent = await js<number>("window.rigDebug.snapshot().input.keys");
         if (sent >= keysPressed) break;
         await frames(1);
       }
@@ -119,7 +119,7 @@ export async function runSmoke(
     for (let i = 0; i < 5; i++) {
       await control.call("engine.idle", 10);
       await frames(3);
-      const now = await js<number>("window.neomacsDebug.activity()");
+      const now = await js<number>("window.rigDebug.activity()");
       if (i > 0 && now === before) break;
       before = now;
     }
@@ -144,11 +144,11 @@ export async function runSmoke(
       }
     };
     await ask("page", () =>
-      pageJs(`(() => { const s = window.neomacsDebug.snapshot(); return { keys: s.input.keys,
+      pageJs(`(() => { const s = window.rigDebug.snapshot(); return { keys: s.input.keys,
         prompt: s.chrome.prompt, promptText: s.chrome.promptText, message: s.chrome.message,
         hidden: document.hidden, focused: document.hasFocus(), active: document.activeElement?.className ?? null }; })()`),
     );
-    await ask("pageFrame", () => pageJs("window.neomacsDebug.frames(1).then(() => true)"));
+    await ask("pageFrame", () => pageJs("window.rigDebug.frames(1).then(() => true)"));
     const current = shell.control() ?? engineControl;
     await ask("engine", () =>
       current.eval(
@@ -188,7 +188,7 @@ export async function runSmoke(
         console.log("SMOKE-RESULT " + JSON.stringify({ ok: false, failures: ["timed out"], results }));
         process.exit(1);
       });
-  }, Number(process.env["NEOMACS_SMOKE_TIMEOUT"] ?? "300") * 1000);
+  }, Number(process.env["RIG_SMOKE_TIMEOUT"] ?? "300") * 1000);
 
   try {
     // Before the first wait, so that a run which stops at once can say where too.
@@ -271,7 +271,7 @@ export async function runSmoke(
     // counts frames that left a visible line without an element or part of the
     // viewport uncovered.
     interface Run { step: number; pxPerSecond: number; badFrames: number; longestRun: number; worstBlank: number; worstMissing: number }
-    const scrollRun = (step: number, steps: number) => js<Run>(`window.neomacsDebug.scrollRun(${step}, ${steps})`);
+    const scrollRun = (step: number, steps: number) => js<Run>(`window.rigDebug.scrollRun(${step}, ${steps})`);
     const speeds: Run[] = [];
     for (const step of [20, 60, 120, 240]) {
       speeds.push(await scrollRun(step, 120));
@@ -285,22 +285,22 @@ export async function runSmoke(
     await settle();
     v = await view();
     check("gateA.scroll_settles", v.missingVisible === 0 && v.visible[0] > 100, v.visible);
-    const settled = await js<{ missingDom: number; blank: number }>("window.neomacsDebug.coverage()");
+    const settled = await js<{ missingDom: number; blank: number }>("window.rigDebug.coverage()");
     check("gateA.scroll_settles_fully_drawn", settled.missingDom === 0 && settled.blank <= 1, settled);
 
     // Gate A1b: scrolling back up over lines whose heights were only estimated.  As
     // they are measured (the wrapped ones are much taller than the estimate) the
     // text must still move by exactly what was scrolled.
     interface Steady { measured: number; worstJump: number }
-    const up = await js<Steady>("window.neomacsDebug.steadyRun(-90, 80)");
+    const up = await js<Steady>("window.rigDebug.steadyRun(-90, 80)");
     check("gateA.steady_scrolling_up", up.measured > 60 && up.worstJump <= 1, up);
     await settle();
-    const down = await js<Steady>("window.neomacsDebug.steadyRun(90, 80)");
+    const down = await js<Steady>("window.rigDebug.steadyRun(90, 80)");
     check("gateA.steady_scrolling_down", down.measured > 60 && down.worstJump <= 1, down);
     await settle();
 
     // Jump to the end.
-    await js<void>("window.neomacsDebug.scrollTo(1e12)");
+    await js<void>("window.rigDebug.scrollTo(1e12)");
     await settle();
     v = await view();
     check("f1.end_of_file", v.visible[1] === LINES && v.missingVisible === 0, v.visible);
@@ -312,7 +312,7 @@ export async function runSmoke(
     // Gate A2: edits above the viewport must not move what is on screen.
     await control.eval(`${win}.reveal(_big.line_start(5000), 'top')`);
     await settle();
-    await js<void>("window.neomacsDebug.scrollBy(7)"); // part-way into a line
+    await js<void>("window.rigDebug.scrollBy(7)"); // part-way into a line
     await settle();
     const before = await view();
     await control.eval(
@@ -337,7 +337,7 @@ export async function runSmoke(
     // inserted directly above the first visible line.
     const base = await view();
     const top = base.visible[0];
-    const baseY = await js<number | null>(`window.neomacsDebug.lineY(${top})`);
+    const baseY = await js<number | null>(`window.rigDebug.lineY(${top})`);
     await control.eval(
       `_big.insert(_big.line_start(${top - 3}), 'now a very long line that wraps over several rows ' * 15)\n` +
         `_big.delete(_big.line_start(${top - 6}), _big.line_end(${top - 6}))\n` +
@@ -345,7 +345,7 @@ export async function runSmoke(
     );
     await settle();
     const near = await view();
-    const nearY = await js<number | null>(`window.neomacsDebug.lineY(${top + 1})`);
+    const nearY = await js<number | null>(`window.rigDebug.lineY(${top + 1})`);
     check(
       "gateA.edit_just_above_keeps_view",
       near.firstVisibleText === base.firstVisibleText && baseY !== null && nearY !== null && Math.abs(nearY - baseY) <= 1,
@@ -359,10 +359,10 @@ export async function runSmoke(
     // Gate A2c: typing inside a wrapped line on screen makes it taller; lines above it,
     // and the top of the viewport, stay put.
     const typedLine = near.visible[0] + 4;
-    const topY = await js<number | null>(`window.neomacsDebug.lineY(${near.visible[0]})`);
+    const topY = await js<number | null>(`window.rigDebug.lineY(${near.visible[0]})`);
     await control.eval(`_big.insert(_big.line_start(${typedLine}), 'typed text that makes this line wrap onto more rows ' * 8)`);
     await settle();
-    const topY2 = await js<number | null>(`window.neomacsDebug.lineY(${near.visible[0]})`);
+    const topY2 = await js<number | null>(`window.rigDebug.lineY(${near.visible[0]})`);
     check("gateA.edit_in_view_keeps_top", topY !== null && topY2 !== null && Math.abs(topY2 - topY) <= 1, [topY, topY2]);
 
     // An edit on screen changes just that line.
@@ -379,7 +379,7 @@ export async function runSmoke(
     const resetsBefore = (await snap()).resets;
     state.window.webContents.reload();
     await new Promise((resolve) => setTimeout(resolve, 300));
-    for (let i = 0; i < 50 && (await js<boolean>("!!(window.neomacsDebug && window.neomacsDebug.snapshot().view)").catch(() => false)) === false; i++) {
+    for (let i = 0; i < 50 && (await js<boolean>("!!(window.rigDebug && window.rigDebug.snapshot().view)").catch(() => false)) === false; i++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     await settle();
@@ -399,7 +399,7 @@ export async function runSmoke(
     const contents = state.window.webContents;
     contents.focus();
     await js<void>("document.getElementById('root').focus()");
-    keysPressed = await js<number>("window.neomacsDebug.snapshot().input.keys");
+    keysPressed = await js<number>("window.rigDebug.snapshot().input.keys");
     const press = (keyCode: string, modifiers: ("shift" | "control" | "alt" | "meta")[] = []) => {
       keysPressed += 1;
       contents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
@@ -423,7 +423,7 @@ export async function runSmoke(
       input: { keys: number; texts: number; editContext: boolean };
       activeIsRoot: boolean;
     }
-    const ui = () => js<Ui>("window.neomacsDebug.snapshot()");
+    const ui = () => js<Ui>("window.rigDebug.snapshot()");
 
     await control.eval(`ed.faces.define('default', fg='#d4d4d4', bg='#1e1e1e')\n_k = ed.buffers.new('keys')\n${win}.show(_k)`);
     await settle();
@@ -540,7 +540,7 @@ export async function runSmoke(
     await settle();
     const sourceIn = await pyText(`${win}.buffer.name`);
     // Put the real one back by evaluating its file, found through the same command.
-    await control.eval(`import neomacs.std.movement as _mvmod\n${win}.show(ed.buffers.visit(_mvmod.__file__))`);
+    await control.eval(`import rig.std.movement as _mvmod\n${win}.show(ed.buffers.visit(_mvmod.__file__))`);
     await settle();
     press("c", ["control"]);
     press("b", ["control"]);
@@ -566,7 +566,7 @@ export async function runSmoke(
     press("b", ["control"]);
     await settle();
     await control.eval(
-      `from neomacs.debug import breakpoints as _bp\n_bp.toggle(ed.debugger, _sc, 3)\nglobal_map.bind('<f7>', 'dbg_demo')`,
+      `from rig.debug import breakpoints as _bp\n_bp.toggle(ed.debugger, _sc, 3)\nglobal_map.bind('<f7>', 'dbg_demo')`,
     );
     await settle();
     const markShown = (await js<string>("document.body.innerText")).includes("●");
@@ -662,7 +662,7 @@ export async function runSmoke(
     );
     await settle();
     interface CursorX { x: number; line: number; offset: number; height: number }
-    const cursorX = () => js<CursorX | null>("window.neomacsDebug.cursorX()");
+    const cursorX = () => js<CursorX | null>("window.rigDebug.cursorX()");
     const start = await cursorX();
     press("Down");
     await settle();
@@ -708,10 +708,10 @@ export async function runSmoke(
     const roundTrip = stats(timings[1]);
     results["gateC.round_trip_ms"] = roundTrip;
     // Gate C is about the reference machine: there the 99th percentile is held
-    // to the engine's 5 ms.  A shared CI runner (NEOMACS_BUDGET_SCALE above 1)
+    // to the engine's 5 ms.  A shared CI runner (RIG_BUDGET_SCALE above 1)
     // has stalls of tens of milliseconds that are none of the editor's doing,
     // so there only the median is judged.
-    const onReference = (Number(process.env["NEOMACS_BUDGET_SCALE"] ?? "1") || 1) <= 1;
+    const onReference = (Number(process.env["RIG_BUDGET_SCALE"] ?? "1") || 1) <= 1;
     check(
       "gateC.vertical_motion_within_budget",
       keyToFlush.n >= 200 && roundTrip.n >= 200 && (onReference ? keyToFlush.p99 < 5 : keyToFlush.p50 < 5),
@@ -721,11 +721,11 @@ export async function runSmoke(
     // Gate C1: with a monospaced face and ASCII text, every answer equals the reference layout's.
     await control.eval(
       `ed.faces.define('default', fg='#d4d4d4', bg='#1e1e1e')\n` +
-        `from neomacs.tools import geometry_check as _gc\n` +
+        `from rig.tools import geometry_check as _gc\n` +
         `_g = ed.buffers.new('geometry', _gc.sample_text())\n${win}.show(_g)\n_geo = None`,
     );
     await settle();
-    const metrics = await js<{ charWidth: number; lineHeight: number; rows: number; contentWidth: number }>("window.neomacsDebug.metrics()");
+    const metrics = await js<{ charWidth: number; lineHeight: number; rows: number; contentWidth: number }>("window.rigDebug.metrics()");
     const gutterPx = await js<number>(
       "document.querySelector('.nm-line .nm-content').getBoundingClientRect().left - document.querySelector('.nm-scroller').getBoundingClientRect().left",
     );
@@ -829,7 +829,7 @@ export async function runSmoke(
     interface Shown { id: number; name: string; rect: number[]; focused: boolean; modeline: string; tabs: TabShown[] | null; inPanel: string | null; inline: boolean; text: string }
     interface PanelShown { id: number; name: string; floating: boolean; rect: number[]; tabs: string[]; active: string | null }
     interface Arrangement { views: Shown[]; panels: PanelShown[]; dividers: number[][]; workspace: number[] }
-    const arrangement = () => js<Arrangement>("window.neomacsDebug.arrangement()");
+    const arrangement = () => js<Arrangement>("window.rigDebug.arrangement()");
     const fr = `ed.frames[${frame}]`;
     const mouseAt = async (x: number, y: number, clicks = 1, modifiers: ("shift" | "control" | "alt" | "meta")[] = []) => {
       contents.sendInputEvent({ type: "mouseDown", x: Math.round(x), y: Math.round(y), button: "left", clickCount: clicks, modifiers });
@@ -849,10 +849,10 @@ export async function runSmoke(
       await settle();
     };
     const pointAt = (view: number, line: number, offset: number) =>
-      js<{ x: number; y: number; width: number } | null>(`window.neomacsDebug.pointAt(${view}, ${line}, ${offset})`);
+      js<{ x: number; y: number; width: number } | null>(`window.rigDebug.pointAt(${view}, ${line}, ${offset})`);
     const centre = (rect: number[]) => [(rect[0] as number) + (rect[2] as number) / 2, (rect[1] as number) + (rect[3] as number) / 2] as [number, number];
-    // With NEOMACS_SMOKE_SHOTS set to a directory, pictures of the page are saved there to be looked at.
-    const shotDir = process.env["NEOMACS_SMOKE_SHOTS"];
+    // With RIG_SMOKE_SHOTS set to a directory, pictures of the page are saved there to be looked at.
+    const shotDir = process.env["RIG_SMOKE_SHOTS"];
     const shot = async (name: string) => {
       if (!shotDir) return;
       await frames(4);
@@ -932,7 +932,7 @@ export async function runSmoke(
     const afterGutter = (await ui()).chrome.message;
     check("f4.gutter_click", afterGutter.startsWith("Breakpoint at line 3"), afterGutter);
     await mouseAt(gutterBox[0] as number, gutterBox[1] as number);
-    const mouseSent = (await js<{ mouse: { sent: number } }>("window.neomacsDebug.snapshot()")).mouse.sent;
+    const mouseSent = (await js<{ mouse: { sent: number } }>("window.rigDebug.snapshot()")).mouse.sent;
     check("f4.mouse_events_sent", mouseSent >= 8, mouseSent);
 
     // -- search: a box of its own over the corner of the window, not the message strip --
@@ -943,7 +943,7 @@ export async function runSmoke(
     type("beta");
     await settle();
     interface SearchBox { label: string; text: string; rect: number[] }
-    const searching = (await js<{ chrome: { search: SearchBox | null; prompt: string | null; keys: string } }>("window.neomacsDebug.snapshot()")).chrome;
+    const searching = (await js<{ chrome: { search: SearchBox | null; prompt: string | null; keys: string } }>("window.rigDebug.snapshot()")).chrome;
     await shot("7-search");
     const wsNow = (await arrangement()).workspace;
     check(
@@ -955,10 +955,10 @@ export async function runSmoke(
     );
     press("s", ["control"]);
     await settle();
-    const second2 = (await js<{ chrome: { search: SearchBox | null } }>("window.neomacsDebug.snapshot()")).chrome.search;
+    const second2 = (await js<{ chrome: { search: SearchBox | null } }>("window.rigDebug.snapshot()")).chrome.search;
     press("Return");
     await settle();
-    const afterSearch = (await js<{ chrome: { search: SearchBox | null } }>("window.neomacsDebug.snapshot()")).chrome.search;
+    const afterSearch = (await js<{ chrome: { search: SearchBox | null } }>("window.rigDebug.snapshot()")).chrome.search;
     check(
       "f4.search_box_closes",
       second2?.label === "Search [2/2]: " && afterSearch === null && (await ui()).focus === mainId &&
@@ -1003,7 +1003,7 @@ export async function runSmoke(
     // -- panels: a docked one with tabs, acted on with the mouse --
     await control.eval(
       `_p1 = ed.buffers.new('*one*', 'first tab'); _p2 = ed.buffers.new('*two*', 'second tab')\n` +
-        `from neomacs import panels as _pn\n_v1 = _pn.place(${fr}, _p1, 'help', focus=False); _v2 = _pn.place(${fr}, _p2, 'help', focus=False)`,
+        `from rig import panels as _pn\n_v1 = _pn.place(${fr}, _p1, 'help', focus=False); _v2 = _pn.place(${fr}, _p2, 'help', focus=False)`,
     );
     await settle();
     shown = await arrangement();
@@ -1017,7 +1017,7 @@ export async function runSmoke(
       { side, mainRect },
     );
     await shot("3-side-panel");
-    const rebuildsBefore = (await js<{ layoutRebuilds: number }>("window.neomacsDebug.snapshot()")).layoutRebuilds;
+    const rebuildsBefore = (await js<{ layoutRebuilds: number }>("window.rigDebug.snapshot()")).layoutRebuilds;
     const tabPoint = await js<number[]>(
       "(() => { const r = [...document.querySelectorAll('.nm-tab')].find((t) => t.textContent.includes('*one*')).getBoundingClientRect(); return [r.left + 12, r.top + r.height / 2]; })()",
     );
@@ -1027,7 +1027,7 @@ export async function runSmoke(
     check(
       "f3.tab_click_asks_the_engine",
       side?.active === "*one*" && (await pyText(`${fr}.panels['side'].active.buffer.name`)) === "'*one*'" &&
-        (await js<{ layoutRebuilds: number }>("window.neomacsDebug.snapshot()")).layoutRebuilds > rebuildsBefore,
+        (await js<{ layoutRebuilds: number }>("window.rigDebug.snapshot()")).layoutRebuilds > rebuildsBefore,
       { active: side?.active },
     );
     const floatPoint = await js<number[]>(
@@ -1085,7 +1085,7 @@ export async function runSmoke(
     await control.eval(`_al.remove(); _k.locals.pop('margins'); _k.locals.pop('max_width'); _k.invalidate(0, len(_k))`);
     await settle();
     await control.eval(
-      `from neomacs.minibuffer import Minibuffer\n_k.replace(0, len(_k), 'Name: [] end')\n` +
+      `from rig.minibuffer import Minibuffer\n_k.replace(0, len(_k), 'Name: [] end')\n` +
         `_mb = Minibuffer(${fr}, placeholder='type here'); ${win}.embed(_mb, 7); ${fr}.focus_view(_mb.view)`,
     );
     await settle();
@@ -1126,9 +1126,9 @@ export async function runSmoke(
       return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", pixels), chunk("IEND", Buffer.alloc(0))]);
     };
     const png = makePng(8, [255, 140, 0]);
-    const pngPath = path.join(os.tmpdir(), `neomacs-smoke-${process.pid}.png`);
+    const pngPath = path.join(os.tmpdir(), `rig-smoke-${process.pid}.png`);
     writeFileSync(pngPath, png);
-    const secretPath = path.join(os.tmpdir(), `neomacs-smoke-secret-${process.pid}.png`);
+    const secretPath = path.join(os.tmpdir(), `rig-smoke-secret-${process.pid}.png`);
     writeFileSync(secretPath, png);
     await control.eval(
       `_k.replace(0, len(_k), 'see X and Y here')\n_img = ed.resources.image(${JSON.stringify(pngPath)})\n` +
@@ -1139,18 +1139,18 @@ export async function runSmoke(
     await settle();
     await frames(6);
     await shot("5-images");
-    const images = await js<{ src: string; complete: boolean; naturalWidth: number; width: number; alt: string }[]>("window.neomacsDebug.images()");
+    const images = await js<{ src: string; complete: boolean; naturalWidth: number; width: number; alt: string }[]>("window.rigDebug.images()");
     check(
       "f4.images_show",
-      images.length === 2 && images.every((i) => i.complete && i.naturalWidth === 8) && (images[0]?.src ?? "").startsWith(`neomacs-resource://frame-${frame}/`) &&
+      images.length === 2 && images.every((i) => i.complete && i.naturalWidth === 8) && (images[0]?.src ?? "").startsWith(`rig-resource://frame-${frame}/`) &&
         (images[1]?.src ?? "").startsWith("blob:") && images[0]?.width === 24 && images[0]?.alt === "dot",
       images,
     );
     // Only what the engine defined is served: not another id, and not a path of the page's choosing.
     const refused = await js<string[]>(`Promise.all([
-      "neomacs-resource://frame-${frame}/9999",
-      "neomacs-resource://frame-${frame}/" + encodeURIComponent(${JSON.stringify(secretPath)}),
-      "neomacs-resource://frame-${frame + 1000}/1",
+      "rig-resource://frame-${frame}/9999",
+      "rig-resource://frame-${frame}/" + encodeURIComponent(${JSON.stringify(secretPath)}),
+      "rig-resource://frame-${frame + 1000}/1",
       "file://" + ${JSON.stringify(secretPath)},
     ].map((src) => new Promise((resolve) => { const i = new Image(); i.onload = () => resolve("loaded"); i.onerror = () => resolve("refused"); i.src = src; })))`);
     check("f4.only_defined_resources_are_served", refused.every((r) => r === "refused"), refused);
@@ -1160,7 +1160,7 @@ export async function runSmoke(
     // An image with no stated size is taller than its line was when the line was
     // measured.  When it arrives the view lays out again by itself: nothing else
     // happens here to cause a render.
-    const tallPath = path.join(os.tmpdir(), `neomacs-smoke-tall-${process.pid}.png`);
+    const tallPath = path.join(os.tmpdir(), `rig-smoke-tall-${process.pid}.png`);
     writeFileSync(tallPath, makePng(60, [0, 160, 255]));
     await control.eval(
       `_k.replace(0, len(_k), 'X tall\\nbelow it'); ${win}.selections.set([(len(_k), len(_k))])\n` +
@@ -1228,7 +1228,7 @@ export async function runSmoke(
       );
 
       // -- the About window (ALG-22): its own, not the system's panel for Electron --
-      const aboutItem = process.platform === "darwin" ? menu?.items[0]?.submenu?.items.find((i) => i.label === "About Neomacs") : find("Help", "About Neomacs");
+      const aboutItem = process.platform === "darwin" ? menu?.items[0]?.submenu?.items.find((i) => i.label === "About Rig") : find("Help", "About Rig");
       aboutItem?.click();
       // Chosen twice, it is still one window: the second asking is given the first's.
       const about = aboutItem ? await limited("the About window", () => shell.about()) : null;
@@ -1264,18 +1264,18 @@ export async function runSmoke(
           )
         : null;
       const engineSays = (await control.call("engine.about")) as { version: string; commit: string };
-      check("about.opens_from_the_menu", aboutItem !== undefined && about !== null && said?.title === "About Neomacs" && said.name === "Neomacs" && said.scripts === 0, {
+      check("about.opens_from_the_menu", aboutItem !== undefined && about !== null && said?.title === "About Rig" && said.name === "Rig" && said.scripts === 0, {
         item: aboutItem?.label, role: aboutItem?.role, said: said && { title: said.title, name: said.name, scripts: said.scripts },
       });
       check(
-        "about.says_neomacs_version_commit_and_copyright",
+        "about.says_rig_version_commit_and_copyright",
         said !== null && /^[0-9a-f]{7,}$/.test(engineSays.commit) && said.version === `Version ${engineSays.version} (${engineSays.commit})` &&
           !said.version.includes(process.versions.electron) && /^© \d{4} algoterranean$/.test(said.copyright) && said.runtime.includes(`Electron ${process.versions.electron}`),
         said && { version: said.version, copyright: said.copyright, runtime: said.runtime, engineSays },
       );
       check(
         "about.notices_are_all_there",
-        said !== null && said.gpl && said.mit && said.titles[0] === "Neomacs" && said.titles[1] === `Electron ${process.versions.electron}` &&
+        said !== null && said.gpl && said.mit && said.titles[0] === "Rig" && said.titles[1] === `Electron ${process.versions.electron}` &&
           ["Colour themes", "GNU General Public License, version 3", "Chromium, Node.js and what they contain"].every((t) => said.titles.includes(t)),
         said?.titles,
       );
@@ -1285,7 +1285,7 @@ export async function runSmoke(
           said.pageHeight[0] <= said.pageHeight[1] && said.noticesBottom <= said.pageHeight[1] && said.icon[0] >= 256 && said.icon[1] > 0,
         said && { overflow: said.overflow, notices: said.noticesHeight, page: said.pageHeight, bottom: said.noticesBottom, icon: said.icon },
       );
-      const aboutShots = process.env["NEOMACS_SMOKE_SHOTS"];
+      const aboutShots = process.env["RIG_SMOKE_SHOTS"];
       if (about && aboutShots) writeFileSync(path.join(aboutShots, "about.png"), (await limited("a picture of the About window", () => about.webContents.capturePage())).toPNG());
       if (about && process.platform === "darwin") {
         // The window is not shown here, so the focus it would be given is given by hand.
@@ -1329,10 +1329,10 @@ export async function runSmoke(
     const secondFrame = second?.frame ?? -1;
     await control.eval(`ed.frames[${secondFrame}].window.show(_k)`);
     await control.call("engine.idle", 10);
-    await js2<void>("window.neomacsDebug.frames(4)");
+    await js2<void>("window.rigDebug.frames(4)");
     type("typed in the first, ");
     await settle();
-    await js2<void>("window.neomacsDebug.frames(4)");
+    await js2<void>("window.rigDebug.frames(4)");
     const inSecond = await js2<string>("document.querySelector('.nm-window .nm-content').textContent");
     check(
       "f4.second_window_same_buffer",
@@ -1354,7 +1354,7 @@ export async function runSmoke(
         projects: { name: string; current: boolean; unsaved: boolean; rect: Box; buffers: { name: string; active: boolean; modified: boolean; rect: Box }[] }[];
         statusLeft: string[]; statusRight: string[];
       }
-      const bench = async () => (await js<{ workbench: Bench }>("window.neomacsDebug.snapshot()")).workbench;
+      const bench = async () => (await js<{ workbench: Bench }>("window.rigDebug.snapshot()")).workbench;
       const mainRect = () => js<Box>(`(() => { const r = document.querySelector('.nm-main-area').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })()`);
       const rectOf = (selector: string) => js<Box>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
       const plain = await bench();
@@ -1467,7 +1467,7 @@ export async function runSmoke(
       check(
         "workbench.a_click_on_a_project_switches_to_it",
         switched.projects[1]?.current === true && switched.centre === "alpha" && shownText === "in alpha" &&
-          (await pyText("_wf.workspace.name")) === "'alpha'" && (await js<string>("document.title")) === "alpha - Neomacs",
+          (await pyText("_wf.workspace.name")) === "'alpha'" && (await js<string>("document.title")) === "alpha - Rig",
         { projects: switched.projects, shownText, title: await js<string>("document.title") },
       );
       type("x");
@@ -1572,7 +1572,7 @@ export async function runSmoke(
       // click changes which, if there is a parser to change to.
       interface Pictured { icon: string; on: boolean; button: boolean; title: string; colour: string; opacity: number; rect: Box }
       const treeIcon = async () => {
-        const all = (await js<{ workbench: { statusIcons: Pictured[] } }>("window.neomacsDebug.snapshot()")).workbench.statusIcons;
+        const all = (await js<{ workbench: { statusIcons: Pictured[] } }>("window.rigDebug.snapshot()")).workbench.statusIcons;
         return all.find((item) => item.icon === "tree-sitter") ?? null;
       };
       const clickIcon = async (item: Pictured) => {
@@ -1673,7 +1673,7 @@ export async function runSmoke(
       {
         interface TreeRow { path: string; kind: string; depth: number; open: boolean; git: string | null; ignored: boolean; selected: boolean; color: string; rect: number[] }
         interface Tree { active: boolean; requests: number; hint: string | null; rows: TreeRow[] }
-        const tree = async () => (await js<{ workbench: { tree: Tree } }>("window.neomacsDebug.snapshot()")).workbench.tree;
+        const tree = async () => (await js<{ workbench: { tree: Tree } }>("window.rigDebug.snapshot()")).workbench.tree;
         const paths = async () => (await tree()).rows.map((r) => r.path + (r.kind === "directory" ? "/" : ""));
         const rowAt = async (path: string) => (await tree()).rows.find((r) => r.path === path) as TreeRow;
         const clickRow = async (path: string) => {
@@ -1688,7 +1688,7 @@ export async function runSmoke(
           contents.sendInputEvent({ type: "keyUp", keyCode });
           await frames(4);
         };
-        const sentKeys = () => js<number>("window.neomacsDebug.snapshot().input.keys");
+        const sentKeys = () => js<number>("window.rigDebug.snapshot().input.keys");
         const atFirst = await paths();
         // Files made behind the editor's back are seen when it is told to look again.
         await control.eval(
@@ -1766,7 +1766,7 @@ export async function runSmoke(
         await clickRow("sub");
         const opened = await paths();
         await clickRow("sub/inner.txt");
-        const visited = { buffer: await pyText("_wf.window.buffer.name"), activeIsRoot: (await js<{ activeIsRoot: boolean }>("window.neomacsDebug.snapshot()")).activeIsRoot, active: (await tree()).active };
+        const visited = { buffer: await pyText("_wf.window.buffer.name"), activeIsRoot: (await js<{ activeIsRoot: boolean }>("window.rigDebug.snapshot()")).activeIsRoot, active: (await tree()).active };
         check(
           "files.a_click_opens_a_folder_or_a_file",
           JSON.stringify(opened) === '["sub/","sub/deep/","sub/inner.txt",".gitignore","alpha.txt","noise.log","zeta.txt"]' &&
@@ -1884,7 +1884,7 @@ export async function runSmoke(
         interface PanelRow { id: string; kind: string; path: string | null; state: string; text: string; twist: string; rect: number[]; cut: boolean; point: boolean; refs: { name: string; kind: string; look: RefLook }[]; hash: RefLook | null; heading: RefLook | null; actions: Record<string, number[]> }
         interface PanelGroup { name: string; rect: number[]; lines: PanelRow[] }
         interface Panel { hint: string | null; active: boolean; point: string | null; folded: string[]; commitEnabled: boolean; commitRect: number[]; clean: boolean; sections: PanelGroup[] }
-        const panel = async () => (await js<{ workbench: { gitPanel: Panel } }>("window.neomacsDebug.snapshot()")).workbench.gitPanel;
+        const panel = async () => (await js<{ workbench: { gitPanel: Panel } }>("window.rigDebug.snapshot()")).workbench.gitPanel;
         // The files of each section, as "state path".
         const shape = async () =>
           Object.fromEntries((await panel()).sections.map((g) => [g.name, g.lines.filter((r) => r.kind === "file").map((r) => `${r.state || "new"} ${r.path}`)]).filter(([, rows]) => (rows as string[]).length > 0));
@@ -1930,7 +1930,7 @@ export async function runSmoke(
         // project in the project sidebar: coloured by what git says, slanted while not saved.
         interface Look { color: string; italic: boolean; family: string; size: string }
         const names = async () => {
-          const snap = await js<{ workbench: { projects: { name: string; weight: number; buffers: { name: string; look: Look }[] }[] } }>("window.neomacsDebug.snapshot()");
+          const snap = await js<{ workbench: { projects: { name: string; weight: number; buffers: { name: string; look: Look }[] }[] } }>("window.rigDebug.snapshot()");
           const project = snap.workbench.projects.find((p) => p.name === "alpha");
           const strip = ((await arrangement()).views.find((v) => v.tabs !== null && v.inPanel === null)?.tabs ?? []) as unknown as { title: string; look: Look }[];
           return { weight: project?.weight ?? 0, rows: Object.fromEntries((project?.buffers ?? []).map((b) => [b.name, b.look])), tabs: Object.fromEntries(strip.map((t) => [t.title, t.look])) };
@@ -2035,7 +2035,7 @@ export async function runSmoke(
           contents.sendInputEvent({ type: "keyUp", keyCode });
           await frames(4);
         };
-        const sentKeys = () => js<number>("window.neomacsDebug.snapshot().input.keys");
+        const sentKeys = () => js<number>("window.rigDebug.snapshot().input.keys");
         const foldedInEngine = () => pyText("sorted(_wa.git_folded)");
 
         // The keyboard is the panel's when it is given it: n and p move over the lines, s and u
@@ -2287,9 +2287,9 @@ export async function runSmoke(
       };
 
       await control.eval(
-        `import tempfile, pathlib, neomacs.paths\n_sd = (pathlib.Path(tempfile.mkdtemp()) / 'sproj').resolve()\n_sd.mkdir()\n(_sd / 'note.txt').write_text('a note\\n')\n` +
+        `import tempfile, pathlib, rig.paths\n_sd = (pathlib.Path(tempfile.mkdtemp()) / 'sproj').resolve()\n_sd.mkdir()\n(_sd / 'note.txt').write_text('a note\\n')\n` +
           `_sf = ed.frames[${frame}]\n_sp = ed.workspaces.add(_sd)\n_sf.switch(_sp)\n_sn = ed.buffers.visit(_sd / 'note.txt')\n_sf.window.show(_sn)\n` +
-          `_su = neomacs.paths.settings_file()\n_sbefore = (_su.read_text() if _su.exists() else None, dict(ed.option_store.values))\n` +
+          `_su = rig.paths.settings_file()\n_sbefore = (_su.read_text() if _su.exists() else None, dict(ed.option_store.values))\n` +
           `_sf.regions['meta']['shown'] = True\ned.update_frames()`,
       );
       await settle();
@@ -2388,7 +2388,7 @@ export async function runSmoke(
       check("settings.a_click_on_a_tab_leaves_the_keyboard_with_the_view", tabKept, { focus: s.focus, text: await pyText("_sn.text") });
       const inherited = await row("tab_width");
       await enter("tab_width", "2");
-      const projectFile = await pyText("(_sd / '.neomacs' / 'settings.toml').read_text()");
+      const projectFile = await pyText("(_sd / '.rig' / 'settings.toml').read_text()");
       const widths = await pyText("(ed.options.tab_width, _sn.options.tab_width)");
       tab = await row("tab_width");
       await shot("22-settings-project");
@@ -2402,7 +2402,7 @@ export async function runSmoke(
 
       // The file itself is a click away, and takes the view's place.
       await mouseAt(...(await centreOf(".nm-settings-open-file")));
-      const shownFile = await pyText(`(str(${win}.buffer.file) == str(_sd / '.neomacs' / 'settings.toml'), _sf.settings_open)`);
+      const shownFile = await pyText(`(str(${win}.buffer.file) == str(_sd / '.rig' / 'settings.toml'), _sf.settings_open)`);
       s = await view();
       check("settings.the_file_is_a_click_away", shownFile === "(True, False)" && !s.open && s.focus === "root", { shownFile, open: s.open, focus: s.focus });
 
@@ -2433,9 +2433,9 @@ export async function runSmoke(
 
       // Put everything back as the checks before and after expect it.
       await control.eval(
-        `import neomacs.meta, shutil\n_sn.saved_tick = _sn.tick\n` +
+        `import rig.meta, shutil\n_sn.saved_tick = _sn.tick\n` +
           `[setattr(_b, 'saved_tick', _b.tick) for _b in ed.workspaces.buffers(_sp)]\n_sf.switch(ed.workspaces.none)\ned.workspaces.remove(_sp)\n` +
-          `(_su.write_text(_sbefore[0]) if _sbefore[0] is not None else _su.unlink(missing_ok=True))\nneomacs.meta.load(ed)\n` +
+          `(_su.write_text(_sbefore[0]) if _sbefore[0] is not None else _su.unlink(missing_ok=True))\nrig.meta.load(ed)\n` +
           `ed.option_store.values.clear(); ed.option_store.values.update(_sbefore[1])\nshutil.rmtree(_sd.parent, ignore_errors=True)\n` +
           `_sf.regions['meta']['shown'] = False\ned.update_frames()`,
       );
@@ -2449,16 +2449,16 @@ export async function runSmoke(
     // or more of those units across it, and each is more or fewer pixels.
     {
       await control.eval(
-        `import neomacs.meta, neomacs.workbench, neomacs.settings as _zs\n_zu = _zs.user_file()\n_zbefore = _zu.read_text() if _zu.exists() else None\n` +
+        `import rig.meta, rig.workbench, rig.settings as _zs\n_zu = _zs.user_file()\n_zbefore = _zu.read_text() if _zu.exists() else None\n` +
           `_zf = ed.frames[${frame}]\n_zshown = {n: r['shown'] for n, r in _zf.regions.items()}\n` +
-          `[neomacs.workbench.set_region(_zf, n, True) for n in ('meta', 'project', 'details', 'status')]\ned.update_frames()`,
+          `[rig.workbench.set_region(_zf, n, True) for n in ('meta', 'project', 'details', 'status')]\ned.update_frames()`,
       );
       await settle();
       interface Sized { ratio: number; inner: number; font: number; char: number; line: number; sidebar: number; status: number; ownTitleBar: boolean; barHeight: number; barInset: number }
       const sized = () =>
         js<Sized>(`(() => {
           const box = (selector) => document.querySelector(selector)?.getBoundingClientRect() ?? { width: 0, height: 0 };
-          const m = window.neomacsDebug.metrics();
+          const m = window.rigDebug.metrics();
           const bar = document.querySelector('.nm-meta-bar');
           return { ownTitleBar: bar.classList.contains('nm-own-title-bar'), barHeight: bar.getBoundingClientRect().height,
                    barInset: parseFloat(getComputedStyle(bar).paddingLeft), ratio: window.devicePixelRatio, inner: window.innerWidth,
@@ -2520,8 +2520,8 @@ export async function runSmoke(
       );
       // Put everything back as the checks before and after expect it.
       await control.eval(
-        `(_zu.write_text(_zbefore) if _zbefore is not None else _zu.unlink(missing_ok=True))\nneomacs.meta.load(ed)\n` +
-          `[neomacs.workbench.set_region(_zf, n, shown) for n, shown in _zshown.items() if n in neomacs.workbench.REGIONS]\ned.update_frames()`,
+        `(_zu.write_text(_zbefore) if _zbefore is not None else _zu.unlink(missing_ok=True))\nrig.meta.load(ed)\n` +
+          `[rig.workbench.set_region(_zf, n, shown) for n, shown in _zshown.items() if n in rig.workbench.REGIONS]\ned.update_frames()`,
       );
       await settle();
       check("scale.put_back", (await pyText("ed.options.interface_scale")) === "100" && Math.abs(contents.getZoomFactor() - 1) < 0.001);
@@ -2529,7 +2529,7 @@ export async function runSmoke(
 
     // -- files that are looked at: an image, a drawing, a sound, a film, a PDF (doc/MEDIA.md) --
     {
-      const dir = mkdtempSync(path.join(os.tmpdir(), "neomacs-smoke-media-"));
+      const dir = mkdtempSync(path.join(os.tmpdir(), "rig-smoke-media-"));
       const file = (name: string) => path.join(dir, name);
       writeFileSync(file("pic.png"), makePng(40, [20, 160, 220]));
       writeFileSync(file("big.png"), makePng(1600, [200, 60, 60]));
@@ -2698,12 +2698,12 @@ export async function runSmoke(
       );
       // The main process answers for a part of a file, and for nothing the engine did not define.
       const filmId = Number(await pyText(`ed.resources.file(${JSON.stringify(file("clip.webm"))}, 'video', 'video/webm')`));
-      const part = await electronNet.fetch(`neomacs-resource://frame-${frame}/${filmId}`, { headers: { Range: "bytes=4-11" } });
+      const part = await electronNet.fetch(`rig-resource://frame-${frame}/${filmId}`, { headers: { Range: "bytes=4-11" } });
       const partBytes = Buffer.from(await part.arrayBuffer());
-      const whole = await electronNet.fetch(`neomacs-resource://frame-${frame}/${filmId}`);
+      const whole = await electronNet.fetch(`rig-resource://frame-${frame}/${filmId}`);
       const wholeLength = (await whole.arrayBuffer()).byteLength;
-      const beyond = await electronNet.fetch(`neomacs-resource://frame-${frame}/${filmId}`, { headers: { Range: "bytes=999999-" } });
-      const undefinedOne = await electronNet.fetch(`neomacs-resource://frame-${frame}/987654`);
+      const beyond = await electronNet.fetch(`rig-resource://frame-${frame}/${filmId}`, { headers: { Range: "bytes=999999-" } });
+      const undefinedOne = await electronNet.fetch(`rig-resource://frame-${frame}/987654`);
       const onDisk = readFileSync(file("clip.webm"));
       check(
         "media.a_part_of_a_file_is_served_and_only_of_a_defined_one",
@@ -2717,7 +2717,7 @@ export async function runSmoke(
       m = await open("page.pdf");
       await frames(60);
       await shot("29-media-pdf");
-      check("media.a_pdf_is_given_to_the_browsers_viewer", m.kind === "pdf" && m.frame !== null && m.frame.startsWith(`neomacs-resource://frame-${frame}/`) && m.facts.endsWith("PDF"), { frame: m.frame, facts: m.facts });
+      check("media.a_pdf_is_given_to_the_browsers_viewer", m.kind === "pdf" && m.frame !== null && m.frame.startsWith(`rig-resource://frame-${frame}/`) && m.facts.endsWith("PDF"), { frame: m.frame, facts: m.facts });
 
       // What is not what its name says is said to be unshowable.
       m = await open("fake.png");
@@ -2734,7 +2734,7 @@ export async function runSmoke(
 
     // -- a Markdown file drawn as a document, in the same window (doc/PREVIEW.md) --
     {
-      const dir = mkdtempSync(path.join(os.tmpdir(), "neomacs-smoke-preview-"));
+      const dir = mkdtempSync(path.join(os.tmpdir(), "rig-smoke-preview-"));
       const file = (name: string) => path.join(dir, name);
       writeFileSync(file("dot.png"), makePng(40, [20, 160, 220]));
       const source = [
@@ -2847,7 +2847,7 @@ export async function runSmoke(
       check(
         "preview.the_document_is_drawn_and_the_markup_in_the_file_is_inert",
         wanted.every((tag) => d.tags.includes(tag)) && d.pwned === null && d.forbidden === 0 &&
-          d.images.length === 1 && (d.images[0]?.src ?? "").startsWith("neomacs-resource://") && d.images[0]?.natural === 40 &&
+          d.images.length === 1 && (d.images[0]?.src ?? "").startsWith("rig-resource://") && d.images[0]?.natural === 40 &&
           JSON.stringify(d.missing) === '["remote"]' && JSON.stringify(d.links) === '["#the-middle","javascript:window.__pwned=13"]' && d.htmlText === "<script>window.__pwned=14</script>\n" && JSON.stringify(d.tasks) === '["true","false"]',
         { tags: d.tags, pwned: d.pwned, forbidden: d.forbidden, images: d.images, missing: d.missing, links: d.links, htmlText: d.htmlText, tasks: d.tasks },
       );
@@ -2930,7 +2930,7 @@ export async function runSmoke(
       const stripRole = await js<string | null>("document.querySelector('.nm-window-tabs').getAttribute('role')");
       // The same buffers, in the same order, as are listed under the project in the project sidebar.
       const listedUnder = async () =>
-        ((await js<{ workbench: { projects: { name: string; buffers: { name: string; active: boolean }[] }[] } }>("window.neomacsDebug.snapshot()")).workbench.projects.find((p) => p.name === "tabbed")?.buffers ?? []).map((b) =>
+        ((await js<{ workbench: { projects: { name: string; buffers: { name: string; active: boolean }[] }[] } }>("window.rigDebug.snapshot()")).workbench.projects.find((p) => p.name === "tabbed")?.buffers ?? []).map((b) =>
           b.active ? `[${b.name}]` : b.name,
         );
       const inSidebar = await listedUnder();
@@ -2995,7 +2995,7 @@ export async function runSmoke(
       await settle();
       const both = [await drawn(0), await drawn(1)];
       await mouseAt(...mid((await tabAt("three.txt", 0)).rect));
-      const there = { drawn: [await drawn(0), await drawn(1)], focus: await pyText("_tw.frame.focus is _tw"), activeIsRoot: (await js<{ activeIsRoot: boolean }>("window.neomacsDebug.snapshot()")).activeIsRoot };
+      const there = { drawn: [await drawn(0), await drawn(1)], focus: await pyText("_tw.frame.focus is _tw"), activeIsRoot: (await js<{ activeIsRoot: boolean }>("window.rigDebug.snapshot()")).activeIsRoot };
       check(
         "tabs.each_window_of_a_project_has_its_tabs",
         JSON.stringify(both) === '[["three.txt","[one.txt]","two.txt"],["three.txt","one.txt","[two.txt]"]]' &&
@@ -3034,7 +3034,7 @@ export async function runSmoke(
         await frames(4);
         interface Chooser { preview: string; width: number; previewWidth: number; listWidth: number }
         interface ChooserUi { chrome: { prompt: string | null; popup: string[] | null; popupSelected: string | null; chooser: Chooser | null }; focus: number; mainView: number }
-        const chooserUi = () => js<ChooserUi>("window.neomacsDebug.snapshot()");
+        const chooserUi = () => js<ChooserUi>("window.rigDebug.snapshot()");
         press("y", ["alt"]);
         await settle();
         const opened = await chooserUi();
@@ -3088,11 +3088,11 @@ export async function runSmoke(
             return { bg: f.backgroundColor, fg: f.color, surface: r.getPropertyValue('--nm-surface').trim(), scheme: r.getPropertyValue('color-scheme').trim(), keyword: k ? getComputedStyle(k).color : '' }; })()`,
         );
       const dark = await look();
-      const before12 = await js<{ resets: number; layoutRebuilds: number }>("window.neomacsDebug.snapshot()");
+      const before12 = await js<{ resets: number; layoutRebuilds: number }>("window.rigDebug.snapshot()");
       await control.eval("ed.options.theme = 'light'");
       await settle();
       const light = await look();
-      const after12 = await js<{ resets: number; layoutRebuilds: number }>("window.neomacsDebug.snapshot()");
+      const after12 = await js<{ resets: number; layoutRebuilds: number }>("window.rigDebug.snapshot()");
       check(
         "f5.theme_changes_text_and_chrome_without_redrawing",
         dark.bg === "rgb(30, 30, 30)" && dark.surface === "#252526" && dark.scheme === "dark" && dark.keyword === "rgb(197, 134, 192)" &&
@@ -3128,7 +3128,7 @@ export async function runSmoke(
         "f5.views_and_regions_are_labelled_and_messages_announced",
         JSON.stringify(labels) ===
           JSON.stringify({
-            root: ["application", "Neomacs"],
+            root: ["application", "Rig"],
             view: ["group", "Buffer perf.py"],
             modeline: "Status line",
             message: ["status", "polite", "something went wrong"],
@@ -3141,8 +3141,8 @@ export async function runSmoke(
       );
 
       // The budgets of FRONTEND 11.  A shared CI machine is allowed a multiple.
-      const scale = Number(process.env["NEOMACS_BUDGET_SCALE"] ?? "1") || 1;
-      await js<void>("window.neomacsDebug.perfReset()");
+      const scale = Number(process.env["RIG_BUDGET_SCALE"] ?? "1") || 1;
+      await js<void>("window.rigDebug.perfReset()");
       for (const ch of "value = function_3(1, 2) + function_4(3, 4)  # typed one key at a time, as a person would") {
         type(ch);
         await settle();
@@ -3151,10 +3151,10 @@ export async function runSmoke(
         press(i < 20 ? "Down" : "Up"); // each is one `layout.move` for one position
         await settle();
       }
-      await js<unknown>("window.neomacsDebug.scrollRun(40, 60)");
+      await js<unknown>("window.rigDebug.scrollRun(40, 60)");
       await settle();
       interface PerfReport { summary: Record<string, { n: number; p50: number; p90: number; max: number }>; over: Record<string, [number, number]> }
-      const report = await js<PerfReport>(`window.neomacsDebug.perf(${scale})`);
+      const report = await js<PerfReport>(`window.rigDebug.perf(${scale})`);
       const counted = (name: string) => report.summary[name]?.n ?? 0;
       check(
         "f5.performance_budgets",
@@ -3205,17 +3205,17 @@ export async function runSmoke(
       const rgb = (hex: string) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
       // What each theme says, from the engine: the page is checked against it.
       const said = await pyJson<Record<string, { frame: string; text: string; sidebar: string; status: string; meta: string; popup: string; keyword: string }>>(
-        `{n: (lambda f: {'frame': f['default']['bg'], 'text': f['default']['fg'], 'sidebar': f['sidebar'].get('bg', f['default']['bg']), 'status': f['statusbar'].get('bg', f['default']['bg']), 'meta': f['metabar'].get('bg', f['default']['bg']), 'popup': f['popup'].get('bg', f['default']['bg']), 'keyword': f['keyword'].get('fg', f['default']['fg'])})(__import__('neomacs.display.themes').display.themes.resolve(n).faces) for n in __import__('neomacs.display.themes').display.themes.names()}`,
+        `{n: (lambda f: {'frame': f['default']['bg'], 'text': f['default']['fg'], 'sidebar': f['sidebar'].get('bg', f['default']['bg']), 'status': f['statusbar'].get('bg', f['default']['bg']), 'meta': f['metabar'].get('bg', f['default']['bg']), 'popup': f['popup'].get('bg', f['default']['bg']), 'keyword': f['keyword'].get('fg', f['default']['fg'])})(__import__('rig.display.themes').display.themes.resolve(n).faces) for n in __import__('rig.display.themes').display.themes.names()}`,
       );
       const names = Object.keys(said);
       // The chooser, open: each theme is shown as the highlight comes to it.
-      const beforeThemes = await js<{ resets: number; layoutRebuilds: number }>("window.neomacsDebug.snapshot()");
+      const beforeThemes = await js<{ resets: number; layoutRebuilds: number }>("window.rigDebug.snapshot()");
       control.notify("engine.call", "theme.select", []);
       await settle();
       const highlighted = () => js<string>("document.querySelector('.nm-popup-item.nm-selected .nm-popup-text')?.textContent ?? ''");
       const opened = { on: await highlighted(), look: await grounds() };
       // With pictures asked for, every theme; without, a few is enough to know that it works.
-      const steps = process.env["NEOMACS_SMOKE_SHOTS"] ? names.length : Math.min(names.length, 4);
+      const steps = process.env["RIG_SMOKE_SHOTS"] ? names.length : Math.min(names.length, 4);
       const wrong: unknown[] = [];
       const seen: string[] = [];
       for (let i = 0; i < steps; i++) {
@@ -3228,7 +3228,7 @@ export async function runSmoke(
         if (!want || (Object.keys(want) as (keyof Grounds)[]).some((key) => look[key] !== rgb(want[key]))) wrong.push({ name, look, want });
         await shot(`theme-${name}`);
       }
-      const afterThemes = await js<{ resets: number; layoutRebuilds: number }>("window.neomacsDebug.snapshot()");
+      const afterThemes = await js<{ resets: number; layoutRebuilds: number }>("window.rigDebug.snapshot()");
       press("Escape");
       await settle();
       const cancelled = { look: await grounds(), theme: await pyText("(ed.options.theme, ed.faces.theme)") };
@@ -3304,12 +3304,12 @@ export async function runSmoke(
     }
 
     // -- the socket is killed: reconnect and reattach to the same frame --
-    const beforeDrop = await js<{ attaches: number; resets: number }>("window.neomacsDebug.snapshot()");
+    const beforeDrop = await js<{ attaches: number; resets: number }>("window.rigDebug.snapshot()");
     (state as unknown as { socket: { destroy(): void } }).socket.destroy();
     let afterDrop = beforeDrop as { attaches: number; resets: number; frame?: number | null };
     for (let i = 0; i < 100 && afterDrop.attaches === beforeDrop.attaches; i++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
-      afterDrop = await js("window.neomacsDebug.snapshot()");
+      afterDrop = await js("window.rigDebug.snapshot()");
     }
     await settle();
     type("back ");

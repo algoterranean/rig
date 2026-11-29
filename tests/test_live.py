@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 
-from neomacs.live import source
-from neomacs.live.evaluate import NO_VALUE, Evaluation, evaluate
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.live import source
+from rig.live.evaluate import NO_VALUE, Evaluation, evaluate
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
 
 # -- the pipeline and patching, with no editor -------------------------------------
 
@@ -153,22 +153,22 @@ def test_tracebacks_and_inspect_see_the_evaluated_text() -> None:
     run(
         "def boom():\n    return 1 / 0\n",
         ns,
-        filename="<neomacs:t>",
+        filename="<rig:t>",
         first_line=3,
         source_text=whole,
     )
     with pytest.raises(ZeroDivisionError) as info:
         ns["boom"]()
     frame = traceback.extract_tb(info.value.__traceback__)[-1]
-    assert (frame.filename, frame.lineno, frame.line) == ("<neomacs:t>", 4, "return 1 / 0")
+    assert (frame.filename, frame.lineno, frame.line) == ("<rig:t>", 4, "return 1 / 0")
     assert inspect.getsource(ns["boom"]) == "def boom():\n    return 1 / 0\n"
     assert inspect.getsourcelines(ns["boom"])[1] == 3
 
 
 def test_a_syntax_error_names_the_line_in_the_buffer() -> None:
     with pytest.raises(SyntaxError) as info:
-        run("x = (", module(), filename="<neomacs:t>", first_line=1)
-    assert info.value.filename == "<neomacs:t>"
+        run("x = (", module(), filename="<rig:t>", first_line=1)
+    assert info.value.filename == "<rig:t>"
 
 
 def test_finding_what_to_evaluate() -> None:
@@ -191,9 +191,9 @@ def test_finding_what_to_evaluate() -> None:
 
 
 def test_module_name_for_a_file() -> None:
-    import neomacs.std.movement as movement
+    import rig.std.movement as movement
 
-    assert source.module_name_for(Path(movement.__file__)) == "neomacs.std.movement"
+    assert source.module_name_for(Path(movement.__file__)) == "rig.std.movement"
     assert source.module_name_for(Path("/tmp/nowhere/lonely.py")) is None
 
 
@@ -259,7 +259,7 @@ def test_redefine_a_builtin_command_and_rebind_a_key_from_scratch(ui: HeadlessUI
     # Put things back for the tests that follow, by evaluating the real file.
     ui.call("find_source", "backward_word")
     ui.call("eval_buffer")
-    ui.eval("import neomacs.std; _i = ed.buffers.visit(neomacs.std.__file__); _w.show(_i)")
+    ui.eval("import rig.std; _i = ed.buffers.visit(rig.std.__file__); _w.show(_i)")
     ui.call("eval_buffer")
     assert value(ui, "ed.eval_warnings") == []
     ui.eval("_w.show(_s)")
@@ -323,11 +323,11 @@ def test_traceback_buffer_jumps_to_unsaved_code(ui: HeadlessUI) -> None:
     lines = value(ui, "_fr.focus.buffer.text").split("\n")
     assert lines[:7] == [
         "Traceback (most recent call last):",
-        "  <neomacs:*scratch*>, line 8, in <module>",
+        "  <rig:*scratch*>, line 8, in <module>",
         "    outer()",
-        "  <neomacs:*scratch*>, line 6, in outer",
+        "  <rig:*scratch*>, line 6, in outer",
         "    return inner()",
-        "  <neomacs:*scratch*>, line 3, in inner",
+        "  <rig:*scratch*>, line 3, in inner",
         "    return {}['missing']",
     ]
     assert lines[7] == "KeyError: 'missing'"
@@ -349,7 +349,7 @@ def test_a_syntax_error_is_reported_with_its_line(ui: HeadlessUI) -> None:
     put(ui, "x = 1\ny = (\n")
     ui.call("eval_buffer")
     assert ui.message.startswith("SyntaxError")
-    assert "<neomacs:*scratch*>, line 2" in value(ui, "ed.buffers.get('*traceback*').text")
+    assert "<rig:*scratch*>, line 2" in value(ui, "ed.buffers.get('*traceback*').text")
 
 
 def test_a_fallback_to_rebinding_warns(ui: HeadlessUI) -> None:
@@ -358,11 +358,10 @@ def test_a_fallback_to_rebinding_warns(ui: HeadlessUI) -> None:
     put(ui, "class Shape(dict):\n    pass")
     ui.call("eval_buffer")
     assert ("Shape was replaced, not updated in place: its base classes changed", "warning") in [
-        (text.split(". ")[0].replace("neomacs_scratch.", ""), kind)
-        for text, kind in ui.model.messages
+        (text.split(". ")[0].replace("rig_scratch.", ""), kind) for text, kind in ui.model.messages
     ]
     assert value(ui, "ed.eval_warnings[-1]") == (
-        "neomacs_scratch",
+        "rig_scratch",
         "Shape",
         "its base classes changed",
     )
@@ -389,7 +388,7 @@ def test_evaluating_a_file_in_a_package_goes_into_its_module_and_drops_stale_reg
     package.mkdir()
     (package / "__init__.py").write_text("")
     first = (
-        "from neomacs.commands import command\nfrom neomacs.keymap import global_map\nfrom neomacs.editor import ed\n"
+        "from rig.commands import command\nfrom rig.keymap import global_map\nfrom rig.editor import ed\n"
         "@command(name='livepkg.one')\ndef one():\n    ed.message('one')\n"
         "@command(name='livepkg.two')\ndef two():\n    ed.message('two')\n"
         "global_map.bind('<f7>', 'livepkg.one')\nglobal_map.bind('<f8>', 'livepkg.two')\nSTATE = 1\n"
@@ -424,7 +423,7 @@ def test_evaluating_a_file_in_a_package_goes_into_its_module_and_drops_stale_reg
     # Loading the file from disk is the same pipeline.
     (package / "tools.py").write_text(first)
     ui.eval(
-        f"from neomacs.live import run as _run\nawait _run.load_file({str(package / 'tools.py')!r})"
+        f"from rig.live import run as _run\nawait _run.load_file({str(package / 'tools.py')!r})"
     )
     ui.keys("<f8>")
     assert ui.message == "two"
@@ -464,7 +463,7 @@ def test_describe_command_key_option_and_apropos(ui: HeadlessUI) -> None:
     text = value(ui, "_fr.focus.buffer.text")
     assert value(ui, "_fr.focus.buffer.name") == "*help*"
     assert text.startswith("kill_line\n\nkill_line(") and "Keys: C-k" in text
-    assert "Defined in neomacs.std.editing, " in text and "editing.py, line " in text
+    assert "Defined in rig.std.editing, " in text and "editing.py, line " in text
     ui.eval("_h = _fr.focus.buffer; _fr.focus.selections.set([(len(_h) - 3, len(_h) - 3)])")
     ui.keys("<return>")  # the link to the definition
     assert value(ui, "_w.buffer.name") == "editing.py"
@@ -517,11 +516,11 @@ def test_engine_eval_with_await_and_ordering(ui: HeadlessUI) -> None:
 
 def test_every_standard_module_survives_eval_buffer(ui: HeadlessUI) -> None:
     """Gate D by the front door: the real command, on every module, twice."""
-    from neomacs.tools.reevaluate import module_files
+    from rig.tools.reevaluate import module_files
 
     before = value(ui, "(len(ed.commands), sorted(ed.commands), len(list(global_map.bindings())))")
     ui.eval(
-        "import neomacs.std.editing as _ed_mod; _held = _ed_mod.kill_line; ed.eval_warnings.clear()"
+        "import rig.std.editing as _ed_mod; _held = _ed_mod.kill_line; ed.eval_warnings.clear()"
     )
     for _ in range(2):
         for path in module_files():

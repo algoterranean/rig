@@ -4,10 +4,10 @@
 # log, which is long, goes to a file and is not printed.
 set -u
 here=$(cd "$(dirname "$0")/../.." && pwd)
-python="${NEOMACS_PYTHON:-$(git -C "$here" worktree list --porcelain | awk '/^worktree /{sub(/^worktree /, ""); print; exit}')/.venv/bin/python}"
-log=$(mktemp -t neomacs-smoke.XXXXXX)
+python="${RIG_PYTHON:-$(git -C "$here" worktree list --porcelain | awk '/^worktree /{sub(/^worktree /, ""); print; exit}')/.venv/bin/python}"
+log=$(mktemp -t rig-smoke.XXXXXX)
 cd "$here/frontend" || exit 1
-env NEOMACS_PYTHON="$python" PYTHONPATH="$here" ${1:+NEOMACS_SMOKE_SHOTS="$1"} npm run smoke > "$log" 2>&1
+env RIG_PYTHON="$python" PYTHONPATH="$here" ${1:+RIG_SMOKE_SHOTS="$1"} npm run smoke > "$log" 2>&1
 status=$?
 python3 -I - "$log" <<'PY'
 import json, re, sys

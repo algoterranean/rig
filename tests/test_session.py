@@ -15,8 +15,8 @@ from typing import Any
 
 import pytest
 
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
 
 WORKBENCH = {"capabilities": ["panels", "workbench"]}
 
@@ -38,7 +38,7 @@ def engine(
     data: Path, *, attach: dict[str, Any] | None = None, env: dict[str, str] | None = None
 ) -> Iterator[HeadlessUI]:
     """An engine keeping its session under DATA, with a frontend attached."""
-    settings = {"NEOMACS_DATA_DIR": str(data), **(env or {})}
+    settings = {"RIG_DATA_DIR": str(data), **(env or {})}
     with running_engine(env=settings) as path:
         with HeadlessUI(path, rows=14, cols=90, attach=attach or WORKBENCH) as ui:
             ui.eval(f"_f = ed.frames[{ui.frame_id}]; ed.options.session_delay = 0.05")
@@ -196,14 +196,14 @@ def test_the_option_turns_it_off_and_safe_does_not(tmp_path: Path, tree: Path) -
     with engine(data) as ui:
         lay_out(ui, tree)
         stop(ui)
-    (config / "init.py").write_text("from neomacs import ed\ned.options.session_restore = False\n")
-    with engine(data, env={"NEOMACS_CONFIG_DIR": str(config)}) as ui:
+    (config / "init.py").write_text("from rig import ed\ned.options.session_restore = False\n")
+    with engine(data, env={"RIG_CONFIG_DIR": str(config)}) as ui:
         assert state(ui)["projects"] == ["meta"]
         ui.eval("ed.session._closed = True")  # leave what is written as it is
         os.kill(value(ui, "__import__('os').getpid()"), signal.SIGKILL)
         time.sleep(0.2)
     # --safe runs none of the user's code; a session is not code.
-    with running_engine(env={"NEOMACS_DATA_DIR": str(data)}, args=["--safe"]) as path:
+    with running_engine(env={"RIG_DATA_DIR": str(data)}, args=["--safe"]) as path:
         with HeadlessUI(path, rows=14, cols=90, attach=WORKBENCH) as ui:
             ui.eval(f"_f = ed.frames[{ui.frame_id}]")
             assert state(ui)["windows"] == ALPHA
@@ -222,7 +222,7 @@ def test_a_frontend_with_one_window_gets_the_one_that_had_the_keyboard(
 
 def test_each_frame_gets_its_own_layout_back(tmp_path: Path, tree: Path) -> None:
     data = tmp_path / "data"
-    with running_engine(env={"NEOMACS_DATA_DIR": str(data)}) as path:
+    with running_engine(env={"RIG_DATA_DIR": str(data)}) as path:
         with (
             HeadlessUI(path, rows=14, cols=90, attach=WORKBENCH) as first,
             HeadlessUI(path, rows=14, cols=90, attach=WORKBENCH) as second,
@@ -233,7 +233,7 @@ def test_each_frame_gets_its_own_layout_back(tmp_path: Path, tree: Path) -> None
             second.call("project.switch", "beta")
             second.open(tree / "beta" / "two.txt")
             stop(first)
-    with running_engine(env={"NEOMACS_DATA_DIR": str(data)}) as path:
+    with running_engine(env={"RIG_DATA_DIR": str(data)}) as path:
         with (
             HeadlessUI(path, rows=14, cols=90, attach=WORKBENCH) as first,
             HeadlessUI(path, rows=14, cols=90, attach=WORKBENCH) as second,
@@ -387,7 +387,7 @@ def test_the_tab_that_is_showing_is_kept_when_tabs_are_over_the_limit(
         for name in ("one.txt", "two.txt", "three.txt"):
             ui.open(tree / "alpha" / name)
         ui.open(tree / "alpha" / "one.txt")  # the first tab is the one showing
-        ui.eval("import neomacs.session as _sm; _sm.MAX_FILES = 2")
+        ui.eval("import rig.session as _sm; _sm.MAX_FILES = 2")
         kept = value(ui, "ed.session.take()['frames'][0]['arrangements']['1']['tree']")
         assert [Path(tab[0]).name for tab in kept["tabs"]] == ["one.txt", "three.txt"]
         assert Path(kept["active"]).name == "one.txt"

@@ -3,7 +3,7 @@
 Status: draft 9, 2026-11-27. Stages F0 to F4 are implemented in `frontend/`. The decisions in
 section 2 are confirmed.
 
-This describes the Electron frontend of `neomacs`. It is the client side of the
+This describes the Electron frontend of `rig`. It is the client side of the
 protocol in ENGINE.md section 4 and assumes that document throughout:
 "the engine" is the Python process, a "view" is a window, panel tab or
 minibuffer, and positions are 1-based lines with 0-based code point offsets.
@@ -65,12 +65,12 @@ Non-goals:
   protocol (section 9).
 - **Renderer.** Parses messages, keeps the frame's model, renders, and sends
   input. It never touches the file system or the network.
-- **Preload script.** Exposes exactly one object to the page, `neomacsHost`:
+- **Preload script.** Exposes exactly one object to the page, `rigHost`:
   send a line, receive lines, learn how to attach (fresh, resync, or
   reattach with a frame id and token), and report the frame once attached.
   Clipboard, beep and similar calls are added to it as later stages need
   them.
-- **The page itself** is served from a private scheme, `neomacs-app://`,
+- **The page itself** is served from a private scheme, `rig-app://`,
   that maps only onto the bundled renderer files, so the content security
   policy's `'self'` means exactly those files.
 
@@ -315,7 +315,7 @@ logical line. The reference terminal frontend does the same.
   frontend.
 - Compared with the reference monospace layout, all answers agree when the
   face is monospaced and the wrapped lines have no break opportunities
-  (`python -m neomacs.tools.geometry_check`, run by `npm run smoke`). With
+  (`python -m rig.tools.geometry_check`, run by `npm run smoke`). With
   spaces in a wrapped line they differ by design: the browser wraps at
   words, the reference at the column.
 
@@ -381,27 +381,27 @@ through keymaps like everything else.
   choosing one sends `engine.call` with that command. The main process
   rebuilds the native menu whenever the event arrives. On macOS the
   system-required items (About, Hide, Quit) are added by the frontend.
-  On Windows and Linux the frontend adds "About Neomacs" as the last item
+  On Windows and Linux the frontend adds "About Rig" as the last item
   of the Help menu.
 
 ### 8.5 The About window
 
-"About Neomacs" opens a small window that belongs to the frontend (ALG-22).
+"About Rig" opens a small window that belongs to the frontend (ALG-22).
 The item does not use Electron's own About panel, because that panel shows
 the name and version of Electron.
 
-- The window shows the icon, the name, the version of Neomacs with the short
+- The window shows the icon, the name, the version of Rig with the short
   hash of its commit, and the copyright line. A smaller line lists the
   versions of Python, Electron, Chromium and Node.js.
 - Below that is one scrolling field that holds every licence and notice.
   The page itself does not scroll.
 - The version, the commit, the copyright line and most of the notices come
   from the engine, which is asked with `engine.about` each time the window
-  opens (`neomacs/about.py`). The engine returns its own licence, the
+  opens (`rig/about.py`). The engine returns its own licence, the
   projects that the themes were ported from, the text of each of their
   licences, and the list of tree-sitter grammars, which are fetched and not
   shipped.
-- The commit is the one that a build recorded in `neomacs/_commit.txt`
+- The commit is the one that a build recorded in `rig/_commit.txt`
   (`hatch_build.py`). In a checkout, which has no such file, it is the
   commit that the checkout is at.
 - The frontend adds the notices of what it is built on. Electron's licence
@@ -413,7 +413,7 @@ the name and version of Electron.
   where the licences are.
 - The page contains no script and has no bridge to the main process. The
   main process writes it as text (`src/main/aboutpage.ts`), escapes every
-  value, and serves it at `neomacs-app://about/`. Escape and Cmd-W or
+  value, and serves it at `rig-app://about/`. Escape and Cmd-W or
   Ctrl-W close the window, and the keys for copying and selecting all work.
 - On macOS the application menu is replaced while the About window has the
   focus. The replacement holds Hide, Quit, Copy, Select All and Close, and
@@ -471,7 +471,7 @@ most is 300.
 
 - **Resource protocol.** The main process registers a private URL scheme.
   `resource_define(id, kind, {"path": …})` registers that path under the id,
-  and the renderer refers to it as `neomacs-resource://<frame>/<id>`. The main
+  and the renderer refers to it as `rig-resource://<frame>/<id>`. The main
   process serves only ids the engine has defined, so the page cannot read
   arbitrary files. `{"data": …}` resources become blob URLs.
   A resource may also be a file that is looked at whole (`kind` `pdf`,
@@ -532,7 +532,7 @@ is a render that follows the user scrolling.
 time into a highlighted buffer, moves by visual line forty times, and
 scrolls, then fails if the 90th percentile of any phase is over its budget.
 CI runs it under a virtual display on every push, with the budgets
-multiplied by `NEOMACS_BUDGET_SCALE` (4 there), since a shared runner
+multiplied by `RIG_BUDGET_SCALE` (4 there), since a shared runner
 without a graphics card is not the reference machine. For the same reason
 Gate C's check of the engine's 5 ms for a vertical motion, which is held to
 the 99th percentile on a developer's machine, is held to the median there:
@@ -645,7 +645,7 @@ buffer; kill the socket and recover.
   until the engine's `layout` arrives.
 - **The capability `panels`** is claimed at attach, which is what makes the
   engine use panels and allow splits for this frontend.
-- **Resources.** The URL is `neomacs-resource://frame-N/ID`. (A bare number
+- **Resources.** The URL is `rig-resource://frame-N/ID`. (A bare number
   as the host is read as an address.) The main process learns which files
   may be served by reading `resource_define` out of the lines it relays from
   the engine, the one place it looks inside them; nothing the page says can

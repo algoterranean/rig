@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from neomacs.display import themes
+from rig.display import themes
 
 
 @pytest.fixture
@@ -299,7 +299,7 @@ def test_colours() -> None:
 
 def test_a_capture_with_dots_is_shown_in_the_face_of_its_longest_prefix() -> None:
     # (THEMES T10.)
-    from neomacs.syntax.highlight import TREE_FACES, _from_tree, tree_face
+    from rig.syntax.highlight import TREE_FACES, _from_tree, tree_face
 
     assert tree_face("function") == "function"
     assert tree_face("function.method.call") == "function"

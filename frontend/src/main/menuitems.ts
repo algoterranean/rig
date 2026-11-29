@@ -26,10 +26,10 @@ export interface MenuHost {
  * The items macOS expects of every application, under whatever comes first in
  * its first menu.  Hide and Quit are given their labels here.  Left to their
  * roles they would read Electron's name for the application, which is the
- * `name` of package.json: "Hide neomacs-frontend" (ALG-21).  That name is not
+ * `name` of package.json: "Hide rig-frontend" (ALG-21).  That name is not
  * changed to suit the menu, because Electron also names its data directory
- * with it, and "Neomacs" there would be the engine's own directory
- * (`neomacs/paths.py`) on a file system that ignores case.
+ * with it, and "Rig" there would be the engine's own directory
+ * (`rig/paths.py`) on a file system that ignores case.
  */
 function applicationItems(): MenuItemConstructorOptions[] {
   return [

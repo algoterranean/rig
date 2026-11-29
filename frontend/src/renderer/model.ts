@@ -1,5 +1,5 @@
 // What the frontend holds: the result of applying `redraw` events (ENGINE 4.3).
-// This mirrors neomacs/frontends/model.py, which is the reference.
+// This mirrors rig/frontends/model.py, which is the reference.
 
 // A text run, or an inline object standing for buffer text (an image, a minibuffer).
 import type { GitInfo } from "./gitpanel.ts";

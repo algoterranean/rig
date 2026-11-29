@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from neomacs.testing import Client
+from rig.testing import Client
 
 
 def test_open_edit_undo_save(client: Client, tmp_path: Path) -> None:

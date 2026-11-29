@@ -1,4 +1,4 @@
-"""What Neomacs says of itself (ALG-22): `neomacs.about` and `engine.about`."""
+"""What Rig says of itself (ALG-22): `rig.about` and `engine.about`."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-import neomacs
-from neomacs import about
-from neomacs.testing.client import Client
+import rig
+from rig import about
+from rig.testing.client import Client
 
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -95,9 +95,9 @@ def test_every_shipped_package_is_named_with_its_licence() -> None:
 # -- the notices ----------------------------------------------------------------------
 
 
-def test_the_notices_begin_with_neomacs_own_licence() -> None:
+def test_the_notices_begin_with_rig_own_licence() -> None:
     first = about.notices()[0]
-    assert first["title"] == "Neomacs"
+    assert first["title"] == "Rig"
     assert "MIT License" in first["text"] and "algoterranean" in first["text"]
 
 
@@ -136,7 +136,7 @@ def test_the_copyright_line_is_the_licences() -> None:
 def checkout_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A repository with a package directory in it, which `about` takes for its own."""
     top = tmp_path / "top"
-    package = top / "neomacs"
+    package = top / "rig"
     package.mkdir(parents=True)
     (top / "pyproject.toml").write_text("[project]\n")
     run_git(top, "init", "-q", "-b", "main")
@@ -159,7 +159,7 @@ def test_the_commit_a_build_wrote_down_comes_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     top = checkout_at(tmp_path, monkeypatch)
-    (top / "neomacs" / "_commit.txt").write_text("abc1234\n")
+    (top / "rig" / "_commit.txt").write_text("abc1234\n")
     assert asyncio.run(about.commit()) == "abc1234"
 
 
@@ -168,7 +168,7 @@ def test_an_installed_copy_does_not_take_the_commit_of_what_is_around_it(
 ) -> None:
     # As in a virtual environment kept inside some project's repository.
     top = checkout_at(tmp_path, monkeypatch)
-    package = top / ".venv" / "site-packages" / "neomacs"
+    package = top / ".venv" / "site-packages" / "rig"
     package.mkdir(parents=True)
     monkeypatch.setattr(about, "PACKAGE", package)
     monkeypatch.setattr(about, "STAMP", package / "_commit.txt")
@@ -181,11 +181,11 @@ def test_an_installed_copy_does_not_take_the_commit_of_what_is_around_it(
 
 def test_engine_about(client: Client) -> None:
     said = client.call("engine.about")
-    assert said["name"] == "Neomacs"
-    assert said["version"] == neomacs.__version__
+    assert said["name"] == "Rig"
+    assert said["version"] == rig.__version__
     assert said["copyright"] == "Copyright (c) 2026 algoterranean"
     assert "Python" in said["python"]
     here = run_git(Path(__file__).parent, "rev-parse", "--short", "HEAD")
     assert said["commit"] == here
-    assert said["notices"][0]["title"] == "Neomacs"
+    assert said["notices"][0]["title"] == "Rig"
     assert all(set(section) == {"title", "text"} and section["text"] for section in said["notices"])

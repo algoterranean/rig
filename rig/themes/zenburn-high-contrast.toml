@@ -1,0 +1,32 @@
+# Zenburn on a darker background: a port of the theme `zenburn-high-contrast`
+# of the Emacs package zenburn-theme.
+
+[theme]
+title = "Zenburn High Contrast"
+family = "Zenburn"
+appearance = "dark"
+extends = "zenburn-base"
+
+[source]
+package = "zenburn-theme"
+url = "https://github.com/bbatsov/zenburn-emacs"
+version = "2.11.0"
+commit = "1e19072"
+author = "Bozhidar Batsov <bozhidar@batsov.com>"
+copyright = "Copyright (C) 2026 Bozhidar Batsov"
+licence = "GPL-3.0-or-later"
+ported = "2026-11-29"
+notes = "A port to a Rig theme file. The background is the one of the high contrast switch of Jani Nurminen's Zenburn for Vim; the package says the rest is its own. The commit is past the tag v2.11.0, which is the version of zenburn-theme.el: this file has no version of its own."
+
+# zenburn-high-contrast-colors-alist: the colours that differ from Zenburn's.
+# Every other colour is that of zenburn-base.toml's [palette-dark].
+[palette]
+"zenburn-bg-2" = "#000000"
+"zenburn-bg-1" = "#0A0A0A"
+"zenburn-bg-08" = "#0F0F0F"
+"zenburn-bg-05" = "#161616"
+"zenburn-bg" = "#1F1F1F"
+"zenburn-bg+05" = "#2A2A2A"
+"zenburn-bg+1" = "#323232"
+"zenburn-bg+2" = "#424242"
+"zenburn-bg+3" = "#5A5A5A"

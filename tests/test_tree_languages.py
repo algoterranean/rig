@@ -6,7 +6,7 @@ Loading the parser in a free-threaded Python turns the GIL on unless it is
 started with `PYTHON_GIL=0`, so each sample is highlighted in a process of
 its own that is.  A grammar that is not installed, or does not load, skips
 its test: the table highlights that language either way (`test_languages`).
-With `NEOMACS_REQUIRE_GRAMMARS` set, as CI's job for the grammars sets it, a
+With `RIG_REQUIRE_GRAMMARS` set, as CI's job for the grammars sets it, a
 pinned grammar that does not load fails its test.
 """
 
@@ -23,9 +23,9 @@ import pytest
 
 SCRIPT = """
 import json, sys
-import neomacs.editor
-from neomacs import modes
-from neomacs.text.buffer import Buffer
+import rig.editor
+from rig import modes
+from rig.text.buffer import Buffer
 
 mode, text = sys.argv[1], sys.stdin.read()
 buffer = Buffer("sample", text)
@@ -64,11 +64,11 @@ print(json.dumps({"tree": tree is not None, "from_tree": highlighter.from_tree, 
 @cache
 def loads(grammar: str) -> bool:
     """Whether the parser and GRAMMAR can be loaded in a process started for
-    it: from a library the editor built (in `$NEOMACS_GRAMMARS_DIR`, or the
+    it: from a library the editor built (in `$RIG_GRAMMARS_DIR`, or the
     data directory), or from the grammar's Python package."""
     probe = (
         "import tree_sitter\n"
-        "from neomacs.syntax import tree\n"
+        "from rig.syntax import tree\n"
         f"tree_sitter.Parser(tree_sitter.Language(tree._language_handle({grammar!r})))\n"
     )
     done = subprocess.run(
@@ -82,11 +82,11 @@ def needs(*names: str) -> None:
     """Skip the test if one of these grammars does not load.  Where the
     pinned grammars are said to have been built (CI's job for them), a pinned
     one that does not load is a failure, not a test to pass over."""
-    from neomacs.syntax import grammars
+    from rig.syntax import grammars
 
     for grammar in names:
         if not loads(grammar):
-            if os.environ.get("NEOMACS_REQUIRE_GRAMMARS") and grammar in grammars.pins():
+            if os.environ.get("RIG_REQUIRE_GRAMMARS") and grammar in grammars.pins():
                 pytest.fail(f"the pinned grammar for {grammar} is required here and does not load")
             pytest.skip(f"the tree-sitter grammar for {grammar} does not load here")
 
@@ -279,8 +279,8 @@ def test_c_from_a_parse_tree() -> None:
 
 
 def test_a_language_that_extends_one_with_a_grammar_does_not_borrow_it() -> None:
-    import neomacs.editor  # noqa: F401  (the modes are registered by it)
-    from neomacs import modes
+    import rig.editor  # noqa: F401  (the modes are registered by it)
+    from rig import modes
 
     named = {name: modes.lookup(name).grammar for name in ("javascript", "shell", "go", "c")}
     assert named == {"javascript": "javascript", "shell": "bash", "go": "go", "c": "c"}
@@ -298,7 +298,7 @@ def test_a_language_that_extends_one_with_a_grammar_does_not_borrow_it() -> None
         [],
     ]
     # And each grammar named has its highlights written.
-    from neomacs.syntax.tree import QUERIES
+    from rig.syntax.tree import QUERIES
 
     for mode in modes.modes.values():
         if mode.grammar:
@@ -308,7 +308,7 @@ def test_a_language_that_extends_one_with_a_grammar_does_not_borrow_it() -> None
 # -- grammars the editor builds for itself (doc/GRAMMARS.md) ----------------------------------
 #
 # These are skipped unless the grammar has been built: `grammars.install`, or
-# `python -m neomacs.syntax.grammars install NAME`, with `NEOMACS_GRAMMARS_DIR`
+# `python -m rig.syntax.grammars install NAME`, with `RIG_GRAMMARS_DIR`
 # naming where if it is not the data directory.
 
 
@@ -535,9 +535,9 @@ def test_a_script_and_a_style_sheet_inside_html() -> None:
 
 EDITING = """
 import json
-import neomacs.editor
-from neomacs import modes
-from neomacs.text.buffer import Buffer
+import rig.editor
+from rig import modes
+from rig.text.buffer import Buffer
 
 buffer = Buffer("sample", "para\\n\\n```js\\nlet a = 1;\\nlet b = 2;\\n// */\\n```\\n\\nafter `x`\\n")
 buffer.options.tree_sitter = "always"

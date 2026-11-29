@@ -8,15 +8,15 @@ from pathlib import Path
 
 import pytest
 
-from neomacs.testing import Client, RemoteError, running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import Client, RemoteError, running_engine
+from rig.testing.headless import HeadlessUI
 
 SETUP = """
 import asyncio
 from typing import Annotated
-from neomacs.commands import Ask, KeyText, Prefix, RawPrefix, command
-from neomacs.keymap import global_map
-from neomacs.selection import Selection
+from rig.commands import Ask, KeyText, Prefix, RawPrefix, command
+from rig.keymap import global_map
+from rig.selection import Selection
 log = []
 """
 
@@ -219,9 +219,7 @@ def test_yank_prefers_newer_text_from_the_system_clipboard(ui: HeadlessUI) -> No
 def test_yank_falls_back_when_the_frontend_does_not_answer(ui: HeadlessUI) -> None:
     ui.type("kept")
     ui.keys("C-a", "C-k")
-    ui.eval(
-        "import neomacs.clipboard as cb; _t = cb.CLIPBOARD_TIMEOUT; cb.CLIPBOARD_TIMEOUT = 0.05"
-    )
+    ui.eval("import rig.clipboard as cb; _t = cb.CLIPBOARD_TIMEOUT; cb.CLIPBOARD_TIMEOUT = 0.05")
     del ui.client.request_handlers["clipboard.get"]
     try:
         ui.keys("C-y")
@@ -670,7 +668,7 @@ def test_multiline_and_masked_minibuffers(ui: HeadlessUI) -> None:
 
 def test_inline_minibuffer_moves_with_the_text(ui: HeadlessUI) -> None:
     ui.eval(
-        "from neomacs.minibuffer import Minibuffer\n"
+        "from rig.minibuffer import Minibuffer\n"
         "_b.insert(0, 'Search: \\nresults below')\n"
         f"_f = ed.frames[{ui.frame_id}]\n"
         "_mb = Minibuffer(_f, placeholder='type here')\n"
@@ -699,7 +697,7 @@ def test_inline_minibuffer_moves_with_the_text(ui: HeadlessUI) -> None:
 
 def test_a_stale_completion_is_cancelled(ui: HeadlessUI) -> None:
     ui.eval(
-        "from neomacs.completion import Candidate\n"
+        "from rig.completion import Candidate\n"
         "class _Slow:\n"
         "    async def candidates(self, text, pos):\n"
         "        log.append('asked ' + text)\n"
@@ -827,17 +825,15 @@ def test_show_by_role(ui: HeadlessUI) -> None:
 
 def test_definitions_in_evaluated_code_are_owned_by_its_module(ui: HeadlessUI) -> None:
     ui.eval(
-        "from neomacs.ownership import ownership\n"
+        "from rig.ownership import ownership\n"
         "@command(name='t.temporary')\n"
         "def _temporary(): ...\n"
         "global_map.bind('<f12>', 't.temporary')"
     )
-    owned = ui.client.eval("sorted(k for k, _ in ownership.owned('neomacs_scratch'))")
+    owned = ui.client.eval("sorted(k for k, _ in ownership.owned('rig_scratch'))")
     assert "'command'" in owned and "'key'" in owned
-    assert ui.client.eval("ownership.owner_of('command', 't.temporary')") == "'neomacs_scratch'"
-    assert (
-        ui.client.eval("ownership.owner_of('command', 'forward_word')") == "'neomacs.std.movement'"
-    )
+    assert ui.client.eval("ownership.owner_of('command', 't.temporary')") == "'rig_scratch'"
+    assert ui.client.eval("ownership.owner_of('command', 'forward_word')") == "'rig.std.movement'"
 
 
 def test_redefining_a_command_takes_effect_on_the_next_key(ui: HeadlessUI) -> None:
@@ -876,7 +872,7 @@ def test_two_frames_have_their_own_cursors_prefixes_and_prompts(engine: Path) ->
 def test_command_hooks_and_ui_attached(engine: Path) -> None:
     with Client(engine) as probe:
         probe.eval(
-            "from neomacs import hooks\n"
+            "from rig import hooks\n"
             "def _pre(cmd): log.append('pre ' + cmd.name)\n"
             "async def _post(cmd):\n"
             "    await asyncio.sleep(0)\n"
@@ -900,7 +896,7 @@ def test_command_hooks_and_ui_attached(engine: Path) -> None:
 def test_named_places_fall_back_to_the_prompt_area(engine: Path) -> None:
     with HeadlessUI(engine, rows=8, cols=40, attach={"places": ["search-bar"]}) as ui:
         ui.eval(
-            "from neomacs.minibuffer import Minibuffer\n"
+            "from rig.minibuffer import Minibuffer\n"
             f"_f = ed.frames[{ui.frame_id}]\n"
             "_m1 = Minibuffer(_f, 'find: '); _f.place(_m1, 'search-bar')\n"
         )
@@ -916,7 +912,7 @@ def test_named_places_fall_back_to_the_prompt_area(engine: Path) -> None:
 
 def test_deprecation_warnings_reach_the_user(ui: HeadlessUI) -> None:
     ui.eval(
-        "from neomacs.stability import deprecated\n"
+        "from rig.stability import deprecated\n"
         "@deprecated('use newer', since='0.3', removal='1.0')\n"
         "def _older(): return 1\n"
         "_older(); _older()"
@@ -924,13 +920,13 @@ def test_deprecation_warnings_reach_the_user(ui: HeadlessUI) -> None:
     assert ui.model.messages[-1][1] == "warning"
     assert "deprecated since 0.3 and to be removed in 1.0: use newer" in ui.message
     assert ui.client.eval("sum('deprecated since 0.3' in m for m in ed.messages)") == "1"
-    ui.eval("from neomacs import commands as _c; _c.alias('t.old_name', 'forward_char')")
+    ui.eval("from rig import commands as _c; _c.alias('t.old_name', 'forward_char')")
     ui.call("t.old_name")
     assert ui.cursors() == [(1, 0)] and "renamed to forward_char" in ui.message
 
 
 def test_benchmark_runs() -> None:
-    from neomacs.tools import bench
+    from rig.tools import bench
 
     results = bench.run(40)
     assert results["highlighted_runs_on_typed_line"] > 1

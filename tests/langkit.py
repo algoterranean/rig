@@ -3,8 +3,8 @@ in this process, and saying what got which face."""
 
 from __future__ import annotations
 
-from neomacs import modes
-from neomacs.text.buffer import Buffer
+from rig import modes
+from rig.text.buffer import Buffer
 
 
 def buffer_in(mode: str, text: str) -> Buffer:

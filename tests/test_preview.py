@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
 
 DRAWS = {"capabilities": ["panels", "workbench", "preview"]}
 PNG = bytes.fromhex(

@@ -3,14 +3,14 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "neomacs"
+name = "rig"
 version = "0.0.1"
 description = "A Python-native editor: a live Python engine with frontends over JSON-RPC"
 readme = "README.md"
 # The engine is MIT.  The themes ported from Emacs packages are data files
 # under their packages' licences (doc/THEMES.md, section 9).
 license = "MIT AND GPL-3.0-or-later AND GPL-2.0-or-later"
-license-files = ["LICENSE", "neomacs/themes/licences/*"]
+license-files = ["LICENSE", "rig/themes/licences/*"]
 requires-python = ">=3.15"
 dependencies = []
 
@@ -29,10 +29,10 @@ syntax = [
 ]
 
 [project.scripts]
-neomacs = "neomacs.__main__:main"
+rig = "rig.__main__:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["neomacs"]
+packages = ["rig"]
 
 # Every build writes down the commit it is made from (hatch_build.py, ALG-22).
 [tool.hatch.build.hooks.custom]
@@ -53,7 +53,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 "tests/*" = ["E501"]
 
 [tool.pyright]
-include = ["neomacs"]
+include = ["rig"]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
 venvPath = "."

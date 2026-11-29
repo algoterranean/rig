@@ -30,9 +30,9 @@ test("an item runs its command, and one with no command cannot be chosen", () =>
 test("on macOS the application menu comes first, and About is its first item", () => {
   const h = host(true);
   const menus = template(items, h);
-  assert.deepEqual(menus.map((m) => m.label), ["Neomacs", "File", "Help"]);
+  assert.deepEqual(menus.map((m) => m.label), ["Rig", "File", "Help"]);
   const about = submenu(menus[0])[0];
-  assert.equal(about?.label, "About Neomacs");
+  assert.equal(about?.label, "About Rig");
   // Not the system's own panel, which says what Electron is (ALG-22).
   assert.equal(about?.role, undefined);
   click(about);
@@ -42,12 +42,12 @@ test("on macOS the application menu comes first, and About is its first item", (
 });
 
 // Left to their roles, Hide and Quit read Electron's name for the application, which is
-// the package's: "Hide neomacs-frontend" (ALG-21).
+// the package's: "Hide rig-frontend" (ALG-21).
 const named = (menu: MenuItemConstructorOptions | undefined) =>
   submenu(menu).filter((i) => i.role === "hide" || i.role === "quit").map((i) => [i.role, i.label]);
 
 test("on macOS, Hide and Quit name the application as About does", () => {
-  const said = [["hide", "Hide Neomacs"], ["quit", "Quit Neomacs"]];
+  const said = [["hide", "Hide Rig"], ["quit", "Quit Rig"]];
   assert.deepEqual(named(template(items, host(true))[0]), said);
   assert.deepEqual(named(aboutMenu()[0]), said);
 });
@@ -57,7 +57,7 @@ test("elsewhere About is the last item of Help, after a separator", () => {
   const menus = template(items, h);
   assert.deepEqual(menus.map((m) => m.label), ["File", "Help"]);
   const help = submenu(menus[1]);
-  assert.deepEqual(help.map((i) => i.label ?? i.type), ["Describe Key…", "separator", "About Neomacs"]);
+  assert.deepEqual(help.map((i) => i.label ?? i.type), ["Describe Key…", "separator", "About Rig"]);
   click(help[2]);
   assert.equal(h.shown(), 1);
 });
@@ -65,12 +65,12 @@ test("elsewhere About is the last item of Help, after a separator", () => {
 test("elsewhere, before the engine has sent a menu, Help holds About alone", () => {
   const menus = template([], host(false));
   assert.deepEqual(menus.map((m) => m.label), ["Help"]);
-  assert.deepEqual(submenu(menus[0]).map((i) => i.label), ["About Neomacs"]);
+  assert.deepEqual(submenu(menus[0]).map((i) => i.label), ["About Rig"]);
 });
 
 test("the About window's menu acts on that window alone: nothing in it runs a command of the editor's", () => {
   const menus = aboutMenu();
-  assert.deepEqual(menus.map((m) => m.label), ["Neomacs", "Edit", "Window"]);
+  assert.deepEqual(menus.map((m) => m.label), ["Rig", "Edit", "Window"]);
   const all = menus.flatMap(submenu);
   // Every item is a role, which the system gives to the window that has the focus.
   assert.ok(all.every((item) => item.click === undefined && (item.role !== undefined || item.type === "separator")));

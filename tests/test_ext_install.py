@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 from extkit import config, dirs, extension, library, needs_uv
 
-from neomacs.ext import lock as lock_module
-from neomacs.ext import manifest as manifest_module
-from neomacs.ext.environment import Environment, ExtensionError
-from neomacs.ext.lock import Lock, Locked
-from neomacs.ext.manifest import ManifestError, Wanted
+from rig.ext import lock as lock_module
+from rig.ext import manifest as manifest_module
+from rig.ext.environment import Environment, ExtensionError
+from rig.ext.lock import Lock, Locked
+from rig.ext.manifest import ManifestError, Wanted
 
 # -- extensions.toml ------------------------------------------------------------------
 
@@ -25,20 +25,18 @@ def test_the_manifest_is_read(tmp_path: Path) -> None:
     path = tmp_path / "extensions.toml"
     path.write_text(
         "[extensions]\n"
-        'neomacs-git = ">=0.3"\n'
-        'Neomacs_Any = "*"\n'
-        'neomacs-rust = { git = "https://example.org/neomacs-rust.git", rev = "v0.2.1" }\n'
+        'rig-git = ">=0.3"\n'
+        'Rig_Any = "*"\n'
+        'rig-rust = { git = "https://example.org/rig-rust.git", rev = "v0.2.1" }\n'
         'my-tools = { path = "~/src/my-tools", editable = true }\n'
         "\n[resolver]\n"
         'index = "https://example.org/simple"\nfind-links = "~/wheels"\noffline = true\n'
     )
     manifest = manifest_module.read(path)
     assert manifest.wanted == {
-        "neomacs-git": Wanted("neomacs-git", ">=0.3"),
-        "neomacs-any": Wanted("Neomacs_Any"),
-        "neomacs-rust": Wanted(
-            "neomacs-rust", git="https://example.org/neomacs-rust.git", rev="v0.2.1"
-        ),
+        "rig-git": Wanted("rig-git", ">=0.3"),
+        "rig-any": Wanted("Rig_Any"),
+        "rig-rust": Wanted("rig-rust", git="https://example.org/rig-rust.git", rev="v0.2.1"),
         "my-tools": Wanted("my-tools", path="~/src/my-tools", editable=True),
     }
     assert manifest.resolver.index == "https://example.org/simple"
@@ -70,11 +68,11 @@ def test_a_manifest_that_cannot_be_acted_on_is_refused(
 
 def test_what_the_user_types_to_add_an_extension(tmp_path: Path) -> None:
     parse = manifest_module.parse_request
-    assert parse("neomacs-git") == Wanted("neomacs-git")
-    assert parse(" neomacs-git >=0.3,<1 ") == Wanted("neomacs-git", ">=0.3,<1")
-    assert parse("neomacs-git==0.3.1") == Wanted("neomacs-git", "==0.3.1")
-    assert parse("neomacs-rust @ git+https://example.org/r.git@v0.2.1") == Wanted(
-        "neomacs-rust", git="https://example.org/r.git", rev="v0.2.1"
+    assert parse("rig-git") == Wanted("rig-git")
+    assert parse(" rig-git >=0.3,<1 ") == Wanted("rig-git", ">=0.3,<1")
+    assert parse("rig-git==0.3.1") == Wanted("rig-git", "==0.3.1")
+    assert parse("rig-rust @ git+https://example.org/r.git@v0.2.1") == Wanted(
+        "rig-rust", git="https://example.org/r.git", rev="v0.2.1"
     )
     assert parse("x @ git+https://example.org/r.git") == Wanted(
         "x", git="https://example.org/r.git"
@@ -102,23 +100,23 @@ def test_editing_the_manifest_keeps_what_the_user_wrote(tmp_path: Path) -> None:
     path.write_text(
         "# My extensions.\n"
         "[extensions]\n"
-        'neomacs-git = ">=0.3"   # the one I use most\n'
+        'rig-git = ">=0.3"   # the one I use most\n'
         "\n"
         "[resolver]\n"
         "offline = true  # on the train\n"
     )
-    manifest_module.edit(path, add=Wanted("neomacs-rust", git="https://example.org/r.git"))
-    manifest_module.edit(path, add=Wanted("Neomacs_Git", ">=0.4"))  # the same one: replaced
+    manifest_module.edit(path, add=Wanted("rig-rust", git="https://example.org/r.git"))
+    manifest_module.edit(path, add=Wanted("Rig_Git", ">=0.4"))  # the same one: replaced
     assert path.read_text() == (
         "# My extensions.\n"
         "[extensions]\n"
-        'neomacs-rust = { git = "https://example.org/r.git" }\n'
-        'Neomacs_Git = ">=0.4"\n'
+        'rig-rust = { git = "https://example.org/r.git" }\n'
+        'Rig_Git = ">=0.4"\n'
         "\n"
         "[resolver]\n"
         "offline = true  # on the train\n"
     )
-    manifest_module.edit(path, remove="neomacs_rust")
+    manifest_module.edit(path, remove="rig_rust")
     assert "rust" not in path.read_text() and "# My extensions." in path.read_text()
     fresh = tmp_path / "new" / "extensions.toml"
     manifest_module.edit(fresh, add=Wanted("a"))
@@ -177,12 +175,12 @@ version = 1
 requires-python = "==3.15.*"
 
 [[package]]
-name = "neomacs"
+name = "rig"
 version = "0.0.1"
-source = { path = "../provided/neomacs-0.0.1-py3-none-any.whl" }
+source = { path = "../provided/rig-0.0.1-py3-none-any.whl" }
 
 [[package]]
-name = "neomacs-extensions-environment"
+name = "rig-extensions-environment"
 version = "0"
 source = { virtual = "." }
 
@@ -239,13 +237,13 @@ source = { directory = "../../src/a-directory" }
 def test_the_lock_is_made_from_what_the_resolver_decided(tmp_path: Path) -> None:
     project = tmp_path / "ext-env" / "resolve"
     project.mkdir(parents=True)
-    lock = lock_module.from_uv(UV_LOCK, project, {"neomacs"})
+    lock = lock_module.from_uv(UV_LOCK, project, {"rig"})
     d = lock.distributions
     assert sorted(d) == [
         "a-directory", "compiled-for-both", "compiled-with-gil-only", "from-git", "in-place",
-        "neomacs", "pure", "source-only",
+        "pure", "rig", "source-only",
     ]  # fmt: skip
-    assert d["neomacs"] == Locked("neomacs", "0.0.1", "engine")
+    assert d["rig"] == Locked("rig", "0.0.1", "engine")
     assert d["pure"] == Locked(
         "pure", "1.2", "registry", "https://pypi.org/simple", "", ("sha256:aa", "sha256:bb"), True
     )
@@ -280,31 +278,31 @@ def test_which_wheels_a_free_threaded_interpreter_can_use() -> None:
 def test_the_lock_file_round_trips_and_says_what_to_install(tmp_path: Path) -> None:
     project = tmp_path / "ext-env" / "resolve"
     project.mkdir(parents=True)
-    lock = lock_module.from_uv(UV_LOCK, project, {"neomacs"})
+    lock = lock_module.from_uv(UV_LOCK, project, {"rig"})
     path = tmp_path / "extensions.lock"
     lock.wanted = "0123456789abcdef"
     lock.write(path)
     assert lock_module.read(path) == lock
     assert lock_module.read(tmp_path / "absent.lock") is None
-    stub = tmp_path / "neomacs-0.0.1-py3-none-any.whl"
-    text, where = lock_module.requirements(lock, {"neomacs": stub}, {"neomacs": "0.0.1"})
+    stub = tmp_path / "rig-0.0.1-py3-none-any.whl"
+    text, where = lock_module.requirements(lock, {"rig": stub}, {"rig": "0.0.1"})
     assert text.split("\n") == [
         f"a-directory @ {(tmp_path / 'src' / 'a-directory').resolve().as_uri()}",
         "compiled-for-both==3.0 --hash=sha256:cc --hash=sha256:dd",
         "compiled-with-gil-only==4.0 --hash=sha256:ee --hash=sha256:ff",
         "from-git @ git+https://example.org/r.git@0123456789abcdef0123456789abcdef01234567",
         f"-e {(tmp_path / 'src' / 'in-place').resolve()}",
-        f"neomacs @ {stub.as_uri()}",
         "pure==1.2 --hash=sha256:aa --hash=sha256:bb",
+        f"rig @ {stub.as_uri()}",
         "source-only==5.0 --hash=sha256:11",
         "",
     ]
     assert where == ["--index-url", "https://pypi.org/simple"]
     # A lock made for another engine cannot be installed for this one: what is
     # in it was chosen to go with that engine.
-    with pytest.raises(lock_module.LockError, match="has neomacs 0.0.1, and this one has 0.2"):
-        lock_module.requirements(lock, {"neomacs": stub}, {"neomacs": "0.2"})
-    with pytest.raises(lock_module.LockError, match="neomacs ext upgrade"):
+    with pytest.raises(lock_module.LockError, match="has rig 0.0.1, and this one has 0.2"):
+        lock_module.requirements(lock, {"rig": stub}, {"rig": "0.2"})
+    with pytest.raises(lock_module.LockError, match="rig ext upgrade"):
         lock_module.requirements(lock, {}, {})
     path.write_text("format = 99\n")
     with pytest.raises(lock_module.LockError, match="format 99"):
@@ -314,7 +312,7 @@ def test_the_lock_file_round_trips_and_says_what_to_install(tmp_path: Path) -> N
 def test_a_plan_says_what_would_change() -> None:
     old = Lock(
         {
-            "neomacs": Locked("neomacs", "0.0.1", "engine"),
+            "rig": Locked("rig", "0.0.1", "engine"),
             "stays": Locked("stays", "1.0"),
             "moves": Locked("moves", "1.0"),
             "goes": Locked("goes", "1.0"),
@@ -322,7 +320,7 @@ def test_a_plan_says_what_would_change() -> None:
     )
     new = Lock(
         {
-            "neomacs": Locked("neomacs", "0.0.2", "engine"),
+            "rig": Locked("rig", "0.0.2", "engine"),
             "stays": Locked("stays", "1.0"),
             "moves": Locked("moves", "2.0"),
             "comes": Locked("comes", "0.5", wheel=False),
@@ -341,7 +339,7 @@ def test_a_plan_says_what_would_change() -> None:
     assert "  + from-git 1 from https://example.org/r.git at 0123456789ab\n" in text
     assert "  ~ moves 1.0  ->  moves 2.0\n" in text and "  - goes 1.0\n" in text
     assert "these are built from source, and may turn the GIL on:\n  ! comes 0.5\n" in text
-    assert "neomacs" not in text  # the engine's own package is not something being installed
+    assert "rig" not in text  # the engine's own package is not something being installed
     assert lock_module.plan(new, new).empty
     assert lock_module.plan(new, new).describe() == "Nothing to change.\n"
     assert [d.name for d in lock_module.plan(None, old).added] == ["goes", "moves", "stays"]
@@ -354,10 +352,10 @@ def make(tmp_path: Path) -> tuple[Environment, Path]:
     wheels = tmp_path / "wheels"
     library(wheels, "shared", "1.0")
     library(wheels, "shared", "2.0")
-    extension(wheels, "a", requires=("neomacs>=0.0.1,<1", "shared>=1,<3"))
+    extension(wheels, "a", requires=("rig>=0.0.1,<1", "shared>=1,<3"))
     extension(wheels, "b", requires=("shared>=2",))
     extension(wheels, "c", requires=("shared<2",))
-    extension(wheels, "future", requires=("neomacs>=99",))
+    extension(wheels, "future", requires=("rig>=99",))
     config(tmp_path / "config", wheels)
     env = Environment(config=tmp_path / "config", data=tmp_path / "data", cache=tmp_path / "cache")
     return env, wheels
@@ -383,44 +381,44 @@ def test_two_extensions_with_a_shared_dependency_install_and_a_third_that_confli
     env, _ = make(tmp_path)
 
     async def scenario() -> None:
-        first = await add(env, "neomacs-a")
-        assert [d.what for d in first.added] == ["neomacs-a 0.1", "shared 2.0"]
-        second = await add(env, "neomacs-b")
-        assert [d.what for d in second.added] == ["neomacs-b 0.1"]  # the shared one is there
+        first = await add(env, "rig-a")
+        assert [d.what for d in first.added] == ["rig-a 0.1", "shared 2.0"]
+        second = await add(env, "rig-b")
+        assert [d.what for d in second.added] == ["rig-b 0.1"]  # the shared one is there
         assert installed(env) == [
-            "neomacs-0.0.1.dist-info", "neomacs_a-0.1.dist-info", "neomacs_b-0.1.dist-info",
+            "rig-0.0.1.dist-info", "rig_a-0.1.dist-info", "rig_b-0.1.dist-info",
             "shared-2.0.dist-info",
         ]  # fmt: skip
         before = (env.manifest_path.read_text(), env.lock_path.read_text())
         with pytest.raises(ExtensionError) as refused:
-            await env.plan(env.with_change(add=manifest_module.parse_request("neomacs-c")))
+            await env.plan(env.with_change(add=manifest_module.parse_request("rig-c")))
         message = str(refused.value)
         assert message.startswith("These extensions cannot be installed together. Because ")
         # Both requirements are named, with who makes each.  (How uv puts it
         # varies a little between its versions.)
-        assert re.search(r"neomacs-b(==0\.1)? depends? on shared>=2", message), message
-        assert re.search(r"neomacs-c(==0\.1)? depends? on shared<2", message), message
-        assert "extensions.toml asks for neomacs-b and neomacs-c" in message
+        assert re.search(r"rig-b(==0\.1)? depends? on shared>=2", message), message
+        assert re.search(r"rig-c(==0\.1)? depends? on shared<2", message), message
+        assert "extensions.toml asks for rig-b and rig-c" in message
         # And nothing was changed by asking.
         assert (env.manifest_path.read_text(), env.lock_path.read_text()) == before
-        assert "neomacs_c" not in " ".join(installed(env))
+        assert "rig_c" not in " ".join(installed(env))
 
     asyncio.run(scenario())
     # What was installed is the engine's interpreter's, and is not the engine.
     site = env.site_packages()
-    assert site is not None and (site / "neomacs_a" / "__init__.py").is_file()
-    assert not (site / "neomacs").exists()  # only a record that the engine provides it
+    assert site is not None and (site / "rig_a" / "__init__.py").is_file()
+    assert not (site / "rig").exists()  # only a record that the engine provides it
 
 
 @needs_uv
 def test_an_extension_that_needs_another_engine_is_refused(tmp_path: Path) -> None:
     env, _ = make(tmp_path)
-    with pytest.raises(ExtensionError, match=r"neomacs-future(==0\.1)? depends? on neomacs>=99"):
-        asyncio.run(env.plan(env.with_change(add=manifest_module.parse_request("neomacs-future"))))
+    with pytest.raises(ExtensionError, match=r"rig-future(==0\.1)? depends? on rig>=99"):
+        asyncio.run(env.plan(env.with_change(add=manifest_module.parse_request("rig-future"))))
     with pytest.raises(ExtensionError, match="is part of the engine"):
-        asyncio.run(env.plan(env.with_change(add=manifest_module.parse_request("neomacs"))))
-    with pytest.raises(ExtensionError, match="neomacs-nowhere was not found"):
-        asyncio.run(env.plan(env.with_change(add=manifest_module.parse_request("neomacs-nowhere"))))
+        asyncio.run(env.plan(env.with_change(add=manifest_module.parse_request("rig"))))
+    with pytest.raises(ExtensionError, match="rig-nowhere was not found"):
+        asyncio.run(env.plan(env.with_change(add=manifest_module.parse_request("rig-nowhere"))))
 
 
 @needs_uv
@@ -428,29 +426,27 @@ def test_removing_upgrading_and_building_again_from_the_two_files(tmp_path: Path
     env, wheels = make(tmp_path)
 
     async def scenario() -> None:
-        await add(env, "neomacs-a")
-        await add(env, "neomacs-b")
+        await add(env, "rig-a")
+        await add(env, "rig-b")
         # A newer version appears.  Nothing moves until an upgrade is asked for.
         extension(wheels, "a", "0.2", requires=("shared>=1,<3",))
         library(wheels, "shared", "2.1")
         assert (await env.plan()).empty
-        only = await env.plan(upgrade=["neomacs-a"])
-        assert [(o.what, n.what) for o, n in only.changed] == [("neomacs-a 0.1", "neomacs-a 0.2")]
+        only = await env.plan(upgrade=["rig-a"])
+        assert [(o.what, n.what) for o, n in only.changed] == [("rig-a 0.1", "rig-a 0.2")]
         everything = await env.plan(upgrade=True)
-        assert [n.what for _, n in everything.changed] == ["neomacs-a 0.2", "shared 2.1"]
+        assert [n.what for _, n in everything.changed] == ["rig-a 0.2", "shared 2.1"]
         await env.apply(everything)
-        assert "neomacs_a-0.2.dist-info" in installed(env) and "shared-2.1.dist-info" in installed(
-            env
-        )
+        assert "rig_a-0.2.dist-info" in installed(env) and "shared-2.1.dist-info" in installed(env)
         # Removing b lets go of nothing a still needs.
-        gone = await env.plan(env.with_change(remove="neomacs-b"))
-        assert [d.name for d in gone.removed] == ["neomacs-b"]
-        await env.apply(gone, remove="neomacs-b")
+        gone = await env.plan(env.with_change(remove="rig-b"))
+        assert [d.name for d in gone.removed] == ["rig-b"]
+        await env.apply(gone, remove="rig-b")
         assert installed(env) == [
-            "neomacs-0.0.1.dist-info", "neomacs_a-0.2.dist-info", "shared-2.1.dist-info",
+            "rig-0.0.1.dist-info", "rig_a-0.2.dist-info", "shared-2.1.dist-info",
         ]  # fmt: skip
         with pytest.raises(ExtensionError, match="is not in extensions.toml"):
-            env.with_change(remove="neomacs-b")
+            env.with_change(remove="rig-b")
 
     asyncio.run(scenario())
     # Another machine: the two files and nothing else.
@@ -465,7 +461,7 @@ def test_removing_upgrading_and_building_again_from_the_two_files(tmp_path: Path
 @needs_uv
 def test_a_file_that_is_not_the_one_locked_is_not_installed(tmp_path: Path) -> None:
     env, wheels = make(tmp_path)
-    asyncio.run(add(env, "neomacs-a"))
+    asyncio.run(add(env, "rig-a"))
     # The same name and version, other contents: as when an index is tampered with.
     library(wheels, "shared", "2.0", requires=("something-else",))
     elsewhere = Environment(
@@ -480,12 +476,12 @@ def test_a_lock_resolved_for_another_engine_is_not_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env, _ = make(tmp_path)
-    asyncio.run(add(env, "neomacs-a"))  # which needs neomacs<1
-    monkeypatch.setattr("neomacs.__version__", "1.5.0")
-    with pytest.raises(lock_module.LockError, match="has neomacs 0.0.1, and this one has 1.5.0"):
+    asyncio.run(add(env, "rig-a"))  # which needs rig<1
+    monkeypatch.setattr("rig.__version__", "1.5.0")
+    with pytest.raises(lock_module.LockError, match="has rig 0.0.1, and this one has 1.5.0"):
         asyncio.run(env.sync())
     # Resolving again for this engine finds the conflict that the lock hid.
-    with pytest.raises(ExtensionError, match=r"neomacs-a(==0\.1)? depends? on neomacs>=0\.0\.1,<1"):
+    with pytest.raises(ExtensionError, match=r"rig-a(==0\.1)? depends? on rig>=0\.0\.1,<1"):
         asyncio.run(env.plan(upgrade=True))
 
 
@@ -501,25 +497,25 @@ def test_only_one_operation_at_a_time_has_the_environment(tmp_path: Path) -> Non
         with pytest.raises(ExtensionError, match="being installed or removed already"):
             with other.exclusive():
                 pass
-        refused = ext(tmp_path, "add", "neomacs-a", "--yes")
+        refused = ext(tmp_path, "add", "rig-a", "--yes")
         assert refused.returncode == 1 and "already" in refused.stderr
         assert not env.lock_path.exists()
         assert ext(tmp_path, "list").returncode == 0  # looking is always allowed
     with other.exclusive():
         pass
-    assert ext(tmp_path, "add", "neomacs-a", "--yes").returncode == 0
+    assert ext(tmp_path, "add", "rig-a", "--yes").returncode == 0
 
 
 @needs_uv
 def test_the_lock_knows_when_the_manifest_has_moved_on(tmp_path: Path) -> None:
     env, _ = make(tmp_path)
     assert env.stale() is True  # no lock at all
-    asyncio.run(add(env, "neomacs-a"))
+    asyncio.run(add(env, "rig-a"))
     assert env.stale() is False
-    env.manifest_path.write_text(env.manifest_path.read_text() + 'neomacs-b = "*"\n')
+    env.manifest_path.write_text(env.manifest_path.read_text() + 'rig-b = "*"\n')
     assert env.stale() is True
     asyncio.run(env.apply(asyncio.run(env.plan())))
-    assert env.stale() is False and "neomacs_b-0.1.dist-info" in installed(env)
+    assert env.stale() is False and "rig_b-0.1.dist-info" in installed(env)
     # A comment is not a change in what is asked for.
     env.manifest_path.write_text("# a note\n" + env.manifest_path.read_text())
     assert env.stale() is False
@@ -527,17 +523,17 @@ def test_the_lock_knows_when_the_manifest_has_moved_on(tmp_path: Path) -> None:
 
 def test_without_uv_the_reason_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env = Environment(config=tmp_path / "c", data=tmp_path / "d", cache=tmp_path / "k")
-    monkeypatch.setenv("NEOMACS_UV", str(tmp_path / "no-such-uv"))
+    monkeypatch.setenv("RIG_UV", str(tmp_path / "no-such-uv"))
     with pytest.raises(ExtensionError, match="uv is needed to install extensions"):
         asyncio.run(env.plan())
 
 
-# -- neomacs ext ---------------------------------------------------------------------------------
+# -- rig ext ---------------------------------------------------------------------------------
 
 
 def ext(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-m", "neomacs", "ext", *arguments],
+        [sys.executable, "-m", "rig", "ext", *arguments],
         capture_output=True, text=True, timeout=120, env={**os.environ, **dirs(root)},
     )  # fmt: skip
 
@@ -555,14 +551,14 @@ def test_the_command_line(tmp_path: Path) -> None:
 
     assert ext(tmp_path, "list").stdout == "No extensions are installed.\n"
     # Not asked, and not on a terminal: nothing is installed.
-    unasked = ext(tmp_path, "add", "neomacs-a")
-    assert unasked.returncode == 1 and "  + neomacs-a 0.1\n" in unasked.stdout
+    unasked = ext(tmp_path, "add", "rig-a")
+    assert unasked.returncode == 1 and "  + rig-a 0.1\n" in unasked.stdout
     assert "--yes" in unasked.stderr and not (tmp_path / "config" / "extensions.lock").exists()
 
-    done = ext(tmp_path, "add", "neomacs-a", "--yes")
+    done = ext(tmp_path, "add", "rig-a", "--yes")
     assert done.returncode == 0, done.stderr
-    assert done.stdout == "To be added:\n  + neomacs-a 0.1\n  + shared 2.0\nAdded neomacs-a.\n"
-    assert ext(tmp_path, "add", "neomacs-b", "-y").returncode == 0
+    assert done.stdout == "To be added:\n  + rig-a 0.1\n  + shared 2.0\nAdded rig-a.\n"
+    assert ext(tmp_path, "add", "rig-b", "-y").returncode == 0
     listing = ext(tmp_path, "list").stdout.split("\n")
     assert listing[0].split() == [
         "a",
@@ -577,11 +573,9 @@ def test_the_command_line(tmp_path: Path) -> None:
     ]
     assert listing[1].split() == ["b", "0.1", "loaded", "at", "startup", "The", "b", "extension"]
 
-    refused = ext(tmp_path, "add", "neomacs-c", "--yes")
+    refused = ext(tmp_path, "add", "rig-c", "--yes")
     assert refused.returncode == 1 and refused.stdout == ""
-    assert (
-        "\nneomacs ext: These extensions cannot be installed together. Because " in refused.stderr
-    )
+    assert "\nrig ext: These extensions cannot be installed together. Because " in refused.stderr
     assert re.search(r"depends? on shared>=2", refused.stderr)
     assert re.search(r"depends? on shared<2", refused.stderr)
 
@@ -589,18 +583,18 @@ def test_the_command_line(tmp_path: Path) -> None:
     assert ext(tmp_path, "sync").stdout == "The environment matches the lock file.\n"
     # The file is edited by hand, as its heading invites: sync resolves what it asks for now.
     manifest = tmp_path / "config" / "extensions.toml"
-    manifest.write_text(manifest.read_text().replace('neomacs-b = "*"\n', ""))
+    manifest.write_text(manifest.read_text().replace('rig-b = "*"\n', ""))
     unasked = ext(tmp_path, "sync")
-    assert unasked.returncode == 1 and "  - neomacs-b 0.1\n" in unasked.stdout
+    assert unasked.returncode == 1 and "  - rig-b 0.1\n" in unasked.stdout
     edited = ext(tmp_path, "sync", "--yes")
     assert edited.stdout == (
-        "To be removed:\n  - neomacs-b 0.1\nThe environment matches extensions.toml.\n"
+        "To be removed:\n  - rig-b 0.1\nThe environment matches extensions.toml.\n"
     )
     assert ext(tmp_path, "sync").stdout == "The environment matches the lock file.\n"
-    assert ext(tmp_path, "add", "neomacs-b", "-y").returncode == 0
-    removed = ext(tmp_path, "remove", "neomacs-b", "--yes")
-    assert removed.stdout == "To be removed:\n  - neomacs-b 0.1\nRemoved neomacs-b.\n"
-    assert ext(tmp_path, "remove", "neomacs-b", "--yes").stderr == (
-        "neomacs ext: neomacs-b is not in extensions.toml\n"
+    assert ext(tmp_path, "add", "rig-b", "-y").returncode == 0
+    removed = ext(tmp_path, "remove", "rig-b", "--yes")
+    assert removed.stdout == "To be removed:\n  - rig-b 0.1\nRemoved rig-b.\n"
+    assert ext(tmp_path, "remove", "rig-b", "--yes").stderr == (
+        "rig ext: rig-b is not in extensions.toml\n"
     )
     assert [line.split()[0] for line in ext(tmp_path, "list").stdout.split("\n")[:1]] == ["a"]

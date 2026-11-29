@@ -48,7 +48,7 @@ All by the user, 2026-11-27, unless a reason says otherwise.
 | W7 | The meta bar holds a field and toggles for the sidebars. The field ran `M-x` at first; since ALG-19 it searches everything (`doc/SEARCH.md`). | |
 | W8 | The options sidebar is built as a region that can be shown and hidden, and is empty. | Its contents are to be decided later. |
 | W9 | One engine holds every project. The kill ring, configuration, extensions and key bindings are shared. | Proposed here. Switching is then instant and nothing has to be handed between processes. |
-| W10 | The user-facing word is "project". In engine code the class is `Workspace`. | `neomacs/project.py` already means a directory's `.neomacs/settings.toml` (ENGINE D31). |
+| W10 | The user-facing word is "project". In engine code the class is `Workspace`. | `rig/project.py` already means a directory's `.rig/settings.toml` (ENGINE D31). |
 | W11 | The two sides of a diff are not kept level row for row in this change. They scroll together by matching lines. | Level rows need filler the protocol cannot ask for yet; that is a design of its own. |
 | W12 | Each frame has its own current project. Two Electron windows can show two projects. | |
 | W13 | A project with unsaved buffers cannot be removed until they are saved or killed. | |
@@ -94,7 +94,7 @@ root directory, and for each frame an arrangement.
 - **Opening a file that is in another project** switches to that project
   and shows it there. A buffer is only ever shown in its own project.
 - **The default project.** A built-in project is always there and always
-  first. Its directory is `~/.neomacs`, and that is what it is called.
+  first. Its directory is `~/.rig`, and that is what it is called.
   Buffers that belong to no other project are in it (section 4.5).
 - **Membership follows the file.** Saving a buffer under a new name moves
   it to the project its new place is in. Adding a project whose root
@@ -153,17 +153,17 @@ Decided by the user, 2026-11-28.
 
 - **The default project** (`ed.workspaces.meta` in code) is always in the
   list, always first, not to be renamed, moved or removed. In every other
-  way it is a project like any other. Its directory is `~/.neomacs`, and
-  it is called by that: `~/.neomacs` is its name in the project sidebar.
-  The directory is made when the engine starts. (`NEOMACS_META_DIR` puts
+  way it is a project like any other. Its directory is `~/.rig`, and
+  it is called by that: `~/.rig` is its name in the project sidebar.
+  The directory is made when the engine starts. (`RIG_META_DIR` puts
   it elsewhere, which is how tests keep out of the real one.)
 - **What is in it:** a file opened while it is the project showing, and
-  not under another project's directory; any file under `~/.neomacs`; and,
+  not under another project's directory; any file under `~/.rig`; and,
   in the project sidebar, the editor's own buffers (`*scratch*`,
   `*messages*`, help), which are always listed under it. Those still
   belong to no project in the sense that matters when one is shown: it is
   shown in whatever project the frame is in, with no switch.
-- **The application's settings** are `~/.neomacs/settings.toml`: options
+- **The application's settings** are `~/.rig/settings.toml`: options
   for everything, as data, in the form of a project's settings file. Its
   `[options]` table gives each option its global value; a
   `[mode.NAME.options]` table gives values to every buffer in that mode.
@@ -176,12 +176,12 @@ Decided by the user, 2026-11-28.
   `settings.open` shows the settings editor over it and a project's
   (`doc/SETTINGS.md`).
 - **Order.** The file is read before the user's code, so `init.py` has
-  the last word over it. A project's own `.neomacs/settings.toml` still
+  the last word over it. A project's own `.rig/settings.toml` still
   comes first for that project's buffers, over both.
 - **Saving the file applies it.** A value it set and no longer gives is
   unset again, unless something else has set it since. A file that cannot
   be read changes nothing and says why.
-- **Only this file is in `~/.neomacs` so far.** `init.py`, extensions, the
+- **Only this file is in `~/.rig` so far.** `init.py`, extensions, the
   session and the journal are where they were (DISTRIBUTION 5).
 
 ## 5. The workbench
@@ -228,7 +228,7 @@ Decided by the user, 2026-11-28.
 ### 5.3 Project sidebar
 
 - One row for each project: its name, and a dot when it has unsaved
-  buffers. The current one is marked. The default project, `~/.neomacs`, is first.
+  buffers. The current one is marked. The default project, `~/.rig`, is first.
 - Click switches. A "+" at the bottom opens the system's directory dialog
   and runs `project.add`. A row's context menu has Rename, Remove, and
   Reveal in the file manager.
@@ -530,10 +530,10 @@ commit, and the diff view.
 
 Built as sections 4.1 to 4.4 describe, with these details.
 
-- **Where things are.** `neomacs/workspace.py` has `Workspace`,
+- **Where things are.** `rig/workspace.py` has `Workspace`,
   `Workspaces` (`ed.workspaces`) and the hooks `workspace_changed` and
   `workspaces_changed`. `Frame.workspace` and `Frame.switch` are in
-  `neomacs/window.py`. The commands are in `neomacs/std/projects.py`.
+  `rig/window.py`. The commands are in `rig/std/projects.py`.
 - **Keys.** `C-c p p` switches, `C-c p a` adds, `C-c p n` and `C-c p b` go
   to the next and the previous. `C-x p` was taken by panels.
 - **`ed.show` is where a buffer is kept to its own project.** Showing a
@@ -574,8 +574,8 @@ Built as sections 4.1 to 4.4 describe, with these details.
 
 Built as sections 5.1 to 5.3, 5.6 and 5.7 describe, with these differences.
 
-- **Where things are.** Engine: `neomacs/workbench.py` (what the frontend
-  is told), `neomacs/std/workbench.py` (the toggles). Electron:
+- **Where things are.** Engine: `rig/workbench.py` (what the frontend
+  is told), `rig/std/workbench.py` (the toggles). Electron:
   `frontend/src/renderer/workbench.ts`.
 - **The meta bar and the status bar can be hidden too,** not only the
   sidebars: `view.toggle_meta_bar`, `view.toggle_status_bar`. With the
@@ -629,8 +629,8 @@ Built as sections 5.1 to 5.3, 5.6 and 5.7 describe, with these differences.
 Built as section 7 describes, with these details.
 
 - **Where things are.** Engine: `Window.tabs`, `Window.move_tab` and
-  `Frame.close_tab` in `neomacs/window.py`; the commands in
-  `neomacs/std/tabs.py`; `ui.tab` in `neomacs/rpc/ui.py`. Electron: the
+  `Frame.close_tab` in `rig/window.py`; the commands in
+  `rig/std/tabs.py`; `ui.tab` in `rig/rpc/ui.py`. Electron: the
   strip is drawn by `MainArea` in `frontend/src/renderer/layout.ts`.
 - **Commands and keys.** `tabs.next` (`s-}`, `C-x t n`), `tabs.previous`
   (`s-{`, `C-x t p`), `tabs.close` (`s-w`, `C-x t k`), `tabs.move_left` and
@@ -675,10 +675,10 @@ Built as section 7 describes, with these details.
 
 Built as section 5.4 describes, with these details.
 
-- **Where things are.** Engine: `neomacs/filetree.py` (listings, and
-  saying when they are stale), `neomacs/git.py` (what git says has
-  changed), `neomacs/trash.py`, the commands in `neomacs/std/filetree.py`,
-  `files.list` in `neomacs/rpc/ui.py`. Electron:
+- **Where things are.** Engine: `rig/filetree.py` (listings, and
+  saying when they are stale), `rig/git.py` (what git says has
+  changed), `rig/trash.py`, the commands in `rig/std/filetree.py`,
+  `files.list` in `rig/rpc/ui.py`. Electron:
   `frontend/src/renderer/filetree.ts`.
 - **Commands.** `files.new_file`, `files.new_folder`, `files.rename`,
   `files.delete`, `files.copy_path`, `files.refresh`, `view.focus_files`.
@@ -729,9 +729,9 @@ Built as section 5.4 describes, with these details.
 
 Built as sections 5.5 and 8 describe, with these details.
 
-- **Where things are.** Engine: `neomacs/git.py` (reading `git status`,
-  running git), `neomacs/diff.py` (the two sides of a diff), the commands
-  in `neomacs/std/git.py`; `neomacs/filetree.py` asks git and keeps the
+- **Where things are.** Engine: `rig/git.py` (reading `git status`,
+  running git), `rig/diff.py` (the two sides of a diff), the commands
+  in `rig/std/git.py`; `rig/filetree.py` asks git and keeps the
   answer for the tree and the panel both. Electron:
   `frontend/src/renderer/gitpanel.ts`.
 - **Commands and keys.** `git.stage` (`C-c g s`), `git.unstage`
@@ -801,8 +801,8 @@ Built as sections 5.5 and 8 describe, with these details.
 
 Built as section 5.5 describes, with these details.
 
-- **Where things are.** Engine: `git.details` in `neomacs/git.py` asks for
-  the log and the stashes, and `neomacs/filetree.py` calls it after each
+- **Where things are.** Engine: `git.details` in `rig/git.py` asks for
+  the log and the stashes, and `rig/filetree.py` calls it after each
   `git status`. Electron: `frontend/src/renderer/gitlines.ts` works out the
   lines and what a key does on each, with no page under it, and
   `gitpanel.ts` draws them.
@@ -856,7 +856,7 @@ Built as section 5.5 describes, with these details.
 
 Built as section 9 describes, with these details.
 
-- **Where things are.** `neomacs/session.py`. The file is `session.json`
+- **Where things are.** `rig/session.py`. The file is `session.json`
   in the data directory, readable by its owner only.
 - **What is kept.** The projects in order, with the files open in each
   and the folders open in each one's file tree. For each frame: which

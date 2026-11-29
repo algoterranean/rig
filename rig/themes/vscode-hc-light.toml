@@ -1,0 +1,123 @@
+# Light High Contrast, a colour theme of VS Code's, made with rig.tools.vscode_theme.
+
+[theme]
+title = "Light High Contrast"
+family = "VS Code"
+appearance = "light"
+
+[source]
+package = "vscode"
+url = "https://github.com/microsoft/vscode"
+version = "1.149.0"
+commit = "0364381"
+author = "Microsoft Corporation"
+copyright = "Copyright (c) 2015 - present Microsoft Corporation"
+licence = "MIT"
+ported = "2026-11-29"
+file = "extensions/theme-defaults/themes/hc_light.json"
+
+# A high contrast theme: every text is held to more.
+[check]
+floor = 7.0
+
+[palette]
+bg = "#ffffff"
+fg = "#292929"
+red = "#b5200d"
+orange = "#0f4a85"
+yellow = "#895503"
+green = "#374e06"
+cyan = "#0598bc"
+blue = "#0063d3"
+magenta = "#652d90"
+accent = "#006bbd"
+"bg-alt" = "#ffffff"
+"bg-raised" = "#ffffff"
+"bg-hover" = "#e7edf3"
+"bg-selected" = "#e7edf3"
+"fg-dim" = "#696969"
+"fg-faint" = "#292929"
+border = "#0f4a85"
+divider = "#0f4a85"
+cursor = "#0f4a85"
+error = "#b5200d"
+warning = "#895503"
+success = "#374e06"
+info = "#0063d3"
+"modeline-fg" = "#292929"
+"modeline-bg" = "#ffffff"
+
+[faces]
+default = { fg = "#292929", bg = "#ffffff" }
+cursor = { fg = "#ffffff", bg = "#0f4a85" }
+selection = { fg = "#ffffff", bg = "#0f4a85" }
+gutter = { fg = "#292929" }
+placeholder = { fg = "#696969" }
+match = { box = "#006bbd" }
+"match-current" = { box = "#006bbd" }
+"bracket-match" = { bg = "#ffffff", box = "#0f4a85" }
+error = { fg = "#b5200d" }
+warning = { fg = "#895503" }
+added = { fg = "#374e06" }
+info = { fg = "#0063d3" }
+link = { fg = "#0f4a85", underline = true }
+dim = { fg = "#696969" }
+breakpoint = { fg = "#e51400" }
+"debug-line" = { bg = "#ffffba" }
+"diff-changed" = { bg = "#d2e9f6" }
+modeline = { fg = "#292929", bg = "#ffffff" }
+metabar = { fg = "#292929", bg = "#ffffff" }
+sidebar = { fg = "#292929", bg = "#ffffff" }
+"sidebar-heading" = { fg = "#292929" }
+statusbar = { fg = "#292929", bg = "#ffffff" }
+tabbar = { fg = "#292929", bg = "#ffffff" }
+tab = { fg = "#292929", bg = "#ffffff", box = "#0f4a85" }
+"tab-active" = { fg = "#292929", bg = "#ffffff", box = "#006bbd" }
+hover = { bg = "#e7edf3", box = "#006bbd" }
+"list-selected" = { bg = "#e7edf3", box = "#006bbd" }
+input = { fg = "#292929", bg = "#ffffff", box = "#0f4a85" }
+button = { fg = "#ffffff", bg = "#0f4a85", box = "#0f4a85" }
+accent = { fg = "#006bbd" }
+"chrome-border" = { fg = "#0f4a85" }
+divider = { fg = "#0f4a85" }
+scrollbar = { fg = "#9fb7ce" }
+"git-modified" = { fg = "#895503" }
+"git-staged" = { fg = "#374e06" }
+"git-untracked" = { fg = "#007100" }
+"git-conflicted" = { fg = "#ad0707" }
+"git-deleted" = { fg = "#ad0707" }
+"git-renamed" = { fg = "#007100" }
+"git-ignored" = { fg = "#8e8e90" }
+"hue-red" = { fg = "#b5200d" }
+"hue-orange" = { fg = "#0f4a85" }
+"hue-yellow" = { fg = "#895503" }
+"hue-green" = { fg = "#374e06" }
+"hue-cyan" = { fg = "#0598bc" }
+"hue-blue" = { fg = "#0063d3" }
+"hue-magenta" = { fg = "#652d90" }
+"hue-grey" = { fg = "#292929" }
+popup = { fg = "#292929", bg = "#ffffff" }
+"popup-selected" = { bg = "#e7edf3", box = "#006bbd" }
+"popup-note" = { fg = "#696969" }
+prompt = { fg = "#292929", weight = "bold" }
+toast = { fg = "#292929", bg = "#ffffff" }
+keyword = { fg = "#b5200d" }
+string = { fg = "#0f4a85" }
+comment = { fg = "#515151" }
+function = { fg = "#5e2cbc" }
+type = { fg = "#185e73" }
+number = { fg = "#096d48" }
+constant = { fg = "#0f4a85" }
+decorator = { fg = "#5e2cbc" }
+variable = { fg = "#001080" }
+builtin = { fg = "#5e2cbc" }
+preprocessor = { fg = "#0f4a85" }
+operator = { fg = "#000000" }
+punctuation = {}
+property = { fg = "#001080" }
+attribute = { fg = "#264f78" }
+tag = { fg = "#0f4a85" }
+heading = { fg = "#0f4a85", weight = "bold" }
+"comment.doc" = { fg = "#515151" }
+"string.escape" = { fg = "#ee0000" }
+"string.regexp" = { fg = "#811f3f" }

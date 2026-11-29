@@ -4,7 +4,7 @@ Status: draft 5, 2026-11-27. Stages X0 to X3 are implemented; section 11.1
 says how what was built differs from what is described before it. X4 is
 deferred. The decisions in section 2 are confirmed.
 
-This describes how `neomacs` is extended: what an extension is, how it is
+This describes how `rig` is extended: what an extension is, how it is
 installed, how its dependencies coexist with everyone else's, and how it is
 loaded, reloaded and removed in a running editor. It assumes ENGINE.md.
 
@@ -34,8 +34,8 @@ Non-goals:
 
 | # | Decision | Reason |
 |---|---|---|
-| X1 | An extension is a standard Python distribution that declares an entry point in the group `neomacs.extensions`. A single `.py` file in the user's extensions directory is also an extension. | Uses the packaging ecosystem as it is. The single-file form keeps small things small. |
-| X2 | Extensions come from PyPI, a git URL or a local path. There is no `neomacs` index. | No infrastructure to run; private and unpublished extensions work the same way. |
+| X1 | An extension is a standard Python distribution that declares an entry point in the group `rig.extensions`. A single `.py` file in the user's extensions directory is also an extension. | Uses the packaging ecosystem as it is. The single-file form keeps small things small. |
+| X2 | Extensions come from PyPI, a git URL or a local path. There is no `rig` index. | No infrastructure to run; private and unpublished extensions work the same way. |
 | X3 | All extensions and their dependencies live in one environment, separate from the engine's own installation, resolved together in a single pass and pinned in a lock file. | One interpreter can import only one version of a package. Resolving the whole set at once turns a conflict into an install-time error. |
 | X4 | The user's extension set is declared in `extensions.toml`; the resolved result is `extensions.lock`. | Reproducible, reviewable, and can be kept in version control with the init file. |
 | X5 | Every registration the engine accepts (command, option, hook function, mode, key binding, timer, task, face, placement entry) records which module made it. | This ownership record is what makes disabling, reloading and upgrading an extension in place possible. |
@@ -44,9 +44,9 @@ Non-goals:
 | X8 | Resolution and installation are done by `uv`. | A fast resolver with lock files and support for free-threaded builds, shipped as a single binary. |
 | X9 | An extension that binds keys in the global map when it loads is allowed to, and the engine warns. | Global keys are the user's to assign, but refusing outright would break extensions whose purpose is a set of global bindings. |
 | X10 | Nothing upgrades, or checks for upgrades, on its own. | The user decides when code on their machine changes. |
-| X11 | The distribution and import name are both `neomacs`. | The name was unclaimed on PyPI and npm on 2026-11-27. `neo` and `rig`, considered earlier, are both taken on PyPI by unrelated packages. |
-| X12 | Extensions published on PyPI are named `neomacs-<name>`. | So people can find them. The editor itself recognises an extension by its entry point, so the prefix is a convention and not a mechanism. |
-| X13 | A project may carry a `.neomacs/` directory of settings. It is data only: it can set options that have opted in, and can never run code. It is loaded without a trust prompt. | Per-project indentation and similar settings are expected. Limiting it to vetted options is what makes loading it automatically safe. |
+| X11 | The distribution and import name are both `rig`. | The project was renamed from `neomacs` to `rig` on 2026-11-29. An unrelated package held the name `rig` on PyPI on 2026-11-27, so the name to publish under is an open question (section 13). |
+| X12 | Extensions published on PyPI are named `rig-<name>`. | So people can find them. The editor itself recognises an extension by its entry point, so the prefix is a convention and not a mechanism. |
+| X13 | A project may carry a `.rig/` directory of settings. It is data only: it can set options that have opted in, and can never run code. It is loaded without a trust prompt. | Per-project indentation and similar settings are expected. Limiting it to vetted options is what makes loading it automatically safe. |
 
 ## 3. What an extension is
 
@@ -55,17 +55,17 @@ Non-goals:
 ```toml
 # pyproject.toml
 [project]
-name = "neomacs-git"
+name = "rig-git"
 version = "0.3.0"
 description = "Git status, staging and commit"
-dependencies = ["neomacs>=1.2,<2", "pygit2>=1.15"]
+dependencies = ["rig>=1.2,<2", "pygit2>=1.15"]
 
-[project.entry-points."neomacs.extensions"]
-git = "neomacs_git"
+[project.entry-points."rig.extensions"]
+git = "rig_git"
 ```
 
 ```toml
-# neomacs_git/neomacs_extension.toml, shipped inside the package
+# rig_git/rig_extension.toml, shipped inside the package
 requires_restart = false
 
 [autoload]
@@ -81,10 +81,10 @@ modes = [{ name = "git-commit", patterns = ["COMMIT_EDITMSG"] }]
   its `@command`, `Option`, `Hook.add` and mode definitions run and register.
 - The module may define `activate()` and `deactivate()` for anything the
   decorators do not cover.
-- What an extension declares about itself is in `neomacs_extension.toml`,
+- What an extension declares about itself is in `rig_extension.toml`,
   in its top-level package. It is optional. Its `[autoload]` table drives
   lazy loading (section 6), and `requires_restart` is described in section 5.
-  It is not a `[tool.neomacs]` table in `pyproject.toml`, as earlier drafts
+  It is not a `[tool.rig]` table in `pyproject.toml`, as earlier drafts
   had it, because nothing in `pyproject.toml` but the standard metadata
   reaches an installed distribution: a wheel does not carry the file.
 - The one line shown about an extension is its distribution's summary
@@ -94,15 +94,15 @@ modes = [{ name = "git-commit", patterns = ["COMMIT_EDITMSG"] }]
 
 ### 3.2 A single file
 
-A file `~/.config/neomacs/extensions/foo.py` is loaded as the module
-`neomacs_user.foo`. It has no metadata, no dependencies of its own and no lazy
+A file `~/.config/rig/extensions/foo.py` is loaded as the module
+`rig_user.foo`. It has no metadata, no dependencies of its own and no lazy
 loading. It is the right size for a few commands.
 
 - The file's name must be a Python identifier. A file whose name starts with
   `_` is not loaded on its own account; it is there to be imported.
-- `neomacs_user` is a package with no file of its own, whose path is the
+- `rig_user` is a package with no file of its own, whose path is the
   extensions directory, so one single-file extension can import another:
-  `from neomacs_user import helpers`. A module imported that way before its
+  `from rig_user import helpers`. A module imported that way before its
   turn is not loaded a second time.
 - It is loaded through the live evaluation pipeline (ENGINE 9), like a
   buffer: top-level `await` is allowed, and evaluating the file's buffer
@@ -110,16 +110,16 @@ loading. It is the right size for a few commands.
 
 ### 3.3 The init file
 
-`~/.config/neomacs/init.py` is not an extension but is handled by the same
+`~/.config/rig/init.py` is not an extension but is handled by the same
 machinery: it is a module with an ownership record, and re-evaluating it
-replaces what it registered before. Its module name is `neomacs_init`.
+replaces what it registered before. Its module name is `rig_init`.
 
 It is ordinary Python and imports what it uses:
 
 ```python
-from neomacs import ed
-from neomacs.commands import command
-from neomacs.keymap import global_map
+from rig import ed
+from rig.commands import command
+from rig.keymap import global_map
 
 ed.options.fill_column = 72
 global_map.bind("C-c t", "toggle_comment")
@@ -131,8 +131,8 @@ applies it at once.
 ## 4. The extensions environment
 
 ```
-engine installation (read-only)        ~/.local/share/neomacs/ext-env   (managed)
-  python, neomacs, neomacs's own dependencies    site-packages of all extensions
+engine installation (read-only)        ~/.local/share/rig/ext-env   (managed)
+  python, rig, rig's own dependencies    site-packages of all extensions
                 └──────────── sys.path: engine first, then ext-env ───────────┘
 ```
 
@@ -149,10 +149,10 @@ engine installation (read-only)        ~/.local/share/neomacs/ext-env   (managed
 ### 4.1 The two files
 
 ```toml
-# ~/.config/neomacs/extensions.toml
+# ~/.config/rig/extensions.toml
 [extensions]
-neomacs-git = ">=0.3"
-neomacs-rust = { git = "https://example.org/neomacs-rust.git", rev = "v0.2.1" }
+rig-git = ">=0.3"
+rig-rust = { git = "https://example.org/rig-rust.git", rev = "v0.2.1" }
 my-tools = { path = "~/src/my-tools", editable = true }
 ```
 
@@ -165,11 +165,11 @@ sync.
 
 | In the editor | Command line | Effect |
 |---|---|---|
-| `extensions.add` | `neomacs ext add NAME` | Add to the manifest, resolve, install, activate. |
-| `extensions.remove` | `neomacs ext remove NAME` | Deactivate, remove, re-resolve. |
-| `extensions.upgrade` | `neomacs ext upgrade [NAME]` | Re-resolve allowing newer versions; reload what changed. |
-| `extensions.sync` | `neomacs ext sync` | Make the environment match the lock file. |
-| `extensions.list` | `neomacs ext list` | Name, version, state, and whether it re-enabled the GIL. |
+| `extensions.add` | `rig ext add NAME` | Add to the manifest, resolve, install, activate. |
+| `extensions.remove` | `rig ext remove NAME` | Deactivate, remove, re-resolve. |
+| `extensions.upgrade` | `rig ext upgrade [NAME]` | Re-resolve allowing newer versions; reload what changed. |
+| `extensions.sync` | `rig ext sync` | Make the environment match the lock file. |
+| `extensions.list` | `rig ext list` | Name, version, state, and whether it re-enabled the GIL. |
 
 Installation runs as a background task (ENGINE 7.1) with progress in the
 task list; the editor stays usable.
@@ -209,7 +209,7 @@ What cannot be done live:
   extension is marked "restart to finish upgrading" and keeps running the
   old code.
 - An extension may set `requires_restart = true` in its
-  `neomacs_extension.toml` if it knows it does not survive reloading.
+  `rig_extension.toml` if it knows it does not survive reloading.
 - Objects an extension handed to other code (a completer stored somewhere, a
   callback passed to a third party) are beyond the ownership record. In-place
   patching usually keeps them working; it is not guaranteed.
@@ -225,7 +225,7 @@ What cannot be done live:
 4. `init.py`.
 
 An extension that fails to import is reported and skipped; the rest load.
-`neomacs --safe` starts with no extensions and no init file.
+`rig --safe` starts with no extensions and no init file.
 
 The user's code is loaded before the engine accepts a connection, so nobody
 is looking when it fails. Each failure goes to `*messages*` with its
@@ -263,7 +263,7 @@ further without restructuring its code.
   bind keys in the global map on import; it offers commands, and binding
   them globally is the user's decision. The engine does not prevent it. It
   writes one warning per extension to `*messages*`, naming the keys, and
-  `neomacs ext check` reports the same thing to the author (X9).
+  `rig ext check` reports the same thing to the author (X9).
 - State that must survive re-evaluation uses `keep(...)` (ENGINE 9.4).
 - Where a buffer the extension shows appears is a role in the placement
   table (ENGINE 8.5); an extension adds its roles with a default place and
@@ -285,12 +285,12 @@ Extensions are fully trusted code. What the design does about that:
 
 ### 8.1 Project settings
 
-A directory containing `.neomacs/settings.toml` is a project root. A buffer
+A directory containing `.rig/settings.toml` is a project root. A buffer
 visiting a file takes its project from the nearest ancestor directory that
 has one; nested projects do not merge.
 
 ```toml
-# .neomacs/settings.toml
+# .rig/settings.toml
 [options]
 tab_width = 4
 indent_with_tabs = false
@@ -306,7 +306,7 @@ fill_column = 88
   endings, trailing-whitespace handling. An option whose value names a
   program to run, a path to load, or anything else that could cause code to
   execute must not opt in. Extensions make the same judgement for their own
-  options, and `neomacs ext check` flags a `project=True` option whose type
+  options, and `rig ext check` flags a `project=True` option whose type
   is a path or a command.
 - **Everything else is ignored**, with one message per file naming the keys
   that were skipped. The file cannot bind keys, name commands, add hooks or
@@ -341,7 +341,7 @@ possible later design and is not part of this one.
 - **In place.** A `path` entry with `editable = true` puts a source
   directory in the environment. Edit a file, evaluate the buffer, and the
   running editor has the change; this is the ordinary live evaluation path.
-- **Testing.** `neomacs.testing` provides a headless editor fixture and
+- **Testing.** `rig.testing` provides a headless editor fixture and
   assertions on buffers, selections and displayed lines:
 
   ```python
@@ -352,11 +352,11 @@ possible later design and is not part of this one.
 
   It is the same harness the core's own tests use (ENGINE 14), exposed as a
   pytest plugin.
-- **Checking.** `neomacs ext check` reports use of names that are not part of
+- **Checking.** `rig ext check` reports use of names that are not part of
   the stable API (STABILITY.md), a missing or too-loose requirement on the
   engine, autoload entries that do not match what the module registers, and
   global key bindings made on import.
-- **Scaffolding.** `neomacs ext new NAME` writes a minimal package.
+- **Scaffolding.** `rig ext new NAME` writes a minimal package.
 
 ## 10. Requirements this places on the engine
 
@@ -380,14 +380,14 @@ because live evaluation in stage 4 already needs it. *Runnable:* disable and re-
 extension with no trace left in between.
 
 **X2: packages.** Entry points, `extensions.toml`, the lock file, the
-extensions environment, `uv` integration, the editor commands and `neomacs ext`.
+extensions environment, `uv` integration, the editor commands and `rig ext`.
 *Runnable:* add two extensions with a shared dependency; add a third that
 conflicts and get a clear refusal.
 
 **X3: lazy loading.** The autoload index and stubs, pending options.
 *Runnable:* fifty installed extensions add no measurable startup time.
 
-**X4: developer tools.** `neomacs.testing`, `neomacs ext check`, `neomacs ext new`.
+**X4: developer tools.** `rig.testing`, `rig ext check`, `rig ext new`.
 Deferred with step 14 of IMPLEMENTATION.md.
 
 ### 11.1 As built: X1 to X3
@@ -400,9 +400,9 @@ Deferred with step 14 of IMPLEMENTATION.md.
   packages and the standard library come first, and which reads `.pth`
   files, so an editable install finds its source.
 - **The engine as a constraint.** The resolver is given a distribution
-  called `neomacs`, at the engine's version and with no files, pinned and
+  called `rig`, at the engine's version and with no files, pinned and
   pointed at a wheel written for the purpose. An extension that requires
-  `neomacs>=99` then fails to resolve, naming that requirement, and nothing
+  `rig>=99` then fails to resolve, naming that requirement, and nothing
   is fetched to stand for the engine. The engine has no dependencies of its
   own; when it has, each gets the same treatment.
 - **Resolving** is `uv lock` on a generated project whose dependencies are
@@ -424,7 +424,7 @@ Deferred with step 14 of IMPLEMENTATION.md.
   installing. So editing the file and running `sync` works.
 - **One operation at a time.** Deciding what to install, asking, and
   installing are done holding a lock on the environment. A second
-  operation, in the same editor or from `neomacs ext` in another process,
+  operation, in the same editor or from `rig ext` in another process,
   is refused until the first has finished; it is not queued, since the
   first may be waiting for an answer. `list` is always allowed. The lock
   is a file lock, which this is written for Unix only: on Windows nothing
@@ -443,13 +443,13 @@ Deferred with step 14 of IMPLEMENTATION.md.
 
   With none of it, uv's own configuration and PyPI apply. The tests install
   from a directory of wheels with `no-index` and `offline`.
-- **`uv`** is the one named by `NEOMACS_UV`, otherwise the one on the path;
+- **`uv`** is the one named by `RIG_UV`, otherwise the one on the path;
   the desktop application will ship one (DISTRIBUTION 3.2). Version 0.5.3
   or newer is required; 0.8.19 is what this was built with. Its cache is
   `uv/` in the cache directory.
 - **Adding** takes `NAME`, `NAME>=1.0`, `NAME @ git+URL[@REV]`,
   `NAME @ PATH`, or a directory with a `pyproject.toml` that names a project.
-  A relative path given to `neomacs ext add` is relative to where the
+  A relative path given to `rig ext add` is relative to where the
   command was run. `extensions.toml` is edited in place: the user's comments
   and other entries are left as they were, and an entry is found however it
   was written (a line, dotted keys, or a table of its own). The result is
@@ -460,7 +460,7 @@ environment first shows what would be added, changed and removed, and which
 distributions have no wheel a free-threaded interpreter can use as it is: a
 wheel counts if its ABI tag is `none` or ends in `t`. Those are built from
 source. In the editor the list is shown in `*extensions*` and a yes is asked
-for; `neomacs ext` asks on a terminal and needs `--yes` otherwise. A refusal
+for; `rig ext` asks on a terminal and needs `--yes` otherwise. A refusal
 by the resolver is given in the resolver's own words, which name both
 requirements and what asks for each.
 
@@ -469,7 +469,7 @@ requirements and what asks for each.
 in `ed.tasks` with "resolving" and then "installing" as its progress. When
 it finishes the running editor takes up the result: new extensions are made
 available, upgraded ones that are loaded are reloaded, removed ones are
-disabled before their files go. `neomacs ext` changes the files and the
+disabled before their files go. `rig ext` changes the files and the
 environment only; an editor that is running sees it when it next starts.
 
 **Lazy loading (6.2).**
@@ -524,13 +524,12 @@ environment only; an editor that is running sees it when it next starts.
 | An extension's dependency shadows or breaks the standard library or the engine | Editor fails to start | Engine packages are first on the path and pinned as constraints; `--safe` always starts. |
 | Reload leaves stale state | Behaviour differs from a fresh start | Ownership diffing removes stale registrations; `requires_restart` for extensions that know better; `extensions.list` offers a restart. |
 | The ecosystem lacks free-threaded wheels for some time | GIL re-enabled for many users | Tolerated and reported (4.3). |
-| `uv` changes behaviour or its lock format | Installs break | The lock file `neomacs` writes is its own; `uv` is pinned in the distribution. |
+| `uv` changes behaviour or its lock format | Installs break | The lock file `rig` writes is its own; `uv` is pinned in the distribution. |
 
 ## 13. Open questions
 
-None at present.
-
-The name `neomacs` should be registered on PyPI before anything else is
-published, since it is only known to have been free on 2026-11-27. Other
-projects already use the name Neomacs for Emacs-related software; whether
-that matters for this one has not been looked into.
+The name to publish under on PyPI is not decided. An unrelated package held
+the name `rig` there on 2026-11-27, so the wheel needs another distribution
+name before it can be published to PyPI. The import name can stay `rig`
+with any distribution name. Nothing has been published yet. The names
+`rig-<name>` of X12 have not been checked against PyPI either.

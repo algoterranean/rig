@@ -3,7 +3,7 @@
 // process writes it from what the engine says of itself (`engine.about`) and
 // from what Electron says of itself, and about.ts shows it.
 
-export const APP_NAME = "Neomacs";
+export const APP_NAME = "Rig";
 export const ABOUT_LABEL = `About ${APP_NAME}`;
 
 /** A licence or a notice: a title, its text, and for some a link below it. */
@@ -64,7 +64,7 @@ export function unanswered(reason: string): Notice {
     title: APP_NAME,
     text:
       `The engine did not answer (${reason}), so its licence and the notices of the themes cannot be shown here.\n` +
-      "They are in the files LICENSE and neomacs/themes/licences of Neomacs.",
+      "They are in the files LICENSE and rig/themes/licences of Rig.",
   };
 }
 

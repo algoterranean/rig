@@ -1,8 +1,8 @@
 """The build writes down the commit it is made from (ALG-22).
 
-A wheel or a source archive made from a checkout holds `neomacs/_commit.txt`,
-the short hash of the commit that was checked out.  `neomacs.about` reads it,
-so that an installed Neomacs can say what it was built from.  Nothing is
+A wheel or a source archive made from a checkout holds `rig/_commit.txt`,
+the short hash of the commit that was checked out.  `rig.about` reads it,
+so that an installed Rig can say what it was built from.  Nothing is
 written into the checkout: a checkout answers for itself, from git.
 """
 
@@ -16,7 +16,7 @@ from typing import Any
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
-STAMP = "neomacs/_commit.txt"
+STAMP = "rig/_commit.txt"
 
 
 class CommitStamp(BuildHookInterface[Any]):
@@ -41,7 +41,7 @@ class CommitStamp(BuildHookInterface[Any]):
         commit = done.stdout.strip()
         if done.returncode != 0 or not commit:
             return
-        self._made = tempfile.mkdtemp(prefix="neomacs-commit-")
+        self._made = tempfile.mkdtemp(prefix="rig-commit-")
         stamp = Path(self._made) / "_commit.txt"
         stamp.write_text(commit + "\n", encoding="utf-8")
         build_data["force_include"][str(stamp)] = STAMP

@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
-from neomacs import disk
-from neomacs.disk import hunks, patched
-from neomacs.testing import running_engine
-from neomacs.testing.headless import HeadlessUI
-from neomacs.text.buffer import Buffer, BufferList, stamp_of
+from rig import disk
+from rig.disk import hunks, patched
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
+from rig.text.buffer import Buffer, BufferList, stamp_of
 
 # -- what is changed -------------------------------------------------------------------
 
@@ -315,7 +315,7 @@ def test_a_file_found_empty_is_not_believed_at_once(ui: HeadlessUI, tmp_path: Pa
     assert text(ui, "a.txt") == "one\ntwo\nthree\n"
     assert ui.cursors() == [(2, 0)]
     # One that stays empty is believed after a while.
-    ui.eval("import neomacs.disk\nneomacs.disk.EMPTY_WAIT = 0.05")
+    ui.eval("import rig.disk\nrig.disk.EMPTY_WAIT = 0.05")
     write(file, "")
     look(ui)
     assert text(ui, "a.txt") == "one\ntwo\nthree\n"
@@ -355,7 +355,7 @@ def test_a_save_while_the_file_is_being_read_wins(ui: HeadlessUI, tmp_path: Path
     no_timer(ui)
     # The reading waits, as it would for a long file, until the test lets it go on.
     ui.eval(
-        "import threading, neomacs.disk as _d\n"
+        "import threading, rig.disk as _d\n"
         "_was_read, _go, _real = threading.Event(), threading.Event(), _d._read\n"
         "def _slow(file, old):\n"
         "    found = _real(file, old)\n"
@@ -389,7 +389,7 @@ def test_a_file_emptied_after_it_was_looked_at_is_not_believed_either(
     # Between the look that finds the file changed and the reading of it, a
     # program begins to write it again.
     ui.eval(
-        "import neomacs.disk as _d\n"
+        "import rig.disk as _d\n"
         "_real = _d._read\n"
         "def _emptied(file, old):\n"
         "    file.write_bytes(b'')\n"

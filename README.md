@@ -1,8 +1,8 @@
-# Neomacs
+# Rig
 
 A Python-native editor. The engine is a live Python process that owns all
 editor state; frontends connect to it over JSON-RPC and draw what it sends.
-Despite the name it shares no code with Emacs.
+It shares no code with Emacs.
 
 Status: early. See `doc/IMPLEMENTATION.md` for what exists and what is next,
 and the other files in `doc/` for the design.
@@ -30,7 +30,7 @@ one at a time, which a debugger and `-s` need.
 Run the engine and the terminal frontend:
 
 ```
-.venv/bin/python -m neomacs --tui FILE
+.venv/bin/python -m rig --tui FILE
 ```
 
 Run the engine and the Electron frontend:
@@ -42,4 +42,4 @@ npm start -- FILE
 ```
 
 `FILE` is optional in both. The Electron frontend runs the engine with
-`.venv/bin/python`, or with the interpreter named by `NEOMACS_PYTHON`.
+`.venv/bin/python`, or with the interpreter named by `RIG_PYTHON`.

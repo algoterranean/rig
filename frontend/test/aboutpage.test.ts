@@ -3,14 +3,14 @@ import { test } from "node:test";
 import { aboutInfo, aboutPage, copyrightSign, engineAbout, escapeHtml, versionLine, type Notice } from "../src/main/aboutpage.ts";
 
 const answer = {
-  name: "Neomacs",
+  name: "Rig",
   version: "0.0.1",
   commit: "a6d9c00",
   copyright: "Copyright (c) 2026 algoterranean",
   python: "CPython 3.15.2 (free-threaded)",
   platform: "darwin",
   notices: [
-    { title: "Neomacs", text: "MIT License" },
+    { title: "Rig", text: "MIT License" },
     { title: "Colour themes", text: "doom-themes (MIT)" },
   ],
 };
@@ -43,15 +43,15 @@ test("the version is the engine's, with the commit beside it when it is known", 
 
 test("the engine's own licence is first, then what the application is built on, then the rest", () => {
   const info = aboutInfo(engineAbout(answer), fallback, [], electron);
-  assert.deepEqual(info.notices.map((n) => n.title), ["Neomacs", "Electron 45.5.0", "Colour themes"]);
+  assert.deepEqual(info.notices.map((n) => n.title), ["Rig", "Electron 45.5.0", "Colour themes"]);
 });
 
 test("with no answer from the engine the window still says what it can, and why the rest is missing", () => {
   const info = aboutInfo(null, fallback, ["Electron 45.5.0"], electron);
-  assert.equal(info.name, "Neomacs");
+  assert.equal(info.name, "Rig");
   assert.equal(info.version, "9.9.9");
   assert.equal(info.commit, "");
-  assert.deepEqual(info.notices.map((n) => n.title), ["Neomacs", "Electron 45.5.0"]);
+  assert.deepEqual(info.notices.map((n) => n.title), ["Rig", "Electron 45.5.0"]);
   assert.match(info.notices[0]?.text ?? "", /it is not running/);
   assert.match(aboutPage(info), /© algoterranean/);
 });
@@ -64,7 +64,7 @@ test("the copyright line is shown with the sign", () => {
 
 test("the page says the version, the commit and whose it is, and holds every notice", () => {
   const html = aboutPage(aboutInfo(engineAbout(answer), fallback, ["Electron 45.5.0", "Chromium 1.2"], electron));
-  assert.match(html, /<h1>Neomacs<\/h1>/);
+  assert.match(html, /<h1>Rig<\/h1>/);
   assert.match(html, /<p class="version">Version 0\.0\.1 \(a6d9c00\)<\/p>/);
   assert.match(html, /<p class="copyright">© 2026 algoterranean<\/p>/);
   assert.match(html, /CPython 3\.15\.2 \(free-threaded\) · Electron 45\.5\.0 · Chromium 1\.2/);
@@ -86,9 +86,9 @@ test("text is never markup: a licence with angle brackets, and a link, are escap
     commit: `"><script>alert(1)</script>`,
     notices: [{ title: "<img src=x>", text: "Copyright (C) <year>  <name of author> & others</pre><script>x</script>" }],
   };
-  const link = { title: "Chromium", text: "t", link: { label: "Open <that>", href: `neomacs-app://about/x"onclick="y` } };
+  const link = { title: "Chromium", text: "t", link: { label: "Open <that>", href: `rig-app://about/x"onclick="y` } };
   const html = aboutPage(aboutInfo(engineAbout(hostile), fallback, ["<i>"], [link]));
   assert.doesNotMatch(html, /<script|<b>|<img src=x|<i>|"onclick="/);
   assert.match(html, /&lt;year&gt;  &lt;name of author&gt; &amp; others&lt;\/pre&gt;/);
-  assert.match(html, /<a href="neomacs-app:\/\/about\/x&quot;onclick=&quot;y">Open &lt;that&gt;<\/a>/);
+  assert.match(html, /<a href="rig-app:\/\/about\/x&quot;onclick=&quot;y">Open &lt;that&gt;<\/a>/);
 });

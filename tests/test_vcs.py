@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from neomacs import vcs
-from neomacs.testing.headless import HeadlessUI
+from rig import vcs
+from rig.testing.headless import HeadlessUI
 
 
 @pytest.fixture(autouse=True)
