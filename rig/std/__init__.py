@@ -109,6 +109,7 @@ _BINDINGS = {
     # search
     "C-s": "search_forward", "C-r": "search_backward", "s-f": "search_forward",
     "M-n": "add_next_match", "s-d": "add_next_match", "C-c m": "select_all_matches",
+    "M-%": "replace", "C-M-%": "replace_all",
     # windows and panels
     "C-x 2": "split_window_below", "C-x 3": "split_window_right",
     "C-x 0": "delete_window", "C-x 1": "delete_other_windows", "C-x o": "other_view",
@@ -194,6 +195,7 @@ MENU = [
     ("Edit/Paste from History…", "yank_from_ring"),
     ("Edit/Select All", "select_all"),
     ("Edit/Find…", "search_forward"),
+    ("Edit/Replace…", "replace"),
     ("Edit/Select Next Match", "add_next_match"),
     ("Edit/Select All Matches", "select_all_matches"),
     ("Edit/Toggle Comment", "toggle_comment"),

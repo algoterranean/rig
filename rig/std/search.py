@@ -568,3 +568,132 @@ def select_all_matches() -> None:
     primary = next((i for i, (a, b) in enumerate(found) if a <= here <= b), 0)
     view.selections.set(found, primary)
     ed.message(f"{len(found)} selection{'s' if len(found) != 1 else ''}")
+
+
+# -- replacing (SEARCH 10.4) -----------------------------------------------------
+
+
+async def read_pattern(label: str) -> tuple[str, Switches]:
+    """Ask for a pattern in a prompt that has the three switches, and give it
+    with the switches as they were when it was entered."""
+    frame = ed.frame
+    if frame is None:
+        raise RigError("No frame")
+    box = Minibuffer(frame, label, history="search")
+    box.buffer.set_mode(PatternMode)
+    box.switches = switches_shown()
+    frame.prompt(box)
+    answer = box.answer()
+    try:
+        pattern = await ed.dispatcher.wait(answer)
+    finally:
+        box.close()
+        if answer.done() and not answer.cancelled():
+            answer.exception()  # seen: nothing is left to warn about
+    if not pattern:
+        raise RigError("No pattern given")
+    return pattern, switches().copy()
+
+
+ANSWERS = {
+    "y": "replace", "<space>": "replace",
+    "n": "skip", "<backspace>": "skip", "<delete>": "skip",
+    "!": "all",
+    ".": "last",
+    "q": "stop", "<return>": "stop", "<escape>": "stop", "C-g": "stop",
+}  # fmt: skip
+HOW_TO_ANSWER = (
+    "y replaces, n skips, ! replaces all the rest, . replaces this one and stops, q stops"
+)
+
+
+async def _replace(*, ask: bool) -> None:
+    view = ed.view
+    buffer: Buffer = view.buffer
+    if Minibuffer.of(view) is not None:
+        raise RigError("Cannot replace in a prompt")
+    buffer.check_writable()
+    pattern, on = await read_pattern("Replace: ")
+    compiled = finding.compile_pattern(pattern, on)
+    new = await ed.minibuffer.read(f"Replace {pattern} with: ", history="replace")
+    expand = finding.expander(compiled, new, on)
+    # A selection of more than one line is all that is searched.
+    primary = view.selections.primary
+    text = buffer.text
+    within = "\n" in primary.text
+    start, end = (primary.start, primary.end) if within else (view.cursor.pos, len(text))
+    word = buffer.syntax.table.is_word if on.word else None
+    tick = buffer.tick
+    # Every match is found first, in the text as it is: what is put in is
+    # not searched again, so no replacement can loop.
+    found = await within_time(
+        finding.replacements, text, compiled, expand, word=word, start=start, end=end
+    )
+    if buffer.changed_since(tick):
+        raise RigError("The text changed during the search")
+    if not found:
+        raise RigError("No match in the selection" if within else "No match after the cursor")
+    if not ask:
+        for first, last, by in reversed(found):
+            buffer.replace(first, last, by)
+        _replaced(len(found), len(found))
+        return
+    done = 0
+    shift = 0  # how far the text after the last replacement has moved
+    everything = False
+    layer = buffer.layer(LAYER)
+    try:
+        for index, (first, last, by) in enumerate(found):
+            first, last = first + shift, last + shift
+            answer = "replace"
+            if not everything:
+                later = [(a + shift, b + shift) for a, b, _ in found[index + 1 :][:MAX_MARKED]]
+                _mark(buffer, later, None)
+                view.selections.set([(first, last)])
+                view.reveal(first, "nearest")
+                count = f"[{index + 1}/{len(found)}]"
+                question = f"Replace with {by}? (y, n, !, ., q) {count}"
+                answer = ""
+                while not answer:
+                    ed.message(question)
+                    answer = ANSWERS.get(await ed.read_key(), "")
+                    question = f"{HOW_TO_ANSWER} {count}"  # for a key that is no answer
+                if buffer.changed_since(tick):
+                    raise RigError("The text changed while replacing")
+            if answer == "stop":
+                break
+            if answer == "skip":
+                continue
+            buffer.replace(first, last, by)
+            tick = buffer.tick
+            shift += len(by) - (last - first)
+            done += 1
+            if not everything:
+                view.selections.set([(first + len(by), first + len(by))])
+            if answer == "last":
+                break
+            if answer == "all":
+                everything = True
+    finally:
+        layer.clear()
+        _replaced(done, len(found))
+
+
+def _replaced(done: int, of: int) -> None:
+    matches = "match" if of == 1 else "matches"
+    ed.message(f"Replaced {done} {matches}" if done == of else f"Replaced {done} of {of} {matches}")
+
+
+@command
+async def replace() -> None:
+    """Replace a pattern, asking at each match.  y replaces it, n skips it,
+    ! replaces all the rest, . replaces it and stops, q stops.  With a
+    selection of more than one line, only the selection is searched."""
+    await _replace(ask=True)
+
+
+@command
+async def replace_all() -> None:
+    """Replace every match of a pattern from the cursor on, without asking.
+    With a selection of more than one line, only the selection is searched."""
+    await _replace(ask=False)

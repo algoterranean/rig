@@ -343,3 +343,107 @@ def test_a_search_that_takes_a_while_is_shown_when_it_answers(ui: HeadlessUI) ->
     until(ui, lambda: ui.prompt == "[.*] Search [1/1]: (a+)+$|four")
     assert value(ui, "_w.selections.primary.text") == "four"
     ui.keys("C-g")
+
+
+# -- against a running engine: replacing ---------------------------------------------
+
+
+def replace(
+    ui: HeadlessUI, pattern: str, new: str, *, key: str = "M-%", switches: str = ""
+) -> None:
+    """Run a replace command and answer its two prompts."""
+    ui.keys(key)
+    assert ui.prompt_label().endswith("Replace: ")
+    for switch in switches.split():
+        ui.keys(switch)
+    ui.type(pattern)
+    ui.keys("<return>")
+    assert ui.prompt_label() == f"Replace {pattern} with: "
+    ui.type(new)
+    ui.keys("<return>")
+
+
+def test_replace_stops_at_each_match_and_asks(ui: HeadlessUI) -> None:
+    replace(ui, "two", "2")
+    assert ui.prompt is None and ui.message == "Replace with 2? (y, n, !, ., q) [1/4]"
+    assert value(ui, "(_w.selections.primary.start, _w.selections.primary.text)") == (4, "two")
+    assert value(ui, MATCHES) == ["Two", "two", "two"]  # the ones still to come
+    ui.keys("y")
+    assert ui.message == "Replace with 2? (y, n, !, ., q) [2/4]"
+    assert value(ui, "_w.selections.primary.text") == "Two"
+    ui.keys("x")  # not an answer: the question is asked again
+    assert ui.message.startswith("y replaces, n skips") and ui.message.endswith("stops [2/4]")
+    assert value(ui, "_w.selections.primary.text") == "Two"
+    ui.keys("n", "!")
+    assert ui.message == "Replaced 3 of 4 matches"
+    assert value(ui, "_b.text") == "one 2 three\nTwo plus 2 is four\n2fold, and one more\n"
+    assert value(ui, MATCHES) == []
+    # One run of the command is one undo step.
+    ui.keys("C-/")
+    assert value(ui, "_b.text") == TEXT
+
+
+def test_replace_can_be_stopped_and_keeps_what_it_did(ui: HeadlessUI) -> None:
+    replace(ui, "two", "2")
+    ui.keys("y", "q")
+    assert ui.message == "Replaced 1 of 4 matches"
+    assert value(ui, "_b.text").startswith("one 2 three\nTwo plus two")
+    ui.keys("C-/")
+    ui.eval("_w.selections.set([(0, 0)])")
+    replace(ui, "two", "2")
+    ui.keys(".")  # this one, and no more
+    assert ui.message == "Replaced 1 of 4 matches"
+    ui.keys("C-/")
+    ui.eval("_w.selections.set([(0, 0)])")
+    replace(ui, "two", "2")
+    ui.keys("n", "y", "C-g")
+    assert ui.message == "Replaced 1 of 4 matches"
+    assert value(ui, "_b.text").startswith("one two three\n2 plus two")
+    ui.keys("C-/")
+    assert value(ui, "_b.text") == TEXT
+
+
+def test_replace_all_does_not_ask_and_starts_at_the_cursor(ui: HeadlessUI) -> None:
+    ui.eval("_p = _b.text.index('Two'); _w.selections.set([(_p, _p)])")
+    replace(ui, "two", "2", key="C-M-%")
+    assert ui.message == "Replaced 3 matches"
+    assert value(ui, "_b.text") == "one two three\n2 plus 2 is four\n2fold, and one more\n"
+    ui.keys("C-/")
+    assert value(ui, "_b.text") == TEXT
+
+
+def test_a_selection_of_more_than_one_line_is_all_that_is_searched(ui: HeadlessUI) -> None:
+    ui.eval("_p = _b.line_start(2); _w.selections.set([(_p, _b.line_start(3) + 3)])")
+    replace(ui, "(t)(w)o", r"\2\1\g<1>", key="C-M-%", switches="M-r M-c")
+    assert ui.message == "Replaced 2 matches"
+    assert value(ui, "_b.text") == "one two three\nTwo plus wtt is four\nwttfold, and one more\n"
+    ui.keys("C-/")
+    # The start of every line of the selection: a match of no width.
+    ui.eval("_w.selections.set([(0, _b.line_start(2) + 1)])")
+    replace(ui, "^", "> ", key="C-M-%")
+    assert (
+        value(ui, "_b.text") == "> one two three\n> Two plus two is four\ntwofold, and one more\n"
+    )
+    ui.keys("C-/")
+    assert value(ui, "_b.text") == TEXT
+
+
+def test_what_cannot_be_replaced_is_said_and_nothing_changes(ui: HeadlessUI) -> None:
+    replace(ui, "(two)", r"\3", switches="M-r")
+    assert ui.message.startswith("Bad replacement (invalid group reference 3")
+    ui.keys("M-%")
+    ui.type("(two")
+    ui.keys("<return>")
+    assert ui.prompt is None and ui.message.startswith("missing ), unterminated subpattern")
+    ui.keys("M-%", "M-r")  # as text, it is a pattern like any other
+    assert ui.prompt_label() == "Replace: "
+    ui.type("(two")
+    ui.keys("<return>", "x", "<return>")
+    assert ui.message == "No match after the cursor"
+    ui.keys("M-%", "<return>")
+    assert ui.message == "No pattern given"
+    assert value(ui, "(_b.text, _b.modified)") == (TEXT, False)
+    ui.eval("_b.read_only = True")
+    ui.keys("M-%")
+    assert ui.prompt is None and "read-only" in ui.message
+    ui.eval("_b.read_only = False")
