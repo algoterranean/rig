@@ -124,6 +124,16 @@ def find_all(
     )
 
 
+MAX_REASON = 40  # characters of what is wrong with a pattern that a label has room for
+
+
+def _reason(exc: BadPattern) -> str:
+    """What is wrong with a pattern, short enough for the label of the box:
+    without the position, which the cursor in the box does not show."""
+    said = re.sub(r" at position \d+.*", "", str(exc), flags=re.DOTALL)
+    return said if len(said) <= MAX_REASON else said[: MAX_REASON - 1] + "…"
+
+
 async def within_time[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     """The result of FN, found in a worker thread.  Raises `RigError` when it
     takes longer than `search_timeout`: the wait ends, though the thread
@@ -220,7 +230,7 @@ class Search:
         try:
             compiled = finding.compile_pattern(self.pattern, self.switches)
         except BadPattern as exc:
-            self.error = f"Bad pattern ({exc})"
+            self.error = f"Bad pattern ({_reason(exc)})"
             then()
             return
         text = self.buffer.text

@@ -1,6 +1,8 @@
 # Search everything: one field for finding and doing
 
 Status: built (ALG-19). Section 9 says what was built and what was not.
+Searching text (the search box's switches, replacing, a project's files) is
+sections 10 and 11 (ALG-33).
 
 The ticket: the field in the meta bar ran `M-x`. It is to be a global
 "apropos" instead: type a few letters, and open, run or view a project, a
@@ -155,14 +157,14 @@ Built as above, with these details.
 - **Not verified:** a project with tens of thousands of files, for speed;
   the terminal frontend by hand; the look of a long list in a visible
   window.
-- **Not built:** fuzzy matching (letters in order, not together); searching
-  the text of files; a kind for the lines of the current buffer; showing a
+- **Not built:** fuzzy matching (letters in order, not together); a kind
+  for the lines of the current buffer; showing a
   kind's icon in the list, which is text; a way for an extension to say
   what choosing its kind does.
 
 ## 10. Searching text: patterns, replacing, a project's files
 
-Status: designed (ALG-33). Section 11 will say what was built.
+Status: built (ALG-33). Section 11 says what was built and what was not.
 
 Sections 1 to 9 are about finding a thing by its name. This section is
 about finding text: in a buffer with the search box, in a buffer with a
@@ -304,7 +306,8 @@ that there are no more.
 | `rig/search.py` | No editor state: the switches, compiling a pattern, finding matches, the replacement template, searching one text for result lines, searching files. |
 | `rig/results.py` | The results buffer: registering one, and stepping through its results. |
 | `rig/std/search.py` | The search box, the switches' commands, `replace`, `replace_all`. |
-| `rig/std/project_search.py` | `project_search`, the mode of `*search*`, `next_result`, `previous_result`. |
+| `rig/std/project_search.py` | `project_search` and the mode of `*search*`. |
+| `rig/std/results.py` | `next_result` and `previous_result`. |
 
 ### 10.8 Stages
 
@@ -319,3 +322,69 @@ that there are no more.
 Replacing across the files of a project, treating composed and decomposed
 characters as equal (`doc/ENGINE.md` section 16), fuzzy matching in
 `apropos`, and going from the search box to a replace with the same pattern.
+
+## 11. Searching text: what was built
+
+Built as section 10 says, with these details.
+
+- **A search that could be slow is waited for briefly on the loop.** The
+  search box needs its matches before the next key is handled, so it waits
+  50 milliseconds for the worker thread. Almost every search is done by
+  then. One that is not goes on in its thread: the label says `Searching: `,
+  the keys are answered, and the matches are shown when they arrive. After
+  `search_timeout` the label says `Pattern too slow: `.
+- **A thread that `re` holds cannot be stopped.** It runs until the pattern
+  finishes, in a thread of its own, and its answer is dropped. On a build
+  of Python that has the global interpreter lock, the thread holds the lock
+  while `re` works, and the engine does not answer keys until it is done.
+  The desktop app bundles a build of Python that does not have the lock
+  (`doc/DISTRIBUTION.md`, P2).
+- **A project search has no time limit.** It is a task, so the editor is in
+  use while it runs, and `C-g` in `*search*` stops it. A worker thread ends
+  at the next file after the search is stopped.
+- **The reason in a `Bad pattern` label** is what `re` says, without the
+  position and cut at 40 characters. The Electron box cuts a label that is
+  still too long, and shows it in full when the pointer is on it.
+- **A longer regular expression starts again from where the search began.**
+  Literal text that grows goes on from the match that it is on. A regular
+  expression that grows may match somewhere else, so it does not.
+- **`C-w` in a regular expression** adds the rest of the word with its
+  special characters escaped.
+- **In a project a word character is a letter, a digit or `_`**, because
+  the files have no syntax table until they are opened.
+- **A buffer that has never been saved is not searched** by
+  `project_search`, because git does not list its file.
+- **`find_all(buffer, pattern)`** in `rig/std/search.py` takes `regexp`,
+  `case` and `whole_word`, and searches at once with no time limit. It is
+  for code that has a pattern of its own, not one from the user.
+- **`replace` asks with messages, not with a prompt.** The question is in
+  the message strip and the answer is one key. A key that is no answer
+  shows what the answers are.
+- **A link followed with Return counts as a visit**, so `next_result` goes
+  on from the result that was followed. The result last visited has the
+  face `list-selected` in the list.
+- **The Electron search box** draws the three switches as buttons at its
+  right end. A click runs the switch's command and the keyboard stays in
+  the box. The box has the colour of an error for `No match`, `Bad pattern`
+  and `Pattern too slow`. The logic is in `searchbox.ts`.
+- **A frontend that draws text** (the terminal frontend, `HeadlessUI`) names
+  the switches that are on before the label. `label_text` in
+  `rig/frontends/session.py` does this.
+- **Verified:** 18 tests with no engine in `tests/test_search.py` (each
+  switch, the line anchors, a bad pattern, empty matches, a part of a text,
+  the replacement template, the lines of a result and their cutting, the
+  grouping, files that are binary, large or unsaved, the label). 13 against
+  a running engine: the switches and their keys, a pattern too slow, a
+  search that answers late, `replace` with each answer, `replace_all`, a
+  selection of several lines, one undo step, what is refused, a project
+  search in a git repository with an unsaved buffer, the links and their
+  columns, `next_result` and `previous_result`, the limit, a search that is
+  stopped, and searching again. 3 unit tests of `searchbox.ts`. In
+  `npm run smoke`: the three buttons, a click that turns one on and off, and
+  the label of a bad pattern.
+- **Not verified:** a project of tens of thousands of files, for speed; the
+  terminal frontend by hand; a build of Python with the global interpreter
+  lock.
+- **Not built:** what section 10.9 lists; a time limit inside a worker
+  thread; a way to search only some of a project's files (a directory, a
+  glob); showing the lines around a result.

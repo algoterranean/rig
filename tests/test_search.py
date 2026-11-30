@@ -275,9 +275,7 @@ def test_the_three_switches_of_the_search_box(ui: HeadlessUI) -> None:
     assert value(ui, "_b.line_of(_w.cursor.pos)") == 2
     ui.keys("C-e", "(")
     # Said in the label, and nothing is raised.
-    assert ui.prompt_label() == (
-        "[.*] Bad pattern (missing ), unterminated subpattern at position 4): "
-    )
+    assert ui.prompt_label() == ("[.*] Bad pattern (missing ), unterminated subpattern): ")
     assert value(ui, MATCHES) == []
     ui.keys("<backspace>", "f", "?")
     assert value(ui, MATCHES) == ["Two", "twof"]
