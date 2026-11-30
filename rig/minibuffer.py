@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from rig.completion import Candidate, Completer
@@ -63,6 +65,19 @@ class MinibufferView(View):
 
 
 @provisional("0.1")
+@dataclass
+class Switch:
+    """Something of a minibuffer's that is on or off, which a frontend shows
+    beside it: a search's "match case" (SEARCH 10.3)."""
+
+    name: str
+    text: str  # a few characters to show it by: `Aa`
+    title: str  # what it is, in words
+    command: str  # the command that changes it
+    on: Callable[[], bool]
+
+
+@provisional("0.1")
 class Minibuffer:
     def __init__(
         self,
@@ -100,6 +115,8 @@ class Minibuffer:
         # A view shown beside the minibuffer where the frontend has a place
         # for one: what the highlighted candidate is, at more length.
         self.preview: View | None = None
+        # What is on or off here, for the frontend to show (SEARCH 10.3).
+        self.switches: list[Switch] = []
         self.on_select = Hook(
             "minibuffer-select",
             "Run with (candidate or None) when the highlighted candidate changes.",
@@ -152,6 +169,17 @@ class Minibuffer:
             "placeholder": self.placeholder,
             "masked": self.masked,
             **({"preview": self.preview.id} if self.preview is not None else {}),
+            **({"switches": [self._switch(s) for s in self.switches]} if self.switches else {}),
+        }
+
+    @staticmethod
+    def _switch(switch: Switch) -> dict[str, Any]:
+        return {
+            "name": switch.name,
+            "text": switch.text,
+            "title": switch.title,
+            "command": switch.command,
+            "on": bool(switch.on()),
         }
 
     # -- submitting -------------------------------------------------------------

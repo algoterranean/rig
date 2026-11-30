@@ -1,18 +1,35 @@
-"""Standard commands: incremental search, and a cursor on every match."""
+"""Standard commands: incremental search, replacing, and a cursor on every
+match (SEARCH 10)."""
 
 from __future__ import annotations
 
+import asyncio
 import re
+from collections.abc import Callable
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as NotYet
 from typing import Any
 
+from rig import search as finding
 from rig.commands import command
-from rig.editor import ed
+from rig.editor import current, ed
 from rig.errors import RigError
 from rig.keymap import Keymap
 from rig.live import keep
-from rig.minibuffer import Minibuffer, MinibufferMode
+from rig.minibuffer import Minibuffer, MinibufferMode, Switch
+from rig.options import Option
+from rig.search import BadPattern, Span, Switches
 from rig.text.buffer import Buffer
 from rig.window import View
+
+Option(
+    "search_timeout",
+    float,
+    2.0,
+    "Seconds that a search of a buffer may take before it is given up as too slow.",
+    minimum=0.1,
+    group="Search",
+)
 
 LAYER = "search"
 MAX_MARKED = 400  # matches given a face at once
@@ -28,8 +45,27 @@ class SearchMode(MinibufferMode):
     keymap = Keymap("search")
 
 
-assert SearchMode.keymap is not None
+class PatternMode(MinibufferMode):
+    """The mode of a prompt that asks for a pattern to replace or to search a
+    project for.  Its keys are the three switches."""
+
+    name = "search-pattern"
+    interactive = False
+    keymap = Keymap("search-pattern")
+
+
+SWITCH_KEYS = [
+    ("M-r", "search.toggle_regexp"),
+    ("M-c", "search.toggle_case"),
+    ("M-w", "search.toggle_word"),
+]
+
+assert SearchMode.keymap is not None and PatternMode.keymap is not None
 search_map = SearchMode.keymap
+pattern_map = PatternMode.keymap
+for _key, _name in SWITCH_KEYS:
+    search_map.bind(_key, _name)
+    pattern_map.bind(_key, _name)
 for _key, _name in [
     ("C-s", "search.next"),
     ("C-r", "search.previous"),
@@ -45,34 +81,58 @@ for _key, _name in [
     search_map.bind(_key, _name)
 
 
-def _folds(pattern: str) -> bool:
-    """Case is ignored unless the pattern has a capital in it."""
-    return pattern == pattern.lower()
+def switches() -> Switches:
+    """The three switches, as they were left: they are kept for the session."""
+    return keep("search.switches", Switches)
 
 
-def find_all(buffer: Buffer, pattern: str, *, whole_word: bool = False) -> list[tuple[int, int]]:
-    """Every occurrence of PATTERN in BUFFER, without overlaps."""
+def switches_shown() -> list[Switch]:
+    """The three switches, for a minibuffer to show."""
+    now = switches()
+    shown = [
+        ("regexp", ".*", "Regular expression (M-r)"),
+        ("case", "Aa", "Match case (M-c)"),
+        ("word", "W", "Whole word (M-w)"),
+    ]
+    return [
+        Switch(name, text, title, f"search.toggle_{name}", lambda name=name: getattr(now, name))
+        for name, text, title in shown
+    ]
+
+
+def find_all(
+    buffer: Buffer,
+    pattern: str,
+    *,
+    whole_word: bool = False,
+    regexp: bool = False,
+    case: bool = False,
+) -> list[Span]:
+    """Every occurrence of PATTERN in BUFFER, without overlaps.  A match of no
+    width is not one.  Raises `BadPattern` for a regular expression that `re`
+    does not accept.
+
+    The search is made here and now, however long it takes: a command that
+    takes a pattern from the user should give it a time limit, as the search
+    box does (SEARCH 10.2, T5).
+    """
     if not pattern:
         return []
-    text = buffer.text
-    # Matched against the text as it is, so positions are right even where
-    # changing a character's case would change its length.
-    flags = re.IGNORECASE if _folds(pattern) else 0
-    table = buffer.syntax.table
-    found: list[tuple[int, int]] = []
-    at = 0
-    compiled = re.compile(re.escape(pattern), flags)
-    while (match := compiled.search(text, at)) is not None:
-        start, end = match.span()
-        if not whole_word or (
-            (start == 0 or not table.is_word(text[start - 1]))
-            and (end >= len(text) or not table.is_word(text[end]))
-        ):
-            found.append((start, end))
-            at = end
-        else:
-            at = start + 1
-    return found
+    compiled = finding.compile_pattern(pattern, Switches(regexp, case, whole_word))
+    return finding.find(
+        buffer.text, compiled, word=buffer.syntax.table.is_word if whole_word else None
+    )
+
+
+async def within_time[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+    """The result of FN, found in a worker thread.  Raises `RigError` when it
+    takes longer than `search_timeout`: the wait ends, though the thread
+    cannot be stopped."""
+    future = asyncio.wrap_future(finding.in_background(fn, *args, **kwargs))
+    try:
+        return await asyncio.wait_for(future, ed.options.search_timeout)
+    except TimeoutError:
+        raise RigError("Pattern too slow") from None
 
 
 def _mark(buffer: Buffer, matches: list[tuple[int, int]], current: tuple[int, int] | None) -> None:
@@ -102,8 +162,13 @@ class Search:
         self.current: tuple[int, int] | None = None
         self.added: list[tuple[int, int]] = []  # matches kept selected with `add`
         self.failed = False
+        self.error = ""  # why there are no matches, when it is the pattern's fault
         self.tick = self.buffer.tick  # the text the matches were found in
         self.resume = self.start  # where to go on from when not on a match
+        self.switches = switches()
+        self.serial = 0  # counts the searches made: a late answer to an old one is dropped
+        self.waiting = False  # a search is still running in its thread
+        self.done = False
 
     def refresh(self) -> None:
         """Find the matches again if the searched text has changed since they
@@ -116,19 +181,89 @@ class Search:
         view = self.view
         if view.id not in view.frame.views or view.buffer is not buffer:
             return
-        self.matches = find_all(buffer, self.pattern)
-        found = set(self.matches)
-        # The selections moved with the text.  One still on a match is still
-        # the match the search is on, or one kept with `add`.
-        primary = view.selections.primary
-        here = (primary.start, primary.end)
-        self.current = here if here in found else None
-        self.added = [r for s in view.selections if (r := (s.start, s.end)) in found and r != here]
-        self.resume = view.cursor.pos
-        self.failed = bool(self.pattern) and not self.matches
         size = len(buffer)
         self.origin = [(min(a, size), min(h, size)) for a, h in self.origin]
         self.start = min(self.start, size)
+
+        def placed() -> None:
+            found = set(self.matches)
+            # The selections moved with the text.  One still on a match is still
+            # the match the search is on, or one kept with `add`.
+            primary = view.selections.primary
+            here = (primary.start, primary.end)
+            self.current = here if here in found else None
+            self.added = [
+                r for s in view.selections if (r := (s.start, s.end)) in found and r != here
+            ]
+            self.resume = view.cursor.pos
+            self.failed = bool(self.pattern) and not self.matches
+            self.mark()
+
+        self.find(placed)
+
+    def find(self, then: Callable[[], None]) -> None:
+        """Find the matches of the pattern in the text as it is now, and call
+        THEN when `matches` has them.
+
+        That is at once for a search that cannot be slow, and for one that is
+        done within a moment.  A slower one goes on in its thread: THEN is
+        called when it answers, unless the pattern or the text has changed by
+        then, and after `search_timeout` it is given up (SEARCH 10.2, T5).
+        """
+        self.serial += 1
+        self.error, self.waiting = "", False
+        self.matches = []
+        self.tick = self.buffer.tick
+        if not self.pattern:
+            then()
+            return
+        try:
+            compiled = finding.compile_pattern(self.pattern, self.switches)
+        except BadPattern as exc:
+            self.error = f"Bad pattern ({exc})"
+            then()
+            return
+        text = self.buffer.text
+        word = self.buffer.syntax.table.is_word if self.switches.word else None
+        if finding.quick(text, self.switches):
+            self.matches = finding.find(text, compiled, word=word)
+            then()
+            return
+        future = finding.in_background(finding.find, text, compiled, word=word)
+        try:
+            self.matches = future.result(finding.GRACE)
+        except NotYet:
+            pass
+        else:
+            then()
+            return
+        # Not yet: the keys are answered meanwhile, with no matches to show.
+        self.waiting = True
+        self.current, self.failed = None, False
+        self.mark()
+        serial = self.serial
+        editor = current()
+        future.add_done_callback(
+            lambda done: editor.call_from_thread(self._answered, serial, done, then)
+        )
+        ed.after(ed.options.search_timeout, lambda: self._too_slow(serial))
+
+    def _answered(self, serial: int, done: Future[list[Span]], then: Callable[[], None]) -> None:
+        if serial != self.serial or self.done or not self.waiting:
+            return
+        self.waiting = False
+        if self.buffer.changed_since(self.tick):
+            self.refresh()  # the matches are of a text that is no longer there
+            return
+        self.matches = done.result()
+        then()
+
+    def _too_slow(self, serial: int) -> None:
+        if serial != self.serial or self.done or not self.waiting:
+            return
+        self.waiting = False
+        self.error = "Pattern too slow"
+        self.current, self.failed = None, False
         self.mark()
 
     def locate(self, from_pos: int, step: int, *, wrap: bool) -> None:
@@ -148,17 +283,32 @@ class Search:
         """The pattern in the box changed: find it again, from where the search is."""
         if text == self.pattern:
             return
-        grew = text.startswith(self.pattern) and self.pattern != ""
+        # A longer pattern goes on from the match it is on.  A longer regular
+        # expression may match somewhere else altogether, so it starts again.
+        grew = text.startswith(self.pattern) and self.pattern != "" and not self.switches.regexp
         self.refresh()
         self.pattern = text
-        self.matches = find_all(self.buffer, text)
         self.added.clear()  # they matched the pattern as it was
         if grew and self.current is not None:
             anchor = self.current[0] if self.direction > 0 else self.current[0] + len(text)
-            self.locate(anchor, self.direction, wrap=False)
+            self.search_from(anchor, wrap=False)
         else:
-            self.locate(self.start, self.direction, wrap=True)
-        self.show()
+            self.search_from(self.start, wrap=True)
+
+    def search_from(self, from_pos: int, *, wrap: bool) -> None:
+        """Find the pattern, and go to the match at or after FROM_POS."""
+
+        def placed() -> None:
+            self.locate(from_pos, self.direction, wrap=wrap)
+            self.show()
+
+        self.find(placed)
+
+    def switched(self) -> None:
+        """A switch changed: the same pattern means something else now."""
+        self.refresh()
+        self.added.clear()
+        self.search_from(self.start, wrap=True)
 
     def step(self, direction: int) -> None:
         self.refresh()
@@ -189,7 +339,11 @@ class Search:
         """Give the matches their faces, and say in the box's label how the search is going."""
         current = self.current
         _mark(self.buffer, self.matches, current)
-        if self.failed:
+        if self.error:
+            label = f"{self.error}: "
+        elif self.waiting:
+            label = "Searching: "
+        elif self.failed:
             label = "No match: "
         elif current is not None:
             label = f"Search [{self.matches.index(current) + 1}/{len(self.matches)}]: "
@@ -197,10 +351,12 @@ class Search:
             label = "Search backward: " if self.direction < 0 else "Search: "
         if self.box.label != label:
             self.box.label = label
-            self.box.frame.schedule_update()
+        # Always: a switch may have changed, and it is drawn with the label.
+        self.box.frame.schedule_update()
 
     def finish(self, *, restore: bool) -> None:
         self.refresh()
+        self.done = True  # an answer still on its way is not wanted
         self.buffer.layer(LAYER).clear()
         view = self.view
         if view.id not in view.frame.views or view.buffer is not self.buffer:
@@ -233,6 +389,7 @@ async def _search(direction: int) -> None:
     # A frontend with a place for it shows it there; otherwise it is a prompt.
     box = Minibuffer(frame, "Search backward: " if direction < 0 else "Search: ", history="search")
     box.buffer.set_mode(SearchMode)
+    box.switches = switches_shown()
     search = Search(view, box, direction)
     box.buffer.locals["search"] = search
     box.on_change.add(search.changed)
@@ -287,7 +444,40 @@ def search_word() -> None:
     at = search.current[1] if search.current is not None else search.view.cursor.pos
     end = search.buffer.syntax.next_word_end(at)
     more = search.buffer[at:end]
-    search.box.text = search.pattern + (more.lower() if _folds(search.pattern) else more)
+    if finding.folds(search.pattern, regexp=search.switches.regexp):
+        more = more.lower()
+    # In a regular expression the word is taken as the text that it is.
+    search.box.text = search.pattern + (re.escape(more) if search.switches.regexp else more)
+
+
+def _toggle(name: str) -> None:
+    box = Minibuffer.of(ed.view)
+    if box is None or not box.switches:
+        raise RigError("Not searching")
+    now = switches()
+    setattr(now, name, not getattr(now, name))
+    found: Any = box.buffer.locals.get("search")
+    if isinstance(found, Search):
+        found.switched()
+    box.frame.schedule_update()
+
+
+@command(name="search.toggle_regexp")
+def search_toggle_regexp() -> None:
+    """Take the pattern as a regular expression, or as the text that it is."""
+    _toggle("regexp")
+
+
+@command(name="search.toggle_case")
+def search_toggle_case() -> None:
+    """Match capitals and small letters exactly, or only when the pattern has a capital."""
+    _toggle("case")
+
+
+@command(name="search.toggle_word")
+def search_toggle_word() -> None:
+    """Match whole words only, or anywhere."""
+    _toggle("word")
 
 
 @command(name="search.add")

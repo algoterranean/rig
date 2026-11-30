@@ -877,6 +877,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.minibuffer.Switch",
+   "kind": "class",
+   "signature": "(name: 'str', text: 'str', title: 'str', command: 'str', on: 'Callable[[], bool]') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.modes.FundamentalMode",
    "kind": "class",
    "signature": "() -> 'None'",
