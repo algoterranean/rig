@@ -48,6 +48,7 @@ PLACEMENT: dict[str, Main | InPanel] = {
     "search": InPanel("bottom", dock="bottom"),
     "repl": InPanel("bottom", dock="bottom"),
     "output": InPanel("bottom", dock="bottom"),
+    "terminal": InPanel("terminal", dock="bottom", size=0.25),
     "preview": InPanel("preview", dock="bottom", transient=True, size=0.3),
     "peek": InPanel("peek", floating="cursor", transient=True),
 }
@@ -93,6 +94,9 @@ class Panel:
         self.visible = True
         self.tabs: list[PanelView] = []
         self.active: PanelView | None = None
+        # The command that makes another tab of this panel, if there is one:
+        # a frontend then draws a button for it beside the tabs.
+        self.new_tab: str | None = None
 
     @provisional("0.1")
     def show(self, buffer: Buffer, *, focus: bool = False) -> View:
@@ -129,6 +133,11 @@ class Panel:
         if had_focus:
             self.frame.focus_view(self.active if self.active is not None else self.frame.window)
         self.frame.schedule_update()
+        # A buffer may have something to do when a tab of it is closed: a
+        # terminal with no tab left is closed, and its program stopped.
+        closed: Any = view.buffer.locals.get("tab_closed")
+        if callable(closed):
+            self.frame.editor.guard("closing a tab", closed, view)
 
     @provisional("0.1")
     def activate(self, view: View) -> None:
@@ -170,9 +179,11 @@ class Panel:
             "visible": self.visible and bool(self.tabs),
             "mode": self.mode,
             "size": self.size,
-            "tabs": [{"view": tab.id, "title": tab.buffer.name} for tab in self.tabs],
+            "tabs": [{"view": tab.id, "title": _tab_title(tab)} for tab in self.tabs],
             "active": self.active.id if self.active is not None else None,
         }
+        if self.new_tab is not None:
+            described["new_tab"] = True
         if self.mode == "docked":
             described["side"] = self.side
         else:
@@ -188,6 +199,15 @@ class Panel:
 
     def __repr__(self) -> str:
         return f"<Panel {self.name} {self.mode} {len(self.tabs)} tabs>"
+
+
+def _tab_title(tab: View) -> str:
+    """What the tab of a view says: the buffer's name, unless the buffer has
+    something better to say of itself."""
+    title: Any = tab.buffer.locals.get("tab_title")
+    if callable(title):
+        return str(title(tab.buffer))
+    return str(title) if title else tab.buffer.name
 
 
 def place(frame: Frame, buffer: Buffer, role: str, *, focus: bool) -> View:

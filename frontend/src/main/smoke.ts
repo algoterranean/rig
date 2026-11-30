@@ -1067,6 +1067,146 @@ export async function runSmoke(
     await control.eval(`${fr}.panels.pop('side'); ed.buffers.kill(_p1); ed.buffers.kill(_p2)`);
     await settle();
 
+    // -- a terminal (doc/TERMINAL.md): a program on a pseudo-terminal, in a panel at the bottom --
+    if (process.platform !== "win32") {
+      const terms = "[b for b in ed.buffers if b.locals.get('terminal') is not None]";
+      const term = `${terms}[-1].locals['terminal']`;
+      // Until the newest terminal's text has WANT in it, which a program writes when it will.
+      const termHas = async (want: string) => {
+        for (let i = 0; i < 400; i++) {
+          if ((await pyText(`${JSON.stringify(want)} in ${term}.buffer.text`)) === "True") return true;
+          await frames(2);
+        }
+        return false;
+      };
+      // A shell that is the same everywhere, with a prompt that can be waited for.
+      await control.eval(
+        "_ts = (ed.options.terminal_shell, ed.options.terminal_shell_arguments)\n" +
+          "ed.options.terminal_shell = '/bin/sh'; ed.options.terminal_shell_arguments = []\n" +
+          "import os as _os; _os.environ['PS1'] = 'ready> '; _os.environ['ENV'] = ''",
+      );
+      await control.call("engine.call", "terminal.toggle", []);
+      const prompted = await termHas("ready> ");
+      await settle();
+      shown = await arrangement();
+      let termPanel = shown.panels.find((p) => p.name === "terminal");
+      const termView = shown.views.find((v) => v.inPanel === "terminal");
+      const area = shown.workspace;
+      const share = termPanel ? (termPanel.rect[3] as number) / (area[3] as number) : 0;
+      check(
+        "terminal.opens_in_a_panel_at_the_bottom",
+        prompted && termPanel !== undefined && !termPanel.floating && JSON.stringify(termPanel.tabs) === '["sh"]' &&
+          Math.abs((termPanel.rect[1] as number) + (termPanel.rect[3] as number) - ((area[1] as number) + (area[3] as number))) <= 2 &&
+          share > 0.2 && share < 0.3 && termView !== undefined && termView.focused && termView.text.includes("ready> "),
+        { prompted, termPanel, area, termView },
+      );
+      // The screen is as many columns and rows as the view has room for, and the program is told.
+      interface Grid { rows: number; cols: number; top: number; scrollerTop: number; atEnd: boolean; cursor: string }
+      const grid = () =>
+        js<Grid>(
+          `(() => { const v = document.querySelector('.rig-panel[data-name="terminal"] .rig-view'); const s = v.querySelector('.rig-scroller');
+            const lines = [...v.querySelectorAll('.rig-lines > .rig-line')]; const prompt = lines.findLast((l) => l.textContent.startsWith('ready> '));
+            const range = document.createRange(); range.selectNodeContents(prompt.querySelector('.rig-content'));
+            const cell = range.getBoundingClientRect().width / prompt.textContent.length; const height = prompt.getBoundingClientRect().height;
+            const rows = Math.floor(s.clientHeight / height + 0.01);
+            const first = lines.find((l) => Number(l.dataset.line) === Number(lines.at(-1).dataset.line) - rows + 1);
+            return { rows, cols: Math.floor(prompt.querySelector('.rig-content').getBoundingClientRect().width / cell + 0.01),
+              top: first ? first.getBoundingClientRect().top : -1, scrollerTop: s.getBoundingClientRect().top,
+              atEnd: s.scrollTop >= s.scrollHeight - s.clientHeight - 1, cursor: v.querySelector('.rig-cursor')?.className ?? '' }; })()`,
+        );
+      let cells = await grid();
+      const size = await pyText(`(${term}.screen.cols, ${term}.screen.rows)`);
+      type("stty size");
+      press("Return");
+      const told = await termHas(`${cells.rows} ${cells.cols}`);
+      await settle();
+      check("terminal.screen_is_the_size_of_its_view", size === `(${cells.cols}, ${cells.rows})` && cells.rows >= 3 && cells.cols >= 20 && told, { size, cells, told });
+      // What scrolls off is above the screen, and the screen stays where it is: its first row at the top of the view.
+      type("seq 1 300");
+      press("Return");
+      const counted = await termHas("\n300\n");
+      await settle();
+      await frames(4);
+      cells = await grid();
+      const kept = await pyText(`(${term}.base > 250, ${term}.buffer.line_count == ${term}.base + ${term}.screen.rows)`);
+      check(
+        "terminal.follows_what_is_written",
+        counted && cells.atEnd && Math.abs(cells.top - cells.scrollerTop) <= 1 && kept === "(True, True)" && cells.cursor.includes("rig-cursor-block"),
+        { counted, cells, kept },
+      );
+      await shot("3b-terminal");
+      // Keys that are the editor's elsewhere are the program's here.
+      type("cat -v");
+      press("Return");
+      press("x", ["control"]);
+      press("f", ["control"]);
+      press("Up");
+      press("Return");
+      const passed = await termHas("^X^F^[[A");
+      await settle();
+      check("terminal.keys_go_to_the_program", passed && (await snap()).view !== null && (await js<boolean>("window.rigDebug.snapshot().chrome.prompt === null")), { passed });
+      press("c", ["control"]);
+      await settle();
+      // The button beside the tabs opens another, and a tab's own button closes it and stops its program.
+      const toolPoint = await js<number[]>(
+        `(() => { const r = document.querySelector('.rig-panel[data-name="terminal"] .rig-tab-tool[data-action="new_tab"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+      );
+      await mouseAt(toolPoint[0] as number, toolPoint[1] as number);
+      const second = (await termHas("ready> ")) && (await pyText(`len(${terms})`)) === "2";
+      await settle();
+      shown = await arrangement();
+      termPanel = shown.panels.find((p) => p.name === "terminal");
+      check("terminal.button_opens_another", second && JSON.stringify(termPanel?.tabs) === '["sh","sh 2"]' && termPanel?.active === "sh 2", { second, termPanel });
+      const termClose = await js<number[]>(
+        `(() => { const r = document.querySelector('.rig-panel[data-name="terminal"] .rig-tab-active .rig-tab-close').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+      );
+      await mouseAt(termClose[0] as number, termClose[1] as number);
+      shown = await arrangement();
+      termPanel = shown.panels.find((p) => p.name === "terminal");
+      check("terminal.close_button_closes_one", JSON.stringify(termPanel?.tabs) === '["sh"]' && (await pyText(`len(${terms})`)) === "1", { termPanel });
+      // The wheel over a terminal whose program has the whole screen is that program's, though a window has the keyboard.
+      await control.eval(
+        `${fr}.focus_view(${fr}.window)\nfrom rig.std.terminal import open_terminal as _ot\n` +
+          `_ot(${fr}, ['/bin/sh', '-c', "printf '\\\\033[?1049h'; exec cat -v"], focus=False)`,
+      );
+      let whole = false;
+      for (let i = 0; i < 400 && !whole; i++) {
+        whole = (await pyText(`${term}.screen.alternate`)) === "True";
+        await frames(2);
+      }
+      await settle();
+      const over = await js<number[]>(
+        `(() => { const r = document.querySelector('.rig-panel[data-name="terminal"] .rig-scroller').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+      );
+      contents.sendInputEvent({ type: "mouseWheel", x: Math.round(over[0] as number), y: Math.round(over[1] as number), deltaX: 0, deltaY: -240, canScroll: true });
+      const wheeled = (await termHas("^[[B")) || (await pyText(`'^[[A' in ${term}.buffer.text`)) === "True";
+      await settle();
+      shown = await arrangement();
+      check(
+        "terminal.wheel_goes_to_a_program_with_the_whole_screen",
+        whole && wheeled && shown.views.some((v) => v.name === "keys" && v.focused),
+        { whole, wheeled, text: (await pyText(`${term}.buffer.text[:80]`)) },
+      );
+      await control.eval(`ed.buffers.kill(${terms}[-1]); ${fr}.focus_view(${fr}.panels['terminal'].active)`);
+      await settle();
+      // The command hides the panel from inside it, and shows it again with what was in it.
+      await control.call("engine.call", "terminal.toggle", []);
+      await settle();
+      shown = await arrangement();
+      const hidden = shown.panels.every((p) => p.name !== "terminal") && shown.views.some((v) => v.name === "keys" && v.focused);
+      await control.call("engine.call", "terminal.toggle", []);
+      await settle();
+      shown = await arrangement();
+      const back = shown.views.find((v) => v.inPanel === "terminal");
+      check("terminal.is_hidden_and_shown", hidden && back !== undefined && back.focused && back.text.includes("300"), { hidden, back: back?.text.slice(-200) });
+      await control.eval(
+        `for _t in ${terms}: ed.buffers.kill(_t)\n${fr}.panels.pop('terminal', None); ed.options.terminal_shell, ed.options.terminal_shell_arguments = _ts; ${fr}.focus_view(${fr}.window)`,
+      );
+      await settle();
+      shown = await arrangement();
+      check("terminal.goes_when_closed", shown.panels.every((p) => p.name !== "terminal") && shown.views.some((v) => v.name === "keys" && v.focused), shown.panels);
+    }
+
     // -- margins, a maximum width, paragraph attributes, an embedded minibuffer --
     const plainLeft = await js<number>("document.querySelector('.rig-window .rig-content').getBoundingClientRect().left");
     await control.eval(

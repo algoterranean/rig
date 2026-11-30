@@ -154,6 +154,8 @@ ViewElement.host = {
     return `rig-resource://frame-${attachedFrame}/${id}?v=${encodeURIComponent(version)}`;
   },
   previewSeen: (view, first, last) => rpc.notify("preview.viewport", view, first, Math.min(last, 2 ** 31 - 1)),
+  gridSized: (view, cols, rows) => rpc.notify("view.grid", view, cols, rows),
+  wheel: (view, button, line, offset) => rpc.notify("input.mouse", button, "press", 1, "", view, "text", line, offset),
   resourceUrl: (id) => {
     const resource = frame.resources.get(id);
     if (!resource || resource.kind !== "image") return null;

@@ -28,6 +28,13 @@ BASE: dict[str, Attrs] = {
 themes: dict[str, Any] = globals().get("themes", {})
 DEFAULT_THEME = "dark"
 
+# Faces that are worked out from their names, and are not defined by a theme
+# or by anyone: a prefix, and what gives the attributes of a name that begins
+# with it and a colon.  It is called with the table, so what it answers may
+# follow the theme.  (A terminal's colours are these: there are too many to
+# name beforehand.)
+computed: dict[str, Callable[[Any, str], Attrs]] = globals().get("computed", {})
+
 # Faces the frontend draws with on its own account, sent as `ui_faces`
 # (doc/THEMES.md 5.7): the text's own, then what is around it.
 UI_FACES = (
@@ -204,7 +211,12 @@ class FaceTable:
     def attrs(self, face_id: int) -> Attrs:
         merged: Attrs = {}
         for name in self._names[face_id]:
-            merged.update(self.named.get(name, {}))
+            found = self.named.get(name)
+            if found is None and ":" in name:
+                make = computed.get(name.partition(":")[0])
+                found = make(self, name) if make is not None else None
+            if found:
+                merged.update(found)
         return merged
 
     def __len__(self) -> int:

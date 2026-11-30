@@ -3,6 +3,7 @@
 
 import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
+import { gridPadding, gridSize, gridTop, wheelTurns } from "./grid.ts";
 import { HeightIndex } from "./heights.ts";
 import type { FrameModel, Line, Run, ViewModel } from "./model.ts";
 import { cpLength } from "./positions.ts";
@@ -23,6 +24,10 @@ export interface ViewHost {
   resized(): void;
   /** The lines of the text that a view's preview now shows (doc/PREVIEW.md). */
   previewSeen(view: number, first: number, last: number): void;
+  /** The columns and rows that a view that is a grid has room for (doc/TERMINAL.md 6). */
+  gridSized(view: number, cols: number, rows: number): void;
+  /** The wheel was turned over a view whose wheel is its program's: up (4) or down (5), at a place in the text. */
+  wheel(view: number, button: number, line: number, offset: number): void;
 }
 
 /** What is under a point in a view: where in the text, or which part of the view. */
@@ -134,6 +139,12 @@ export class ViewElement {
   private settingScroll = false;
   private knownScrollTop = 0; // the scroll offset the model's position corresponds to
   private lastWidth = 0;
+  // A grid (doc/TERMINAL.md 6): whether its last row is in view, which it
+  // then stays as lines are added; the size last reported; and what is left
+  // of the wheel's movement after the whole turns that were sent.
+  private atEnd = true;
+  private reportedGrid = "";
+  private wheelPending = 0;
   private onViewport: (viewport: Viewport) => void;
   private requestRender: () => void;
 
@@ -178,6 +189,23 @@ export class ViewElement {
     this.heights = new HeightIndex(model, 20);
     model.observer = this.heights;
     this.scroller.addEventListener("scroll", () => this.scrolled(), { passive: true });
+    this.scroller.addEventListener("wheel", (event) => this.wheeled(event), { passive: false });
+  }
+
+  /**
+   * The wheel over a grid whose program has the whole screen (a pager, an
+   * editor): it is sent to the engine as turns of a wheel, and scrolls nothing here.
+   */
+  private wheeled(event: WheelEvent): void {
+    if (!this.model.info.grid?.wheel || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const pixels = event.deltaMode === 1 ? event.deltaY * this.lineHeight : event.deltaY;
+    const state = wheelTurns(this.wheelPending, pixels, 3 * this.lineHeight);
+    this.wheelPending = state.pending;
+    if (state.turns === 0) return;
+    const hit = this.hit(event.target instanceof Element ? event.target : null, event.clientX, event.clientY);
+    const line = hit?.line ?? this.model.lineCount;
+    for (let turn = 0; turn < Math.abs(state.turns); turn++) ViewElement.host?.wheel(this.model.id, state.turns < 0 ? 4 : 5, line, hit?.offset ?? 0);
   }
 
   /** Bumped whenever a face is defined or the faces are cleared. */
@@ -257,6 +285,7 @@ export class ViewElement {
     const scrollTop = this.scroller.scrollTop;
     if (Math.abs(scrollTop - this.knownScrollTop) <= 0.5) return false;
     this.knownScrollTop = scrollTop;
+    this.atEnd = scrollTop >= this.scroller.scrollHeight - this.scroller.clientHeight - 1;
     const at = this.lineAtScroll(scrollTop);
     this.model.topLine = at.line;
     this.model.topOffset = at.offset;
@@ -478,10 +507,26 @@ export class ViewElement {
     }
 
     this.adoptScroll();
+    const grid = info.grid ?? null;
     if (model.pendingReveal) {
       const [line, , align] = model.pendingReveal;
       model.pendingReveal = null;
-      this.reveal(Math.max(1, Math.min(line, model.lineCount)), align);
+      if (align === "end") {
+        // The end of the text, wherever that is by now: the line that came
+        // with it was the end when the engine said so, and more may have
+        // been written since.
+        if (grid) this.atEnd = true;
+        else this.reveal(model.lineCount, "bottom");
+      } else {
+        this.reveal(Math.max(1, Math.min(line, model.lineCount)), align);
+        this.atEnd = false; // until this render has seen where that put it
+      }
+    }
+    if (grid && this.atEnd && !this.mini) {
+      // A grid whose last row was in view keeps it in view: what a program
+      // writes pushes the rows above it up and out, as in any terminal.
+      model.topLine = gridTop(model.lineCount, this.scroller.clientHeight, this.lineHeight);
+      model.topOffset = 0;
     }
     model.topLine = Math.max(1, Math.min(model.topLine, model.lineCount));
 
@@ -509,7 +554,9 @@ export class ViewElement {
     }
     h.refineEstimate();
 
-    const total = h.total;
+    // A grid is whole rows: what is left of the height is below the last of
+    // them, so that the first is at the very top when the last is in view.
+    const total = h.total + (grid ? gridPadding(page, this.lineHeight) : 0);
     this.spacer.style.height = `${total}px`;
     const offset = `translateY(${h.top(this.domFirst)}px)`;
     this.linesEl.style.transform = offset;
@@ -523,10 +570,24 @@ export class ViewElement {
       this.settingScroll = false;
     }
     this.knownScrollTop = this.scroller.scrollTop;
+    this.atEnd = this.knownScrollTop >= maxScroll - 1;
 
     this.drawSelections();
     if (!this.mini) this.renderModeline();
     this.report(scrollTop, page);
+    if (grid) this.reportGrid(page);
+  }
+
+  /** Tell the engine how many columns and rows a grid has room for, when that changes. */
+  private reportGrid(page: number): void {
+    const content = this.linesEl.querySelector<HTMLElement>(".rig-content");
+    const width = content ? content.getBoundingClientRect().width : this.linesEl.clientWidth;
+    const size = gridSize(width, page, this.charWidth, this.lineHeight);
+    if (!size || !this.root.isConnected || this.root.offsetParent === null) return; // not on show
+    const key = `${size[0]}x${size[1]}`;
+    if (key === this.reportedGrid) return;
+    this.reportedGrid = key;
+    ViewElement.host?.gridSized(this.model.id, size[0], size[1]);
   }
 
   // -- selections and cursors (FRONTEND 5.5) ----------------------------------
@@ -591,7 +652,8 @@ export class ViewElement {
         this.cursorLayer.append(el);
       }
       shown += 1;
-      const shape = this.focused ? model.shape : "hollow";
+      // A cursor that a program has hidden is hidden whoever has the keyboard.
+      const shape = model.shape === "hidden" ? "hidden" : this.focused ? model.shape : "hollow";
       const primary = index === model.primary;
       const at = { x: caret.left - origin.left, y: caret.top - origin.top };
       const width = shape === "bar" ? 2 : caret.width || this.charWidth;

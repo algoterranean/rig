@@ -8,7 +8,7 @@ import inspect
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from rig import commands as commands_module
 from rig import keys as keys_module
@@ -146,10 +146,24 @@ class Dispatcher:
             finally:
                 self._taking = False
 
+    @staticmethod
+    def _view_of(frame: Frame, event: Any) -> View | None:
+        """The view that a mouse event or a drop names, if the frame has it."""
+        if not isinstance(event, dict):
+            return None
+        found: Any = cast(dict[str, Any], event).get("view")
+        return frame.views.get(found) if isinstance(found, int) else None
+
     async def _begin(
-        self, frame: Frame, kind: str, value: Any, future: asyncio.Future[Any] | None
+        self,
+        frame: Frame,
+        kind: str,
+        value: Any,
+        future: asyncio.Future[Any] | None,
+        over: View | None = None,
     ) -> bool:
-        """Turn one input event into a command.  True if a task now holds the lane."""
+        """Turn one input event into a command.  True if a task now holds the
+        lane.  OVER is the view a mouse key was pressed in."""
         if frame.id not in self.editor.frames:
             return False
         if kind in ("mouse", "drop"):
@@ -161,15 +175,24 @@ class Dispatcher:
             if frame.key_waiters:
                 frame.key_waiters.pop(0).set_result(key)
                 return False
-            found = self._resolve(frame, key)
+            found = self._resolve(frame, key, over)
             if found is None:
                 return False
             command, extend = found
             return self._launch(frame, command, key=key, extend=extend)
         if kind == "mouse":
-            return await self._begin(frame, "key", value["key"], None)
+            # A mouse key is looked up in the keymaps of the view the mouse
+            # is over, which need not be the one with the keyboard.
+            return await self._begin(frame, "key", value["key"], None, self._view_of(frame, value))
         names = {"text": "insert_text", "paste": "paste", "drop": "drop"}
         if kind in names:
+            # A mode may take these itself: in a terminal they go to the
+            # program.  What is typed or pasted is the focused view's, and
+            # what is dropped is for the view it was dropped on.
+            target = self._view_of(frame, value) if kind == "drop" else None
+            mode = (target or frame.focus).buffer.mode
+            if isinstance(mode, Mode):
+                names |= type(mode).input_commands
             command = commands_module.lookup(names[kind])
             if command is None:
                 return False
@@ -266,13 +289,20 @@ class Dispatcher:
             found = keymap.lookup(keys)
             if found is not None:
                 return found
+            if keymap.catch_all is not None and len(keys) == 1:
+                key = keys[0]
+                if "mouse-" not in key and "s" not in keys_module.split(key)[0]:
+                    return keymap.catch_all
         return None
 
-    def _resolve(self, frame: Frame, key: str) -> tuple[Command, bool] | None:
-        """Feed KEY to the frame's pending sequence.  A command when it completes one."""
+    def _resolve(
+        self, frame: Frame, key: str, view: View | None = None
+    ) -> tuple[Command, bool] | None:
+        """Feed KEY to the frame's pending sequence.  A command when it
+        completes one.  The keymaps are those of VIEW, or of the focused view."""
         frame.pending_keys.append(key)
         pending = frame.pending_keys
-        maps = self.active_keymaps(frame)
+        maps = self.active_keymaps(frame, view)
         frame.transient = None
         binding = self._lookup(maps, pending)
         extend = False

@@ -278,6 +278,9 @@ class MonoView:
     def reveal(self, line: int, offset: int, align: str) -> None:
         self._clamp_top()
         m = self.model
+        if align == "end":
+            # The end of the text in view (a terminal's screen, TERMINAL 6).
+            line, offset, align = m.line_count, 0, "bottom"
         line = max(1, min(line, m.line_count))
         row, _ = self.locate(line, offset)
         if align == "nearest":

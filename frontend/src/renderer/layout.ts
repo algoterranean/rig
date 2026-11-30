@@ -349,6 +349,8 @@ export class MainArea {
       b.addEventListener("click", () => this.host.panelAction(panel.id, action, arg));
       tools.append(b);
     };
+    // A panel that can be given another tab (the terminals') has a button for it.
+    if (panel.new_tab) tool("+", "New tab", "new_tab");
     if (side) tool("⧉", "Float", "float");
     else tool("▁", "Dock at the bottom", "dock", "bottom");
     tool("–", "Hide", "hide");
