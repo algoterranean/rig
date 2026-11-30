@@ -352,6 +352,10 @@ Built as section 10 says, with these details.
   special characters escaped.
 - **In a project a word character is a letter, a digit or `_`**, because
   the files have no syntax table until they are opened.
+- **An unsaved buffer is matched to a listed file by the real path** of
+  each, so a link in the project to the file is searched as the buffer is.
+- **`replace` counts by how much the buffer grew**, not by the length of
+  the replacement, because a buffer changes `\r\n` to one line end.
 - **A buffer that has never been saved is not searched** by
   `project_search`, because git does not list its file.
 - **`find_all(buffer, pattern)`** in `rig/std/search.py` takes `regexp`,
@@ -373,7 +377,7 @@ Built as section 10 says, with these details.
 - **Verified:** 18 tests with no engine in `tests/test_search.py` (each
   switch, the line anchors, a bad pattern, empty matches, a part of a text,
   the replacement template, the lines of a result and their cutting, the
-  grouping, files that are binary, large or unsaved, the label). 13 against
+  grouping, files that are binary, large or unsaved, the label). 14 against
   a running engine: the switches and their keys, a pattern too slow, a
   search that answers late, `replace` with each answer, `replace_all`, a
   selection of several lines, one undo step, what is refused, a project

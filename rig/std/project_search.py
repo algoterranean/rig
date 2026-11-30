@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import os
 import re
 import threading
 from dataclasses import dataclass, field
@@ -84,19 +85,15 @@ def _append(buffer: Buffer, text: str, marks: list[finding.Mark]) -> None:
     live.finish_special(buffer)
 
 
-def _unsaved(root: Path) -> dict[str, str]:
-    """The text of each buffer with unsaved changes that visits a file under
-    ROOT, by the file's name from ROOT."""
-    texts: dict[str, str] = {}
-    roots = {root, root.resolve()}
-    for buffer in current().buffers:
-        if buffer.file is None or not buffer.modified:
-            continue
-        for base in roots:
-            if buffer.file.is_relative_to(base):
-                texts[buffer.file.relative_to(base).as_posix()] = buffer.text
-                break
-    return texts
+def _unsaved() -> dict[str, str]:
+    """The text of each buffer that visits a file and has unsaved changes, by
+    the file's real path.  A listed file is matched to it by its own real
+    path, so a link in the project to the file is searched as the buffer is."""
+    return {
+        os.path.realpath(buffer.file): buffer.text
+        for buffer in current().buffers
+        if buffer.file is not None and buffer.modified
+    }
 
 
 async def _run(buffer: Buffer, state: Running, compiled: re.Pattern[str]) -> None:
@@ -107,7 +104,7 @@ async def _run(buffer: Buffer, state: Running, compiled: re.Pattern[str]) -> Non
     said = ""
     try:
         names = await apropos.files_of(editor, state.root)
-        unsaved = _unsaved(state.root)
+        unsaved = _unsaved()
         for first in range(0, len(names), GROUP):
             work = functools.partial(
                 finding.search_files,

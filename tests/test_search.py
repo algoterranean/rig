@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -93,6 +95,12 @@ def test_only_literal_text_in_a_small_buffer_is_searched_directly() -> None:
 
 def test_work_in_the_background_gives_its_result_or_its_error() -> None:
     assert search.in_background(divmod, 7, 2).result(5) == (3, 1)
+    # Whoever stops waiting cannot cancel it: the thread still has a future to answer.
+    gate = threading.Event()
+    waited = search.in_background(lambda: gate.wait(5))
+    assert waited.cancel() is False
+    gate.set()
+    assert waited.result(5) is True
     with pytest.raises(ZeroDivisionError):
         search.in_background(lambda: 1 // 0).result(5)
 
@@ -188,12 +196,20 @@ def test_files_are_searched_and_the_ones_that_are_not_text_are_passed_over(tmp_p
     (tmp_path / "e.txt").write_bytes(b"bad \xff needle\n")
     names = ["a.txt", "b.txt", "c.bin", "d.txt", "e.txt", "gone.txt"]
     compiled = search.compile_pattern("needle")
-    found = search.search_files(tmp_path, names, {"d.txt": "an unsaved needle\n"}, compiled)
+    unsaved = {os.path.realpath(tmp_path / "d.txt"): "an unsaved needle\n"}
+    found = search.search_files(tmp_path, names, unsaved, compiled)
     assert [(name, [(h.line, h.text) for h in lines]) for name, lines in found] == [
         ("a.txt", [(1, "needle one"), (2, "needle two")]),
         ("d.txt", [(1, "an unsaved needle")]),
         ("e.txt", [(1, "bad � needle")]),
     ]
+    # A link to a file with unsaved text is searched as that text is.
+    (tmp_path / "link.txt").symlink_to(tmp_path / "d.txt")
+    linked = search.search_files(tmp_path, ["link.txt"], unsaved, compiled)
+    assert [(name, [h.text for h in lines]) for name, lines in linked] == [
+        ("link.txt", ["an unsaved needle"])
+    ]
+    assert search.search_files(tmp_path, ["link.txt"], {}, compiled) == []
     limited = search.search_files(tmp_path, names, {}, compiled, limit=1)
     assert [(name, len(lines)) for name, lines in limited] == [("a.txt", 1)]
     (tmp_path / "big.txt").write_bytes(b"needle\n" * (search.MAX_FILE // 7 + 1))
@@ -378,6 +394,19 @@ def test_replace_stops_at_each_match_and_asks(ui: HeadlessUI) -> None:
     assert value(ui, "_b.text") == "one 2 three\nTwo plus 2 is four\n2fold, and one more\n"
     assert value(ui, MATCHES) == []
     # One run of the command is one undo step.
+    ui.keys("C-/")
+    assert value(ui, "_b.text") == TEXT
+
+
+def test_replace_counts_by_what_the_buffer_took_and_not_by_what_it_was_given(
+    ui: HeadlessUI,
+) -> None:
+    # A buffer makes `\r\n` one line end, so the text grows by less than the
+    # replacement is long.  The matches after it are still where they are.
+    replace(ui, "two", r"\r\n", switches="M-r")
+    ui.keys("y", "y", "y", "q")
+    assert ui.message == "Replaced 3 of 4 matches"
+    assert value(ui, "_b.text") == "one \n three\n\n plus \n is four\ntwofold, and one more\n"
     ui.keys("C-/")
     assert value(ui, "_b.text") == TEXT
 

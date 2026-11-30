@@ -8,6 +8,7 @@ and gives back plain values, so each may run in a worker thread.
 from __future__ import annotations
 
 import bisect
+import os
 import re
 import threading
 from collections.abc import Callable, Iterator, Sequence
@@ -134,6 +135,9 @@ def in_background[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> Future[
     pattern that never finishes must not hold up the searches that follow.
     """
     future: Future[T] = Future()
+    # Running from the start: whoever stops waiting cannot cancel it then, and
+    # the thread can still give its answer to a future that nobody reads.
+    future.set_running_or_notify_cancel()
 
     def work() -> None:
         try:
@@ -277,14 +281,16 @@ def search_files(
     stop: threading.Event | None = None,
 ) -> list[tuple[str, list[Hit]]]:
     """Search the files NAMES under ROOT, and give each one that has a match
-    with its lines.  UNSAVED has the text to search in place of a file's own.
+    with its lines.  UNSAVED has the text to search in place of a file's own,
+    by the file's real path: a name that is a link to that file gets it too.
     At most LIMIT lines are given in all.  Setting STOP ends it at the next file."""
     found: list[tuple[str, list[Hit]]] = []
     left = limit
     for name in names:
         if stop is not None and stop.is_set():
             break
-        text = unsaved.get(name)
+        # The real path is asked for only when there is something unsaved.
+        text = unsaved.get(os.path.realpath(root / name)) if unsaved else None
         if text is None:
             text = read_text(root / name)
         if text is None:

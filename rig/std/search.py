@@ -674,12 +674,16 @@ async def _replace(*, ask: bool) -> None:
                 break
             if answer == "skip":
                 continue
+            size = len(buffer)
             buffer.replace(first, last, by)
             tick = buffer.tick
-            shift += len(by) - (last - first)
+            # By how much the text grew, and not by the length of what was
+            # asked for: a buffer changes the line ends of what goes into it.
+            shift += len(buffer) - size
             done += 1
             if not everything:
-                view.selections.set([(first + len(by), first + len(by))])
+                after = last + len(buffer) - size
+                view.selections.set([(after, after)])
             if answer == "last":
                 break
             if answer == "all":
