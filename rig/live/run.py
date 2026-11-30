@@ -230,8 +230,9 @@ def report_error(exc: BaseException) -> None:
         view.reveal(len(buffer), "bottom")
 
 
-def open_location(filename: str, line: int) -> None:
-    """Show LINE of the file, or of the unsaved buffer, that FILENAME names."""
+def open_location(filename: str, line: int, column: int = 0) -> None:
+    """Show LINE of the file, or of the unsaved buffer, that FILENAME names,
+    with the cursor COLUMN characters into the line."""
     ed = current()
     name = source.buffer_name(filename)
     target: Any = ed.buffers.get(name) if name is not None else None
@@ -242,6 +243,10 @@ def open_location(filename: str, line: int) -> None:
     window = ed.window
     window.jumps.push(window.buffer, window.cursor.pos)
     view = ed.show(target, focus=True)
-    pos = target.line_start(max(1, min(target.line_count, line)))
+    line = max(1, min(target.line_count, line))
+    pos = target.line_start(line)
+    if column > 0:
+        end = target.line_start(line + 1) - 1 if line < target.line_count else len(target)
+        pos = min(pos + column, max(pos, end))
     view.selections.set([(pos, pos)])
     view.reveal(pos, "center")

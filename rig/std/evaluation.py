@@ -6,6 +6,7 @@ import codeop
 import weakref
 from typing import Annotated, Any
 
+from rig import results
 from rig.commands import Ask, command
 from rig.editor import ed
 from rig.errors import Quit, RigError
@@ -102,7 +103,10 @@ def follow_link() -> None:
         for span in layer.at(view.cursor.pos):
             jump: Any = span.get("jump")
             if jump is not None:
-                live.open_location(str(jump[0]), int(jump[1]))
+                if span.get("result"):
+                    results.visited(view.buffer, span)  # `next_result` goes on from here
+                column = int(jump[2]) if len(jump) > 2 else 0
+                live.open_location(str(jump[0]), int(jump[1]), column)
                 return
             run: Any = span.get("run")
             if callable(run):

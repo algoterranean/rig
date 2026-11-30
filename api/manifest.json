@@ -1227,6 +1227,41 @@
    "since": "0.1"
   },
   {
+   "name": "rig.results.buffer",
+   "kind": "function",
+   "signature": "() -> 'Buffer | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.results.go",
+   "kind": "function",
+   "signature": "(span: 'Span', held: 'Buffer') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.results.results",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'list[Span]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.results.step",
+   "kind": "function",
+   "signature": "(delta: 'int') -> 'Span'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.results.use",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.selection.JumpList",
    "kind": "class",
    "signature": "() -> 'None'",

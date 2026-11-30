@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -447,3 +448,175 @@ def test_what_cannot_be_replaced_is_said_and_nothing_changes(ui: HeadlessUI) -> 
     ui.keys("M-%")
     assert ui.prompt is None and "read-only" in ui.message
     ui.eval("_b.read_only = False")
+
+
+# -- against a running engine: a project ---------------------------------------------
+
+WORKBENCH = {"capabilities": ["panels", "workbench"]}
+RESULTS = "ed.buffers.get('*search*')"
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    root = (tmp_path / "alpha").resolve()
+    files = {
+        ".gitignore": "ignored/\n",
+        "a.py": "alpha needle\nbeta\nNeedle again needle\n",
+        "src/b.txt": "nothing\nneedle here\n",
+        "ignored/x.txt": "needle that git ignores\n",
+    }
+    for name, text in files.items():
+        file = root / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+    (root / "bin.dat").write_bytes(b"needle\0needle\n")
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    return root
+
+
+@pytest.fixture
+def pui(tmp_path: Path) -> Iterator[HeadlessUI]:
+    env = {"RIG_DATA_DIR": str(tmp_path / "data")}
+    with (
+        running_engine(env=env) as path,
+        HeadlessUI(path, rows=24, cols=90, attach=WORKBENCH) as session,
+    ):
+        session.eval(f"_f = ed.frames[{session.frame_id}]")
+        yield session
+
+
+def search_project(ui: HeadlessUI, pattern: str, *switches: str) -> str:
+    """Search the project and give the text of the results when it is done."""
+    ui.keys("s-F", *switches)
+    assert ui.prompt_label().endswith("Search project: ")
+    ui.type(pattern)
+    ui.keys("<return>")
+    return finished(ui)
+
+
+def finished(ui: HeadlessUI) -> str:
+    until(ui, lambda: value(ui, f"{RESULTS}.locals['search'].finished"))
+    return value(ui, f"{RESULTS}.text")
+
+
+def place(ui: HeadlessUI) -> tuple[str, int, int]:
+    """The buffer, line and column that the main area's cursor is at."""
+    return value(ui, "(_f.window.buffer.name, *_f.window.buffer.line_offset(_f.window.cursor.pos))")
+
+
+def test_a_project_is_searched_and_each_result_is_a_link(pui: HeadlessUI, project: Path) -> None:
+    ui = pui
+    ui.call("project.add", str(project))
+    # A buffer with unsaved changes is searched in place of its file.
+    ui.open(project / "src" / "b.txt")
+    ui.eval("_f.window.buffer.insert(0, 'an unsaved needle\\n')")
+    text = search_project(ui, "needle")
+    assert text == (
+        "Search: needle\n"
+        "\n"
+        "a.py\n"
+        "    1: alpha needle\n"
+        "    3: Needle again needle\n"
+        "src/b.txt\n"
+        "    1: an unsaved needle\n"
+        "    3: needle here\n"
+        "\n"
+        "4 results in 2 files.\n"
+    )
+    assert ui.message == "4 results in 2 files."
+    assert value(ui, f"({RESULTS}.read_only, {RESULTS}.mode.name, ed.view.buffer.name)") == (
+        True,
+        "search-results",
+        "*search*",
+    )
+    faces = f"[(s.get('face'), {RESULTS}[s.start:s.end]) for s in {RESULTS}.layer('results')]"
+    marked = [found for face, found in value(ui, faces) if face == "match"]
+    assert marked == ["needle", "Needle", "needle", "needle", "needle"]
+    assert ("heading", "src/b.txt") in value(ui, faces)
+    # Return on a line goes to its place: the line, and the column of the match.
+    ui.eval(f"_p = {RESULTS}.text.index('    3: Needle'); ed.view.selections.set([(_p, _p)])")
+    ui.keys("<return>")
+    assert place(ui) == ("a.py", 3, 0) and value(ui, "ed.view is _f.window")
+    # The next result is the one after it, from any window.
+    ui.keys("M-g", "n")
+    assert place(ui) == ("b.txt", 1, 11)
+    ui.keys("M-g", "n")
+    assert place(ui) == ("b.txt", 3, 0)
+    ui.keys("M-g", "n")
+    assert ui.message == "No more results" and place(ui) == ("b.txt", 3, 0)
+    ui.keys("M-g", "p", "M-g", "p")
+    assert place(ui) == ("a.py", 3, 0)
+    ui.keys("M-g", "p", "M-g", "p")
+    assert ui.message == "No earlier results" and place(ui) == ("a.py", 1, 6)
+    # The list shows which result that is.
+    assert value(ui, f"[{RESULTS}[s.start:s.end] for s in {RESULTS}.layer('result-current')]") == [
+        "    1: alpha needle"
+    ]
+    # A file's name is a link to the file.
+    ui.eval(f"_v = ed.show({RESULTS}, 'search', focus=True)")
+    ui.eval(f"_p = {RESULTS}.text.index('src/b.txt'); _v.selections.set([(_p, _p)])")
+    ui.keys("<return>")
+    assert place(ui) == ("b.txt", 1, 0)
+
+
+def test_a_project_search_has_the_switches_and_a_limit(pui: HeadlessUI, project: Path) -> None:
+    ui = pui
+    ui.call("project.add", str(project))
+    text = search_project(ui, r"^\w+ needle$", "M-r", "M-c")
+    assert text == (
+        "Search: ^\\w+ needle$  [.* Aa]\n\na.py\n    1: alpha needle\n\n1 result in 1 file.\n"
+    )
+    ui.keys("M-g", "n")  # a new search starts from its first result
+    assert place(ui) == ("a.py", 1, 0)
+    text = search_project(ui, "absent", "M-r", "M-c")
+    assert text == "Search: absent\n\n\nNo results in 4 files.\n"
+    ui.keys("M-g", "n")
+    assert ui.message == "No results"
+    ui.eval("ed.options.search_result_limit = 2")
+    text = search_project(ui, "needle")
+    assert text.endswith("    3: Needle again needle\n\nStopped at 2 results: there may be more.\n")
+    assert "src/b.txt" not in text
+    ui.keys("s-F")
+    ui.type("(")
+    ui.keys("M-r", "<return>")
+    assert ui.message.startswith("missing ), unterminated subpattern")
+
+
+def test_a_project_search_shows_results_as_they_arrive_and_can_be_stopped(
+    pui: HeadlessUI, tmp_path: Path
+) -> None:
+    ui = pui
+    root = (tmp_path / "many").resolve()
+    root.mkdir()
+    for number in range(100):
+        (root / f"f{number:03}.txt").write_text(f"needle {number}\n")
+    ui.call("project.add", str(root))
+    # Each group of files takes a while, as a large project's would.
+    ui.eval(
+        "import time as _time, rig.search as _s; _real = _s.search_files\n"
+        "def _slow(*args, **kwargs):\n"
+        "    _time.sleep(0.4)\n"
+        "    return _real(*args, **kwargs)\n"
+        "_s.search_files = _slow"
+    )
+    ui.keys("s-F")
+    ui.type("needle")
+    ui.keys("<return>")
+    until(ui, lambda: "f039.txt" in value(ui, f"{RESULTS}.text"))
+    assert value(ui, f"{RESULTS}.locals['search'].finished") is False
+    assert value(ui, "[t.name for t in ed.tasks]").count("search") == 1
+    assert value(ui, "ed.view.buffer.name") == "*search*"
+    ui.keys("M-g", "n")  # the results there are can be used meanwhile
+    assert place(ui) == ("f000.txt", 1, 0)
+    ui.eval(f"ed.show({RESULTS}, 'search', focus=True)")
+    ui.keys("C-g")
+    text = finished(ui)
+    stopped = re.search(r"\nStopped: (\d+) results so far\.\n$", text)
+    assert stopped is not None and int(stopped.group(1)) in (40, 80)
+    until(ui, lambda: "search" not in value(ui, "[t.name for t in ed.tasks]"))
+    # `g` searches again, for the same pattern.
+    ui.eval("_s.search_files = _real")
+    ui.keys("g")
+    assert finished(ui).endswith("\n100 results in 100 files.\n")
+    ui.keys("C-g")  # with nothing running it is the C-g of any buffer
+    assert ui.message == "Quit"
