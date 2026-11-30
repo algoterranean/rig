@@ -34,7 +34,8 @@ Goals:
 
 Non-goals (for this document):
 
-- Running Elisp, or API compatibility with Emacs.
+- Running Elisp, or API compatibility with Emacs. ELISP.md is a report on
+  what an Elisp interpreter would cost, and it recommends against one.
 - Macros or any change to Python syntax.
 - Sandboxing extensions. Extension code is fully trusted, as in Emacs.
 - Collaborative editing, remote/multi-user operation.
