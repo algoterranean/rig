@@ -228,6 +228,34 @@ export class Geometry {
     return results;
   }
 
+  /**
+   * Scroll by `count` rows of the default face.  The position is returned as
+   * it came when its line is still wholly in view.  Otherwise the answer is
+   * the place at its goal on the nearest row of the nearest line that is
+   * wholly in view.  The engine puts the cursor there, and the reveal that
+   * follows every command then scrolls by less than a pixel, if at all.
+   */
+  async scroll(position: Position, count: number): Promise<Position> {
+    const view = this.view;
+    const [line0, offset0, goal] = position;
+    const line = Math.max(1, Math.min(line0, view.model.lineCount));
+    // The goal is measured before the scroll, while the line is laid out.
+    await view.ensureLines(line, line);
+    const caret = this.caret(line, offset0);
+    const x = goal ?? (caret ? caret.left - this.contentLeft(line) : 0);
+    view.scrollRowsExactly(count);
+    let [first, last] = view.wholeLines();
+    // Lines that have just come into view may not have been measured yet.
+    await view.ensureLines(first, last);
+    [first, last] = view.wholeLines();
+    if (line >= first && line <= last) return [line, offset0, goal];
+    const target = line < first ? first : last;
+    await view.ensureLines(target, target);
+    const bands = this.bands(target);
+    const band = line < first ? 0 : Math.max(0, bands.length - 1);
+    return [target, this.offsetAtX(target, bands, band, this.contentLeft(target) + x), x];
+  }
+
   async lineEdge(line: number, offset: number, which: string): Promise<[number, number]> {
     await this.view.ensureLines(line, line);
     const bands = this.bands(line);

@@ -798,6 +798,27 @@ export class ViewElement {
     this.adoptScroll();
   }
 
+  /**
+   * Scroll by a number of rows of the default height, from where the lines
+   * are and not from where the scroller is.  The browser rounds a scroll
+   * offset to device pixels, and a row's height is often a fraction, so
+   * adding rows to the rounded offset would be a little further out at each
+   * step.  The next render moves the scroller.
+   */
+  scrollRowsExactly(rows: number): void {
+    this.adoptScroll();
+    const h = this.heights;
+    const model = this.model;
+    const page = Math.max(1, this.scroller.clientHeight);
+    // Less than a pixel past the top of a line is that rounding, not a place.
+    const from = h.top(model.topLine) + (model.topOffset < 1 ? 0 : model.topOffset);
+    const target = Math.max(0, Math.min(from + rows * this.lineHeight, h.total - page));
+    const at = h.lineAt(target + 0.5);
+    const offset = target - h.top(at.line);
+    model.topLine = at.line;
+    model.topOffset = offset < 0.5 ? 0 : offset;
+  }
+
   /** Called when a batch from the engine has been applied to the model. */
   batchApplied(): void {
     for (const waiter of this.batchWaiters.splice(0)) waiter();
@@ -869,6 +890,25 @@ export class ViewElement {
       last: this.heights.lineAt(scrollTop + page - 1).line,
       page_lines: Math.max(1, Math.floor(page / this.lineHeight)),
     };
+  }
+
+  /**
+   * The first and last lines that are wholly in view, give or take a pixel.
+   * Scroll offsets are rounded to device pixels, so after scrolling by rows a
+   * line can be cut off by a fraction of a pixel and still be all there to
+   * look at.  When no line fits, because one line is taller than the view,
+   * both are the line at the top.
+   */
+  wholeLines(): [number, number] {
+    const h = this.heights;
+    const page = Math.max(1, this.scroller.clientHeight);
+    const top = this.model.topLine;
+    const current = h.top(top) + this.model.topOffset;
+    let first = top;
+    if (h.top(first) < current - 1 && first < this.model.lineCount) first += 1;
+    let last = h.lineAt(current + page - 1).line;
+    if (h.top(last) + h.height(last) > current + page + 1 && last > 1) last -= 1;
+    return first <= last ? [first, last] : [top, top];
   }
 
   metrics(): { charWidth: number; lineHeight: number; rows: number; contentWidth: number } {

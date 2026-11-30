@@ -312,6 +312,19 @@ logical line. The reference terminal frontend does the same.
   it had sent and send those; the next render reports the real viewport and
   gets the first lot back. Correct, but two round trips of churn. A request
   for specific lines that does not move the held range would avoid it.
+- `layout.scroll` judges by whole logical lines, because `reveal` does: a
+  cursor on a wrapped line is moved as soon as the first row of that line is
+  cut off. The reference layout judges by rows.
+- `layout.scroll` moves the top of the view from the positions of the lines,
+  and not from the scroller's offset. The browser rounds that offset to
+  device pixels and a row is often a fraction of a pixel tall, so adding
+  rows to the rounded offset was 0.4 pixels further out at each press on a
+  display with one device pixel to a pixel. For the same reason, a line that
+  is cut off by less than a pixel counts as in view.
+- A reveal at `center` or `bottom` is placed from the heights that are
+  known. For a line far from the viewport they are estimates, so the line
+  can come out some rows from where it was asked for. `recenter` is exact
+  when the cursor is in view, which it is after any command.
 - Not tested in Electron: the 250 ms give-up. It is tested in the reference
   frontend.
 - Compared with the reference monospace layout, all answers agree when the
