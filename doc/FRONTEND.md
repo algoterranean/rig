@@ -278,6 +278,7 @@ The engine snaps whatever is reported to a grapheme cluster boundary
 |---|---|
 | `layout.move(view, positions, "visual_line", count)` | For each position: take its caret rectangle; step `count` visual rows using the rows' own rectangles, crossing into neighbouring logical lines as needed; hit-test at the goal x on the destination row. Returns position and goal x. |
 | `layout.move(…, "page", count)` | A page is the number of whole rows of the default face that fit in the view, less one. Scroll by `count` pages, then move each position that many visual rows, as for `visual_line`. |
+| `layout.scroll(view, position, count)` | Scroll by `count` rows of the default face. If the position's line is still wholly in view, return it unchanged. Otherwise hit-test at the goal x on the nearest row of the nearest line that is wholly in view. |
 | `layout.line_edge(view, line, offset, which)` | First or last position on the visual row containing the caret rectangle. |
 | `layout.viewport(view)` | From the height index and scroll offset. |
 | `layout.rect(view, line, offset)` | In view coordinates: the character's left edge and width, and the top and height of the visual row it is on. |
@@ -684,3 +685,5 @@ All are now in ENGINE.md (draft 13):
 - `ui.open_frame(options)`, engine to client.
 - `ui.scale(percent)`, engine to client, with the capability `scale` (8.5).
 - The `menu` redraw event.
+- `layout.scroll(view, position, count)`, engine to client (7). A frontend
+  that does not answer it is scrolled by logical lines.

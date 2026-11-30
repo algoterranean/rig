@@ -367,6 +367,7 @@ always answers against the same text the engine has.
 | Method | Returns |
 |---|---|
 | `layout.move(win, positions, unit, count)` | For each `[line, offset, goal_x]` in `positions`, the position `count` units away, where `unit` is `visual_line` or `page`, and the horizontal goal to pass next time. Takes a list so that vertical motion with many cursors is one round trip. |
+| `layout.scroll(win, position, count)` | Scrolls the view by `count` visual rows, towards the end of the buffer when `count` is positive. Returns `[line, offset, goal_x]` for the `position` that was given: unchanged when it is still in view, and otherwise the position at the goal on the nearest row that is in view (7.8). |
 | `layout.line_edge(win, line, offset, which)` | The start or end of the visual row containing the position. |
 | `layout.viewport(win)` | First and last visible line and lines per page, when the engine cannot wait for the next `view.viewport`. |
 | `layout.rect(win, line, offset)` | In view coordinates: the character's left edge and width, and the top and height of the visual row it is on. For the rare extension that needs it. |
@@ -1372,6 +1373,78 @@ code that no key started (D27).
 
 Mechanically these are context variables. Starting a task or timer copies
 the frame and drops the pins.
+
+### 7.8 The small text commands
+
+These are the commands that Emacs, Vim and VS Code all bind by default
+(ALG-34). The pure parts are in `rig/text/transform.py`, the commands on
+lines are in `rig/std/lines.py`, and the others are in `rig/std/editing.py`
+and `rig/std/movement.py`.
+
+| Command | Keys | What it does |
+|---|---|---|
+| `join_lines` | `M-^` | Joins the cursor's line to the next one, or all the lines of a selection. One space is left at each join, and none after an opening bracket or before a closing one. |
+| `move_line_up`, `move_line_down` | `M-S-<up>`, `M-S-<down>` | Moves the cursor's line, or every line that a selection touches, past the line above or below. |
+| `duplicate_line` | `s-D`, `C-c d` | Copies the cursor's line, or the lines that a selection touches, below itself. The cursors go to the copy. A prefix argument gives the number of copies. |
+| `upcase`, `downcase`, `capitalize` | `M-u`, `M-l`, `M-c` | Changes the selection, which stays selected. With nothing selected it changes the text from the cursor to the end of the word, and moves the cursor there. |
+| `sort_lines` | none | Sorts the lines that each selection touches. A prefix argument reverses the order. |
+| `sort_lines_ignoring_case`, `sort_lines_by_number`, `sort_lines_unique` | none | The same, comparing without case, comparing the first number on each line, or removing lines that are repeated. |
+| `fill_paragraph` | `M-q` | Reflows the paragraph at the cursor, or each paragraph in the selection, to `fill_column`. |
+| `delete_trailing_whitespace` | none | Removes spaces and tabs at the ends of the lines of each selection, or of the buffer when nothing is selected. |
+| `transpose_words`, `transpose_expressions`, `transpose_lines` | `M-t`, `C-M-t`, `C-x C-t` | Swaps the unit before the cursor with the one after it, and leaves the cursor after both. |
+| `scroll_line_down`, `scroll_line_up` | `C-<down>`, `C-<up>` | Scrolls by one visual row. Down is towards the end of the buffer, as in `page_down`. |
+| `recenter` | `C-l` | Puts the cursor's line at the middle of the view, then at the top, then at the bottom, on repeated presses. |
+
+**Decisions.**
+
+- **The keys are those of Emacs where Emacs has one.** `M-<up>` and
+  `M-<down>` stay with `expand_selection` and `shrink_selection`, so no key
+  that exists changes its meaning. The lines are moved with `M-S-<up>` and
+  `M-S-<down>`, which are the keys in the JetBrains editors. A shifted key
+  that has a binding of its own does not extend the selection (5.7).
+- **Commands on lines act once on each line.** A command that takes
+  `sel: Selection` runs once for each selection (5.7), so two cursors on one
+  line would move or copy that line twice. The commands in `rig/std/lines.py`
+  take no selection. They collect the lines of all the selections first,
+  merge the blocks that share a line, and then edit from the bottom up.
+- **A selection that ends at the start of a line does not touch that line,**
+  as in `toggle_comment`.
+- **`duplicate_line` does not use the kill ring.** The text is in the buffer
+  twice afterwards, and that is enough.
+- **`fill_paragraph` handles plain paragraphs and line comments at first.**
+  A paragraph is a run of lines with no blank line in it. The first line
+  keeps its indentation, and the other lines take the indentation of the
+  second line. In a `ProgMode` buffer only a comment is reflowed: a run of
+  lines that hold nothing but a line comment, with the same indentation and
+  the same marker. The marker and the indentation are kept on every line,
+  and a comment line with no text ends a paragraph. Markdown lists and
+  quotations, block comments and comments after code are not handled yet:
+  in a Markdown list, `fill_paragraph` joins the items.
+- **Width is counted as a terminal counts it.** A grapheme cluster is one
+  column, or two when it is wide, and a tab goes to the next tab stop
+  (`rig.text.graphemes.text_width`). A word that is longer than the width
+  has a line to itself.
+- **Case that changes the length.** `ß` becomes `SS`, so the selection is
+  set again from the length of the new text. The other cursors are markers
+  and move by themselves (5.7).
+- **Cleaning on save.** The option `trim_trailing_whitespace` (off by
+  default, and settable for a project) removes trailing spaces and tabs on
+  `before_save`. The removal belongs to the undo step of the command that
+  saved.
+
+**Scrolling without moving the cursor.** The engine cannot see the layout, so
+it asks. `View.scroll(count)` sends `layout.scroll(view, position, count)`
+(4.4) with the primary cursor. The frontend scrolls by `count` rows and
+answers with the place for that cursor: the same position when it is still in
+view, and otherwise the position on the nearest row that is in view. Only the
+primary cursor is asked about, because it is the one that the view follows
+after every command (5.7). When the frontend does not answer, the engine
+scrolls by logical lines from the viewport that it was last told.
+
+`View.reveal` takes the alignments `nearest`, `center`, `top` and `bottom`.
+All three frontends already drew `bottom`, and it is now a documented
+alignment. `View.recenter(align)` reveals the cursor at that alignment and
+keeps the reveal that follows every command from replacing it.
 
 ## 8. Dispatch and display
 
