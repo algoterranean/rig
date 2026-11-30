@@ -159,3 +159,163 @@ Built as above, with these details.
   the text of files; a kind for the lines of the current buffer; showing a
   kind's icon in the list, which is text; a way for an extension to say
   what choosing its kind does.
+
+## 10. Searching text: patterns, replacing, a project's files
+
+Status: designed (ALG-33). Section 11 will say what was built.
+
+Sections 1 to 9 are about finding a thing by its name. This section is
+about finding text: in a buffer with the search box, in a buffer with a
+replace command, and in the files of a project.
+
+### 10.1 What is there already
+
+- `search_forward` and `search_backward` open the search box, which matches
+  literal text. Case is ignored unless the pattern has a capital letter.
+- `search.all` puts a selection on every match. Typing then changes all of
+  them, and that is the only way to replace.
+- A span with a `jump` property is a link, and `follow_link` opens the file
+  and line that the span names.
+- The role `search` has a place already: a panel at the bottom.
+
+### 10.2 Decisions
+
+| # | Decision | Reason |
+|---|---|---|
+| T1 | A pattern is written in the syntax of Python's `re`. `^` and `$` match at the start and end of each line, and `.` does not match a line end. | Extensions are written in Python, so a pattern that works in a command works in an extension. A line is the unit that people mean by `^` in an editor. |
+| T2 | Three switches change what a pattern means: **regular expression**, **match case** and **whole word**. They are kept for the session, so the next search starts as the last one ended. | The three are what Emacs, Vim and VS Code have in common. A user who turns regular expressions on usually wants them on for the next search too. |
+| T3 | With match case off, case is ignored unless the pattern has a capital letter, as before. In a regular expression, a letter after a backslash does not count as a capital (`\W`, `\S`). | The behaviour of the search box does not change for anyone who never touches the switch. |
+| T4 | One function finds matches for the search box, for replacing and for a project's files: `rig.search.find`. The files of a project are searched by Python, in worker threads. | A pattern then means the same thing in a buffer and in a project. An unsaved buffer must be searched by Python in any case, because no other program can see its text. `git grep` and `rg` each have a different syntax, and `rg` may not be installed. |
+| T5 | A search that could be slow runs in a worker thread on the text as a string. The caller waits for it for a short time (`search_timeout`, 2 seconds), then reports "Pattern too slow" and stops waiting. A search is run directly only when it cannot be slow: literal text in a buffer of at most 200,000 characters. | `re` cannot be interrupted, so the wait is what is stopped, not the search. The engine answers keys the whole time. |
+| T6 | An empty match is never a match in the search box or in a project. In a replace command an empty match is a match, so `^` can be replaced with `# `. No pattern can loop: after an empty match the search continues one character later. | A match with no width cannot be shown or counted in a useful way. Replacing at the start or end of every line is a common use of `^` and `$`. |
+| T7 | Replacing is a pair of prompts, as in Emacs: the pattern, then the replacement. It is not a second field in the search box. | A prompt works in every frontend with no new protocol. The question at each match needs a prompt of its own in any case. |
+| T8 | A replace command finds every match first, in the text as it was, and then replaces. Replaced text is not searched again. All the replacements of one run are one undo step. | This is what `re.sub` does, and it cannot loop. One undo step is what the ticket asks for. |
+| T9 | The results of a project search go to the buffer `*search*`, with the role `search`. A search runs as a task, so the editor can be used while results arrive. | The role has a place already. A project search can take seconds, and the first results are useful before the last. |
+| T10 | `next_result` and `previous_result` work on the *results buffer*: the last buffer that was registered with `rig.results.use`. A result is a span with a `jump` property and `result=True`. | The builds ticket (ALG-36) registers its own buffer and gets the two commands with no further code. |
+
+### 10.3 The switches
+
+| Switch | Key in the box | Command | Shown as |
+|---|---|---|---|
+| Regular expression | `M-r` | `search.toggle_regexp` | `.*` |
+| Match case | `M-c` | `search.toggle_case` | `Aa` |
+| Whole word | `M-w` | `search.toggle_word` | `W` |
+
+The keys are the letters that VS Code uses with Alt. They are bound only in
+the keymap of the search box and of the two prompts that ask for a pattern
+(`replace`, `project_search`), so `M-w` copies everywhere else.
+
+A minibuffer has a list of switches, and the `minibuffer` event carries it
+as `switches` in the options (an addition to the protocol): for each one its
+name, its short text, its title, whether it is on, and the command that
+changes it. A frontend draws them as it likes. The Electron frontend draws
+three small buttons in the search box. A frontend that draws text puts the
+short texts of the switches that are on before the label: `[.* Aa] Search: `.
+
+A pattern that does not compile is reported in the label, with the reason
+that `re` gives: `Bad pattern (missing ), unterminated subpattern): `. No
+match is marked and nothing is raised. With whole word on, a match counts
+only when the characters on each side of it are not word characters, by the
+syntax table of the buffer.
+
+### 10.4 Replacing
+
+| Command | Key | What it does |
+|---|---|---|
+| `replace` | `M-%` | Asks for a pattern and a replacement, then stops at each match and asks what to do. |
+| `replace_all` | `C-M-%` | Asks for the same two things and replaces every match. |
+
+At each match `replace` selects the match and asks with one key:
+
+| Key | Answer |
+|---|---|
+| `y` or Space | Replace this match and go to the next. |
+| `n` or Backspace | Skip this match. |
+| `!` | Replace this match and all the rest, without asking. |
+| `.` | Replace this match and stop. |
+| `q` or Return | Stop. |
+| `C-g` | Stop. What was replaced stays replaced, and one undo takes it back. |
+
+- The search starts at the cursor and goes to the end of the buffer. When
+  the primary selection covers more than one line, only the selection is
+  searched, from its start.
+- With regular expressions on, the replacement is a template of `re`:
+  `\1` and `\g<name>` name groups, and `\n` is a line end. With them off,
+  the replacement is inserted as it was typed. A template that names a group
+  the pattern has not is refused before anything is replaced.
+- The replacement is inserted as typed. Its case is not changed to follow
+  the case of the match.
+- The message at the end says how many matches were replaced.
+
+### 10.5 Searching a project
+
+`project_search` (`s-F`) asks for a pattern, with the same three switches,
+and searches the files of the project on show.
+
+- The files are the ones that the `file` source of section 3 lists. A file
+  is passed over when it has a NUL character in its first 8,192 bytes, when
+  it is larger than 2,000,000 bytes, or when it cannot be read. Text is
+  decoded as UTF-8, and bytes that are not valid become U+FFFD.
+- A buffer that visits one of those files and has unsaved changes is
+  searched in place of its file.
+- The search runs as a task named `search`. Files are searched 40 at a time
+  in a worker thread, and the results of each group are written when the
+  group is done.
+- `C-g` in `*search*` stops the search, and so does starting another.
+  `g` there searches again.
+- A result is a line with at least one match. The search stops at
+  `search_result_limit` results (2,000), and the last line of the buffer
+  says that the limit was reached.
+
+The buffer is read-only and grouped by file:
+
+```
+Search: find_all  [Aa]
+
+rig/std/search.py
+   53: def find_all(buffer: Buffer, pattern: str) -> list[tuple[int, int]]:
+  119:         self.matches = find_all(buffer, self.pattern)
+tests/test_modes.py
+  573:     assert value(ui, "...find_all(_b, 'foo')") == [
+
+3 results in 2 files.
+```
+
+- Each match in a line has the face `match`. A line longer than 240
+  characters is cut around its first match.
+- A result line is a link to its line and column, and a file's name is a
+  link to its first line. Return and a double click follow a link, as in
+  any buffer of the editor's own. `jump` gains a third, optional element:
+  the column, counted in characters from the start of the line.
+- A match that covers more than one line is listed once, at its first line.
+
+### 10.6 Going through results
+
+`next_result` (`M-g n`) and `previous_result` (`M-g p`) go to the result
+after and before the last one visited, from any window. The cursor of the
+results buffer moves to the result's line, and the place that the result
+names is shown in the main area. After the last result the command says
+that there are no more.
+
+### 10.7 Where things are
+
+| File | Holds |
+|---|---|
+| `rig/search.py` | No editor state: the switches, compiling a pattern, finding matches, the replacement template, searching one text for result lines, searching files. |
+| `rig/results.py` | The results buffer: registering one, and stepping through its results. |
+| `rig/std/search.py` | The search box, the switches' commands, `replace`, `replace_all`. |
+| `rig/std/project_search.py` | `project_search`, the mode of `*search*`, `next_result`, `previous_result`. |
+
+### 10.8 Stages
+
+1. This design.
+2. Matching with the three switches, in the search box.
+3. `replace` and `replace_all`.
+4. `project_search`, the results buffer, `next_result` and `previous_result`.
+5. The Electron frontend: the switches in the search box.
+
+### 10.9 Not part of this
+
+Replacing across the files of a project, treating composed and decomposed
+characters as equal (`doc/ENGINE.md` section 16), fuzzy matching in
+`apropos`, and going from the search box to a replace with the same pattern.
