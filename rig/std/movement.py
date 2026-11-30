@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from rig.commands import Ask, Prefix, command
 from rig.editor import ed
@@ -68,6 +68,37 @@ async def page_down(n: Annotated[int, Prefix()] = 1) -> None:
 async def page_up(n: Annotated[int, Prefix()] = 1) -> None:
     """Move up N pages."""
     await ed.view.move_visual(-n, "page")
+
+
+@command
+async def scroll_line_down(n: Annotated[int, Prefix()] = 1) -> None:
+    """Scroll N rows towards the end of the buffer.  The cursor stays where
+    it is, unless it would leave the view."""
+    await ed.view.scroll(n)
+
+
+@command
+async def scroll_line_up(n: Annotated[int, Prefix()] = 1) -> None:
+    """Scroll N rows towards the start of the buffer.  The cursor stays
+    where it is, unless it would leave the view."""
+    await ed.view.scroll(-n)
+
+
+RECENTER = ("center", "top", "bottom")
+
+
+@command
+def recenter() -> None:
+    """Put the cursor's line at the middle of the view.  Pressed again, put
+    it at the top, and then at the bottom."""
+    view = ed.view
+    last: Any = view.frame.last_command
+    found: Any = view.buffer.locals.get("_recenter")
+    step = 0
+    if last is not None and last[0] == "recenter" and found is not None and found[0] == view.id:
+        step = (found[1] + 1) % len(RECENTER)
+    view.buffer.locals["_recenter"] = (view.id, step)
+    view.recenter(RECENTER[step])
 
 
 def _long_move(pos: int) -> None:

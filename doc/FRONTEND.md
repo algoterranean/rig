@@ -685,5 +685,6 @@ All are now in ENGINE.md (draft 13):
 - `ui.open_frame(options)`, engine to client.
 - `ui.scale(percent)`, engine to client, with the capability `scale` (8.5).
 - The `menu` redraw event.
-- `layout.scroll(view, position, count)`, engine to client (7). A frontend
-  that does not answer it is scrolled by logical lines.
+- `layout.scroll(view, position, count)`, engine to client (7). In a
+  frontend that does not answer it, `scroll_line_down` and `scroll_line_up`
+  only show a message.

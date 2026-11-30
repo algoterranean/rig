@@ -1438,8 +1438,10 @@ it asks. `View.scroll(count)` sends `layout.scroll(view, position, count)`
 answers with the place for that cursor: the same position when it is still in
 view, and otherwise the position on the nearest row that is in view. Only the
 primary cursor is asked about, because it is the one that the view follows
-after every command (5.7). When the frontend does not answer, the engine
-scrolls by logical lines from the viewport that it was last told.
+after every command (5.7). A selection is kept, and so are the other
+cursors, which may then be out of view. When the frontend does not answer,
+nothing is scrolled and a message says so: the engine has no other way to
+scroll by rows.
 
 `View.reveal` takes the alignments `nearest`, `center`, `top` and `bottom`.
 All three frontends already drew `bottom`, and it is now a documented

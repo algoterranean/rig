@@ -159,7 +159,11 @@ class View:
 
     @provisional("0.1")
     def reveal(self, pos: int | None = None, align: str = "nearest") -> None:
-        """Ask the frontend to scroll so POS (default: the cursor) is visible."""
+        """Ask the frontend to scroll so POS (default: the cursor) is visible.
+
+        ALIGN says where its line goes: `nearest` scrolls as little as shows
+        it, and `center`, `top` and `bottom` put it at that place in the view.
+        """
         line, offset = self.buffer.line_offset(self.cursor.pos if pos is None else pos)
         anchor: Any = self.buffer.locals.get("reveal_anchor")
         if pos is None and align == "nearest" and callable(anchor):
@@ -178,6 +182,13 @@ class View:
         self._reveal_placed = False
         self._reveal = (line, offset, align)
         self.frame.schedule_update()
+
+    @provisional("0.1")
+    def recenter(self, align: str = "center") -> None:
+        """Put the cursor's line at the `center`, `top` or `bottom` of the
+        view.  The reveal that follows every command leaves it there."""
+        self.reveal(self.cursor.pos, align)
+        self._reveal_placed = True
 
     @property
     @provisional("0.1")
@@ -326,6 +337,31 @@ class View:
         for s, (pos, goal) in zip(selections, targets, strict=True):
             s.move_to(pos if buf.is_boundary(pos) else buf.prev_boundary(pos))
             s.goal_x = goal
+
+    @provisional("0.1")
+    async def scroll(self, count: int) -> None:
+        """Scroll COUNT visual rows, towards the end of the buffer when COUNT
+        is positive.  The cursor stays where it is unless it would leave the
+        view: the frontend then says where on the nearest row in view it
+        goes (ENGINE 7.8).  Only the primary cursor is asked about, because
+        it is the one that the view follows."""
+        buf = self.buffer
+        primary = self.selections.primary
+        line, offset = buf.line_offset(primary.head.pos)
+        tick = buf.tick
+        try:
+            reply = await self.frame.request(
+                "layout.scroll", self.id, [line, offset, primary.goal_x], count
+            )
+            if buf.changed_since(tick):
+                raise LookupError("the buffer changed while the frontend was answering")
+            new_line, new_offset, goal = reply
+            pos = buf.position(max(1, min(buf.line_count, int(new_line))), int(new_offset))
+        except RpcError, FrontendGone, NoFrame, TimeoutError, LookupError, TypeError, ValueError:
+            raise RigError("This frontend did not scroll the view") from None
+        if (int(new_line), int(new_offset)) != (line, offset):
+            primary.move_to(pos if buf.is_boundary(pos) else buf.prev_boundary(pos))
+            primary.goal_x = goal
 
     @provisional("0.1")
     async def visual_line_edge(self, which: str) -> int:
