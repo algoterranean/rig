@@ -429,6 +429,18 @@ def test_transpose_lines(ui: HeadlessUI) -> None:
     assert run(ui, "only|", "C-x", "C-t") == "only|"
 
 
+def test_two_cursors_on_one_unit_transpose_it_once(ui: HeadlessUI) -> None:
+    assert run(ui, "1\n2|2|\n3", "C-x", "C-t") == "22\n1\n|3"
+    assert run(ui, "o|n|e two three", "M-t") == "two one| three"
+    assert run(ui, "f|o|o (x) y", "C-M-t") == "(x) foo| y"
+    # Cursors on lines next to one another carry the line above past both.
+    assert run(ui, "1\n2|\n3|\n4", "C-x", "C-t") == "2\n3\n|1\n|4"
+    ui.keys("C-/")
+    assert marked(ui) == "1\n2|\n3|\n4"
+    # A pair that overlaps one already taken is left alone.
+    assert run(ui, "a |b |c d", "M-t") == "b a| |c d"
+
+
 def test_transposing_with_several_cursors(ui: HeadlessUI) -> None:
     assert run(ui, "a |b\nc |d", "M-t") == "b a|\nd c|"
     ui.keys("C-/")

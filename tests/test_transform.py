@@ -97,6 +97,17 @@ def test_sort_lines_by_number() -> None:
     assert transform.sort_lines(["b 2", "a 2", "c 1"], numeric=True) == ["c 1", "b 2", "a 2"]
 
 
+def test_sort_lines_by_number_tells_large_whole_numbers_apart() -> None:
+    # Above 2**53 a float cannot tell one whole number from the next.
+    lines = ["9007199254740993", "9007199254740992", "9007199254740994"]
+    assert transform.sort_lines(lines, numeric=True) == [
+        "9007199254740992", "9007199254740993", "9007199254740994",
+    ]  # fmt: skip
+    assert transform.sort_lines(["0.30000000000000001", "0.3"], numeric=True) == [
+        "0.3", "0.30000000000000001",
+    ]  # fmt: skip
+
+
 def test_first_number() -> None:
     assert transform.first_number("version 12 of 40") == 12
     assert transform.first_number("-3.5 degrees") == -3.5

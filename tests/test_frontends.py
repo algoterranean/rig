@@ -376,6 +376,20 @@ def test_scrolling_keeps_a_selection_and_the_other_cursors(tall) -> None:  # noq
     assert eval(ui.client.eval("_w.selections.ranges()")) == [(7, 9), (14, 14)]  # noqa: S307
 
 
+def test_scrolling_the_head_of_a_selection_out_of_view_keeps_its_anchor(tall) -> None:  # noqa: ANN001
+    ui = tall
+    ui.eval("_w.selections.set([(_s.line_start(4) + 2, 2)])")  # from line 4 back to line 1
+    ui.keys("C-<down>", "C-<down>")  # line 1 leaves the view, and the head goes to line 3
+    assert ui.mono.viewport()[:2] == (3, 7)
+    assert eval(
+        ui.client.eval("_w.selections.ranges() == [(_s.line_start(4) + 2, _s.line_start(3) + 2)]")
+    )  # noqa: S307
+    ui.eval("_w.selections.set([(2, _s.line_start(8) + 2)])")  # from line 1 on to line 8
+    ui.keys("C-<up>")  # line 8 is below the view now, and the head goes to line 6
+    assert ui.mono.viewport()[:2] == (2, 6)
+    assert eval(ui.client.eval("_w.selections.ranges() == [(2, _s.line_start(6) + 2)]"))  # noqa: S307
+
+
 def test_scrolling_changes_no_text_and_makes_no_undo_step(tall) -> None:  # noqa: ANN001
     ui = tall
     ui.type("x")

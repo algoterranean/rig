@@ -1409,6 +1409,12 @@ and `rig/std/movement.py`.
   merge the blocks that share a line, and then edit from the bottom up.
 - **A selection that ends at the start of a line does not touch that line,**
   as in `toggle_comment`.
+- **The transposing commands find their pairs first.** Run once for each
+  selection, two cursors in one word would swap the same pair twice and put
+  it back. The cursors that give the same pair share it, and a pair that
+  overlaps one already taken is left alone. `transpose_lines` swaps each
+  line once, from the top, so cursors on lines next to one another carry the
+  line above past both.
 - **`duplicate_line` does not use the kill ring.** The text is in the buffer
   twice afterwards, and that is enough.
 - **`fill_paragraph` handles plain paragraphs and line comments at first.**
@@ -1420,6 +1426,8 @@ and `rig/std/movement.py`.
   and a comment line with no text ends a paragraph. Markdown lists and
   quotations, block comments and comments after code are not handled yet:
   in a Markdown list, `fill_paragraph` joins the items.
+- **Sorting by number compares exact decimal numbers,** not floats, which
+  cannot tell one whole number above 2**53 from the next.
 - **Width is counted as a terminal counts it.** A grapheme cluster is one
   column, or two when it is wide, and a tab goes to the next tab stop
   (`rig.text.graphemes.text_width`). A word that is longer than the width
@@ -1438,8 +1446,8 @@ it asks. `View.scroll(count)` sends `layout.scroll(view, position, count)`
 answers with the place for that cursor: the same position when it is still in
 view, and otherwise the position on the nearest row that is in view. Only the
 primary cursor is asked about, because it is the one that the view follows
-after every command (5.7). A selection is kept, and so are the other
-cursors, which may then be out of view. When the frontend does not answer,
+after every command (5.7). A selection keeps its anchor when its cursor is
+moved, and the other cursors are left, so they may then be out of view. When the frontend does not answer,
 nothing is scrolled and a message says so: the engine has no other way to
 scroll by rows.
 

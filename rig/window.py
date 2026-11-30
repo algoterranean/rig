@@ -343,8 +343,9 @@ class View:
         """Scroll COUNT visual rows, towards the end of the buffer when COUNT
         is positive.  The cursor stays where it is unless it would leave the
         view: the frontend then says where on the nearest row in view it
-        goes (ENGINE 7.8).  Only the primary cursor is asked about, because
-        it is the one that the view follows."""
+        goes (ENGINE 7.8), and a selection keeps its anchor.  Only the
+        primary cursor is asked about, because it is the one that the view
+        follows."""
         buf = self.buffer
         primary = self.selections.primary
         line, offset = buf.line_offset(primary.head.pos)
@@ -360,7 +361,13 @@ class View:
         except RpcError, FrontendGone, NoFrame, TimeoutError, LookupError, TypeError, ValueError:
             raise RigError("This frontend did not scroll the view") from None
         if (int(new_line), int(new_offset)) != (line, offset):
-            primary.move_to(pos if buf.is_boundary(pos) else buf.prev_boundary(pos))
+            pos = pos if buf.is_boundary(pos) else buf.prev_boundary(pos)
+            if primary.empty:
+                primary.move_to(pos)
+            else:
+                # What is selected stays selected up to where the cursor goes:
+                # `move_to` would take the anchor along when nothing is extending.
+                primary.select(primary.anchor.pos, pos)
             primary.goal_x = goal
 
     @provisional("0.1")

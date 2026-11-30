@@ -175,6 +175,33 @@ def duplicate_line(n: Annotated[int, Prefix()] = 1) -> None:
     _place(view, ranges, primary)
 
 
+@command
+def transpose_lines() -> None:
+    """Swap the cursor's line with the line before it, and move to the line
+    after both.  On the first line, swap it with the second."""
+    view = ed.view
+    buffer = view.buffer
+    # Each line once, however many cursors are on it, and from the top: with
+    # cursors on lines next to one another, the line above is carried past both.
+    lines = sorted({max(2, buffer.line_of(sel.head.pos)) for sel in view.selections})
+    lines = [line for line in lines if line <= buffer.line_count]
+    if not lines:
+        return
+    cursors = [(sel, max(2, buffer.line_of(sel.head.pos))) for sel in view.selections]
+    for line in lines:
+        above, start, end = (
+            buffer.line_start(line - 1),
+            buffer.line_start(line),
+            buffer.line_end(line),
+        )
+        buffer.replace(above, end, buffer[start:end] + "\n" + buffer[above : start - 1])
+    # A swap changes no line's number, so the line after each pair is where it was.
+    for sel, line in cursors:
+        after = buffer.line_start(line + 1) if line < buffer.line_count else len(buffer)
+        sel.select(after, after)
+    view.selections.extending = False
+
+
 # -- sorting ---------------------------------------------------------------------
 
 

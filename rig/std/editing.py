@@ -96,19 +96,41 @@ def transpose_chars(sel: Selection) -> None:
     sel.select(right, right)
 
 
-def _swap(sel: Selection, first: tuple[int, int], second: tuple[int, int]) -> None:
-    """Swap the texts of FIRST and SECOND, which are (start, end) with FIRST
-    before SECOND, and leave the cursor after both."""
-    buf = sel.buffer
-    (a, b), (c, d) = first, second
-    buf.replace(a, d, buf[c:d] + buf[b:c] + buf[a:b])
-    sel.select(d, d)
+Pair = tuple[tuple[int, int], tuple[int, int]]
 
 
-@command
-def transpose_words(sel: Selection) -> None:
-    """Swap the word before the cursor, or around it, with the word after
-    it.  With no word after the cursor, swap the two words before it."""
+def _transpose(find: Callable[[Selection], Pair | None]) -> None:
+    """Swap, for each cursor, the two units that FIND gives for it, as
+    ((start, end), (start, end)) with the first before the second, and leave
+    the cursor after both.
+
+    The pairs are all found before anything is changed.  Run once for each
+    selection, two cursors in one word would swap the same pair twice and
+    put it back.  Here they share the pair, and a pair that overlaps one
+    already taken is left alone.  A swap does not change the length of the
+    text, so the positions of the other pairs stay right.
+    """
+    plan: list[tuple[Selection, Pair]] = []
+    pairs: list[Pair] = []
+    for sel in ed.view.selections:
+        found = find(sel)
+        if found is None:
+            continue
+        if pairs and found != pairs[-1] and found[0][0] < pairs[-1][1][1]:
+            continue
+        if not pairs or found != pairs[-1]:
+            pairs.append(found)
+        plan.append((sel, found))
+    buf = ed.view.buffer
+    for (a, b), (c, d) in pairs:
+        buf.replace(a, d, buf[c:d] + buf[b:c] + buf[a:b])
+    for sel, (_, (_, end)) in plan:
+        sel.select(end, end)
+    if pairs:
+        ed.view.selections.extending = False
+
+
+def _words(sel: Selection) -> Pair | None:
     syntax = sel.buffer.syntax
     start1 = syntax.prev_word_start(sel.head.pos)
     end1 = syntax.next_word_end(start1)
@@ -120,7 +142,15 @@ def transpose_words(sel: Selection) -> None:
         start1 = syntax.prev_word_start(start2)
         end1 = syntax.next_word_end(start1)
     if start1 < end1 <= start2 < end2:
-        _swap(sel, (start1, end1), (start2, end2))
+        return (start1, end1), (start2, end2)
+    return None
+
+
+@command
+def transpose_words() -> None:
+    """Swap the word before the cursor, or around it, with the word after
+    it.  With no word after the cursor, swap the two words before it."""
+    _transpose(_words)
 
 
 def _whole_expression(sel: Selection, pos: int, direction: int) -> tuple[int, int] | None:
@@ -136,28 +166,19 @@ def _whole_expression(sel: Selection, pos: int, direction: int) -> tuple[int, in
     return found
 
 
-@command
-def transpose_expressions(sel: Selection) -> None:
-    """Swap the expression before the cursor, or around it, with the one after it."""
+def _expressions(sel: Selection) -> Pair | None:
     before = _whole_expression(sel, sel.head.pos, -1)
     first = _whole_expression(sel, before[0], 1) if before is not None else None
     second = _whole_expression(sel, first[1], 1) if first is not None else None
     if first is not None and second is not None and first[1] <= second[0]:
-        _swap(sel, first, second)
+        return first, second
+    return None
 
 
 @command
-def transpose_lines(sel: Selection) -> None:
-    """Swap the cursor's line with the line before it, and move to the line
-    after both.  On the first line, swap it with the second."""
-    buf = sel.buffer
-    line = max(2, buf.line_of(sel.head.pos))
-    if line > buf.line_count:
-        return
-    above, start, end = buf.line_start(line - 1), buf.line_start(line), buf.line_end(line)
-    buf.replace(above, end, buf[start:end] + "\n" + buf[above : start - 1])
-    after = min(end + 1, len(buf))
-    sel.select(after, after)
+def transpose_expressions() -> None:
+    """Swap the expression before the cursor, or around it, with the one after it."""
+    _transpose(_expressions)
 
 
 def _change_case(sel: Selection, n: int, change: Callable[[str], str]) -> None:

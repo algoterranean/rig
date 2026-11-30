@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Sequence
+from decimal import Decimal
 
 from rig.text.graphemes import text_width
 
@@ -57,11 +58,13 @@ def capitalize_words(text: str, is_word: Callable[[str], bool] = str.isalnum) ->
 # -- sorting ---------------------------------------------------------------------
 
 
-def first_number(line: str) -> float | None:
+def first_number(line: str) -> Decimal | None:
     """The first number written in LINE, or None.  A minus sign that follows
-    a letter or a digit is a hyphen, not a sign."""
+    a letter or a digit is a hyphen, not a sign.  The number is exact: a
+    float cannot tell one whole number above 2**53 from the next, and
+    identifiers of 64 bits are that large."""
     found = _NUMBER.search(line)
-    return float(found.group()) if found else None
+    return Decimal(found.group()) if found else None
 
 
 def sort_lines(
@@ -82,9 +85,9 @@ def sort_lines(
     def text_key(line: str) -> str:
         return line.casefold() if ignore_case else line
 
-    def number_key(line: str) -> tuple[int, float]:
+    def number_key(line: str) -> tuple[int, Decimal]:
         number = first_number(line)
-        return (0, 0.0) if number is None else (1, number)
+        return (0, Decimal(0)) if number is None else (1, number)
 
     ordered = sorted(lines, key=number_key if numeric else text_key, reverse=reverse)
     if not unique:
