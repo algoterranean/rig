@@ -524,6 +524,18 @@ class Buffer:
     # -- files --------------------------------------------------------------
 
     @provisional("0.1")
+    def encoded(self) -> bytes:
+        """The bytes that a save would write now: the text with the buffer's
+        line endings, in its encoding, after its byte order mark if it has one."""
+        text = self.store.snapshot()
+        if self.newline != "\n":
+            text = text.replace("\n", self.newline)
+        data = text.encode(self.encoding, errors="surrogateescape")
+        if self.bom:
+            data = codecs.BOM_UTF8 + data
+        return data
+
+    @provisional("0.1")
     def save(self, path: Path | None = None) -> None:
         """Write the buffer to PATH, or to its file."""
         if self.media is not None:
@@ -535,12 +547,7 @@ class Buffer:
         if self.file is None:
             raise ValueError(f"buffer {self.name} has no file")
         before_save.run(self, buffer=self)
-        text = self.store.snapshot()
-        if self.newline != "\n":
-            text = text.replace("\n", self.newline)
-        data = text.encode(self.encoding, errors="surrogateescape")
-        if self.bom:
-            data = codecs.BOM_UTF8 + data
+        data = self.encoded()
         target = self.file
         target.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)

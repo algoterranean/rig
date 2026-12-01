@@ -620,12 +620,15 @@ node.
 - A new edit after an undo adds a second child to the current node. The
   groups that were undone stay in the tree as another branch, where the
   linear model discarded them.
-- `undo.tree` lists the nodes in a buffer, one line for each, with the time
-  of the change and the beginning of its text. A branch is indented under
-  the node that it leaves from, and the current node is marked. Return on a
-  line (`undo.tree_go`) takes the text to that node: it undoes up to the
-  nearest node that the two have in common and redoes down from there. `g`
-  draws the list again.
+- `undo.tree` (`C-x u`) lists the nodes in a buffer, one line for each, with
+  the time of the change and the beginning of its text. Under a node with
+  several children, each child begins a branch with a line that says which
+  branch it is and which one `redo` takes. The older branches are indented,
+  and the newest continues in the column of its parent, so that a long
+  history of trials does not move ever further to the right. The current
+  node is marked with `*`. Return on a line (`undo.tree_go`) takes the text
+  to that node: it undoes up to the nearest node that the two have in common
+  and redoes down from there. `g` draws the list again.
 
 `undo` and `redo` therefore behave as they did in the linear model. The tree
 adds only a way back to changes that an edit after an undo used to discard.

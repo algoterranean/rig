@@ -1864,6 +1864,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.text.buffer.Buffer.encoded",
+   "kind": "method",
+   "signature": "(self) -> 'bytes'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.text.buffer.Buffer.insert",
    "kind": "method",
    "signature": "(self, pos: 'int', text: 'str') -> 'None'",
@@ -2312,9 +2319,30 @@
    "since": "0.1"
   },
   {
+   "name": "rig.text.undo.UndoLog.go",
+   "kind": "method",
+   "signature": "(self, target: 'UndoGroup') -> 'tuple[UndoGroup | None, bool]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.text.undo.UndoLog.group",
    "kind": "method",
    "signature": "(self) -> 'Generator[None]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.text.undo.UndoLog.nodes",
+   "kind": "method",
+   "signature": "(self) -> 'Iterator[UndoGroup]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.text.undo.UndoLog.path",
+   "kind": "method",
+   "signature": "(self, target: 'UndoGroup') -> 'tuple[int, list[UndoGroup]]'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2343,6 +2371,13 @@
    "name": "rig.timers.Timer.cancel",
    "kind": "method",
    "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.undostore.UndoStore",
+   "kind": "class",
+   "signature": "(editor: 'Editor', root: 'Path') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from rig.session import Session
     from rig.text.buffer import Buffer
     from rig.timers import Timer
+    from rig.undostore import UndoStore
     from rig.window import Frame, View, Window
 
 _current: contextvars.ContextVar[Editor] = contextvars.ContextVar("rig_editor")
@@ -103,6 +104,7 @@ class Editor:
         self.autosave: AutoSave | None = None
         self.backups: Backups | None = None
         self.kept_histories: Histories | None = None
+        self.undo_store: UndoStore | None = None
         self.session: Session | None = None
         self._init_state()
 
@@ -583,6 +585,10 @@ class Editor:
         from rig.backup import Backups
 
         self.backups = Backups(self, paths.data_dir() / "backups")
+        from rig.undostore import UndoStore
+
+        # Before the session is restored, which visits the files it had open.
+        self.undo_store = UndoStore(self, paths.data_dir() / "undo")
         with contextlib.suppress(NotImplementedError, ValueError):
             self.loop.add_signal_handler(signal.SIGTERM, self.stop)
         previous_sigint: Any = None
@@ -620,6 +626,7 @@ class Editor:
             if self.options.history_persist:
                 self.guard("reading the histories", self.kept_histories.restore)
             self.kept_histories.start()
+            self.undo_store.start()
             if listen is not None:
                 listener = Listener(listen, self._accept_from_thread)
                 self.listen_path = listen
@@ -644,6 +651,7 @@ class Editor:
                 self.guard("writing the session", self.session.close)
             if self.kept_histories is not None:
                 self.guard("writing the histories", self.kept_histories.close)
+            self.guard("storing the undo histories", self.undo_store.close)
             for task in list(self._tasks):
                 task.cancel()
             self.debugger.uninstall()
@@ -758,5 +766,6 @@ from rig import proc as _proc  # noqa: E402, F401  # pyright: ignore[reportUnuse
 from rig import project as _project  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import startup as _startup  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import std as _std  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
+from rig import undostore as _undostore  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig.debug import ui as _debug_ui  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig.rpc import ui as _ui  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]

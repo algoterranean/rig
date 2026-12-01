@@ -41,6 +41,7 @@ from rig.std import (
     structure,
     tabs,
     terminal,
+    undotree,
     windows,
     workbench,
 )
@@ -82,6 +83,7 @@ __all__ = [
     "shell",
     "tabs",
     "terminal",
+    "undotree",
     "windows",
     "workbench",
 ]
@@ -119,7 +121,7 @@ _BINDINGS = {
     "C-w": "kill_selection", "M-w": "copy_selection", "C-y": "yank",
     "M-y": "yank_from_ring",
     "s-x": "kill_selection", "s-c": "copy_selection", "s-v": "yank", "s-z": "undo", "s-Z": "redo",
-    "C-/": "undo", "C-_": "undo", "M-/": "redo", "C-?": "redo",
+    "C-/": "undo", "C-_": "undo", "M-/": "redo", "C-?": "redo", "C-x u": "undo.tree",
     "C-<space>": "set_anchor", "C-x h": "select_all", "s-a": "select_all",
     "C-x C-x": "restore_last_selection",
     "C-x z": "repeat",
@@ -232,6 +234,7 @@ MENU = [
     ("File/Open Init File", "init.open"),
     ("Edit/Undo", "undo"),
     ("Edit/Redo", "redo"),
+    ("Edit/Undo Tree", "undo.tree"),
     ("Edit/Cut", "kill_selection"),
     ("Edit/Copy", "copy_selection"),
     ("Edit/Paste", "yank"),
