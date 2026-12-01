@@ -551,3 +551,101 @@ def test_a_kind_nobody_knows_what_to_do_with_says_so(ui: HeadlessUI) -> None:
     assert found(ui, "soup-of") == [("soup-of-the-day", "recipe")]
     ui.keys("<return>")
     assert ui.message == "Nothing is known to do with a recipe"
+
+
+# -- the symbols of the buffer (ALG-38) ------------------------------------------------------------
+
+SYMBOLS = """\
+import os
+
+
+class Shape:
+    def area(self):
+        return 0
+
+    def draw(self):
+        pass
+
+
+def main():
+    return Shape()
+"""
+
+
+def test_a_dollar_narrows_the_search_to_symbols_and_nothing_else_lists_them() -> None:
+    assert apropos.split("$area") == (("symbol",), "area")
+    assert "symbol" not in apropos.split("area")[0]
+
+
+def test_things_that_match_equally_are_in_the_order_of_their_positions() -> None:
+    items = [
+        Item("symbol", "b\t2", "zeta", position=2),
+        Item("symbol", "b\t0", "omega", position=0),
+        Item("symbol", "b\t1", "alpha", position=1),
+    ]
+    assert [i.text for i in apropos.order(items, "", lambda _: 0.0)] == ["omega", "alpha", "zeta"]
+    # What matches better still comes first.
+    assert [i.text for i in apropos.order(items, "al", lambda _: 0.0)] == ["alpha"]
+
+
+def test_the_symbols_of_the_buffer_are_listed_in_its_order_and_one_is_gone_to(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "shapes.py"
+    file.write_text(SYMBOLS)
+    ui.eval("ed.options.tree_sitter = 'never'")
+    ui.open(file)
+    ui.eval("_w = _f.window")
+    ui.client.notify("engine.call", "symbol.search", [])
+    wait_for(lambda: (ui.idle(), ui.prompt_label() == "Search: ")[1], "the search opening")
+    listed = found_here(ui, "")
+    assert listed == [
+        ("Shape", "symbol"),
+        ("area", "symbol"),
+        ("draw", "symbol"),
+        ("main", "symbol"),
+    ]
+    popup = ui.model.popup
+    assert popup is not None
+    assert [note for _, note in popup["items"]] == [
+        "symbol  class, line 4",
+        "symbol  method in Shape, line 5",
+        "symbol  method in Shape, line 8",
+        "symbol  function, line 12",
+    ]
+    assert found_here(ui, "dr") == [("draw", "symbol")]
+    ui.keys("<return>")
+    assert value(ui, "_w.buffer.line_offset(_w.cursor.pos)") == (8, 8)  # on the name
+    ui.keys("M-,")  # and the place that was left is in the jump list
+    assert value(ui, "_w.buffer.line_offset(_w.cursor.pos)") == (1, 0)
+    # A symbol that was chosen is not counted as a use.
+    assert (
+        value(
+            ui,
+            "[k for k in __import__('rig.apropos').apropos.usage_of(ed).entries if 'symbol' in k]",
+        )
+        == []
+    )
+
+
+def test_a_symbol_inside_a_closed_fold_opens_the_fold_when_it_is_gone_to(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "shapes.py"
+    file.write_text(SYMBOLS)
+    ui.eval("ed.options.tree_sitter = 'never'")
+    ui.open(file)
+    ui.eval("_w = _f.window")
+    ui.call("fold.close_all")
+    closed_folds = (
+        "[[f.first, f.last] for f in __import__('rig.folding').folding.of(_w.buffer).closed]"
+    )
+    assert value(ui, closed_folds) == [[4, 9], [5, 6], [8, 9], [12, 13]]
+    ui.client.notify("engine.call", "apropos.search", ["$draw"])
+    wait_for(lambda: (ui.idle(), ui.prompt_label() == "Search: ")[1], "the search opening")
+    assert found_here(ui, "") == [("draw", "symbol")]
+    ui.keys("<return>")
+    assert value(ui, "_w.buffer.line_offset(_w.cursor.pos)") == (8, 8)
+    # The class that hid the method is open.  The method is still folded: its
+    # first line, where the cursor is, was never hidden by its own fold.
+    assert value(ui, closed_folds) == [[5, 6], [8, 9], [12, 13]]

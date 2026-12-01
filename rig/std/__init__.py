@@ -177,6 +177,7 @@ _BINDINGS = {
     "C-c p n": "project.next", "C-c p b": "project.previous",
     "s-b": "view.toggle_details_sidebar", "s-,": "settings.open", "s-P": "execute_command",
     "s-p": "apropos.search",
+    "M-g i": "symbol.search", "s-O": "symbol.search",
     "s-E": "view.focus_files",
     # git
     "C-c g s": "git.stage", "C-c g u": "git.unstage", "C-c g c": "git.commit",
