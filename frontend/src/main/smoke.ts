@@ -3730,6 +3730,34 @@ export async function runSmoke(
       { before: beforeDrop.attaches, after: afterDrop.attaches, frame: state.frame, text: await pyText("_k.text") },
     );
 
+    // -- closing the last window asks about files that are not saved (ENGINE 11.1) --
+    shell.askBeforeQuit = true;
+    await control.eval(
+      "import tempfile, pathlib\n_qf = pathlib.Path(tempfile.mkdtemp()) / 'unsaved.txt'\n_qf.write_text('x\\n')\n" +
+        "_qb = ed.buffers.visit(_qf)\n_qb.insert(0, 'kept ')",
+    );
+    state.window.close();
+    let question: string | null = null;
+    for (let i = 0; i < 100 && question === null; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      question = state.window.isDestroyed() ? "closed" : (await ui()).chrome.prompt;
+    }
+    press("c");
+    press("Enter");
+    await settle();
+    const afterCancel = state.window.isDestroyed() ? null : (await ui()).chrome;
+    check(
+      "alg41.closing_the_last_window_asks_about_unsaved_files",
+      question !== null && question.startsWith("1 file has changes that are not saved: unsaved.txt.") &&
+        afterCancel !== null && afterCancel.prompt === null && afterCancel.message === "Not quitting" &&
+        (await pyText("(len(ed.frames), _qb.modified)")) === "(1, True)",
+      { question, afterCancel },
+    );
+    // Saved, nothing is asked about, and the test closes windows unasked as before.
+    await control.eval("_qb.save()\nfrom rig.std.files import kill as _kill\n_kill(_qb)");
+    shell.askBeforeQuit = false;
+    await settle();
+
     // -- the engine dies: say so, start another, attach afresh --
     shell.answerEngineGone = () => true;
     const oldEngine = shell.engine();

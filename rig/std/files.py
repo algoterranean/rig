@@ -10,6 +10,17 @@ from rig.commands import Ask, RawPrefix, command
 from rig.completion import all_buffers_completer, buffers_completer
 from rig.editor import ed
 from rig.errors import RigError
+from rig.options import Option
+from rig.text.buffer import Buffer
+
+Option(
+    "confirm_exit",
+    bool,
+    True,
+    "Ask before quitting when files have changes that are not saved. "
+    "Off, the editor quits at once and the changes are kept for `recover`.",
+    group="Files and session",
+)
 
 
 async def choice(question: str, answers: dict[str, str]) -> str:
@@ -212,7 +223,54 @@ def open_settings_file(scope: str = "user") -> None:
     ed.show(ed.buffers.visit(file), focus=True)
 
 
+def unsaved_files() -> list[Buffer]:
+    """The buffers that visit a file and have changes that are not saved:
+    what is asked about before the engine stops (ENGINE 11.1)."""
+    return [b for b in ed.buffers if b.file is not None and b.media is None and b.modified]
+
+
+def _named(buffers: list[Buffer]) -> str:
+    names = ", ".join(buffer.name for buffer in buffers[:3])
+    return names if len(buffers) <= 3 else f"{names} and {len(buffers) - 3} more"
+
+
 @command(name="engine.exit")
-def exit_engine() -> None:
-    """Stop the engine."""
+async def exit_engine() -> None:
+    """Stop the engine.  If files have changes that are not saved, they are
+    named and asked about first: save all of them, quit and leave the changes
+    to `recover`, or do not quit.  The `confirm_exit` option, when off, quits
+    without the question."""
+    unsaved = unsaved_files() if ed.options.confirm_exit and ed.frame is not None else []
+    if not unsaved:
+        ed.stop()
+        return
+    journal = ed.journal
+    lost = [buffer for buffer in unsaved if journal is None or not journal.wanted(buffer)]
+    what = "1 file has" if len(unsaved) == 1 else f"{len(unsaved)} files have"
+    leave = "quit and keep the changes for recover"
+    if lost:
+        # The journal is off, or one of them is too long for it.
+        leave = f"quit and LOSE the changes to {_named(lost)}"
+    answer = await choice(
+        f"{what} changes that are not saved: {_named(unsaved)}. (s save all, q {leave}, c cancel) ",
+        {"s": "save", "q": "quit"},
+    )
+    if answer == "quit":
+        ed.stop()
+        return
+    if answer != "save":
+        ed.message("Not quitting")
+        return
+    kept: list[str] = []
+    for buffer in unsaved:
+        if buffer.changed_on_disk():
+            kept.append(f"{buffer.name} changed on disk")  # which `files.save` asks about
+            continue
+        try:
+            buffer.save()
+        except OSError as exc:
+            kept.append(f"{buffer.name} could not be written ({exc.strerror or exc})")
+    if kept:
+        ed.message(f"Not quitting: {'; '.join(kept)}", kind="warning")
+        return
     ed.stop()

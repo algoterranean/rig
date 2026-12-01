@@ -13,6 +13,7 @@ import { Control, type Engine, LineSocket, startEngine } from "./engine.ts";
 import { type EngineMenuItem, install as installMenu } from "./menu.ts";
 import { DEFAULT as DEFAULT_BOUNDS, fit as fitBounds, read as readBounds, write as writeBounds } from "./bounds.ts";
 import { byteRange } from "./range.ts";
+import { QuitGuard } from "./closing.ts";
 import { zoomFactor } from "./scale.ts";
 import { appIconPath, showAppIcon } from "./appicon.ts";
 import { ABOUT_HOST, aboutResponse, closeAbout, showAbout } from "./about.ts";
@@ -66,12 +67,19 @@ export interface Shell {
    * the id of the one chosen.  A native menu cannot be driven by a test.
    */
   answerContextMenu: ((items: { id: string; label: string }[]) => string | null) | null;
+  /**
+   * Whether the smoke test wants closing the last window asked about, as it
+   * is for a user.  It is not otherwise, so that the test can close windows.
+   */
+  askBeforeQuit: boolean;
 }
 
 let engine: Engine | null = null;
 let control: Control | null = null;
 let quitting = false;
 let restarting = false;
+// The question before quitting, about files that are not saved (ENGINE 11.1).
+const quitGuard = new QuitGuard();
 let appMenu: Menu | null = null;
 const windows = new Map<number, WindowState>();
 const shell: Shell = {
@@ -84,6 +92,7 @@ const shell: Shell = {
   engineRestarts: 0,
   lastEngineGoneDetail: "",
   answerContextMenu: null,
+  askBeforeQuit: false,
 };
 
 protocol.registerSchemesAsPrivileged([
@@ -246,7 +255,14 @@ function createWindow(file: string | null): WindowState {
     boundsTimer = setTimeout(() => keepBounds(window), 400);
   };
   for (const event of ["resize", "move", "maximize", "unmaximize"] as const) window.on(event as "resize", boundsChanged);
-  window.on("close", () => {
+  window.on("close", (event) => {
+    // Closing the last window quits, and the engine is asked first whether
+    // files are unsaved.  The window stays open while it asks.
+    if (windows.size === 1 && holdsQuit(state)) {
+      event.preventDefault();
+      void askBeforeQuit(state);
+      return;
+    }
     if (boundsTimer) clearTimeout(boundsTimer);
     keepBounds(window);
   });
@@ -362,7 +378,44 @@ export function whenAttached(state: WindowState): Promise<void> {
 
 app.on("window-all-closed", () => app.quit());
 
-app.on("before-quit", () => {
+function holdsQuit(state: WindowState | null): boolean {
+  if (smoke && !shell.askBeforeQuit) return false; // the smoke test closes windows of its own accord
+  return state !== null && control !== null && quitGuard.holds({ quitting, restarting, attached: state.frame !== null });
+}
+
+/** Ask about unsaved files in STATE's window, and quit unless the user cancels. */
+function askBeforeQuit(state: WindowState): Promise<boolean> {
+  const engineControl = control;
+  return quitGuard.ask({
+    call: (method, ...params) => (engineControl ? engineControl.call(method, ...params) : Promise.reject(new Error("no engine"))),
+    show: () => {
+      if (state.window.isDestroyed()) return;
+      if (state.window.isMinimized()) state.window.restore();
+      state.window.show();
+      state.window.focus();
+    },
+    quit: () => {
+      quitting = true;
+      app.quit();
+    },
+  });
+}
+
+/** The window that a question about quitting is shown in: the one in front. */
+function frontWindow(): WindowState | null {
+  const focused = BrowserWindow.getFocusedWindow();
+  const states = [...windows.values()].filter((state) => !state.window.isDestroyed());
+  return states.find((state) => state.window === focused) ?? states[0] ?? null;
+}
+
+app.on("before-quit", (event) => {
+  const front = frontWindow();
+  if (front !== null && holdsQuit(front)) {
+    // Quit was chosen from the menu: asked about as closing the last window is.
+    event.preventDefault();
+    void askBeforeQuit(front);
+    return;
+  }
   quitting = true;
   control?.notify("engine.exit");
   const child = engine?.process;
