@@ -49,11 +49,15 @@ All by the user, 2026-11-27, unless a reason says otherwise.
 | W8 | The options sidebar is built as a region that can be shown and hidden, and is empty. | Its contents are to be decided later. |
 | W9 | One engine holds every project. The kill ring, configuration, extensions and key bindings are shared. | Proposed here. Switching is then instant and nothing has to be handed between processes. |
 | W10 | The user-facing word is "project". In engine code the class is `Workspace`. | `rig/project.py` already means a directory's `.rig/settings.toml` (ENGINE D31). |
-| W11 | The two sides of a diff are not kept level row for row in this change. They scroll together by matching lines. | Level rows need filler the protocol cannot ask for yet; that is a design of its own. |
+| W11 | The two sides of a diff are not kept level row for row. They scroll together by matching lines. | Level rows need filler the protocol cannot ask for yet. ALG-40 left it so: the filler is to be designed with the hidden lines of ALG-38, as one change to the `lines` event (section 8.7). |
 | W12 | Each frame has its own current project. Two Electron windows can show two projects. | |
 | W13 | A project with unsaved buffers cannot be removed until they are saved or killed. | |
 | W14 | A panel docked at the bottom sits under the main area only; the sidebars run the full height beside it. | As VS Code has it by default. |
 | W15 | The centre of the meta bar shows the project's name, as the button that opens the search (`apropos.search`; `M-x` before ALG-19). | |
+| W16 | Every comparison uses the one diff view: git's, two files, two buffers, a buffer and its file. A side that is a real buffer can be edited. | Proposed in ALG-40. One view to learn, and one set of commands that work in it. |
+| W17 | A conflict is resolved in the one buffer that has git's markers, with a minor mode. There is no merge view of three panes. | Proposed in ALG-40. It needs no new layout, and the file on the disk is what the buffer shows. |
+| W18 | `diff.take` works in `git.diff`, where it reverts one block to git's version. `diff.give` is refused there. | Proposed in ALG-40. It is an ordinary edit that `undo` reverses. Staging by block is ALG-37. |
+| W19 | The option `diff_ignore_whitespace` makes lines that differ only in blanks the same. It is off by default. | Proposed in ALG-40. A file that was indented again is otherwise one block from top to bottom. |
 
 ## 3. Words
 
@@ -256,6 +260,8 @@ Decided by the user, 2026-11-28.
   and typing a name's first letters work when the tree has the keyboard,
   which `view.focus_files` (`s-E`) gives it and Escape takes away.
 - Context menu: New File, New Folder, Rename, Delete, Copy Path, Reveal.
+  On a file also Select for Compare and, once a file is selected, Compare
+  with Selected (section 8.2).
   Delete moves to the system trash where there is one and asks first.
 - The tree is read again after a save, a file action, a git action, when
   the window regains focus, and by a refresh button. Nothing watches the
@@ -311,7 +317,7 @@ replaced a panel in the style of VS Code (ALG-13).
   | `k` | discard the changes to the file at point, after asking |
   | `c` | commit what is staged |
   | `g` | ask git again |
-  | `RET` | show what is at point: a file's diff (section 8), a commit, a stash |
+  | `RET` | show what is at point: a file's diff (section 8), a file with conflicts at its first conflict (section 8.6), a commit, a stash |
 
   Each key that changes anything runs a command that can also be run by
   name. Moving and folding are the panel's own, as they are in the file
@@ -425,23 +431,162 @@ what it had shown (W5); they are now the project's open buffers.
   modified, and a close button; a middle click closes; tabs drag to reorder
   within their strip.
 
-## 8. Diffs
+## 8. Diffs and conflicts
 
-`git.diff(path)`, also what a click in the git panel runs:
+### 8.1 The view
 
-- Splits the focused window in two, side by side. Left: a read-only buffer
-  holding the version in `HEAD` (for a staged row, `HEAD` against the
-  index; for an unstaged row, the index against the file). Right: the
-  file's own buffer, editable as ever.
+A diff is two windows side by side, the old text at the left and the new
+text at the right. Every comparison uses this one view.
+
 - Lines that differ are marked with a face on each side: removed, added,
-  changed. The marks are recomputed when the file's buffer changes.
+  changed. The marks are recomputed when the buffer of either side changes.
 - Scrolling either side reveals the matching line on the other.
-- `git.next_change`, `git.previous_change` move between changed blocks.
 - Closing either window ends the diff and removes the marks.
+- A frame shows one diff at a time. A new diff takes the place of the last.
 
-Not in this change: keeping the two sides level row for row. Lines wrap to
-different heights and one side has lines the other lacks, so level rows
-need filler the protocol has no way to ask for yet (W11).
+### 8.2 What can be compared
+
+| Command | Left | Right |
+|---|---|---|
+| `git.diff(path)` | The version in the index, in a read-only buffer. | The file's own buffer. |
+| `git.diff(path, staged)` | The version in `HEAD`, read-only. | The version in the index, read-only. |
+| `diff.files(a, b)` | The buffer that visits file `a`. | The buffer that visits file `b`. |
+| `diff.buffers(a, b)` | Buffer `a`. | Buffer `b`. |
+| `diff.with_file()` | The buffer's file as it is on the disk, read-only. | The buffer, which shows what is unsaved. |
+
+`git.diff` is also what a click in the git panel runs. `diff.files` and
+`diff.buffers` ask for the two names in the prompt when they are not given.
+A side that is a real buffer can be edited as ever, so both sides of
+`diff.files` and `diff.buffers` can be edited. A buffer cannot be compared
+with itself.
+
+The context menu of the file tree has "Select for Compare" on a file. Once
+a file is selected, the menu of any other file has "Compare with Selected",
+which runs `diff.files` with the selected file at the left.
+
+### 8.3 Moving between changes and moving them across
+
+These commands work in whichever side has the keyboard. When neither side
+has it, they work in the right side.
+
+| Command | Key | Does |
+|---|---|---|
+| `diff.next_change` | `C-c = n`, `C-c g n` | Goes to the next block where the sides differ. |
+| `diff.previous_change` | `C-c = p`, `C-c g p` | Goes to the previous block. |
+| `diff.take` | `C-c = t` | Replaces the block at the cursor with the other side's lines. |
+| `diff.give` | `C-c = g` | Replaces the other side's block with this side's lines. |
+| `diff.close` | `C-c = q`, `C-c g q` | Ends the diff and closes the left window. |
+
+`git.next_change`, `git.previous_change` and `git.close_diff` remain as
+aliases of the three commands that were renamed.
+
+The block at the cursor is the changed block that holds the cursor's line.
+A block that has no lines on this side lies between two lines, and the
+cursor is at it when it is on the line that follows, which is where
+`diff.next_change` puts it.
+
+`diff.take` and `diff.give` each make one edit, so each is one undo step in
+the buffer that they change. For `diff.give` that buffer is the other
+side's, and `undo` is run in that window. A side that is read-only refuses
+the change with a message. The marks are recomputed at once.
+
+`diff.take` is offered in `git.diff` (W18). With the cursor in the file's
+window it replaces the block with git's lines, which reverts one block of
+changes, and `undo` brings them back. `diff.give` is refused there, because
+git's side is read-only. Staging by block is a different thing and belongs
+to ALG-37.
+
+### 8.4 Changes inside a line
+
+In a changed block, the characters that differ have a stronger face than
+the rest of the line: `diff-changed-text`, over the row's `diff-changed`.
+
+The two texts of the block are cut into words, runs of blanks and single
+other characters, and these pieces are compared. Where a run of pieces was
+replaced by another, the characters that begin and end both runs alike are
+left out, so that `count_a` against `count_b` marks the last letter only.
+Nothing inside the lines is marked when less than a third of the block is
+the same on both sides, because the two are then different texts and marks
+all over them would say nothing. A block of more than 200 lines or 20,000
+characters is not looked into.
+
+### 8.5 Ignoring blanks
+
+The option `diff_ignore_whitespace` (off) makes two lines the same when
+they differ only in their spaces and tabs: in how a line is indented, in
+blanks at its end, or in how many blanks stand between its words. Lines
+that are the same in this way are not a block, so `diff.take` does not
+copy them. Changing the option compares again in every diff on show.
+
+### 8.6 Conflicts
+
+A file that git could not merge has both versions in it, between markers:
+
+```
+<<<<<<< HEAD
+ours
+||||||| base
+what both began from (written when merge.conflictStyle is diff3)
+=======
+theirs
+>>>>>>> other
+```
+
+Conflicts are resolved in that one buffer, as in Emacs's `smerge-mode`
+(W17). The minor mode `conflict` is turned on when a file with a whole
+conflict in it is visited or read again, and `conflict_mode` turns it on
+and off by hand.
+
+- **Finding them.** A marker is a line that begins with exactly seven of
+  its character, followed by a space or by the end of the line. A conflict
+  is `<<<<<<<`, an optional `|||||||`, `=======` and `>>>>>>>`, in that
+  order. The base part may hold whole conflicts of its own, which git
+  writes when the two sides have more than one common ancestor. They are
+  part of the base and are not conflicts to resolve. A `<<<<<<<` that is
+  followed by another before its `=======` is taken for text, and the later
+  one begins the conflict. A conflict with no end is not one.
+- **Faces.** The lines of our side have the face `conflict-ours`, the
+  lines of their side `conflict-theirs`, the base `conflict-base`, and the
+  marker lines `conflict-marker`. They are found again after a pause in
+  typing.
+- **Commands**, with their keys while the mode is on:
+
+  | Command | Key | Does |
+  |---|---|---|
+  | `conflict.next` | `C-c ^ n` | Goes to the next conflict. |
+  | `conflict.previous` | `C-c ^ p` | Goes to the previous conflict. |
+  | `conflict.keep_ours` | `C-c ^ o` | Keeps the lines above `=======` (or above `\|\|\|\|\|\|\|`). |
+  | `conflict.keep_theirs` | `C-c ^ t` | Keeps the lines below `=======`. |
+  | `conflict.keep_both` | `C-c ^ a` | Keeps ours, then theirs. |
+  | `conflict.keep_base` | `C-c ^ b` | Keeps the base, if the conflict shows it. |
+
+  A `keep` command works on the conflict that holds the cursor, replaces
+  the whole of it, markers included, with the lines kept, and is one undo
+  step.
+- **How many remain.** The status bar has an item with the count ("2
+  conflicts"), and a click on it goes to the next one. A modeline shows the
+  count after the mode's name.
+- **When none remain**, a message says so and names the key that stages
+  the file: `git.stage` saves nothing, so the buffer is saved first. The
+  mode stays on until then, so that `undo` brings a conflict back with its
+  faces, and it is turned off when the buffer is saved with no conflict in
+  it.
+- **From the git panel.** `RET` or a click on a file under "Merge
+  conflicts" runs `conflict.visit`, which visits the file and puts the
+  cursor at its first conflict.
+
+### 8.7 Not in this change
+
+- **Level rows (W11).** The two sides are still not kept level row for row.
+  Lines wrap to different heights and one side has lines that the other
+  lacks, so level rows need filler rows that the `lines` event cannot
+  describe. ALG-38 (folding) changes the same thing from the other
+  direction: there a row stands for lines that are not shown, and here a
+  row would stand for no line. Both change how rows map to lines for line
+  numbers, vertical motion and `layout.move`, so the two are to be designed
+  as one change to the event, in ALG-38, and filler is not built before it.
+- A merge view of three panes, comparing directories, and applying a patch
+  file.
 
 ## 9. Session restore
 
