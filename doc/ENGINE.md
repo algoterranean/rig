@@ -1176,9 +1176,11 @@ command, `NAME_mode`: a major mode's selects it for the buffer, a minor
 mode's toggles it. Modes the editor sets itself (minibuffer, help,
 traceback, REPL, debug) set `interactive = False` and get none. A minor mode
 with `scope = "global"` is on or off for the whole editor. A mode may define
-`indent_for(buffer, line)`. The mode registry survives re-evaluation of its
-module, and lookups resolve to the class that live patching kept (9.3):
-both were found by Gate D.
+`indent_for(buffer, line)`, and `note()`, a few characters about its
+buffer that a modeline shows after a minor mode's name ("conflict:2").
+The mode registry survives re-evaluation of its module, and lookups
+resolve to the class that live patching kept (9.3): both were found by
+Gate D.
 
 ### 7.4 Hooks
 

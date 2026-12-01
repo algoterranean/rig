@@ -135,6 +135,12 @@ class Mode:
     def disable(self, buffer: Buffer) -> None:
         """Called when the mode is turned off in BUFFER."""
 
+    @provisional("0.1")
+    def note(self) -> str:
+        """What the mode has to say of its buffer now, in a few characters,
+        which a modeline shows after the mode's name.  Most have nothing."""
+        return ""
+
     @classmethod
     def indent_for(cls, buffer: Buffer, line: int) -> int | None:
         """The indentation LINE should have, or None to use the general rule

@@ -172,6 +172,7 @@ check warns of each other primary that it leaves to `base`.
 | `cursor` | The cursor. | `fg` |
 | `error`, `warning`, `success`, `info` | | `red`, `yellow`, `green`, `blue` |
 | `diff-added-bg`, `diff-removed-bg`, `diff-changed-bg` | Rows of a diff. | `blend(green, bg, 0.20)`, and so with `red` and `yellow` |
+| `diff-changed-text-bg` | The characters that differ inside a changed row. | `blend(yellow, bg, 0.45)` |
 | `match-bg` | Other matches of a search. | `blend(yellow, bg, 0.30)` |
 | `shadow` | Under what floats. Drawn half transparent. | `#000000` |
 
@@ -246,6 +247,8 @@ table is also the list of what a frontend must use.
 | `dim` (new) | Muted text anywhere. | `fg-dim` |
 | `breakpoint`, `debug-line` | The debugger. | `error`; bg `diff-changed-bg` |
 | `diff-added`, `diff-removed`, `diff-changed` | Rows of a diff. | the three `diff-*-bg` |
+| `diff-changed-text` | The characters that differ inside a changed row of a diff. | `diff-changed-text-bg` |
+| `conflict-ours`, `conflict-theirs`, `conflict-base`, `conflict-marker` | The rows of a merge conflict: each side, the base, and git's marker lines. | a fifth of `green` and of `blue`; `bg-raised`; `blend(fg, bg, 0.22)` |
 
 ### 5.2 Syntax
 

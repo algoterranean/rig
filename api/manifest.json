@@ -919,6 +919,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.modes.Mode.note",
+   "kind": "method",
+   "signature": "(self) -> 'str'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.modes.ProgMode",
    "kind": "class",
    "signature": "() -> 'None'",

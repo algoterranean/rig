@@ -115,11 +115,11 @@ test("RET shows what a line is about, and folds from a heading", () => {
   assert.deepEqual(openAction(find(lines, "head"), INFO.top), { fold: "header" });
 });
 
-test("a conflicted file is opened as itself, by its full path in the repository's own style", () => {
+test("a conflicted file is visited at its first conflict, by its full path in the repository's own style", () => {
   const info: GitInfo = { ...INFO, conflicted: [{ path: "src/both.ts", state: "conflicted" }] };
   const line = find(visibleLines(sectionsOf(info), new Set()), "conflicted:src/both.ts");
-  assert.deepEqual(openAction(line, "/work/repo/"), { command: "files.find", args: ["/work/repo/src/both.ts"] });
-  assert.deepEqual(openAction(line, "C:\\work\\repo"), { command: "files.find", args: ["C:\\work\\repo\\src\\both.ts"] });
+  assert.deepEqual(openAction(line, "/work/repo/"), { command: "conflict.visit", args: ["/work/repo/src/both.ts"] });
+  assert.deepEqual(openAction(line, "C:\\work\\repo"), { command: "conflict.visit", args: ["C:\\work\\repo\\src\\both.ts"] });
   assert.deepEqual(stageAction(line), { command: "git.stage", args: ["src/both.ts"] });
 });
 

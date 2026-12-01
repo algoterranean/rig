@@ -151,8 +151,9 @@ export function discardAction(line: Line): Action {
 export function openAction(line: Line, top: string): Action {
   switch (line.kind) {
     case "file":
-      // Both sides of a conflict are in the file itself, between git's markers.
-      if (line.section === "conflicted") return { command: "files.find", args: [fullPath(top, line.path)] };
+      // Both sides of a conflict are in the file itself, between git's markers:
+      // it is visited at the first of them (WORKSPACE 8.6).
+      if (line.section === "conflicted") return { command: "conflict.visit", args: [fullPath(top, line.path)] };
       return { command: "git.diff", args: [line.path, line.section === "staged"] };
     case "commit":
       return { command: "git.show_commit", args: [line.commit.hash] };

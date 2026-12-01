@@ -75,6 +75,13 @@ def merge_dirty(
     return merged
 
 
+def _noted(mode: Any, name: str) -> str:
+    """NAME, the name of a minor mode, with what the mode has to say of its
+    buffer after it: "conflict:2"."""
+    note = mode.note()
+    return f"{name}:{note}" if note else name
+
+
 @provisional("0.1")
 class View:
     """A buffer as shown somewhere: selections, a viewport, and sync state for one frame."""
@@ -681,7 +688,7 @@ class Window(View):
         names = [mode.title()] if mode is not None and mode.name != "fundamental" else []
         if names and self.preview:
             names[0] += " preview"  # the document is shown, not the text (doc/PREVIEW.md)
-        names += [m.title() for m in buf.minor_modes if m.name and m.name != "debug"]
+        names += [_noted(m, m.title()) for m in buf.minor_modes if m.name and m.name != "debug"]
         if names:
             text += f"  ({' '.join(names)}) "
         status = self.frame.editor.debugger.status
@@ -711,7 +718,7 @@ class Window(View):
         names = [mode.display()] if mode is not None and mode.name != "fundamental" else []
         if names and self.preview:
             names[0] += " Preview"  # the document is shown, not the text (doc/PREVIEW.md)
-        names += [m.display() for m in buf.minor_modes if m.name and m.name != "debug"]
+        names += [_noted(m, m.display()) for m in buf.minor_modes if m.name and m.name != "debug"]
         for name in names:
             items.append([None, name, faces.id_for("modeline-dim")])
         status = self.frame.editor.debugger.status

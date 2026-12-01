@@ -61,6 +61,11 @@ export interface Shell {
   answerEngineGone: ((detail: string) => boolean) | null;
   engineRestarts: number;
   lastEngineGoneDetail: string;
+  /**
+   * How to answer a context menu, in place of showing it: given the items,
+   * the id of the one chosen.  A native menu cannot be driven by a test.
+   */
+  answerContextMenu: ((items: { id: string; label: string }[]) => string | null) | null;
 }
 
 let engine: Engine | null = null;
@@ -78,6 +83,7 @@ const shell: Shell = {
   answerEngineGone: null,
   engineRestarts: 0,
   lastEngineGoneDetail: "",
+  answerContextMenu: null,
 };
 
 protocol.registerSchemesAsPrivileged([
@@ -323,11 +329,13 @@ ipcMain.handle("rig:choose-directory", async (event) => {
 ipcMain.handle("rig:context-menu", (event, items: unknown) => {
   const state = stateOf(event.sender);
   if (!state || !Array.isArray(items)) return null;
+  const offered = (items as { id?: unknown; label?: unknown }[])
+    .filter((item) => typeof item.id === "string" && typeof item.label === "string")
+    .map((item) => ({ id: item.id as string, label: item.label as string }));
+  if (shell.answerContextMenu) return shell.answerContextMenu(offered);
   return new Promise<string | null>((resolve) => {
     let chosen: string | null = null;
-    const template = (items as { id?: unknown; label?: unknown }[])
-      .filter((item) => typeof item.id === "string" && typeof item.label === "string")
-      .map((item) => ({ label: item.label as string, click: () => (chosen = item.id as string) }));
+    const template = offered.map((item) => ({ label: item.label, click: () => (chosen = item.id) }));
     // `callback` runs when the menu closes, whether or not anything was chosen.
     Menu.buildFromTemplate(template).popup({ window: state.window, callback: () => setTimeout(() => resolve(chosen), 0) });
   });
