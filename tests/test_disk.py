@@ -532,3 +532,81 @@ def test_a_change_that_no_look_has_seen_is_asked_about_too(ui: HeadlessUI, tmp_p
     write(file, "theirs\n")
     answer(ui, "q")
     assert file.read_text() == "theirs\n"
+
+
+# -- saving unasked (ALG-41) -----------------------------------------------------------
+
+
+def test_which_buffers_are_saved_unasked(tmp_path: Path) -> None:
+    from rig.autosave import savable
+
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    buffers = BufferList()
+    buffer = buffers.visit(file)
+    assert not savable(buffer)  # nothing in it is unsaved
+    buffer.insert(0, "x")
+    assert savable(buffer)
+    write(file, "theirs\n")
+    assert not savable(buffer)  # the file changed: `files.save` asks about that
+    file.unlink()
+    assert not savable(buffer)  # the file is gone
+    new = buffers.visit(tmp_path / "new.txt")
+    new.insert(0, "x")
+    assert not savable(new)  # the first save of a new file is the user's
+    loose = buffers.new("loose", "text")
+    loose.insert(0, "x")
+    assert not savable(loose)
+
+
+def test_files_are_saved_when_the_window_loses_focus(ui: HeadlessUI, tmp_path: Path) -> None:
+    a, b = tmp_path / "a.txt", tmp_path / "b.txt"
+    for file in (a, b):
+        file.write_text("one\n")
+        ui.open(file)
+        ui.type("x")
+    no_timer(ui)
+    ui.client.notify("input.focus", False)
+    ui.idle()
+    assert a.read_text() == "one\n"  # the option is off unless it is set
+    ui.eval("ed.options.auto_save = 'focus'")
+    write(b, "theirs\n")
+    ui.client.notify("input.focus", False)
+    ui.idle()
+    assert a.read_text() == "xone\n"
+    assert b.read_text() == "theirs\n"  # not written over
+    assert value(ui, "[b.modified for b in ed.buffers if b.file]") == [False, True]
+
+
+def test_files_are_saved_after_a_pause_in_the_changes(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    ui.open(file)
+    no_timer(ui)
+    ui.eval("ed.options.auto_save = 'delay'\ned.options.auto_save_delay = 0.3")
+    began = time.monotonic()
+    ui.type("abc")
+    time.sleep(0.15)
+    ui.type("d")  # the pause starts again at each change
+    last = time.monotonic()
+    if last - began < 0.28:
+        assert file.read_text() == "one\n"
+    wait_for(lambda: file.read_text() == "abcdone\n", "the save")
+    assert time.monotonic() - last > 0.2
+    assert value(ui, "ed.buffer.modified") is False
+
+
+def test_a_save_that_was_not_asked_for_does_not_trim(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    ui.open(file)
+    no_timer(ui)
+    ui.eval("ed.options.trim_trailing_whitespace = True\ned.options.auto_save = 'focus'")
+    ui.keys("C-e")
+    ui.type("  ")
+    ui.client.notify("input.focus", False)
+    ui.idle()
+    assert file.read_text() == "one  \n"  # the spaces just typed are still there
+    ui.type(" ")
+    ui.keys("C-x", "C-s")
+    assert file.read_text() == "one\n"

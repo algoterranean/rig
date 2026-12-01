@@ -2506,7 +2506,10 @@ changes, visits a file, and whose file still has the stamp that the buffer
 last read or wrote. A file that changed on disk, a file that was removed
 and a file that was never written are left to `files.save`, which asks or
 creates. A save that fails is reported once for each buffer. The save is an
-ordinary one, with the `before_save` and `after_save` hooks.
+ordinary one, with the `before_save` and `after_save` hooks, except that it
+does not trim trailing whitespace (`trim_trailing_whitespace`): trimming
+would remove a space that the user has just typed. A hook can tell such a
+save by `buffer.locals["auto_saving"]`.
 
 **Backups** (`backup`, off by default, `rig/backup.py`). With the option on,
 a save first copies the file as it is on disk, when this engine did not

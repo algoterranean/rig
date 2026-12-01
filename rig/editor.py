@@ -26,6 +26,7 @@ from rig.rpc.transport import Listener, socket_transport, stdio_transport
 from rig.stability import provisional
 
 if TYPE_CHECKING:
+    from rig.autosave import AutoSave
     from rig.bookmarks import Bookmarks
     from rig.disk import Disk
     from rig.dispatch import Dispatcher
@@ -97,6 +98,7 @@ class Editor:
         self.journal: Journal | None = None
         # Files that change on disk are read again while the engine serves (ALG-25).
         self.disk: Disk | None = None
+        self.autosave: AutoSave | None = None
         self.session: Session | None = None
         self._init_state()
 
@@ -571,6 +573,9 @@ class Editor:
         from rig.disk import Disk
 
         self.disk = Disk(self)
+        from rig.autosave import AutoSave
+
+        self.autosave = AutoSave(self)
         with contextlib.suppress(NotImplementedError, ValueError):
             self.loop.add_signal_handler(signal.SIGTERM, self.stop)
         previous_sigint: Any = None
@@ -727,6 +732,7 @@ class _EdProxy:
 ed: Any = _EdProxy()
 
 # Importing these registers RPC methods, standard commands and default key bindings.
+from rig import autosave as _autosave  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import disk as _disk  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import journal as _journal  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import panels as _panels  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]

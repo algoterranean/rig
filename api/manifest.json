@@ -30,6 +30,20 @@
    "since": "0.1"
   },
   {
+   "name": "rig.autosave.AutoSave",
+   "kind": "class",
+   "signature": "(editor: 'Editor') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.autosave.AutoSave.save_all",
+   "kind": "method",
+   "signature": "(self) -> 'list[Buffer]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.bookmarks.Bookmark",
    "kind": "class",
    "signature": "(name: 'str', file: 'str', pos: 'int', line: 'int', before: 'str', after: 'str') -> None",

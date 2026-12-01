@@ -253,6 +253,8 @@ def focus(conn: Connection, gained: bool) -> None:
             filetree.changed(editor)  # which looks at the files of buffers as well
         elif editor.disk is not None:
             editor.disk.look()  # a file in a buffer may have been written meanwhile
+    elif conn.editor.autosave is not None:
+        conn.editor.autosave.focus_lost()  # which saves if `auto_save` says so
 
 
 @method("files.list")
