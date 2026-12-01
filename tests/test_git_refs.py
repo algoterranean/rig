@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 import test_git as kit
-from test_git import add, answer, run_git, settled, value, wait_for
+from test_git import add, answer, run_git, settled, told, value, wait_for
 
 from rig.git import complaint
 from rig.testing.headless import HeadlessUI
@@ -319,3 +319,54 @@ def test_a_repository_with_no_remote_has_nothing_to_fetch_or_push_to(
     ):
         ui.call(command)
         assert ui.message == message
+
+
+# -- stashes -----------------------------------------------------------------------------
+
+
+def stashes(ui: HeadlessUI) -> list[str]:
+    ui.idle()
+    git = ui.model.git
+    return [stash["subject"] for stash in git["stashes"]] if git is not None else []
+
+
+def test_stashing_and_bringing_the_changes_back(ui: HeadlessUI, repo: Path) -> None:
+    (repo / "a.txt").write_text("alpha, changed\n")
+    add(ui, repo)
+    ui.open(repo / "a.txt")
+    settled(ui, changes=[("a.txt", "modified")])
+    asked = answer(ui, "git.stash", [], "for later")
+    assert asked == "Stash message (may be empty): "
+    wait_for(lambda: stashes(ui) == ["On main: for later"], "the stash being listed")
+    # The changes are out of the file, and out of the buffer that visits it.
+    assert (repo / "a.txt").read_text() == "alpha\n"
+    wait_for(lambda: value(ui, "ed.buffer.text") == "alpha\n", "the buffer being read again")
+    ui.eval("ed.buffers.kill(ed.buffer)")
+    ui.call("git.stash")
+    assert ui.message == "There are no changes to stash"
+    # Applying keeps the stash; popping drops it.
+    ui.call("git.stash_apply")
+    assert ui.message == "Applied stash@{0}"
+    assert (repo / "a.txt").read_text() == "alpha, changed\n" and len(stashes(ui)) == 1
+    run_git(repo, "checkout", "--", "a.txt")
+    asked = answer(ui, "git.stash_drop", ["stash@{0}"], "n")
+    assert asked == "Drop stash@{0}? Its changes cannot be got back. (y or n) "
+    said(ui, "Nothing was dropped")
+    ui.call("git.stash_pop", "stash@{0}")
+    assert ui.message == "Popped stash@{0}"
+    assert (repo / "a.txt").read_text() == "alpha, changed\n"
+    wait_for(lambda: stashes(ui) == [], "the stash going")
+    # A message given is not asked for, and an empty one is git's own.
+    ui.call("git.stash", "")
+    assert ui.message == "Stashed the changes"
+    wait_for(lambda: len(stashes(ui)) == 1, "the second stash")
+    answer(ui, "git.stash_drop", [], "y")
+    said(ui, "Dropped stash@{0}")
+    wait_for(lambda: stashes(ui) == [], "the second stash going")
+    assert told(ui)["changes"] == []
+    # A stash is `stash@{n}` and nothing else; one that is not there is git's to refuse.
+    for command in ("git.stash_pop", "git.stash_apply", "git.stash_drop"):
+        ui.call(command, "--index")
+        assert ui.message == "Not a stash: --index"
+    ui.call("git.stash_pop")
+    assert ui.message.startswith("git: ")

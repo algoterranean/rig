@@ -1135,6 +1135,21 @@ Built as section 5.5.1 describes, a stage at a time.
   for a password (git is expected to fail with its own message); a pull
   that ends in a conflict.
 
+**Stage 5: stashes.**
+
+- **`git.stash` (`C-c g z`)** stashes the changes to tracked files with
+  `git stash push`. Untracked files are left where they are. An empty
+  message gives git's own name for the stash.
+- **`git.stash_apply`, `git.stash_pop` and `git.stash_drop`** take
+  `stash@{n}` and nothing else. After each of them the buffers are read
+  again by `rig/disk.py`.
+- **Verified:** 1 engine test more: stashing with a message from the
+  prompt, the file and its buffer going back, applying, the question
+  before dropping, popping, stashing with an empty message given,
+  dropping, and what is refused as not a stash.
+- **Not verified:** a pop that ends in a conflict (git's message is
+  shown, and the stash is kept by git).
+
 ### W-6: session restore
 
 Built as section 9 describes, with these details.

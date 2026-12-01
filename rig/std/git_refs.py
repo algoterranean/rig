@@ -288,3 +288,69 @@ async def push_force() -> None:
         ed.message("Nothing was pushed")
         return
     _start(repository, "push", ["push", "--force-with-lease"])
+
+
+# -- stashes ---------------------------------------------------------------------------
+
+
+def _stash(given: str) -> str:
+    stash = given.strip() or "stash@{0}"
+    if not base.STASH.fullmatch(stash):
+        raise RigError(f"Not a stash: {stash}")
+    return stash
+
+
+async def _stashing(repository: git.Repository, *args: str) -> None:
+    """Run `git stash ARGS`, which changes files: the buffers are read again."""
+    try:
+        await base.run_git(repository, "stash", *args, explain=True)
+    finally:
+        base.changed()
+
+
+@command(name="git.stash")
+async def stash(message: str | None = None) -> None:
+    """Put the changes to tracked files away in a stash, and take them out
+    of the files.  The message is asked for, and may be left empty."""
+    repository = await base.repository_for()
+    if not repository.staged and not repository.changes:
+        raise RigError("There are no changes to stash")
+    said: str = (
+        await ed.minibuffer.read("Stash message (may be empty): ", history="stashes")
+        if message is None
+        else message
+    ).strip()
+    await _stashing(repository, "push", "-q", *(["-m", said] if said else []))
+    ed.message(f"Stashed: {said}" if said else "Stashed the changes")
+
+
+@command(name="git.stash_apply")
+async def stash_apply(stash: str = "") -> None:
+    """Put a stash's changes back into the files and keep the stash: the
+    newest stash, or STASH (`stash@{1}`)."""
+    repository = await base.repository_for()
+    which = _stash(stash)
+    await _stashing(repository, "apply", "-q", which)
+    ed.message(f"Applied {which}")
+
+
+@command(name="git.stash_pop")
+async def stash_pop(stash: str = "") -> None:
+    """Put a stash's changes back into the files and drop the stash: the
+    newest stash, or STASH (`stash@{1}`)."""
+    repository = await base.repository_for()
+    which = _stash(stash)
+    await _stashing(repository, "pop", "-q", which)
+    ed.message(f"Popped {which}")
+
+
+@command(name="git.stash_drop")
+async def stash_drop(stash: str = "") -> None:
+    """Throw a stash away, after asking: the newest stash, or STASH (`stash@{1}`)."""
+    repository = await base.repository_for()
+    which = _stash(stash)
+    if not await _yes(f"Drop {which}? Its changes cannot be got back."):
+        ed.message("Nothing was dropped")
+        return
+    await _stashing(repository, "drop", "-q", which)
+    ed.message(f"Dropped {which}")
