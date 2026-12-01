@@ -2400,6 +2400,33 @@ export async function runSmoke(
           );
         }
 
+        // The buffer of a file that git tracks has a mark in its gutter beside each line that
+        // differs from the index: here a changed line, and none beside its neighbour.
+        {
+          await control.eval(`ed.show(ed.buffers.visit(_wd / 'alpha' / 'story.txt'), focus=True)\n_wf.focus.selections.set([(0, 0)])\n_wf.focus.reveal(0, 'top')`);
+          const rowsOf = () =>
+            js<{ text: string; mark: string; colour: string; cell: number[]; numbers: number[] }[]>(
+              `[...document.querySelectorAll('.rig-window .rig-line')].map((l) => { const c = l.querySelector('.rig-gutter-col[data-column="changes"]'); const n = l.querySelector('.rig-gutter-col:not([data-column="changes"])'); const r = c?.getBoundingClientRect(); const q = n?.getBoundingClientRect(); return { text: l.textContent ?? '', mark: c?.textContent ?? '', colour: c ? getComputedStyle(c).color : '', cell: r ? [r.left, r.width] : [], numbers: q ? [q.left, q.width] : [] }; })`,
+            );
+          let rows = await rowsOf();
+          for (let i = 0; i < 100 && !rows.some((r) => r.text.includes("line five") && r.mark.trim() !== ""); i++) {
+            await frames(3);
+            rows = await rowsOf();
+          }
+          const changed = rows.find((r) => r.text.includes("line five"));
+          const same = rows.find((r) => r.text.includes("line 4"));
+          const inEngine = await pyText("sorted((ed.buffers.get('story.txt').line_offset(s.start)[0], s.props['gutter']['face']) for s in ed.buffers.get('story.txt').layer('git'))");
+          check(
+            "git.the_gutter_marks_the_lines_that_differ_from_the_index",
+            changed?.mark.trim() === "┃" && same !== undefined && same.mark.trim() === "" && changed.colour !== "" && changed.colour !== same.colour &&
+              // The column of the marks is at the right of the line numbers.
+              (changed.cell[0] ?? 0) >= (changed.numbers[0] ?? 9999) + (changed.numbers[1] ?? 0) - 1 &&
+              inEngine === "[(5, 'warning'), (80, 'added'), (81, 'added')]",
+            { changed, same, inEngine },
+          );
+          await shot("18c-gutter-marks");
+        }
+
         // c asks for the message in a prompt, whose keys are the engine's though the panel has
         // the keyboard; the Commit button does the same, and is there only with something staged.
         await control.call("engine.call", "git.stage", ["story.txt"]);

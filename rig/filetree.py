@@ -36,6 +36,10 @@ def changed(editor: Editor, *, buffers: bool = True) -> None:
     disk = getattr(editor, "disk", None)
     if buffers and disk is not None:
         disk.look()
+    # The index may have changed too: the marks in the gutter go by it.
+    from rig import gitmarks
+
+    gitmarks.look(editor)
 
 
 def inside(root: Path, directory: str) -> Path:

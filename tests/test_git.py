@@ -410,8 +410,10 @@ def test_closing_either_window_ends_the_diff(ui: HeadlessUI, repo: Path) -> None
         "b.txt", tabs,
     )  # fmt: skip
     assert "a.txt" in tabs
+    # With no diff, the command goes by the marks in the gutter, and a.txt has none.
+    ui.open(repo / "a.txt")
     ui.call("git.next_change")
-    assert ui.message == "No diff is on show"
+    assert ui.message == "No diff is on show, and no changes are marked in this buffer"
 
 
 def test_what_cannot_be_compared(ui: HeadlessUI, repo: Path, tmp_path: Path) -> None:
@@ -1048,3 +1050,99 @@ def test_a_hunk_of_a_file_that_is_not_utf8_and_has_no_last_newline_is_staged(
     ui.call("git.stage_hunk", "l.txt", "@@ -1,4 +1,4 @@")
     settled(ui, staged=[("l.txt", "modified")], changes=[])
     assert staged() == (repo / "l.txt").read_bytes()
+
+
+# -- marks in the gutter (ALG-37) --------------------------------------------------------
+
+
+def test_the_blocks_that_differ_are_added_changed_or_removed() -> None:
+    from rig.gitmarks import marks
+
+    old = "one\ntwo\nthree\nfour\nfive\n"
+    assert marks(old, old) == []
+    assert marks(old, "one\nTWO\nthree\nfour\nfive\n") == [(2, 2, "changed")]
+    assert marks(old, "one\ntwo\nnew\nnewer\nthree\nfour\nfive\n") == [(3, 4, "added")]
+    # Lines taken out: the mark is on the line that now stands where they stood.
+    assert marks(old, "one\nfour\nfive\n") == [(2, 2, "removed")]
+    assert marks(old, "two\nthree\nfour\nfive\n") == [(1, 1, "removed")]
+    assert marks("one\ntwo\nthree", "one") == [(1, 1, "removed-below")]
+    # Several at once, each numbered as the new text numbers its lines.
+    assert marks(old, "zero\none\nthree\nfour\nFIVE\nsix\n") == [
+        (1, 1, "added"), (3, 3, "removed"), (5, 6, "changed"),
+    ]  # fmt: skip
+    assert marks("", "all\nnew\n") == [(1, 2, "added")]
+    # Lines that are the same many times over are still compared quickly and rightly.
+    blank = "\n" * 3000
+    assert marks(blank + "x\n" + blank, blank + "y\n" + blank) == [(3001, 3001, "changed")]
+    assert marks("a\n" * 30_000, "b\n" * 30_000) is None  # too long to compare
+
+
+def gutter_marks(ui: HeadlessUI, name: str = "") -> list[tuple[int, str, str]]:
+    """(line, text, face) of every mark of the changes in a buffer's gutter."""
+    buffer = f"ed.buffers.get({name!r})" if name else "ed.buffer"
+    return value(
+        ui,
+        f"sorted(({buffer}.line_offset(s.start)[0], s.props['gutter']['text'], "
+        f"s.props['gutter']['face']) for s in {buffer}.layer('git'))",
+    )
+
+
+def test_a_tracked_files_buffer_has_marks_where_it_differs_from_the_index(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    (repo / "b.txt").write_text("one\nTWO\nthree\nfive\nsix\n")
+    (repo / "new.txt").write_text("new\n")
+    add(ui, repo)
+    ui.open(repo / "b.txt")
+    want = [(2, "┃", "warning"), (4, "▔", "error"), (5, "┃", "added")]
+    wait_for(lambda: gutter_marks(ui) == want, "the marks")
+    # The column is after the line numbers, and the frontend is given a mark for the row.
+    assert value(ui, "list(ed.buffer.options.gutter_columns)") == ["numbers", "changes"]
+    ui.idle()
+    view = ui.model.view(value(ui, "_f.focus.id"))
+    assert view.lines[1][0]["gutter"]["changes"][0] == "┃"
+    assert "gutter" not in view.lines[0][0] or "changes" not in view.lines[0][0]["gutter"]
+    # They follow the text, a moment after it is typed.
+    ui.eval("_b = ed.buffer; _b.replace(_b.line_start(2), _b.line_end(2), 'two')")
+    wait_for(lambda: gutter_marks(ui) == want[1:], "the mark of the line put back going")
+    ui.eval("_b.insert(0, 'zero\\n')")
+    wait_for(
+        lambda: gutter_marks(ui) == [(1, "┃", "added"), (5, "▔", "error"), (6, "┃", "added")],
+        "a mark for the new line",
+    )
+    # They are against the index: staging what the file holds leaves the unsaved edits.
+    ui.call("git.stage", "b.txt")
+    wait_for(lambda: gutter_marks(ui) == [(1, "┃", "added"), (3, "┃", "warning")], "staged")
+    # A file git does not track has no marks, and no column for them.
+    ui.open(repo / "new.txt")
+    ui.eval("ed.buffer.insert(0, 'more\\n')")
+    time.sleep(0.5)
+    assert gutter_marks(ui) == []
+    assert value(ui, "list(ed.buffer.options.gutter_columns)") == ["numbers"]
+
+
+def test_the_marks_can_be_turned_off_and_stepped_over(ui: HeadlessUI, repo: Path) -> None:
+    lines = NUMBERS.split("\n")
+    lines[9], lines[99] = "line ten", "line one hundred"
+    del lines[149]
+    (repo / "long.txt").write_text("\n".join(lines))
+    add(ui, repo)
+    ui.open(repo / "long.txt")
+    wait_for(lambda: len(gutter_marks(ui)) == 3, "the marks")
+    line = "_f.focus.buffer.line_offset(_f.focus.cursor.pos)[0]"
+    # With no diff on show, the commands of a diff go from marked block to marked block.
+    ui.keys("C-c", "g", "n")
+    assert (value(ui, line), ui.message) == (10, "Change 1 of 3")
+    ui.keys("C-c", "g", "n")
+    ui.keys("C-c", "g", "n")
+    assert (value(ui, line), ui.message) == (150, "Change 3 of 3")
+    ui.keys("C-c", "g", "n")
+    assert ui.message == "No more changes that way"
+    ui.keys("C-c", "g", "p")
+    assert (value(ui, line), ui.message) == (100, "Change 2 of 3")
+    ui.eval("ed.options.git_gutter = False")
+    wait_for(lambda: gutter_marks(ui) == [], "the marks going")
+    ui.call("git.next_change")
+    assert ui.message == "No diff is on show, and no changes are marked in this buffer"
+    ui.eval("ed.options.git_gutter = True")
+    wait_for(lambda: len(gutter_marks(ui)) == 3, "the marks coming back")

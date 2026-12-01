@@ -1036,6 +1036,45 @@ Built as section 5.5.1 describes, a stage at a time.
   commands are tested in the engine); a click on a twist; a file with
   `core.autocrlf` set; anything on Linux or Windows.
 
+**Stage 2: marks in the gutter.**
+
+- **Where things are.** `rig/gitmarks.py` holds all of it: the comparing
+  (`marks`, a pure function), the reading of the index's version, and the
+  spans. `filetree.changed` calls `gitmarks.look`, and so does a hook that
+  runs after every command, because a command can show a buffer that was
+  not on show before.
+- **Only buffers that a window shows are marked.** A buffer that is open
+  and not shown is marked when a window shows it.
+- **The index's version is read with `git show :./NAME`** in the file's
+  own directory, so the repository is not looked for first. A file that
+  git does not track gets no marks and no column.
+- **The column is added once**, when git first has a version of the
+  buffer's file. The text of a buffer therefore moves two cells to the
+  right one time, shortly after the file is opened, and not when the first
+  mark appears.
+- **The comparing leaves out the lines that are the same** at the start
+  and at the end of the two texts, so an edit in a long file is compared
+  quickly.
+- **At most 5,000 lines of a buffer get a mark.** The rest of a longer
+  change get none.
+- **The marks:** `┃` in the face `added` for an added line, `┃` in the
+  face `warning` for a changed line, `▔` in the face `error` on the line
+  that follows removed lines, and `▁` on the last line when the end of the
+  file was removed.
+- **`git.next_change` and `git.previous_change`** move between the marked
+  blocks of the focused buffer when no diff is on show.
+- **Verified:** 3 engine tests more: the blocks that `marks` finds; the
+  marks of a file with a changed, a removed and an added line, as the
+  frontend is given them, after typing, after staging, and for a file that
+  git does not track; the option and the two commands. The whole Python
+  suite, Gate D and the latency benchmark (0.26 ms for each key) were run,
+  because a hook now runs after every command. In `npm run smoke`: a mark
+  beside a changed line, none beside its neighbour, at the right of the
+  line numbers. A picture was saved and looked at.
+- **Not verified:** the marks in the terminal frontend by eye (it draws
+  any gutter column, which `tests/test_frontends.py` covers); a file of
+  tens of thousands of lines.
+
 ### W-6: session restore
 
 Built as section 9 describes, with these details.
