@@ -102,7 +102,7 @@ support when the first build is packaged, and raised if either needs it.
 | Purpose | Linux | macOS | Windows |
 |---|---|---|---|
 | Configuration: `init.py`, `extensions.toml`, `extensions.lock`, single-file extensions | `$XDG_CONFIG_HOME/rig` | `~/.config/rig` | `%APPDATA%\rig` |
-| Data: extensions environment, recovery journal | `$XDG_DATA_HOME/rig` | `~/Library/Application Support/rig` | `%LOCALAPPDATA%\rig` |
+| Data: extensions environment, recovery journal, session, histories of prompts (`history.json`), backups (`backups/`), stored undo (`undo/`) | `$XDG_DATA_HOME/rig` | `~/Library/Application Support/rig` | `%LOCALAPPDATA%\rig` |
 | Cache: autoload index, `uv` cache | `$XDG_CACHE_HOME/rig` | `~/Library/Caches/rig` | `%LOCALAPPDATA%\rig\cache` |
 | Runtime: one engine socket per app instance | `$XDG_RUNTIME_DIR/rig/<instance>.sock` | the same, in a short per-user directory under the system temporary directory | a named pipe per instance |
 

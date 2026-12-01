@@ -240,7 +240,16 @@ class BufferSyntax:
         return self.scanner.kind_at(pos)
 
     @provisional("0.1")
+    def beyond_limit(self, pos: int) -> bool:
+        """Whether POS is in the part of a very long line that is not
+        highlighted and whose brackets are not matched (ENGINE 8.3)."""
+        limit = self.scanner.limit()
+        return limit > 0 and self.buffer.line_offset(pos)[1] >= limit
+
+    @provisional("0.1")
     def matching_bracket(self, pos: int) -> int | None:
+        if not 0 <= pos < len(self.buffer) or self.beyond_limit(pos):
+            return None
         tree = self._trusted_tree(pos, pos) if 0 <= pos < len(self.buffer) else None
         if tree is not None:
             pairs = dict(self.table.brackets)

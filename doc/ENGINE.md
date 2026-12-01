@@ -248,6 +248,12 @@ so a cursor is never placed inside a cluster.
 All offsets are in code points. A JavaScript frontend must convert to and
 from UTF-16 indices.
 
+The text runs of a line need not start at offset 0 or reach the end of the
+buffer line. A line that is longer than `long_line_limit` is sent as one
+piece of its text, with virtual text at each cut end that says how much is
+not shown (8.3). A frontend draws a position that is outside the runs at
+the nearest end of them, as it does for invisible text.
+
 **What a frontend holds.** For each view the frontend holds one contiguous
 range of lines, and the engine always knows which. Three rules keep the two
 in step, and they are all a frontend needs to implement:
@@ -1804,6 +1810,46 @@ When the frontend reports a new viewport, the engine sends any lines it is
 missing for the visible range plus a margin of about two pages either side,
 so ordinary scrolling does not wait on the engine.
 
+**Very long lines** (ALG-41). The unit of display is a logical line, and a
+line of several megabytes would be one message and one paragraph. A line
+that is longer than the `long_line_limit` option (10,000 characters; 0 for
+no limit) is therefore sent a piece at a time.
+
+- The piece is at most `long_line_limit` characters, and it is the one that
+  holds the view's primary cursor. With the cursor elsewhere, the piece is
+  the one that was last sent, or the start of the line. A run of virtual
+  text in the `comment` face at each cut end says how many characters
+  precede or follow, for example `[… 1,990,000 characters]`.
+- The piece moves in steps of a quarter of the limit. It is chosen so that
+  the cursor is between a half and three quarters of the way through it,
+  except at the two ends of the line. A cursor that moves along the line
+  therefore has the line sent again only at each quarter of the limit.
+- Both ends of a piece are moved back to a grapheme cluster boundary (5.8),
+  so that no cluster is divided.
+- The text in the buffer is whole, and every command acts on all of it. A
+  cursor moves through the line as through any other, `end_of_line` goes to
+  the real end, and a search finds a match anywhere in the line. Each of
+  these moves the cursor, and the piece that is sent follows it. Only the
+  primary cursor is followed: another cursor or a selection end that is
+  outside the piece is drawn at the nearest end of it.
+- Movement by visual line (4.4) is answered by the frontend from the piece
+  that it holds. From the first or last row of a piece it goes to the
+  neighbouring line of the buffer, not to the rest of the long line.
+- Highlighting stops at the limit. The first `long_line_limit` characters
+  of a line are highlighted, and the rest are in the default face. The
+  scanner (5.9) reads only those characters, so the state that the next
+  line starts in is the state at the limit.
+- Bracket matching stops at the limit as well. A bracket that is beyond the
+  limit in its line is not matched, and the search for a partner gives up
+  at a line that is cut, because a partner in the part that is not read
+  cannot be told from one that is missing.
+- The user is told once for each buffer, in the frame that shows it, that
+  the buffer has such lines and what follows from it.
+
+What is not limited: the store, the journal and a search still handle the
+whole line, and finding the grapheme clusters of a line that is not ASCII
+takes time in proportion to its length after each change.
+
 Faces are named (`default`, `keyword`, `heading-1`, `selection`, ...) and
 defined by the active theme with the attributes listed in 4.3. The view
 builder resolves a merged face to an id and sends `face_define` the first
@@ -2838,9 +2884,5 @@ No open question blocks stage 0. These were considered and put off:
   different code point sequences and do not match each other. Whether
   search should treat them as equal is a separate question from cluster
   boundaries.
-- **Very long lines.** The unit of display is a whole logical line, so a
-  file with a single line of several megabytes is sent as one message and
-  laid out as one paragraph. A rule for splitting or truncating such lines
-  is needed before the editor is usable on minified or generated files.
 - **Message framing.** Newline-delimited JSON was chosen over LSP-style
   length headers for simplicity; switching is confined to the transport.

@@ -1675,6 +1675,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.syntax.buffer.BufferSyntax.beyond_limit",
+   "kind": "method",
+   "signature": "(self, pos: 'int') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.syntax.buffer.BufferSyntax.enclosing",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int') -> 'tuple[int, int] | None'",

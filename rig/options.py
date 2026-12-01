@@ -253,6 +253,10 @@ Option("fill_column", int, 80, "Column beyond which lines are wrapped when filli
        minimum=1, project=True, group="Editor")  # fmt: skip
 Option("wrap", bool, True, "Wrap long lines instead of truncating them.", project=True,
        group="Editor")  # fmt: skip
+Option("long_line_limit", int, 10_000,
+       "The most characters of one line that are shown and highlighted at a time. A longer "
+       "line is shown as the piece around the cursor. 0 for no limit.",
+       minimum=0, group="Editor")  # fmt: skip
 Option("line_numbers", str, "absolute", "Line numbers in the gutter.",
        choices=("off", "absolute", "relative"), project=True, group="Editor")  # fmt: skip
 Option("gutter_columns", list, ["numbers"], "Gutter columns, in order, by id.", group="Editor")
