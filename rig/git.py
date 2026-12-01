@@ -371,6 +371,22 @@ async def git(
     )
 
 
+def complaint(said: list[str]) -> str:
+    """What went wrong, from the lines git wrote when it failed: the first
+    line that starts `error:` or `fatal:`, with the names that git lists
+    under it, each on a line set in by a tab.  Failing that, the last line."""
+    for index, line in enumerate(said):
+        for start in ("error: ", "fatal: "):
+            if line.startswith(start):
+                names: list[str] = []
+                for after in said[index + 1 :]:
+                    if not after.startswith("\t"):
+                        break
+                    names.append(after.strip())
+                return (line.removeprefix(start) + " " + ", ".join(names)).strip()
+    return said[-1].strip() if said else "failed"
+
+
 async def show(directory: Path, what: str) -> str | None:
     """The text of WHAT, as `git show` names things: `:path` is the index's
     version of a file, `HEAD:path` the last commit's.  None if there is none."""

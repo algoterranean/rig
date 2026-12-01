@@ -1075,6 +1075,35 @@ Built as section 5.5.1 describes, a stage at a time.
   any gutter column, which `tests/test_frontends.py` covers); a file of
   tens of thousands of lines.
 
+**Stage 3: branches.**
+
+- **Where things are.** `rig/std/git_refs.py` has the commands of this
+  stage and of the next two. `rig/std/git.py` shares its helpers with it
+  under public names (`repository_for`, `path_of`, `run_git`, `changed`).
+- **`git.switch_branch` (`C-c g b`)** offers the local branches and then
+  the remote ones. For `origin/topic` it switches to the local branch
+  `topic` when there is one, and otherwise runs `git switch --track`.
+- **`git.create_branch`** takes a second argument, the branch or the hash
+  to start at. It is not asked for.
+- **`git.delete_branch`** asks when the branch has commits that the
+  checked-out commit does not have, which `git merge-base --is-ancestor`
+  answers. The question does not depend on the language of git's messages.
+- **A refusal by git is said in one line.** `git.complaint` takes the line
+  that starts `error:` or `fatal:` and the names that git lists under it:
+  "Your local changes to the following files would be overwritten by
+  checkout: a.txt".
+- **The message after a switch can be replaced** by the message of
+  `rig/disk.py` that a file was read again. The status bar shows the
+  branch.
+- **Verified:** 10 engine tests more with real git: switching by a prompt
+  with the candidates, to a remote branch that gets a local one, and back,
+  with the buffer read again each time; a switch that git refuses; an
+  unsaved buffer kept; six names that no branch can have, each refused by
+  all three commands; creating, deleting, the question for an unmerged
+  branch; and what `git.complaint` takes from git's output.
+- **Not verified:** a remote whose name has a `/` in it; a repository with
+  hundreds of branches.
+
 ### W-6: session restore
 
 Built as section 9 describes, with these details.
