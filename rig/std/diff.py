@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from rig import diff as diffs
-from rig import modes
+from rig import gitmarks, modes
 from rig.commands import Ask, alias, command
 from rig.editor import current, ed
 from rig.errors import RigError
@@ -194,7 +194,36 @@ def _shown() -> tuple[diffs.Diff, Any, int]:
     return shown, view, side
 
 
+def _step_marks(direction: int) -> None:
+    """With no diff on show: go to the next block that the gutter marks as
+    differing from what git has staged (WORKSPACE 5.5.1)."""
+    frame = ed.frame
+    assert frame is not None
+    view = frame.focus
+    blocks = gitmarks.blocks_of(view.buffer)
+    if not blocks:
+        raise RigError("No diff is on show, and no changes are marked in this buffer")
+    here = view.buffer.line_offset(view.cursor.pos)[0]
+    starts = [first for first, _, _ in blocks]
+    if direction > 0:
+        index = next((i for i, start in enumerate(starts) if start > here), None)
+    else:
+        index = next((i for i in reversed(range(len(starts))) if starts[i] < here), None)
+    if index is None:
+        raise RigError("No more changes that way")
+    line = max(1, min(view.buffer.line_count, starts[index]))
+    start = view.buffer.line_start(line)
+    view.selections.set([(start, start)])
+    view.reveal(start, "center")
+    ed.message(f"Change {index + 1} of {len(blocks)}")
+
+
 def _step(direction: int) -> None:
+    frame = ed.frame
+    on_show: diffs.Diff | None = frame.diff if frame is not None else None
+    if on_show is None or not on_show.alive():
+        _step_marks(direction)
+        return
     shown, view, side = _shown()
     shown.fresh()
     changes = shown.changes()
@@ -214,13 +243,15 @@ def _step(direction: int) -> None:
 
 @command(name="diff.next_change")
 def next_change() -> None:
-    """In a diff, go to the next place the two sides differ."""
+    """In a diff, go to the next place the two sides differ.  With no diff
+    on show, go to the next block of the buffer that the gutter marks."""
     _step(1)
 
 
 @command(name="diff.previous_change")
 def previous_change() -> None:
-    """In a diff, go to the previous place the two sides differ."""
+    """In a diff, go to the previous place the two sides differ.  With no
+    diff on show, go to the previous block of the buffer that the gutter marks."""
     _step(-1)
 
 

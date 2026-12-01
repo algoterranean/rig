@@ -63,6 +63,9 @@ class Workspace:
         self.folders: set[str] = set()
         # The sections folded in its git panel, as a frontend last reported them.
         self.git_folded: set[str] = set()
+        # The files unfolded to their hunks there: a section and a path each.
+        self.git_unfolded: set[tuple[str, str]] = set()
+        self.git_unfolds = 0  # how many times that was said
         # Its buffers in the order they are listed: under it in the project
         # sidebar, and as the tabs of its windows (WORKSPACE 7).  A buffer not
         # in this yet comes after those that are, in the order it was opened.

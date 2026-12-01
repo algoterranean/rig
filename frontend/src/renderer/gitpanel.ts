@@ -10,13 +10,20 @@ import {
   type GitInfo,
   type Line,
   SECTIONS,
+  type HunkSection,
   type Section,
   type SectionName,
+  PANEL_COMMANDS,
+  applyAction,
   discardAction,
   openAction,
   pointAfter,
+  popAction,
   sectionsOf,
   stageAction,
+  tabAction,
+  unfoldedAfter,
+  unfoldedFiles,
   unstageAction,
   visibleLines,
 } from "./gitlines.ts";
@@ -31,6 +38,8 @@ export interface GitPanelHost {
   prompting(): boolean;
   /** Which sections of a project's panel are folded, for the engine to keep. */
   folded(workspace: number, sections: string[]): void;
+  /** Which files of a project's panel are unfolded to their hunks: the engine answers with the hunks. */
+  unfolded(workspace: number, files: [string, string][]): void;
 }
 
 /** The project the panel is about: the engine's id for it, and the folds it kept. */
@@ -70,6 +79,9 @@ export class GitPanel {
   // The folded sections of each project seen, by its root.
   private foldedBy = new Map<string, Set<string>>();
   private drawn = "";
+  // The unfolded files as the engine was last told them, until it answers:
+  // a second TAB before the answer builds on the first.
+  private unfoldedSent: [HunkSection, string][] | null = null;
 
   constructor(host: GitPanelHost) {
     this.host = host;
@@ -88,12 +100,23 @@ export class GitPanel {
     this.list.setAttribute("aria-label", "Git status");
     this.element.append(this.hint, this.list);
     this.element.addEventListener("click", (event) => {
+      // A click on a hunk's lines is on that hunk: the point goes to it, so
+      // that the next key is about the hunk that was clicked.
+      const body = (event.target as Element).closest<HTMLElement>(".rig-git-hunk-body");
+      const hunk = body?.dataset["id"];
+      if (hunk !== undefined && this.lines.some((candidate) => candidate.id === hunk)) {
+        this.setPoint(hunk);
+        this.setActive(true);
+        return;
+      }
       const row = (event.target as Element).closest<HTMLElement>(".rig-git-line");
       const line = row ? this.lines.find((candidate) => candidate.id === row.dataset["id"]) : undefined;
       if (!line) return;
       this.setPoint(line.id);
       this.setActive(true); // a click in the panel gives it the keyboard
-      this.run(openAction(line, this.info?.top ?? ""));
+      // A click on a file's twist unfolds the file; anywhere else on the line it opens the diff.
+      const onTwist = (event.target as Element).closest(".rig-git-twist") !== null && line.kind === "file";
+      this.run(onTwist ? tabAction(line) : openAction(line, this.info?.top ?? ""));
     });
     this.update(null, null);
   }
@@ -125,10 +148,14 @@ export class GitPanel {
   update(info: GitInfo | null, project: GitProject | null): void {
     const sameProject = (project?.root ?? null) === (this.project?.root ?? null) && project?.id === this.project?.id;
     this.project = project;
-    if (!sameProject) this.point = null;
+    if (!sameProject) {
+      this.point = null;
+      this.unfoldedSent = null;
+    }
     const key = JSON.stringify([info, project?.id ?? null, project?.root ?? null, [...this.folded].sort()]);
     if (key === this.drawn) return;
     this.drawn = key;
+    if (info !== this.info) this.unfoldedSent = null; // the engine has answered
     this.info = info;
     this.render();
   }
@@ -164,7 +191,7 @@ export class GitPanel {
       group.setAttribute("role", "group");
       const closed = folded.has(section.name);
       const shown = closed ? [section.first] : [section.first, ...section.rest];
-      group.append(...shown.map((line) => this.line(line, line === section.first, closed)));
+      group.append(...shown.flatMap((line) => this.line(line, line === section.first, closed)));
       return group;
     });
     const files = info.staged.length + info.changes.length + info.untracked.length + info.conflicted.length;
@@ -176,13 +203,17 @@ export class GitPanel {
     this.markPoint();
   }
 
-  private line(line: Line, first: boolean, closed: boolean): HTMLElement {
+  private line(line: Line, first: boolean, closed: boolean): HTMLElement[] {
     const row = el("div", `rig-git-line rig-git-${line.kind}`);
+    const made: HTMLElement[] = [row];
     row.dataset["id"] = line.id;
     row.dataset["section"] = line.section;
     row.setAttribute("role", "treeitem");
     if (first) row.setAttribute("aria-expanded", String(!closed));
-    const twist = el("span", "rig-git-twist", first ? (closed ? "▸" : "▾") : "");
+    // A file with hunks to show has a twist of its own.
+    const unfolds = line.kind === "file" && (line.section === "changes" || line.section === "staged");
+    if (unfolds) row.setAttribute("aria-expanded", String(line.unfolded));
+    const twist = el("span", "rig-git-twist", first ? (closed ? "▸" : "▾") : unfolds ? (line.unfolded ? "▾" : "▸") : "");
     row.append(twist);
     switch (line.kind) {
       case "heading":
@@ -217,6 +248,27 @@ export class GitPanel {
         }
         break;
       }
+      case "hunk": {
+        row.dataset["path"] = line.path;
+        row.title = `${line.hunk.ranges} ${line.hunk.context}`.trim();
+        row.append(el("span", "rig-git-hash", line.hunk.ranges), el("span", "rig-git-subject", line.hunk.context ? ` ${line.hunk.context}` : ""));
+        if (line.section === "staged") {
+          row.append(this.actions(["−", "Unstage this hunk", "unstage", unstageAction(line)]));
+        } else {
+          row.append(this.actions(["↶", "Discard this hunk", "discard", discardAction(line)], ["+", "Stage this hunk", "stage", stageAction(line)]));
+        }
+        // The hunk's lines stand under its heading, and are part of it: the
+        // point is on the hunk, not on a line of it.
+        const body = el("div", "rig-git-hunk-body");
+        body.dataset["id"] = line.id;
+        for (const text of line.hunk.lines) {
+          const kind = text.startsWith("+") ? "added" : text.startsWith("-") ? "removed" : text.startsWith("\\") ? "note" : "context";
+          body.append(el("div", `rig-git-hunk-line rig-git-hunk-${kind}`, text === "" ? " " : text));
+        }
+        if (line.hunk.more > 0) body.append(el("div", "rig-git-hunk-line rig-git-hunk-note", `[${line.hunk.more} more lines]`));
+        made.push(body);
+        break;
+      }
       case "stash":
         row.title = line.subject;
         row.append(el("span", "rig-git-hash", line.ref), el("span", "rig-git-subject", ` ${line.subject}`));
@@ -227,7 +279,7 @@ export class GitPanel {
         break;
     }
     this.lineEls.set(line.id, row);
-    return row;
+    return made;
   }
 
   /** A commit's line: its hash, the refs at it, its subject. */
@@ -262,7 +314,17 @@ export class GitPanel {
   private run(action: Action): void {
     if (action === null) return;
     if ("fold" in action) this.toggle(action.fold);
+    else if ("unfold" in action) this.unfold(action);
     else this.host.command(action.command, action.args);
+  }
+
+  /** Unfold a file to its hunks, or fold it: the engine is told, and answers with the hunks. */
+  private unfold(action: { unfold: [HunkSection, string]; open: boolean }): void {
+    if (this.info === null || this.project === null) return;
+    // A hunk that is folded away cannot hold the point: its file's line takes it.
+    if (!action.open) this.setPoint(`${action.unfold[0]}:${action.unfold[1]}`);
+    this.unfoldedSent = unfoldedAfter(this.unfoldedSent ?? unfoldedFiles(this.info), action);
+    this.host.unfolded(this.project.id, this.unfoldedSent);
   }
 
   /** Fold or unfold a section, and tell the engine, which keeps the folds. */
@@ -341,7 +403,7 @@ export class GitPanel {
         go(this.lines.length - 1);
         return true;
       case "Tab":
-        if (line) this.toggle(line.section);
+        if (line) this.run(tabAction(line));
         return true;
       case "s":
         if (line) this.run(stageAction(line));
@@ -367,10 +429,20 @@ export class GitPanel {
       case "Enter":
         if (line) this.run(openAction(line, this.info?.top ?? ""));
         return true;
-      default:
+      case "a":
+        if (line) this.run(applyAction(line));
+        return true;
+      case "A":
+        if (line) this.run(popAction(line));
+        return true;
+      default: {
+        // A key that runs one command wherever the point is: b, f, F, P, l, z.
+        const command = Object.hasOwn(PANEL_COMMANDS, event.key) ? PANEL_COMMANDS[event.key] : undefined;
+        if (command !== undefined) this.host.command(command, []);
         // Any other bare key is the panel's too, and does nothing: a character
         // is not typed into the text behind it, nor does Backspace delete there.
         return true;
+      }
     }
   }
 
@@ -414,6 +486,11 @@ export class GitPanel {
           hash: look(row.querySelector(".rig-git-hash")),
           heading: look(row.querySelector(".rig-git-heading")),
           actions: Object.fromEntries([...row.querySelectorAll<HTMLElement>(".rig-git-action")].map((b) => [b.dataset["action"], rect(b)])),
+          // Of a hunk: the lines under its heading, and whether an added one is in a colour of its own.
+          body: row.nextElementSibling?.classList.contains("rig-git-hunk-body") ? [...row.nextElementSibling.children].map((child) => child.textContent ?? "") : null,
+          bodyRect: row.nextElementSibling?.classList.contains("rig-git-hunk-body") ? rect(row.nextElementSibling) : null,
+          added: look(row.nextElementSibling?.querySelector(".rig-git-hunk-added"))?.color ?? null,
+          removed: look(row.nextElementSibling?.querySelector(".rig-git-hunk-removed"))?.color ?? null,
         })),
       })),
     };

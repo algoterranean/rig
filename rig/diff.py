@@ -140,7 +140,14 @@ class Diff:
     """OLD in one window beside NEW in another."""
 
     def __init__(
-        self, frame: Frame, old: Window, new: Window, *, title: str, temporary: list[Buffer]
+        self,
+        frame: Frame,
+        old: Window,
+        new: Window,
+        *,
+        title: str,
+        temporary: list[Buffer],
+        source: tuple[str, str, bool] | None = None,
     ) -> None:
         self.frame = frame
         self.old = old
@@ -151,6 +158,10 @@ class Diff:
         self.title = title
         # Buffers made for this diff, which go when it does.
         self.temporary = temporary
+        # For a diff of git's: the top of the repository, the file's path
+        # from it, and whether the sides are the last commit and the index
+        # (otherwise the index and the file).
+        self.source = source
         self.blocks: list[Block] = []
         self.too_big = False
         self._timer: Any = None

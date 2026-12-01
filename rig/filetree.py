@@ -36,6 +36,10 @@ def changed(editor: Editor, *, buffers: bool = True) -> None:
     disk = getattr(editor, "disk", None)
     if buffers and disk is not None:
         disk.look()
+    # The index may have changed too: the marks in the gutter go by it.
+    from rig import gitmarks
+
+    gitmarks.look(editor)
 
 
 def inside(root: Path, directory: str) -> Path:
@@ -159,6 +163,18 @@ def schedule_git(editor: Editor) -> None:
         editor.start_task(task, name="git status", frame=frames[0])
 
 
+def unfold(editor: Editor, workspace: Workspace, files: set[tuple[str, str]]) -> None:
+    """Have the git panel of WORKSPACE show the hunks of FILES, each a section
+    and a path, and of no other file (WORKSPACE 5.5).  Git is asked for the
+    hunks; what it said of the files stands."""
+    if files == workspace.git_unfolded:
+        return
+    workspace.git_unfolded = files
+    workspace.git_unfolds += 1
+    editor.git_asked.pop(workspace.id, None)
+    schedule_git(editor)
+
+
 def _recent_commits(editor: Editor) -> int:
     try:
         return max(0, min(200, int(editor.options.git_recent_commits)))
@@ -170,15 +186,29 @@ async def _ask_git(editor: Editor, workspace: Workspace, generation: int) -> Non
     root = workspace.root
     if root is None:
         return
+    unfolds = workspace.git_unfolds
+
+    def stale() -> bool:
+        # Asked again since: that answer is the one to show, not this.
+        return editor.git_asked.get(workspace.id) != generation or workspace.git_unfolds != unfolds
+
     found = await status(editor, root)
-    if editor.git_asked.get(workspace.id) != generation:
-        return  # asked again since: that answer is the one to show, not this
+    if stale():
+        return
     repository = found.repository if found is not None else None
     if repository is not None:
         # What the panel shows beyond the files: the log, the stashes.
         await git.details(repository, _recent_commits(editor))
-        if editor.git_asked.get(workspace.id) != generation:
+        if stale():
             return
+        # The hunks of the files that are unfolded in the panel.
+        unfolded = set(workspace.git_unfolded)
+        if unfolded or repository.hunks:
+            hunks = await git.unfold(repository, unfolded)
+            if stale():
+                return
+            repository.hunks = hunks
+            workspace.git_unfolded = set(hunks)  # a file with no changes now is folded
     described = repository.describe() if repository is not None else None
     if editor.git_states.get(workspace.id, 0) != described:
         editor.git_states[workspace.id] = described

@@ -309,6 +309,25 @@ def git_folded(conn: Connection, workspace: int, sections: list[str]) -> None:
         conn.editor.update_frames()
 
 
+@method("ui.git_unfolded")
+def git_unfolded(conn: Connection, workspace: int, files: list[list[str]]) -> None:
+    """The files now unfolded to their hunks in the git panel of a project,
+    each `[section, path]` with a section of "changes" or "staged"
+    (WORKSPACE 6).  The engine answers with the repository again, those
+    files' rows with their hunks."""
+    from rig import filetree
+
+    found = conn.editor.workspaces.get(int(workspace))
+    if found is None:
+        return
+    kept = {
+        (str(file[0]), str(file[1]))
+        for file in list(files)[:50]
+        if len(file) == 2 and file[0] in ("changes", "staged")
+    }
+    filetree.unfold(conn.editor, found, kept)
+
+
 @method("ui.folders")
 def folders(conn: Connection, workspace: int, open_folders: list[str]) -> None:
     """The directories now open in the file tree of a project, each from the

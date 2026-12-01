@@ -111,8 +111,13 @@ async def run(
     env: Mapping[str, str] | None = None,
     check: bool = False,
     timeout: float | None = None,
+    errors: str = "replace",
 ) -> Completed:
     """Run a program to completion and return its output as text.
+
+    ERRORS is what is done with output that is not UTF-8, as `bytes.decode`
+    names it.  With "surrogateescape" the output can be given back as INPUT,
+    byte for byte, which a patch for a file in another encoding needs.
 
     Cancelling the caller (C-g on a command waiting for this) kills the program.
     """
@@ -142,7 +147,7 @@ async def run(
     done = Completed(
         tuple(args),
         process.returncode if process.returncode is not None else -1,
-        out.decode("utf-8", errors="replace"),
+        out.decode("utf-8", errors=errors),
         err.decode("utf-8", errors="replace"),
     )
     if check and done.returncode != 0:

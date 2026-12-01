@@ -34,6 +34,7 @@ export interface WorkbenchHost {
   folders(workspace: number, open: string[]): void;
   /** Which sections of a project's git panel are folded, for the engine to keep. */
   gitFolded(workspace: number, sections: string[]): void;
+  gitUnfolded(workspace: number, files: [string, string][]): void;
   /** Whether the engine is asking something in a prompt. */
   prompting(): boolean;
   /** The window's title bar is the meta bar, with the window's buttons at its left. */
@@ -230,6 +231,7 @@ export class Workbench {
       refocus: () => host.refocus(),
       prompting: () => host.prompting(),
       folded: (workspace, sections) => host.gitFolded(workspace, sections),
+      unfolded: (workspace, files) => host.gitUnfolded(workspace, files),
     });
     const git = el("div", "rig-details-pane rig-git-pane", "Git");
     const gitHeading = this.heading("Git");

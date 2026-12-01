@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from rig import diff as diffs
 from rig import filetree, git, modes, trash
 from rig.commands import command
 from rig.editor import current, ed
@@ -39,7 +40,7 @@ recent_commits = Option(
 recent_commits.on_change.add(_recent_changed)
 
 
-async def _repository(given: str | None = None) -> git.Repository:
+async def repository_for(given: str | None = None) -> git.Repository:
     """The repository a command is about, as it is now.  For one about a
     file: the repository that file is in, which for the buffer's own file
     need not be the project's.  For one about everything (GIVEN is None), or
@@ -55,6 +56,11 @@ async def _repository(given: str | None = None) -> git.Repository:
         root = file.parent
     if root is None:
         raise RigError("There is no project, and the buffer has no file")
+    return await repository_at(root)
+
+
+async def repository_at(root: Path) -> git.Repository:
+    """The repository that the directory ROOT is in, as it is now."""
     editor = current()
     editor.files_generation += 1  # ask git now, not what it said a while ago
     found = await filetree.status(editor, root)
@@ -63,7 +69,7 @@ async def _repository(given: str | None = None) -> git.Repository:
     return found.repository
 
 
-def _path(repository: git.Repository, given: str) -> str:
+def path_of(repository: git.Repository, given: str) -> str:
     """The path a command is about, relative to the top of the repository."""
     if given:
         path = Path(given)
@@ -80,19 +86,26 @@ def _path(repository: git.Repository, given: str) -> str:
     return full.relative_to(top).as_posix()
 
 
-async def _git(repository: git.Repository, *args: str, input: str | None = None) -> str:  # noqa: A002
-    """Run git at the top of the repository; what it says when it fails is the error."""
+async def run_git(
+    repository: git.Repository,
+    *args: str,
+    input: str | None = None,  # noqa: A002
+    explain: bool = False,
+) -> str:
+    """Run git at the top of the repository; what it says when it fails is
+    the error: its last line, or with EXPLAIN the line that says what went
+    wrong and the names that git lists under it."""
     try:
         done = await git.git(repository.top, *args, input=input)
     except Exception as error:
         raise RigError(f"git could not be run: {error}") from None
     if done.returncode != 0:
         said = (done.stderr.strip() or done.stdout.strip()).splitlines()
-        raise RigError(f"git: {said[-1] if said else 'failed'}")
+        raise RigError(f"git: {git.complaint(said) if explain else said[-1] if said else 'failed'}")
     return done.stdout
 
 
-def _changed() -> None:
+def changed() -> None:
     filetree.changed(current())
 
 
@@ -114,23 +127,23 @@ def _reload(buffer: Buffer) -> None:
 @command(name="git.stage")
 async def stage(path: str = "") -> None:
     """Stage a file's changes for the next commit."""
-    repository = await _repository(path)
-    target = _path(repository, path)
-    await _git(repository, "add", "--", target)
-    _changed()
+    repository = await repository_for(path)
+    target = path_of(repository, path)
+    await run_git(repository, "add", "--", target)
+    changed()
     ed.message(f"Staged {target}")
 
 
 @command(name="git.unstage")
 async def unstage(path: str = "") -> None:
     """Take a file's changes out of the next commit.  The file is not touched."""
-    repository = await _repository(path)
-    target = _path(repository, path)
+    repository = await repository_for(path)
+    target = path_of(repository, path)
     # A renamed file is staged under two names, the new one added and the
     # old one deleted: both go, or the next commit would still delete it.
     was = repository.renamed.get(target)
-    await _git(repository, "reset", "-q", "--", target, *([was] if was else []))
-    _changed()
+    await run_git(repository, "reset", "-q", "--", target, *([was] if was else []))
+    changed()
     ed.message(f"Unstaged {target}")
 
 
@@ -139,17 +152,17 @@ async def stage_all(which: str = "") -> None:
     """Stage every change in the repository, new files included.  WHICH may
     be "changes", for the files git knows only, or "untracked", for the new
     ones only."""
-    repository = await _repository()
+    repository = await repository_for()
     if which == "changes":
-        await _git(repository, "add", "-u")
+        await run_git(repository, "add", "-u")
     elif which == "untracked":
         if repository.untracked:
-            await _git(repository, "add", "--", *repository.untracked)
+            await run_git(repository, "add", "--", *repository.untracked)
     elif which == "":
-        await _git(repository, "add", "-A")
+        await run_git(repository, "add", "-A")
     else:
         raise RigError(f"Not a kind of change: {which}")
-    _changed()
+    changed()
     said = {"changes": "Staged every change", "untracked": "Staged every new file"}
     ed.message(said.get(which, "Staged everything"))
 
@@ -157,9 +170,9 @@ async def stage_all(which: str = "") -> None:
 @command(name="git.unstage_all")
 async def unstage_all() -> None:
     """Take everything out of the next commit.  No file is touched."""
-    repository = await _repository()
-    await _git(repository, "reset", "-q")
-    _changed()
+    repository = await repository_for()
+    await run_git(repository, "reset", "-q")
+    changed()
     ed.message("Unstaged everything")
 
 
@@ -167,8 +180,8 @@ async def unstage_all() -> None:
 async def discard(path: str = "") -> None:
     """Throw away a file's changes that are not staged, after asking.  A file
     git has never seen is moved to the trash."""
-    repository = await _repository(path)
-    target = _path(repository, path)
+    repository = await repository_for(path)
+    target = path_of(repository, path)
     full = repository.top / target
     untracked = target in repository.untracked
     if not untracked and target not in [name for name, _ in repository.changes]:
@@ -191,18 +204,173 @@ async def discard(path: str = "") -> None:
         except OSError as error:
             raise RigError(f"Could not delete {target}: {error}") from None
     else:
-        await _git(repository, "checkout", "--", target)
+        await run_git(repository, "checkout", "--", target)
         for buffer in ed.buffers:
             if buffer.file == full:
                 _reload(buffer)  # unsaved changes to it are changes too, and go
-    _changed()
+    changed()
     ed.message(f"Discarded the changes to {target}" if not untracked else f"Removed {target}")
+
+
+# -- a hunk at a time (WORKSPACE 5.5) -----------------------------------------------------
+
+
+def _diff_at_focus() -> diffs.Diff | None:
+    """The diff of git's that the focused window is a side of."""
+    frame = ed.frame
+    shown: diffs.Diff | None = frame.diff if frame is not None else None
+    if shown is None or frame is None or not shown.alive() or shown.source is None:
+        return None
+    return shown if shown.side(frame.focus) is not None else None
+
+
+async def _hunk_file(path: str, staged: bool) -> tuple[git.Repository, str, diffs.Diff | None]:
+    """The repository and the file that a command about a hunk is about, and
+    the diff it was run in, if it was run in one with no PATH given."""
+    shown = None if path else _diff_at_focus()
+    if shown is not None and shown.source is not None:
+        top, target, shown_staged = shown.source
+        if shown_staged and not staged:
+            raise RigError("This diff shows what is staged: git.unstage_hunk takes it out")
+        if staged and not shown_staged:
+            raise RigError("This diff shows what is not staged: git.stage_hunk stages it")
+        path = str(Path(top) / target)
+    repository = await repository_for(path)
+    return repository, path_of(repository, path), shown
+
+
+async def _hunk(
+    repository: git.Repository, target: str, ranges: str, staged: bool, shown: diffs.Diff | None
+) -> tuple[git.FileDiff, git.Hunk]:
+    """The hunk a command is about: the one with RANGES, as the git panel
+    names it, or the one at the cursor."""
+    found = await git.diff(repository.top, target, staged=staged)
+    if found is None:
+        raise RigError(f"git would not say what has changed in {target}")
+    if not found.hunks:
+        raise RigError(f"{target} has no {'staged ' if staged else ''}changes in hunks")
+    if ranges:
+        hunk = found.named(ranges)
+        if hunk is None:
+            changed()  # what the panel shows is out of date
+            raise RigError(f"{target} has changed: that hunk is not there now")
+        return found, hunk
+    frame = ed.frame
+    assert frame is not None
+    view = frame.focus
+    full = repository.top / target
+    if shown is None:
+        if staged:
+            raise RigError("Run this in a diff of what is staged, or from the git panel")
+        if ed.buffer.file is None or ed.buffer.file.resolve() != full.resolve():
+            raise RigError(f"The cursor is not in {target}")
+    # The lines git counts are the file's, which an unsaved buffer's are not.
+    if not staged and _unsaved(full):
+        raise RigError(f"Save {target} first: git compares the file, not the buffer")
+    line = view.buffer.line_offset(view.cursor.pos)[0]
+    hunk = found.at(line, old=shown is not None and shown.side(view) == 0)
+    if hunk is None:
+        raise RigError("There is no change at the cursor")
+    return found, hunk
+
+
+def _unsaved(full: Path) -> bool:
+    return any(buffer.file == full and buffer.modified for buffer in ed.buffers)
+
+
+def _set_text(buffer: Buffer, text: str) -> None:
+    """Make a read-only BUFFER hold TEXT."""
+    read_only, buffer.read_only = buffer.read_only, False
+    try:
+        if buffer.text != text:
+            buffer.replace(0, len(buffer), text)
+    finally:
+        buffer.read_only = read_only
+    buffer.undo.clear()
+    buffer.saved_tick = buffer.tick
+
+
+async def _refresh_diffs(repository: git.Repository, target: str) -> None:
+    """Bring the diffs on show of TARGET up to date with the index, which a
+    hunk was just put into or taken out of."""
+    top = str(repository.top)
+    for frame in list(ed.frames.values()):
+        shown: diffs.Diff | None = frame.diff
+        if shown is None or shown.source is None or shown.source[:2] != (top, target):
+            continue
+        index = await git.show(repository.top, f":{target}")
+        if shown.ended:
+            continue
+        if index is None:
+            shown.end(close=True)  # the file is in the index no more
+            continue
+        _set_text(shown.new_buffer if shown.source[2] else shown.old_buffer, index)
+        shown.compute()
+
+
+def _lines(hunk: git.Hunk) -> str:
+    return f"lines {hunk.new_start} to {hunk.new_start + max(hunk.new_count, 1) - 1}"
+
+
+@command(name="git.stage_hunk")
+async def stage_hunk(path: str = "", hunk: str = "") -> None:
+    """Stage one hunk of a file's changes: the one at the cursor, in the
+    file's buffer or in its diff.  HUNK names another by its ranges, such as
+    `@@ -1,3 +1,4 @@`, which is how the git panel runs this."""
+    repository, target, shown = await _hunk_file(path, False)
+    found, picked = await _hunk(repository, target, hunk, False, shown)
+    patch = git.hunk_patch(found, picked)
+    await run_git(repository, "apply", "--cached", "--whitespace=nowarn", "-", input=patch)
+    changed()
+    await _refresh_diffs(repository, target)
+    ed.message(f"Staged {_lines(picked)} of {target}")
+
+
+@command(name="git.unstage_hunk")
+async def unstage_hunk(path: str = "", hunk: str = "") -> None:
+    """Take one hunk of a file's staged changes out of the next commit: the
+    one at the cursor in a diff of what is staged, or the one HUNK names by
+    its ranges.  The file is not touched."""
+    repository, target, shown = await _hunk_file(path, True)
+    found, picked = await _hunk(repository, target, hunk, True, shown)
+    patch = git.hunk_patch(found, picked)
+    await run_git(
+        repository, "apply", "--cached", "--reverse", "--whitespace=nowarn", "-", input=patch
+    )
+    changed()
+    await _refresh_diffs(repository, target)
+    ed.message(f"Unstaged {_lines(picked)} of {target}")
+
+
+@command(name="git.discard_hunk")
+async def discard_hunk(path: str = "", hunk: str = "") -> None:
+    """Throw away one hunk of a file's changes that are not staged, after
+    asking: the one at the cursor, or the one HUNK names by its ranges."""
+    repository, target, shown = await _hunk_file(path, False)
+    full = repository.top / target
+    if _unsaved(full):
+        raise RigError(f"Save {target} first: git changes the file, not the buffer")
+    found, picked = await _hunk(repository, target, hunk, False, shown)
+    question = f"Discard {_lines(picked)} of the changes to {target}? They cannot be got back."
+    answer = await ed.minibuffer.read(f"{question} (y or n) ")
+    if answer.strip().lower() not in ("y", "yes"):
+        ed.message("Nothing was discarded")
+        return
+    if _unsaved(full):  # typed in while the question stood
+        raise RigError(f"Save {target} first: git changes the file, not the buffer")
+    patch = git.hunk_patch(found, picked)
+    await run_git(repository, "apply", "--reverse", "--whitespace=nowarn", "-", input=patch)
+    for buffer in ed.buffers:
+        if buffer.file == full:
+            _reload(buffer)
+    changed()
+    ed.message(f"Discarded {_lines(picked)} of the changes to {target}")
 
 
 @command(name="git.commit")
 async def commit(message: str = "") -> None:
     """Commit what is staged.  The message is asked for unless one is given."""
-    repository = await _repository()
+    repository = await repository_for()
     if not repository.staged:
         raise RigError("Nothing is staged")
     if not message:
@@ -211,15 +379,15 @@ async def commit(message: str = "") -> None:
         )
     if not message.strip():
         raise RigError("A commit needs a message")
-    await _git(repository, "commit", "-q", "-F", "-", input=message.strip() + "\n")
-    _changed()
+    await run_git(repository, "commit", "-q", "-F", "-", input=message.strip() + "\n")
+    changed()
     ed.message(f"Committed: {message.strip().splitlines()[0]}")
 
 
 @command(name="git.refresh")
 def refresh() -> None:
     """Ask git again what has changed."""
-    _changed()
+    changed()
 
 
 @command(name="view.focus_git")
@@ -236,8 +404,8 @@ def focus_git() -> None:
 
 # What `git.show_commit` will show: a hash, in full or abbreviated, or a stash.
 # Nothing else is passed to git, so nothing given can be taken for an option.
-_COMMIT = re.compile(r"[0-9a-fA-F]{4,64}")
-_STASH = re.compile(r"stash@\{\d{1,6}\}")
+COMMIT = re.compile(r"[0-9a-fA-F]{4,64}")
+STASH = re.compile(r"stash@\{\d{1,6}\}")
 MAX_SHOWN = 2_000_000  # characters of a commit: more than this is cut short
 
 
@@ -245,15 +413,23 @@ MAX_SHOWN = 2_000_000  # characters of a commit: more than this is cut short
 async def show_commit(commit: str = "") -> None:
     """Show a commit: its message and what it changed, as `git show` writes
     them.  COMMIT is a hash, or a stash (`stash@{0}`); asked for if not given."""
-    repository = await _repository()
+    repository = await repository_for()
     if not commit:
         commit = (
             await ed.minibuffer.read("Show commit (a hash): ", history="commits-shown")
         ).strip()
-    if _STASH.fullmatch(commit):
-        text = await _git(repository, "stash", "show", "--stat", "--patch", commit)
-    elif _COMMIT.fullmatch(commit):
-        text = await _git(repository, "show", "--stat", "--patch", "--format=fuller", commit, "--")
+    await show_commit_in(repository, commit)
+
+
+async def show_commit_in(repository: git.Repository, commit: str) -> None:
+    """Show COMMIT of REPOSITORY, which need not be the project's: a log or a
+    blame of a file elsewhere shows its commits from where they are."""
+    if STASH.fullmatch(commit):
+        text = await run_git(repository, "stash", "show", "--stat", "--patch", commit)
+    elif COMMIT.fullmatch(commit):
+        text = await run_git(
+            repository, "show", "--stat", "--patch", "--format=fuller", commit, "--"
+        )
     else:
         raise RigError(f"Not a commit's hash, nor a stash: {commit}")
     if len(text) > MAX_SHOWN:
@@ -297,8 +473,8 @@ async def diff(path: str = "", staged: bool = False) -> None:
     """Show what has changed in a file, side by side: at the left what git
     has, at the right the file.  With STAGED, the last commit at the left and
     what is staged at the right."""
-    repository = await _repository(path)
-    target = _path(repository, path)
+    repository = await repository_for(path)
+    target = path_of(repository, path)
     full = repository.top / target
     if target in repository.untracked:
         ed.show(ed.buffers.visit(full), focus=True)
@@ -326,4 +502,6 @@ async def diff(path: str = "", staged: bool = False) -> None:
         made = [old]
         new = ed.buffers.visit(full)
         title = f"{target}: staged ↔ file"
-    open_diff(old, new, title=title, made=made)
+    shown = open_diff(old, new, title=title, made=made)
+    # What the diff is of, for the commands that stage or discard a hunk from it.
+    shown.source = (str(repository.top), target, staged)

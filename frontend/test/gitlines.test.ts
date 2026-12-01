@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type GitInfo, type Line, discardAction, openAction, pointAfter, sectionsOf, stageAction, unstageAction, visibleLines } from "../src/renderer/gitlines.ts";
+import { type GitInfo, type Line, PANEL_COMMANDS, applyAction, discardAction, openAction, pointAfter, popAction, sectionsOf, stageAction, tabAction, unfoldedAfter, unfoldedFiles, unstageAction, visibleLines } from "../src/renderer/gitlines.ts";
 
 const commit = (hash: string, subject: string, refs: [string, string][] = []) => ({ hash, subject, refs: refs.map(([name, kind]) => ({ name, kind })) });
 
@@ -129,4 +129,105 @@ test("a list of commits that was cut short is counted in full", () => {
   assert.deepEqual(heading, { id: "heading:unpushed", section: "unpushed", kind: "heading", title: "Unpushed to origin/main", count: 250, listed: 100 });
   const whole = sectionsOf(INFO).find((s) => s.name === "unpushed")?.first;
   assert.equal(whole?.kind === "heading" && whole.count === 1 && whole.listed === 1, true);
+});
+
+// -- a file unfolded to its hunks (ALG-37) ------------------------------------------
+
+const hunk = (ranges: string, lines: string[], context = "") => ({ ranges, context, lines, more: 0 });
+const UNFOLDED: GitInfo = {
+  ...INFO,
+  changes: [
+    { path: "src/a.ts", state: "modified", hunks: [hunk("@@ -2,7 +2,7 @@", [" one", "-two", "+TWO"], "function a() {"), hunk("@@ -40,3 +40,4 @@", [" x", "+y"])] },
+    { path: "gone.txt", state: "deleted" },
+  ],
+};
+
+test("an unfolded file is followed by a line for each of its hunks", () => {
+  const sections = sectionsOf(UNFOLDED);
+  const changes = sections.find((s) => s.name === "changes");
+  assert.deepEqual(
+    changes?.rest.map((line) => line.id),
+    ["changes:src/a.ts", "hunk:changes:src/a.ts:@@ -2,7 +2,7 @@", "hunk:changes:src/a.ts:@@ -40,3 +40,4 @@", "changes:gone.txt"],
+  );
+  // The heading counts the files, not the hunks.
+  assert.deepEqual(changes?.first.kind === "heading" && [changes.first.count, changes.first.listed], [2, 2]);
+  const file = changes?.rest[0] as Line;
+  assert.equal(file.kind === "file" && file.unfolded, true);
+  const folded = sectionsOf(INFO).find((s) => s.name === "changes")?.rest[0] as Line;
+  assert.equal(folded.kind === "file" && folded.unfolded, false);
+  // A folded section hides the hunks with the files.
+  assert.equal(visibleLines(sections, new Set(["changes"])).filter((line) => line.kind === "hunk").length, 0);
+});
+
+test("TAB unfolds a file, folds it from the file or from a hunk, and folds a section elsewhere", () => {
+  const lines = visibleLines(sectionsOf(UNFOLDED), new Set());
+  const unfoldedFile = find(lines, "changes:src/a.ts");
+  const foldedFile = find(lines, "changes:gone.txt");
+  const staged = find(lines, "staged:src/a.ts");
+  const aHunk = find(lines, "hunk:changes:src/a.ts:@@ -40,3 +40,4 @@");
+  assert.deepEqual(tabAction(foldedFile), { unfold: ["changes", "gone.txt"], open: true });
+  assert.deepEqual(tabAction(staged), { unfold: ["staged", "src/a.ts"], open: true });
+  assert.deepEqual(tabAction(unfoldedFile), { unfold: ["changes", "src/a.ts"], open: false });
+  assert.deepEqual(tabAction(aHunk), { unfold: ["changes", "src/a.ts"], open: false });
+  // A new file has no hunks, nor has a heading, a commit or a stash.
+  assert.deepEqual(tabAction(find(lines, "untracked:new.txt")), { fold: "untracked" });
+  assert.deepEqual(tabAction(find(lines, "heading:changes")), { fold: "changes" });
+  assert.deepEqual(tabAction(find(lines, "stash:stash@{0}")), { fold: "stashes" });
+  // What the engine is told: every file that is unfolded afterwards.
+  assert.deepEqual(unfoldedFiles(UNFOLDED), [["changes", "src/a.ts"]]);
+  const now = unfoldedFiles(UNFOLDED);
+  const two = unfoldedAfter(now, { unfold: ["staged", "src/a.ts"], open: true });
+  assert.deepEqual(two, [
+    ["changes", "src/a.ts"],
+    ["staged", "src/a.ts"],
+  ]);
+  assert.deepEqual(unfoldedAfter(now, { unfold: ["changes", "src/a.ts"], open: false }), []);
+  assert.deepEqual(unfoldedAfter(now, { unfold: ["changes", "src/a.ts"], open: true }), [["changes", "src/a.ts"]]);
+  // A second TAB before the engine has answered builds on the first.
+  assert.deepEqual(unfoldedAfter(two, { unfold: ["changes", "gone.txt"], open: true }), [
+    ["changes", "src/a.ts"],
+    ["staged", "src/a.ts"],
+    ["changes", "gone.txt"],
+  ]);
+});
+
+test("the keys on a hunk stage, unstage and discard that hunk", () => {
+  const info: GitInfo = { ...UNFOLDED, staged: [{ path: "src/a.ts", state: "modified", hunks: [hunk("@@ -9 +9 @@", ["-a", "+b"])] }] };
+  const lines = visibleLines(sectionsOf(info), new Set());
+  const unstaged = find(lines, "hunk:changes:src/a.ts:@@ -2,7 +2,7 @@");
+  const staged = find(lines, "hunk:staged:src/a.ts:@@ -9 +9 @@");
+  assert.deepEqual(stageAction(unstaged), { command: "git.stage_hunk", args: ["src/a.ts", "@@ -2,7 +2,7 @@"] });
+  assert.deepEqual(discardAction(unstaged), { command: "git.discard_hunk", args: ["src/a.ts", "@@ -2,7 +2,7 @@"] });
+  assert.equal(unstageAction(unstaged), null);
+  assert.deepEqual(unstageAction(staged), { command: "git.unstage_hunk", args: ["src/a.ts", "@@ -9 +9 @@"] });
+  assert.equal(stageAction(staged), null);
+  assert.equal(discardAction(staged), null);
+  // RET on a hunk opens the diff of its file, of the index or of what is staged.
+  assert.deepEqual(openAction(unstaged, "/work/repo"), { command: "git.diff", args: ["src/a.ts", false] });
+  assert.deepEqual(openAction(staged, "/work/repo"), { command: "git.diff", args: ["src/a.ts", true] });
+  // When a hunk has been staged, the point is on the line that took its place.
+  const after = visibleLines(sectionsOf({ ...info, changes: [{ path: "src/a.ts", state: "modified", hunks: [hunk("@@ -40,3 +40,4 @@", [" x", "+y"])] }] }), new Set());
+  assert.equal(pointAfter(after, unstaged.id, lines.indexOf(unstaged)), "hunk:changes:src/a.ts:@@ -40,3 +40,4 @@");
+});
+
+// -- stashes, and the keys that run one command (ALG-37) ------------------------------
+
+test("a, A and k on a stash apply it, pop it and drop it", () => {
+  const lines = visibleLines(sectionsOf(INFO), new Set());
+  const stash = find(lines, "stash:stash@{0}");
+  assert.deepEqual(applyAction(stash), { command: "git.stash_apply", args: ["stash@{0}"] });
+  assert.deepEqual(popAction(stash), { command: "git.stash_pop", args: ["stash@{0}"] });
+  assert.deepEqual(discardAction(stash), { command: "git.stash_drop", args: ["stash@{0}"] });
+  // They are a stash's keys only: on a file a and A do nothing, and k discards the file.
+  const file = find(lines, "changes:src/a.ts");
+  assert.equal(applyAction(file), null);
+  assert.equal(popAction(file), null);
+  assert.deepEqual(discardAction(file), { command: "git.discard", args: ["src/a.ts"] });
+  assert.equal(applyAction(find(lines, "heading:stashes")), null);
+});
+
+test("b, f, F, P, l and z each run one command", () => {
+  assert.deepEqual(PANEL_COMMANDS, { b: "git.switch_branch", f: "git.fetch", F: "git.pull", P: "git.push", l: "git.log", z: "git.stash" });
+  // None of them is a key that the panel already had.
+  for (const key of ["n", "p", "s", "u", "S", "U", "k", "c", "g", "a", "A"]) assert.equal(Object.hasOwn(PANEL_COMMANDS, key), false);
 });

@@ -129,6 +129,7 @@ const workbench = new Workbench(root, chrome.main, chrome.strip, {
   reveal: (path) => host.reveal(path),
   folders: (workspace, open) => rpc.notify("ui.folders", workspace, open),
   gitFolded: (workspace, sections) => rpc.notify("ui.git_folded", workspace, sections),
+  gitUnfolded: (workspace, files) => rpc.notify("ui.git_unfolded", workspace, files),
   prompting: () => chrome.promptShown,
   listFiles: (workspace, directory) => rpc.call("files.list", workspace, directory) as unknown as Promise<FileEntry[]>,
   ownTitleBar: host.platform === "darwin",

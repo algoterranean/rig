@@ -10,11 +10,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rig import proc
+
+if TYPE_CHECKING:
+    from rig.editor import Editor
+    from rig.text.buffer import Buffer
 
 # The states a file can be in, the most pressing first: a directory takes the
 # most pressing state of anything inside it.
@@ -77,12 +84,24 @@ class Repository:
     unpushed: list[Commit] = field(default_factory=list[Commit])
     stashes: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     detailed: int | None = None
+    # The hunks of the files that are unfolded in the git panel, by the
+    # section ("changes" or "staged") and the path, as `unfold` found them.
+    hunks: dict[tuple[str, str], list[Hunk]] = field(
+        default_factory=dict[tuple[str, str], list["Hunk"]]
+    )
 
     def describe(self, limit: int = 2000) -> dict[str, Any]:
         """What a frontend is told (WORKSPACE 6).  A list longer than LIMIT is cut short."""
 
-        def rows(found: list[tuple[str, str]]) -> list[dict[str, str]]:
-            return [{"path": path, "state": state} for path, state in found[:limit]]
+        def rows(found: list[tuple[str, str]], section: str = "") -> list[dict[str, Any]]:
+            out: list[dict[str, Any]] = []
+            for path, state in found[:limit]:
+                row: dict[str, Any] = {"path": path, "state": state}
+                hunks = self.hunks.get((section, path))
+                if hunks is not None:
+                    row["hunks"] = [hunk.describe() for hunk in hunks[:MAX_HUNKS]]
+                out.append(row)
+            return out
 
         return {
             "top": str(self.top),
@@ -91,8 +110,8 @@ class Repository:
             "upstream": self.upstream,
             "ahead": self.ahead,
             "behind": self.behind,
-            "staged": rows(self.staged),
-            "changes": rows(self.changes),
+            "staged": rows(self.staged, "staged"),
+            "changes": rows(self.changes, "changes"),
             "untracked": rows([(path, "untracked") for path in self.untracked]),
             "conflicted": rows([(path, "conflicted") for path in self.conflicted]),
             "head_subject": self.head_subject,
@@ -340,12 +359,141 @@ async def details(repository: Repository, recent: int = 10) -> None:
     repository.detailed = recent
 
 
-async def git(directory: Path, *args: str, input: str | None = None) -> proc.Completed:  # noqa: A002
+async def git(
+    directory: Path,
+    *args: str,
+    input: str | None = None,  # noqa: A002
+    exact: bool = False,
+) -> proc.Completed:
     """Run git in DIRECTORY and return what it did.  It never waits for the
-    user: a question it would ask is a failure."""
+    user: a question it would ask is a failure.  With EXACT, output that is
+    not UTF-8 is kept so that it can be given back as INPUT byte for byte."""
     return await proc.run(
-        ["git", "-C", str(directory), *args], input=input, env=_ENV, timeout=_TIMEOUT
+        ["git", "-C", str(directory), *args],
+        input=input,
+        env=_ENV,
+        timeout=_TIMEOUT,
+        errors="surrogateescape" if exact else "replace",
     )
+
+
+# Git run for a remote may merge: it takes the message it proposes, and
+# opens no editor to ask for another.
+_REMOTE_ENV = {**_ENV, "GIT_MERGE_AUTOEDIT": "no"}
+
+
+def start(
+    editor: Editor,
+    directory: Path,
+    *args: str,
+    buffer: Buffer | None = None,
+    on_exit: Callable[[proc.Process], Any] | None = None,
+) -> proc.Process:
+    """Start git in DIRECTORY and return at once: for a fetch, a pull or a
+    push, which take as long as the network does.  What git writes goes to
+    the end of BUFFER.  Git has no terminal and no input, so neither it nor
+    `ssh` can wait for a password (WORKSPACE 5.5.1)."""
+    argv = ["git", "-C", str(directory), *args]
+    return editor.spawn(argv, buffer=buffer, on_exit=on_exit, env=_REMOTE_ENV)
+
+
+def complaint(said: list[str]) -> str:
+    """What went wrong, from the lines git wrote when it failed: the first
+    line that starts `error:` or `fatal:`, with the names that git lists
+    under it, each on a line set in by a tab.  Failing that, the last line."""
+    for index, line in enumerate(said):
+        for start in ("error: ", "fatal: "):
+            if line.startswith(start):
+                names: list[str] = []
+                for after in said[index + 1 :]:
+                    if not after.startswith("\t"):
+                        break
+                    names.append(after.strip())
+                return (line.removeprefix(start) + " " + ", ".join(names)).strip()
+    return said[-1].strip() if said else "failed"
+
+
+# -- history: the log and blame (WORKSPACE 5.5.1) ----------------------------------------
+
+
+@dataclass
+class HistoryCommit:
+    """A commit as a line of `git.log`: `refs` is as git writes them,
+    such as `HEAD -> main, origin/main, tag: v1`."""
+
+    hash: str
+    date: str
+    author: str
+    refs: str
+    subject: str
+
+
+def parse_history(output: str) -> list[HistoryCommit]:
+    """Read `git log --format=%h%x1f%ad%x1f%an%x1f%D%x1f%s%x1e`."""
+    commits: list[HistoryCommit] = []
+    for record in output.split("\x1e"):
+        fields = record.strip("\n").split("\x1f")
+        if len(fields) == 5 and fields[0]:
+            commits.append(HistoryCommit(*fields))
+    return commits
+
+
+@dataclass
+class BlameLine:
+    """A line of a file, and the commit that it is from."""
+
+    hash: str  # in full; all zeros for a line that is not committed
+    author: str
+    date: str  # the day, as the author's clock had it: 2026-11-29
+    summary: str
+    text: str
+
+    @property
+    def committed(self) -> bool:
+        return self.hash.strip("0") != ""
+
+
+_BLAME_HEAD = re.compile(r"([0-9a-f]{40,64}) \d+ \d+(?: \d+)?")
+
+
+def _day(seconds: str, zone: str) -> str:
+    """The day of a time that git gives as seconds and a zone such as `+0130`."""
+    try:
+        minutes = int(zone[1:3]) * 60 + int(zone[3:5])
+        offset = timedelta(minutes=-minutes if zone.startswith("-") else minutes)
+        return datetime.fromtimestamp(int(seconds), timezone(offset)).strftime("%Y-%m-%d")
+    except ValueError, IndexError, OverflowError, OSError:
+        return ""
+
+
+def parse_blame(output: str) -> list[BlameLine]:
+    """Read `git blame --porcelain`: a line for each line of the file.  Git
+    says who made a commit only where the commit first appears."""
+    known: dict[str, dict[str, str]] = {}
+    lines: list[BlameLine] = []
+    current = ""
+    for line in output.split("\n"):
+        if line.startswith("\t"):
+            about = known.get(current, {})
+            day = _day(about.get("author-time", ""), about.get("author-tz", "+0000"))
+            lines.append(
+                BlameLine(
+                    current,
+                    about.get("author", ""),
+                    day,
+                    about.get("summary", ""),
+                    line[1:].rstrip("\r"),
+                )
+            )
+            continue
+        head = _BLAME_HEAD.fullmatch(line)
+        if head is not None:
+            current = head[1]
+            known.setdefault(current, {})
+        elif current:
+            key, _, value = line.partition(" ")
+            known[current].setdefault(key, value)
+    return lines
 
 
 async def show(directory: Path, what: str) -> str | None:
@@ -380,3 +528,160 @@ async def show(directory: Path, what: str) -> str | None:
     from rig.text.buffer import decode
 
     return decode(data)[0]
+
+
+# -- hunks: the parts of a file's changes (WORKSPACE 5.5) ---------------------------------
+
+_HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)")
+MAX_HUNKS = 200  # of one file that a frontend is told
+MAX_HUNK_LINES = 400  # of one hunk that a frontend is told
+
+
+@dataclass
+class Hunk:
+    """One hunk of a diff, as git wrote it.  `ranges` is its heading up to
+    the second `@@`, which says which lines it is of and is its name among
+    the hunks of one diff.  `lines` is its body, each line with the character
+    git put before it: a space, `+`, `-`, or a backslash for "\\ No newline at
+    end of file"."""
+
+    heading: str
+    old_start: int
+    old_count: int
+    new_start: int
+    new_count: int
+    context: str = ""  # what git put after the ranges: the function the hunk is in
+    lines: list[str] = field(default_factory=list[str])
+
+    @property
+    def ranges(self) -> str:
+        return self.heading[: self.heading.index(" @@", 3) + 3]
+
+    def describe(self) -> dict[str, Any]:
+        """What a frontend is told (WORKSPACE 6)."""
+        shown = [_printable(line.rstrip("\r")) for line in self.lines[:MAX_HUNK_LINES]]
+        return {
+            "ranges": self.ranges,
+            "context": _printable(self.context),
+            "lines": shown,
+            "more": len(self.lines) - len(shown),
+        }
+
+
+def _printable(text: str) -> str:
+    """TEXT with the bytes that were not UTF-8, kept for a patch, replaced."""
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+@dataclass
+class FileDiff:
+    """What `git diff` says of one file: the lines before the first hunk,
+    which name the file, and the hunks."""
+
+    header: list[str] = field(default_factory=list[str])
+    hunks: list[Hunk] = field(default_factory=list[Hunk])
+
+    def named(self, ranges: str) -> Hunk | None:
+        """The hunk with these ranges, such as `@@ -1,3 +1,4 @@`."""
+        return next((hunk for hunk in self.hunks if hunk.ranges == ranges), None)
+
+    def at(self, line: int, *, old: bool = False) -> Hunk | None:
+        """The hunk that LINE (from 1) of the new version is in, or of the old
+        one with OLD.  A hunk that leaves no line on that side, having only
+        taken lines away, is at the line it took them from after."""
+        for hunk in self.hunks:
+            start, count = (
+                (hunk.old_start, hunk.old_count) if old else (hunk.new_start, hunk.new_count)
+            )
+            if (count == 0 and line in (start, start + 1)) or start <= line < start + count:
+                return hunk
+        return None
+
+
+def parse_diff(output: str) -> FileDiff:
+    """Read what `git diff` wrote of one file.  A diff of more than one file
+    (a file that became a link is two) has no hunks here: none of them could
+    be applied alone."""
+    lines = output.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    found = FileDiff()
+    index = 0
+    while index < len(lines) and not lines[index].startswith("@@ "):
+        if lines[index].startswith("diff --git ") and found.header:
+            return FileDiff(found.header)
+        found.header.append(lines[index])
+        index += 1
+    while index < len(lines):
+        match = _HUNK.fullmatch(lines[index].rstrip("\r"))
+        if match is None:
+            return FileDiff(found.header)  # another file's diff, or nothing we know
+        old_count = int(match[2]) if match[2] is not None else 1
+        new_count = int(match[4]) if match[4] is not None else 1
+        hunk = Hunk(lines[index], int(match[1]), old_count, int(match[3]), new_count, match[5])
+        index += 1
+        # By the counts, not by how a line starts: git can be set to write an
+        # empty line of context as an empty line.
+        old_left, new_left = old_count, new_count
+        while index < len(lines) and (old_left > 0 or new_left > 0):
+            line = lines[index]
+            kind = line[:1]
+            if kind == "-":
+                old_left -= 1
+            elif kind == "+":
+                new_left -= 1
+            elif kind != "\\":
+                old_left -= 1
+                new_left -= 1
+            hunk.lines.append(line)
+            index += 1
+        if index < len(lines) and lines[index].startswith("\\"):
+            hunk.lines.append(lines[index])  # the last line has no newline at its end
+            index += 1
+        found.hunks.append(hunk)
+    return found
+
+
+def hunk_patch(diff: FileDiff, hunk: Hunk) -> str:
+    """A patch that makes the one change HUNK is, for `git apply`.  The
+    hunk's line numbers are right as they stand: the other hunks are on both
+    sides of what the patch is applied to, or on neither."""
+    return "\n".join([*diff.header, hunk.heading, *hunk.lines]) + "\n"
+
+
+_DIFF_ARGS = (
+    "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "-U3",
+    "--src-prefix=a/", "--dst-prefix=b/",
+)  # fmt: skip
+
+
+async def diff(directory: Path, path: str, *, staged: bool = False) -> FileDiff | None:
+    """The changes to PATH, given from the top of the repository at
+    DIRECTORY: the file against the index, or with STAGED the index against
+    the last commit.  None if git will not say."""
+    cached = ["--cached"] if staged else []
+    try:
+        done = await git(directory, *_DIFF_ARGS, *cached, "--", path, exact=True)
+    except Exception:  # noqa: BLE001 - no answer
+        return None
+    return parse_diff(done.stdout) if done.returncode == 0 else None
+
+
+async def unfold(
+    repository: Repository, files: set[tuple[str, str]]
+) -> dict[tuple[str, str], list[Hunk]]:
+    """The hunks of FILES, each a section ("changes" or "staged") and a
+    path, for the git panel.  A file that is not in its section now is left
+    out."""
+    listed = {
+        "changes": {path for path, _ in repository.changes},
+        "staged": {path for path, _ in repository.staged},
+    }
+    wanted = sorted(file for file in files if file[1] in listed.get(file[0], ()))
+    found = await asyncio.gather(
+        *(diff(repository.top, path, staged=section == "staged") for section, path in wanted)
+    )
+    return {
+        file: (answer.hunks if answer is not None else [])
+        for file, answer in zip(wanted, found, strict=True)
+    }
