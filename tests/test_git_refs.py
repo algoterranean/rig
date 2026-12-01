@@ -289,6 +289,14 @@ def test_force_pushing_is_a_command_of_its_own_and_asks_first(
     run_git(work, "commit", "-q", "--allow-empty", "-m", "one")
     run_git(work, "push", "-q")
     run_git(work, "commit", "-q", "--amend", "--allow-empty", "-m", "one, said better")
+    # Another branch that differs from the remote's, and a setting that has a bare
+    # `git push` push every branch: the forced push must leave that one alone.
+    run_git(work, "checkout", "-q", "-b", "other")
+    run_git(work, "commit", "-q", "--allow-empty", "-m", "other")
+    run_git(work, "push", "-q", "-u", "origin", "other")
+    run_git(work, "commit", "-q", "--amend", "--allow-empty", "-m", "other, rewritten")
+    run_git(work, "checkout", "-q", "main")
+    run_git(work, "config", "push.default", "matching")
     add(ui, work)
     settled(ui, ahead=1, behind=1)
     ui.call("git.push")
@@ -304,7 +312,11 @@ def test_force_pushing_is_a_command_of_its_own_and_asks_first(
     answer(ui, "git.push_force", [], "y")
     said(ui, "git push: done")
     assert run_git(bare, "log", "-1", "--format=%s", "main") == "one, said better\n"
-    assert output(ui).startswith("$ git push --force-with-lease\n")
+    # Only what was asked about was named to git, and only that was overwritten.
+    assert output(ui).startswith(
+        "$ git push --force-with-lease origin refs/heads/main:refs/heads/main\n"
+    )
+    assert run_git(bare, "log", "-1", "--format=%s", "other") == "other\n"
 
 
 def test_a_repository_with_no_remote_has_nothing_to_fetch_or_push_to(

@@ -2371,6 +2371,11 @@ export async function runSmoke(
           const hunks = await hunksOf("changes");
           const fileRow = await rowOf("changes", "story.txt");
           await shot("18b-hunks");
+          // A click on a line of a hunk puts the point on that hunk, and opens nothing.
+          const body0 = hunks[0]?.bodyRect ?? [0, 0, 0, 0];
+          await mouseAt((body0[0] ?? 0) + (body0[2] ?? 0) / 2, (body0[1] ?? 0) + 8);
+          await frames(4);
+          const clicked = (await panel()).point;
           // n goes from the file to its first hunk and on to the second: s there stages it alone.
           const onSecond = await goTo("hunk:changes:story.txt:@@ -77,6 +77,8 @@");
           await panelKey("s");
@@ -2390,13 +2395,14 @@ export async function runSmoke(
             "git.a_file_unfolds_to_its_hunks_and_s_stages_one",
             ranges === '["@@ -2,7 +2,7 @@","@@ -77,6 +77,8 @@"]' && open.point === "changes:story.txt" && fileRow.twist === "▾" &&
               (hunks[0]?.body ?? []).includes("-line 5") && (hunks[0]?.body ?? []).includes("+line five") && (hunks[1]?.body ?? []).includes("+an added line") &&
+              clicked === "hunk:changes:story.txt:@@ -2,7 +2,7 @@" &&
               hunks[0]?.text === "@@ -2,7 +2,7 @@ line 1" && hunks[0]?.added !== null && hunks[0]?.added !== hunks[0]?.removed &&
               // Each line of a hunk is one row high: the eight lines of the first hunk, none of them wrapped.
               (hunks[0]?.body ?? []).length === 8 && (hunks[0]?.bodyRect?.[3] ?? 999) < 8 * 1.6 * (hunks[0]?.rect[3] ?? 0) &&
               onSecond === "hunk:changes:story.txt:@@ -77,6 +77,8 @@" && left === '["@@ -2,7 +2,7 @@"]' && bothLists === '[["modified story.txt"],["modified story.txt"]]' &&
               cached.includes("+an added line") && !cached.includes("line five") && pointAfterStage !== null &&
               shut === "[]" && closed.point === "changes:story.txt" && (await rowOf("changes", "story.txt")).twist === "▸",
-            { ranges, point: open.point, twist: fileRow.twist, body: hunks[0]?.body, colours: [hunks[0]?.added, hunks[0]?.removed], bodyRect: hunks[0]?.bodyRect, row: hunks[0]?.rect, onSecond, left, bothLists, pointAfterStage, shut, closed: closed.point },
+            { ranges, point: open.point, clicked, twist: fileRow.twist, body: hunks[0]?.body, colours: [hunks[0]?.added, hunks[0]?.removed], bodyRect: hunks[0]?.bodyRect, row: hunks[0]?.rect, onSecond, left, bothLists, pointAfterStage, shut, closed: closed.point },
           );
         }
 

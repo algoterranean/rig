@@ -48,12 +48,7 @@ async def repository_for(given: str | None = None) -> git.Repository:
     frame = ed.frame
     root = frame.workspace.root if frame is not None else None
     file = ed.buffer.file
-    # A log, a blame or a shown commit is of one repository, which need not
-    # be the project's: a command run there is about that one.
-    top = ed.buffer.locals.get("git_top")
-    if given is None and file is None and isinstance(top, str) and Path(top).is_dir():
-        root = Path(top)
-    elif given == "" and file is not None:
+    if given == "" and file is not None:
         root = file.parent
     elif given and Path(given).is_absolute():
         root = Path(given).parent
@@ -61,6 +56,11 @@ async def repository_for(given: str | None = None) -> git.Repository:
         root = file.parent
     if root is None:
         raise RigError("There is no project, and the buffer has no file")
+    return await repository_at(root)
+
+
+async def repository_at(root: Path) -> git.Repository:
+    """The repository that the directory ROOT is in, as it is now."""
     editor = current()
     editor.files_generation += 1  # ask git now, not what it said a while ago
     found = await filetree.status(editor, root)
@@ -418,6 +418,12 @@ async def show_commit(commit: str = "") -> None:
         commit = (
             await ed.minibuffer.read("Show commit (a hash): ", history="commits-shown")
         ).strip()
+    await show_commit_in(repository, commit)
+
+
+async def show_commit_in(repository: git.Repository, commit: str) -> None:
+    """Show COMMIT of REPOSITORY, which need not be the project's: a log or a
+    blame of a file elsewhere shows its commits from where they are."""
     if STASH.fullmatch(commit):
         text = await run_git(repository, "stash", "show", "--stat", "--patch", commit)
     elif COMMIT.fullmatch(commit):

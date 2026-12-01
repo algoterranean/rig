@@ -100,6 +100,15 @@ export class GitPanel {
     this.list.setAttribute("aria-label", "Git status");
     this.element.append(this.hint, this.list);
     this.element.addEventListener("click", (event) => {
+      // A click on a hunk's lines is on that hunk: the point goes to it, so
+      // that the next key is about the hunk that was clicked.
+      const body = (event.target as Element).closest<HTMLElement>(".rig-git-hunk-body");
+      const hunk = body?.dataset["id"];
+      if (hunk !== undefined && this.lines.some((candidate) => candidate.id === hunk)) {
+        this.setPoint(hunk);
+        this.setActive(true);
+        return;
+      }
       const row = (event.target as Element).closest<HTMLElement>(".rig-git-line");
       const line = row ? this.lines.find((candidate) => candidate.id === row.dataset["id"]) : undefined;
       if (!line) return;
@@ -251,6 +260,7 @@ export class GitPanel {
         // The hunk's lines stand under its heading, and are part of it: the
         // point is on the hunk, not on a line of it.
         const body = el("div", "rig-git-hunk-body");
+        body.dataset["id"] = line.id;
         for (const text of line.hunk.lines) {
           const kind = text.startsWith("+") ? "added" : text.startsWith("-") ? "removed" : text.startsWith("\\") ? "note" : "context";
           body.append(el("div", `rig-git-hunk-line rig-git-hunk-${kind}`, text === "" ? " " : text));

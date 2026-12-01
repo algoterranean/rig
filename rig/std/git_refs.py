@@ -49,6 +49,15 @@ async def _remotes(repository: git.Repository) -> list[str]:
     return (await base.run_git(repository, "remote")).split()
 
 
+async def _setting(repository: git.Repository, name: str) -> str | None:
+    """What git's configuration has for NAME, or None if it has nothing."""
+    try:
+        done = await git.git(repository.top, "config", "--get", name)
+    except Exception as error:
+        raise RigError(f"git could not be run: {error}") from None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
 async def _checked(repository: git.Repository, name: str) -> str:
     """NAME, if it can be a branch's name.  One that starts with `-` cannot:
     git would take it for an option."""
@@ -284,10 +293,17 @@ async def push_force() -> None:
         f"Force push {branch} over {repository.upstream}? "
         "The commits that are only there are thrown away."
     )
+    # The remote and the branch that were asked about, and no other: with
+    # nothing named, git's configuration can have it push more branches.
+    remote = (await _setting(repository, f"branch.{branch}.remote")) or ""
+    theirs = (await _setting(repository, f"branch.{branch}.merge")) or ""
+    if remote not in await _remotes(repository) or not theirs.startswith("refs/heads/"):
+        raise RigError(f"{repository.upstream} is not a branch of a remote")
     if not await _yes(question):
         ed.message("Nothing was pushed")
         return
-    _start(repository, "push", ["push", "--force-with-lease"])
+    refspec = f"refs/heads/{branch}:{theirs}"
+    _start(repository, "push", ["push", "--force-with-lease", remote, refspec])
 
 
 # -- stashes ---------------------------------------------------------------------------

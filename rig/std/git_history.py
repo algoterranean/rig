@@ -64,12 +64,37 @@ async def show_commit_at_point() -> None:
         raise RigError("This line is about no commit")
     if not commit:
         raise RigError("This line has not been committed yet")
-    await base.show_commit(str(commit))
+    # The log or the blame is of one repository, which need not be the
+    # project's: its commits are there.
+    top = buffer.locals.get("git_top")
+    if isinstance(top, str) and Path(top).is_dir():
+        repository = await base.repository_at(Path(top))
+    else:
+        repository = await base.repository_for()
+    await base.show_commit_in(repository, str(commit))
 
 
-def _write(buffer: Buffer, text: str, top: Path) -> None:
+def _name(kind: str, top: Path, target: str | None) -> str:
+    """The name of the buffer that holds the log or the blame (KIND) of the
+    file TARGET of the repository at TOP, or of the repository when TARGET
+    is None.  A file is named by its path from the top, so two files with
+    one name get a buffer each.  The same path in another repository gets a
+    buffer of its own too: the one already made for this file is used again,
+    and failing that the shortest name that nothing has."""
+    what = f"{kind} {target}" if target is not None else kind
+    names = [f"*{what}*", f"*{what} ({top.name})*", f"*{what} ({top})*"]
+    of = (str(top), target)
+    held = [ed.buffers.get(name) for name in names]
+    for name, buffer in zip(names, held, strict=True):
+        if buffer is not None and buffer.locals.get("git_of") == of:
+            return name
+    return next((n for n, b in zip(names, held, strict=True) if b is None), names[-1])
+
+
+def _write(buffer: Buffer, text: str, top: Path, target: str | None) -> None:
     buffer.insert(0, text)
     buffer.locals["git_top"] = str(top)  # the repository that a commit shown from here is in
+    buffer.locals["git_of"] = (str(top), target)  # what the buffer is of: see `_name`
 
 
 def _show(buffer: Buffer) -> None:
@@ -84,15 +109,15 @@ _LOG_FORMAT = "--format=%h%x1f%ad%x1f%an%x1f%D%x1f%s%x1e"
 AUTHOR_WIDTH = 16
 
 
-async def _log(repository: git.Repository, name: str, *what: str) -> int:
-    """List commits in the buffer NAME, as `git log WHAT` finds them, and
-    show it.  Returns how many there are."""
+async def _log(repository: git.Repository, target: str | None, *what: str) -> int:
+    """List commits as `git log WHAT` finds them, in the buffer of the log of
+    TARGET (of the branch, if None), and show it.  Returns how many there are."""
     limit = max(1, int(ed.options.git_log_commits))
     listed = await base.run_git(
         repository, "log", "-n", str(limit), "--date=short", _LOG_FORMAT, *what, explain=True
     )
     commits = git.parse_history(listed)
-    buffer = live.special_buffer(name, LogMode)
+    buffer = live.special_buffer(_name("git log", repository.top, target), LogMode)
     lines: list[str] = []
     pieces: list[tuple[int, int, str, str]] = []  # line, column, text, face
     for number, commit in enumerate(commits, 1):
@@ -109,7 +134,7 @@ async def _log(repository: git.Repository, name: str, *what: str) -> int:
                 pieces.append((number, column, text.rstrip(), face))
             column += len(text) + (1 if text is not refs else 0)
         lines.append(f"{commit.hash} {commit.date} {author} {refs}{commit.subject}")
-    _write(buffer, "\n".join(lines) + ("\n" if lines else ""), repository.top)
+    _write(buffer, "\n".join(lines) + ("\n" if lines else ""), repository.top, target)
     faces = buffer.layer("faces")
     history = buffer.layer(LAYER)
     for number, commit in enumerate(commits, 1):
@@ -135,7 +160,7 @@ async def log() -> None:
     repository = await base.repository_for()
     if repository.head is None:
         raise RigError("There are no commits yet")
-    count = await _log(repository, "*git log*")
+    count = await _log(repository, None)
     ed.message(f"{repository.branch or 'HEAD'}: {_counted(count)}")
 
 
@@ -147,8 +172,7 @@ async def log_file(path: str = "") -> None:
     target = base.path_of(repository, path)
     if repository.head is None:
         raise RigError("There are no commits yet")
-    name = Path(target).name
-    count = await _log(repository, f"*git log {name}*", "--follow", "--", target)
+    count = await _log(repository, target, "--follow", "--", target)
     ed.message(f"{target}: {_counted(count)}")
 
 
@@ -170,17 +194,17 @@ async def blame(path: str = "") -> None:
         raise RigError(f"{target} is new: git has no history of it")
     said = await base.run_git(repository, "blame", "--porcelain", "--", target, explain=True)
     lines = git.parse_blame(said)
-    name = Path(target).name
     text = "\n".join(line.text for line in lines)
-    buffer = ed.buffers.get(f"*blame {name}*") or ed.buffers.new(f"*blame {name}*")
+    name = _name("blame", repository.top, target)
+    buffer = ed.buffers.get(name) or ed.buffers.new(name)
     buffer.read_only = False
     for layer in buffer.layers:
         layer.clear()
     buffer.replace(0, len(buffer), "")
-    mode = modes.mode_for(name, text.split("\n", 1)[0])
+    mode = modes.mode_for(Path(target).name, text.split("\n", 1)[0])
     if not isinstance(buffer.mode, mode):
         buffer.set_mode(mode)
-    _write(buffer, text, repository.top)
+    _write(buffer, text, repository.top, target)
     buffer.keymap = blame_keys
     history = buffer.layer(LAYER)
     blank = " " * (HASH_WIDTH + 1 + BLAME_AUTHOR_WIDTH + 1 + 10)
@@ -198,7 +222,7 @@ async def blame(path: str = "") -> None:
         history.add(
             start,
             start,
-            commit=line.hash[:HASH_WIDTH] if line.committed else "",
+            commit=line.hash if line.committed else "",  # in full: a short one can be two commits
             before_text=note + " │ ",
             face="dim",
             help=line.summary,

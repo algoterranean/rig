@@ -104,6 +104,59 @@ def test_a_repository_with_no_commit_has_no_log(ui: HeadlessUI, tmp_path: Path) 
     assert ui.message == "There are no commits yet"
 
 
+def test_a_log_of_a_file_elsewhere_shows_its_commits_and_the_panel_keeps_the_project(
+    ui: HeadlessUI, repo: Path, tmp_path: Path
+) -> None:
+    other = (tmp_path / "other").resolve()
+    other.mkdir()
+    run_git(other, "init", "-q", "-b", "main")
+    for text in ("one\n", "one\ntwo\n"):
+        (other / "notes.txt").write_text(text)
+        run_git(other, "add", ".")
+        run_git(other, "commit", "-q", "-m", f"notes of {len(text)} characters")
+    add(ui, repo)
+    ui.open(other / "notes.txt")
+    ui.call("git.log_file")
+    assert ui.message == "notes.txt: 2 commits"
+    # RET shows a commit that only the other repository has.
+    ui.keys("<return>")
+    assert "notes of 8 characters" in value(ui, "ed.buffer.text")
+    assert value(ui, "ed.buffer.locals['git_top']") == str(other)
+    # A command that is about everything is still about the project's repository,
+    # whichever buffer the cursor is in: the git panel runs its commands like this.
+    ui.call("git.log")
+    assert ui.message == "main: 1 commit" and lines(ui)[0].endswith(" first")
+    ui.call("git.create_branch", "topic")
+    assert run_git(repo, "branch", "--show-current") == "topic\n"
+    assert run_git(other, "branch", "--show-current") == "main\n"
+
+
+def test_two_files_of_one_name_have_a_log_each(ui: HeadlessUI, repo: Path) -> None:
+    (repo / "sub").mkdir()
+    (repo / "sub" / "b.txt").write_text("another b\n")
+    run_git(repo, "add", ".")
+    run_git(repo, "commit", "-q", "-m", "a second b")
+    add(ui, repo)
+    ui.call("git.log_file", "b.txt")
+    assert (value(ui, "ed.buffer.name"), ui.message) == ("*git log b.txt*", "b.txt: 1 commit")
+    ui.call("git.log_file", "sub/b.txt")
+    assert value(ui, "ed.buffer.name") == "*git log sub/b.txt*"
+    assert lines(ui)[0].endswith(" a second b")
+    # The first is as it was, and is used again for the same file.
+    assert value(ui, "ed.buffers.get('*git log b.txt*').text").rstrip().endswith(" first")
+    ui.call("git.log_file", "b.txt")
+    assert value(ui, "ed.buffer.name") == "*git log b.txt*"
+    ui.call("git.blame", "sub/b.txt")
+    ui.call("git.blame", "b.txt")
+    assert value(ui, "ed.buffer.name") == "*blame b.txt*"
+    assert value(ui, "ed.buffers.get('*blame sub/b.txt*').text") == "another b"
+    ui.call("git.blame", "sub/b.txt")
+    assert value(ui, "ed.buffer.name") == "*blame sub/b.txt*"
+    assert value(ui, "sorted(b.name for b in ed.buffers if 'b.txt*' in b.name)") == [
+        "*blame b.txt*", "*blame sub/b.txt*", "*git log b.txt*", "*git log sub/b.txt*",
+    ]  # fmt: skip
+
+
 # -- blame ------------------------------------------------------------------------------
 
 BLAME = "\n".join(
@@ -168,10 +221,13 @@ def test_blame_says_who_changed_each_line(ui: HeadlessUI, repo: Path) -> None:
         "[(s.get('commit'), s.get('before_text')) for s in sorted(ed.buffer.layer('git-history'),"
         " key=lambda s: s.start) if s.get('before_text')]",
     )
-    hashes = run_git(repo, "log", "--format=%h", "--abbrev=8", "--", "b.txt").split()
-    louder, sixth, first = hashes
+    full = run_git(repo, "log", "--format=%H", "--", "b.txt").split()
+    louder, sixth, first = (name[:8] for name in full)
     today = run_git(repo, "log", "-1", "--format=%ad", "--date=short").strip()
-    assert [commit for commit, _ in notes] == [first, louder, first, first, first, sixth, ""]
+    # The commit is kept in full: eight characters can be the start of two commits.
+    assert [commit for commit, _ in notes] == [
+        full[2], full[0], full[2], full[2], full[2], full[1], "",
+    ]  # fmt: skip
     assert notes[0][1] == f"{first} t            {today} │ "
     assert notes[1][1] == f"{louder} Ann Lee      {today} │ "
     # A line of the same commit as the line above says so by saying nothing.
@@ -183,7 +239,7 @@ def test_blame_says_who_changed_each_line(ui: HeadlessUI, repo: Path) -> None:
     # RET on a line shows that line's commit.
     ui.keys("<down>")
     ui.keys("<return>")
-    assert value(ui, "ed.buffer.name") == f"*commit {louder}*"
+    assert value(ui, "ed.buffer.name") == f"*commit {full[0]}*"
     assert "two, louder" in value(ui, "ed.buffer.text")
     ui.eval("_v = ed.show(ed.buffers.get('*blame b.txt*'), focus=True)")
     ui.eval("_v.selections.set([(len(_v.buffer),) * 2])")

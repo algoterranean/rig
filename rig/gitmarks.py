@@ -81,6 +81,7 @@ class _State:
     """What is kept for one buffer."""
 
     asked: int = -1  # the `files_generation` at which git was last asked
+    request: int = 0  # how many times it was decided anew what the buffer gets
     index: str | None = None  # the index's version of the file; None if git has none
     blocks: list[Block] = field(default_factory=list[Block])
     edits: int = 0  # how many times the text has changed
@@ -130,12 +131,14 @@ def look(editor: Editor) -> None:
             if state.asked == generation:
                 continue
             state.asked = generation
+            state.request += 1  # an answer still on its way is to an older question
             # A file in no repository is not asked about: git is not started
             # for it.  The branch is read from a file, and costs a stat.
             if not buffer.options.git_gutter or vcs.branch(buffer.file) is None:
                 _clear(editor, buffer, state)
                 continue
-            _background(editor, "reading git's version", _read(editor, buffer, state, generation))
+            work = _read(editor, buffer, state, state.request)
+            _background(editor, "reading git's version", work)
 
 
 def _clear(editor: Editor, buffer: Buffer, state: _State) -> None:
@@ -147,15 +150,16 @@ def _clear(editor: Editor, buffer: Buffer, state: _State) -> None:
         editor.update_frames()
 
 
-async def _read(editor: Editor, buffer: Buffer, state: _State, generation: int) -> None:
+async def _read(editor: Editor, buffer: Buffer, state: _State, request: int) -> None:
     """Ask git for the index's version of BUFFER's file, and mark the buffer by it."""
     file = buffer.file
     if file is None:
         return
     # From the file's own directory, so that the repository need not be found first.
     text = await git.show(file.parent, f":./{file.name}")
-    if state.asked != generation or not _alive(editor, buffer) or buffer.file != file:
-        return  # asked again since, or the buffer has gone
+    if state.request != request or not _alive(editor, buffer) or buffer.file != file:
+        # Decided again since (the files changed, the option was set), or the buffer has gone.
+        return
     if text is None:
         _clear(editor, buffer, state)  # git does not track it
         return

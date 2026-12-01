@@ -453,7 +453,7 @@ alone.
 
 **Stage 7: blame**
 
-- `git.blame` shows the file in a read-only buffer named `*blame NAME*`,
+- `git.blame` shows the file in a read-only buffer named `*blame PATH*`,
   with the short hash, the author and the date before each line. They come
   from `git blame --porcelain`. A line that follows a line of the same
   commit shows the hash only as blank space of the same width.
@@ -1123,6 +1123,10 @@ Built as section 5.5.1 describes, a stage at a time.
 - **`git.pull` runs `git pull`** as the user's configuration has it. Git
   is run with `GIT_MERGE_AUTOEDIT=no`, so a merge takes the message that
   git proposes and no editor is opened.
+- **`git.push_force` names the remote and the branch** that the question
+  was about (`origin refs/heads/main:refs/heads/main`), from
+  `branch.NAME.remote` and `branch.NAME.merge`. A bare `git push --force`
+  can push more branches when `push.default` is `matching`.
 - **`git.push` with no upstream** pushes
   `refs/heads/BRANCH:refs/heads/BRANCH` with `--set-upstream`. With one
   remote it asks "y or n". With several it asks which remote, and that
@@ -1157,13 +1161,18 @@ Built as section 5.5.1 describes, a stage at a time.
 - **Where things are.** `rig/std/git_history.py` has the commands of this
   stage and the next. `git.parse_history` reads git's output.
 - **`git.log` (`C-c g l`) and `git.log_file` (`C-c g L`)** write the
-  buffers `*git log*` and `*git log NAME*`. A line is the short hash, the
+  buffers `*git log*` and `*git log PATH*`, where the path is from the top
+  of the repository, so two files with one name have a log each. The same
+  path in a second repository gets a buffer with the repository's name
+  added. A line is the short hash, the
   day, the author cut to 16 characters, the refs in brackets as git writes
   them, and the subject. `git.log_file` follows renames (`--follow`).
 - **`RET` or a double click runs `git.show_commit_at_point`**, which reads
   the commit from a span on the line. The buffer keeps the top of its
-  repository, so the commit is looked for there and not in the project's
-  repository.
+  repository, and that command looks for the commit there. Every other
+  command that is about the whole repository is about the project's, in
+  whichever buffer the cursor is, because the git panel runs its commands
+  in that way.
 - **Verified:** 4 tests more: the parser; the log of a branch with the
   hashes, a tag, another author, the columns, the face of the hash, `RET`
   and the option; the log of a file by path and for the buffer's file
@@ -1173,10 +1182,12 @@ Built as section 5.5.1 describes, a stage at a time.
 
 **Stage 7: blame.**
 
-- **`git.blame` (`C-c g B`)** writes the buffer `*blame NAME*`, which is
-  in the mode of the file, so its text is highlighted as the file's is.
+- **`git.blame` (`C-c g B`)** writes the buffer `*blame PATH*`, named as
+  a file's log is. It is in the mode of the file, so its text is
+  highlighted as the file's is.
   The note before a line is the hash cut to 8 characters, the author cut
-  to 12, and the day on the author's clock. The note is on an empty span
+  to 12, and the day on the author's clock. The span keeps the hash in
+  full, and `RET` shows the commit by that. The note is on an empty span
   at the start of the line, in the face `dim`.
 - **The keys are the buffer's own keymap:** `RET` and a double click show
   the line's commit, and `q` closes the window.

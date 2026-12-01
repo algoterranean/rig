@@ -1160,3 +1160,16 @@ def test_the_marks_can_be_turned_off_and_stepped_over(ui: HeadlessUI, repo: Path
     assert ui.message == "No diff is on show, and no changes are marked in this buffer"
     ui.eval("ed.options.git_gutter = True")
     wait_for(lambda: len(gutter_marks(ui)) == 3, "the marks coming back")
+    # Turned off while git is still being asked: the answer does not bring the marks back.
+    ui.eval(
+        "import asyncio\nfrom rig import git as _git\n_show = _git.show\n"
+        "async def _slow(directory, what):\n"
+        "    await asyncio.sleep(0.4)\n    return await _show(directory, what)\n"
+        "_git.show = _slow"
+    )
+    ui.call("git.refresh")  # git is asked again, and takes its time
+    ui.eval("ed.options.git_gutter = False")
+    assert gutter_marks(ui) == []
+    time.sleep(0.8)
+    assert gutter_marks(ui) == []
+    ui.eval("_git.show = _show")
