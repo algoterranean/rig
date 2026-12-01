@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from rig.bookmarks import Bookmarks
     from rig.disk import Disk
     from rig.dispatch import Dispatcher
+    from rig.history import Histories
     from rig.journal import Journal
     from rig.proc import Completed, Process
     from rig.session import Session
@@ -101,6 +102,7 @@ class Editor:
         self.disk: Disk | None = None
         self.autosave: AutoSave | None = None
         self.backups: Backups | None = None
+        self.kept_histories: Histories | None = None
         self.session: Session | None = None
         self._init_state()
 
@@ -611,6 +613,13 @@ class Editor:
             if self.options.session_restore:
                 self.guard("restoring the session", self.session.restore)
             self.session.start()
+            # The histories of prompts (ENGINE 7.5), likewise.
+            from rig import history
+
+            self.kept_histories = history.Histories(self, paths.data_dir() / history.FILE)
+            if self.options.history_persist:
+                self.guard("reading the histories", self.kept_histories.restore)
+            self.kept_histories.start()
             if listen is not None:
                 listener = Listener(listen, self._accept_from_thread)
                 self.listen_path = listen
@@ -633,6 +642,8 @@ class Editor:
             self.guard("closing the recovery journal", self.journal.close)
             if self.session is not None:
                 self.guard("writing the session", self.session.close)
+            if self.kept_histories is not None:
+                self.guard("writing the histories", self.kept_histories.close)
             for task in list(self._tasks):
                 task.cancel()
             self.debugger.uninstall()
@@ -740,6 +751,7 @@ ed: Any = _EdProxy()
 from rig import autosave as _autosave  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import backup as _backup  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import disk as _disk  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
+from rig import history as _history  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import journal as _journal  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import panels as _panels  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from rig import proc as _proc  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]

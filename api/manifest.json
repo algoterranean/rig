@@ -716,6 +716,27 @@
    "since": "0.1"
   },
   {
+   "name": "rig.history.Histories",
+   "kind": "class",
+   "signature": "(editor: 'Editor', path: 'Path') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.history.Histories.restore",
+   "kind": "method",
+   "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.history.Histories.take",
+   "kind": "method",
+   "signature": "(self) -> 'str'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.hooks.Hook",
    "kind": "class",
    "signature": "(name: 'str', doc: 'str' = '', *, register: 'bool' = True) -> 'None'",
