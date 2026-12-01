@@ -261,7 +261,7 @@ def marks(ui: HeadlessUI, which: str) -> list[tuple[int, str]]:
         ui,
         f"sorted((s.buffer.line_offset(s.start)[0] if hasattr(s, 'buffer') else "
         f"_f.diff.{which}_buffer.line_offset(s.start)[0], s.props['line']['face']) "
-        f"for s in _f.diff.{which}_buffer.layer(_f.diff.layer))",
+        f"for s in _f.diff.{which}_buffer.layer(_f.diff.layer) if 'line' in s.props)",
     )
 
 
@@ -312,6 +312,23 @@ def test_the_marks_follow_the_text(ui: HeadlessUI, repo: Path) -> None:
     wait_for(lambda: marks(ui, "new") == [(6, "diff-added")], "the new line being marked")
 
 
+def test_taking_a_block_puts_back_what_git_has(ui: HeadlessUI, repo: Path) -> None:
+    (repo / "b.txt").write_text("one\nTWO\nthree\nfour\nfive\nsix\n")
+    add(ui, repo)
+    ui.call("git.diff", "b.txt")
+    # Git's side is read-only: nothing is given to it, and it takes nothing.
+    ui.call("diff.give")
+    assert ui.message == "The other side cannot be changed: *b.txt (staged)* is read-only"
+    ui.call("diff.take")  # at the first change, in the file's window
+    assert value(ui, "_f.diff.new_buffer.text") == "one\ntwo\nthree\nfour\nfive\nsix\n"
+    assert marks(ui, "new") == [(6, "diff-added")] and ui.message == "Took the block. 1 left."
+    ui.call("undo")
+    assert value(ui, "_f.diff.new_buffer.text") == "one\nTWO\nthree\nfour\nfive\nsix\n"
+    ui.eval("_f.focus_view(_f.diff.old)")
+    ui.call("diff.take")
+    assert ui.message == "This side cannot be changed: *b.txt (staged)* is read-only"
+
+
 def test_stepping_between_changes(ui: HeadlessUI, repo: Path) -> None:
     lines = NUMBERS.split("\n")
     lines[9], lines[99] = "line ten", "line one hundred"
@@ -331,7 +348,7 @@ def test_stepping_between_changes(ui: HeadlessUI, repo: Path) -> None:
     assert (value(ui, line), ui.message) == (100, "Change 2 of 3")
     # From the old side too, where the lines are numbered as they were.
     ui.eval("_f.focus_view(_f.diff.old)")
-    ui.call("git.next_change")
+    ui.call("diff.next_change")
     assert value(ui, "_f.focus is _f.diff.old") and value(ui, line) == 150
 
 
@@ -412,7 +429,7 @@ def test_closing_either_window_ends_the_diff(ui: HeadlessUI, repo: Path) -> None
     assert "a.txt" in tabs
     # With no diff, the command goes by the marks in the gutter, and a.txt has none.
     ui.open(repo / "a.txt")
-    ui.call("git.next_change")
+    ui.call("diff.next_change")
     assert ui.message == "No diff is on show, and no changes are marked in this buffer"
 
 
@@ -423,7 +440,7 @@ def test_what_cannot_be_compared(ui: HeadlessUI, repo: Path, tmp_path: Path) -> 
     assert windows(ui) == ["new.txt"] and "nothing to compare" in ui.message
     ui.call("git.diff", "a.txt")
     assert ui.message == "a.txt: staged ↔ file. The two are the same."
-    ui.call("git.close_diff")
+    ui.call("diff.close")
     outside = tmp_path / "outside.txt"
     outside.write_text("x\n")
     ui.call("git.diff", str(outside))

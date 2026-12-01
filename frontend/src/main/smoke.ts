@@ -2123,6 +2123,45 @@ export async function runSmoke(
           asked === "New file in sub/deep/: " && made.paths.includes("sub/deep/made.txt") && made.buffer === "'made.txt'" && made.onDisk === "True",
           { asked, made },
         );
+        // -- two files compared from the tree's context menu (WORKSPACE 8.2, ALG-40) --
+        {
+          // The menu is native, so the test answers it in place of the user: the
+          // right click, the items offered and what choosing one does are real.
+          const offered: string[][] = [];
+          const menuAt = async (path: string, choose: string) => {
+            shell.answerContextMenu = (items) => {
+              offered.push(items.map((item) => item.label));
+              return items.some((item) => item.id === choose) ? choose : null;
+            };
+            const r = (await rowAt(path)).rect;
+            const [x, y] = [Math.round((r[0] ?? 0) + 40), Math.round((r[1] ?? 0) + (r[3] ?? 0) / 2)];
+            contents.sendInputEvent({ type: "mouseDown", x, y, button: "right", clickCount: 1 });
+            contents.sendInputEvent({ type: "mouseUp", x, y, button: "right", clickCount: 1 });
+            await frames(6);
+            await settle();
+            shell.answerContextMenu = null;
+          };
+          await menuAt("alpha.txt", "compare_select");
+          const selected = (await js<{ workbench: { tree: { compare: string | null } } }>("window.rigDebug.snapshot()")).workbench.tree.compare;
+          await menuAt("zeta.txt", "compare_with");
+          await frames(10);
+          await settle();
+          const sides = await pyText(`(lambda d: None if d is None else (d.old_buffer.name, d.new_buffer.name, d.old_buffer.read_only, len(d.changes()) > 0))(${fr}.diff)`);
+          const shown = (await arrangement()).views.filter((v) => v.inPanel === null && !v.inline);
+          const left = shown.find((v) => v.name === "alpha.txt");
+          const right = shown.find((v) => v.name === "zeta.txt");
+          await shot("16c-compare-from-the-tree");
+          check(
+            "files.two_files_are_compared_from_the_trees_menu",
+            offered.length === 2 && offered[0]?.includes("Select for Compare") === true && offered[0]?.includes("Compare with Selected") === false &&
+              offered[1]?.includes("Compare with Selected") === true && selected !== null && selected.endsWith("alpha.txt") &&
+              sides === "('alpha.txt', 'zeta.txt', False, True)" && left !== undefined && right !== undefined && (left.rect[0] ?? 0) < (right.rect[0] ?? 0),
+            { offered, selected, sides, shown: shown.map((v) => [v.name, v.rect]) },
+          );
+          await control.call("engine.call", "diff.close", []);
+          await frames(6);
+          await settle();
+        }
         await control.eval("ed.show(ed.buffers.visit(_wd / 'alpha' / 'alpha.txt'), focus=True)");
         await settle();
       }
@@ -2238,16 +2277,24 @@ export async function runSmoke(
           `Object.fromEntries([...document.querySelectorAll('.rig-window .rig-view')].map((v, i) => [i, [...new Set([...v.querySelectorAll('.rig-line')].map((l) => getComputedStyle(l).backgroundColor))]]))`,
         );
         const marks = await pyJson<{ old: number[]; fresh: number[] }>(
-          `{'old': sorted(_wf.diff.old_buffer.line_offset(s.start)[0] for s in _wf.diff.old_buffer.layer(_wf.diff.layer)), 'fresh': sorted(_wf.diff.new_buffer.line_offset(s.start)[0] for s in _wf.diff.new_buffer.layer(_wf.diff.layer))}`,
+          `{'old': sorted(_wf.diff.old_buffer.line_offset(s.start)[0] for s in _wf.diff.old_buffer.layer(_wf.diff.layer) if 'line' in s.props), 'fresh': sorted(_wf.diff.new_buffer.line_offset(s.start)[0] for s in _wf.diff.new_buffer.layer(_wf.diff.layer) if 'line' in s.props)}`,
+        );
+        // Inside the changed row, the characters that differ are marked more strongly (WORKSPACE 8.4).
+        const inside = await pyJson<{ old: string[]; fresh: string[] }>(
+          `{'old': [_wf.diff.old_buffer[s.start:s.end] for s in _wf.diff.old_buffer.layer(_wf.diff.layer) if s.props.get('face')], 'fresh': [_wf.diff.new_buffer[s.start:s.end] for s in _wf.diff.new_buffer.layer(_wf.diff.layer) if s.props.get('face')]}`,
+        );
+        const insideColours = await js<string[]>(
+          `[...document.querySelectorAll('.rig-window .rig-view .rig-line span')].filter((s) => s.textContent === 'five').map((s) => getComputedStyle(s).backgroundColor)`,
         );
         await shot("18-diff");
         check(
           "git.a_click_on_a_row_opens_its_diff_side_by_side",
           sides.length === 2 && sides[0]?.name === "*story.txt (staged)*" && sides[1]?.name === "story.txt" && (sides[0]?.rect[0] ?? 9) < (sides[1]?.rect[0] ?? 0) &&
             Math.abs((sides[0]?.rect[1] ?? 0) - (sides[1]?.rect[1] ?? 9)) < 2 && sides[1]?.focused === true &&
-            JSON.stringify(marks) === '{"old":[5],"fresh":[5,80,81]}' &&
+            JSON.stringify(marks) === '{"old":[5],"fresh":[5,80,81]}' && JSON.stringify(inside) === '{"old":["5"],"fresh":["five"]}' &&
+            insideColours.length === 1 && insideColours[0] !== "rgba(0, 0, 0, 0)" && insideColours[0] !== "rgb(59, 58, 28)" &&
             (rowColours["0"] ?? []).includes("rgb(59, 58, 28)") && (rowColours["1"] ?? []).includes("rgb(59, 58, 28)"),
-          { sides: sides.map((v) => [v.name, v.rect, v.focused]), marks, rowColours },
+          { sides: sides.map((v) => [v.name, v.rect, v.focused]), marks, inside, insideColours, rowColours },
         );
 
         // Going to the next change brings both sides to it; scrolling one brings the other.
@@ -2273,7 +2320,7 @@ export async function runSmoke(
             scrolled.fresh[0] > stepped.fresh[0] + 5 && scrolled.old[0] > stepped.old[0] + 5 && Math.abs(scrolled.old[0] - scrolled.match) <= 1,
           { stepped, scrolled },
         );
-        await control.call("engine.call", "git.close_diff", []);
+        await control.call("engine.call", "diff.close", []);
         await frames(6);
         await settle();
         const afterClose = (await arrangement()).views.filter((v) => v.inPanel === null && !v.inline).map((v) => v.name);
