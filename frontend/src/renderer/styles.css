@@ -63,6 +63,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* The twist of a line that can be folded (ENGINE 5.9): a press folds and unfolds. */
+.rig-gutter-col[data-column="fold"]:not(:empty) {
+  cursor: pointer;
+}
+
 .rig-content {
   flex: 1 1 0;
   min-width: 0;

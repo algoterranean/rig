@@ -1,6 +1,7 @@
 // One view in the DOM (FRONTEND 5.1, 5.4): only the lines near the viewport
 // exist as elements; the rest is a spacer of estimated height.
 
+import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
 import { gridPadding, gridSize, gridTop, wheelTurns } from "./grid.ts";
@@ -542,9 +543,10 @@ export class ViewElement {
       const scrollTop = h.top(model.topLine) + model.topOffset;
       const firstVisible = model.topLine;
       const lastVisible = h.lineAt(scrollTop + page - 1).line;
-      const margin = Math.max(10, lastVisible - firstVisible + 1);
-      let first = Math.max(model.first, firstVisible - margin);
-      let last = Math.min(model.last, lastVisible + margin);
+      // The margin is of lines on show: a closed fold in view is many lines and few rows.
+      const margin = Math.max(10, shownBetween(model, firstVisible, lastVisible));
+      let first = Math.max(model.first, stepShown(model, firstVisible, -margin));
+      let last = Math.min(model.last, stepShown(model, lastVisible, margin));
       if (this.extra && this.extra[1] - this.extra[0] < 1000) {
         first = Math.max(model.first, Math.min(first, this.extra[0]));
         last = Math.min(model.last, Math.max(last, this.extra[1]));
@@ -847,7 +849,7 @@ export class ViewElement {
       for (let n = first; n <= last; n++) if (!this.model.line(n)) held = false;
       if (held) {
         let laidOut = true;
-        for (let n = first; n <= last; n++) if (!this.lineElement(n)) laidOut = false;
+        for (let n = first; n <= last; n++) if (!this.lineElement(n) && !isHidden(this.model.line(n))) laidOut = false;
         if (!laidOut) {
           this.extra = this.extra ? [Math.min(this.extra[0], first), Math.max(this.extra[1], last)] : [first, last];
           this.render();
@@ -908,6 +910,9 @@ export class ViewElement {
     if (h.top(first) < current - 1 && first < this.model.lineCount) first += 1;
     let last = h.lineAt(current + page - 1).line;
     if (h.top(last) + h.height(last) > current + page + 1 && last > 1) last -= 1;
+    // A hidden line is in view in name only: the lines on show are what count.
+    first = nearestShown(this.model, first, 1);
+    last = nearestShown(this.model, last, -1);
     return first <= last ? [first, last] : [top, top];
   }
 
@@ -927,7 +932,7 @@ export class ViewElement {
     const ordered: HTMLDivElement[] = [];
     for (let n = first; n <= last; n++) {
       const line = model.line(n);
-      if (!line) continue;
+      if (!line || isHidden(line)) continue; // a hidden line has its number and no element
       wanted.add(line);
       let el = this.elements.get(line);
       if (!el) {

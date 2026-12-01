@@ -6,6 +6,7 @@
 // out of sight.  It assumes that along one visual row a larger offset is
 // further right; bidirectional text is not handled yet.
 
+import { isHidden } from "./folds.ts";
 import { cpLength, cpToUtf16 } from "./positions.ts";
 import type { ViewElement } from "./view.ts";
 
@@ -187,6 +188,21 @@ export class Geometry {
 
   // -- layout.* (ENGINE 4.4) ------------------------------------------------
 
+  /**
+   * The next line after `line` (`step` 1) or before it (-1) that is on show,
+   * held and laid out, or null if there is none.  A line inside a closed fold
+   * has no rows, and is passed over (ENGINE 4.4).
+   */
+  private async shownLine(line: number, step: number): Promise<number | null> {
+    const view = this.view;
+    for (let at = line + step; at >= 1 && at <= view.model.lineCount; at += step) {
+      if (isHidden(view.model.line(at))) continue; // held, and known to have no rows
+      await view.ensureLines(at, at);
+      if (!isHidden(view.model.line(at))) return at;
+    }
+    return null;
+  }
+
   async move(positions: Position[], unit: string, count: number): Promise<Position[]> {
     const view = this.view;
     const results: Position[] = [];
@@ -205,22 +221,24 @@ export class Geometry {
       let left = rows;
       while (left > 0) {
         if (band + 1 < bands.length) band += 1;
-        else if (line < view.model.lineCount) {
-          line += 1;
-          await view.ensureLines(line, line);
+        else {
+          const below = await this.shownLine(line, 1);
+          if (below === null) break;
+          line = below;
           bands = this.bands(line);
           band = 0;
-        } else break;
+        }
         left -= 1;
       }
       while (left < 0) {
         if (band > 0) band -= 1;
-        else if (line > 1) {
-          line -= 1;
-          await view.ensureLines(line, line);
+        else {
+          const above = await this.shownLine(line, -1);
+          if (above === null) break;
+          line = above;
           bands = this.bands(line);
           band = bands.length - 1;
-        } else break;
+        }
         left += 1;
       }
       results.push([line, this.offsetAtX(line, bands, band, this.contentLeft(line) + x), x]);

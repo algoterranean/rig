@@ -990,6 +990,73 @@ export async function runSmoke(
     const mouseSent = (await js<{ mouse: { sent: number } }>("window.rigDebug.snapshot()")).mouse.sent;
     check("f4.mouse_events_sent", mouseSent >= 8, mouseSent);
 
+    // -- folding: a twist in the gutter, hidden lines, moving over a closed fold (ALG-38) --
+    {
+      await control.eval(
+        `from rig import modes as _modes\n` +
+          `_fo = ed.buffers.new('fold.py', 'import os\\n\\ndef f():\\n    a = 1\\n    b = 2\\n    return a + b\\n\\nx = f()\\n')\n` +
+          `_fo.options.tree_sitter = 'never'\n_fo.set_mode(_modes.lookup('python'))\n${win}.show(_fo)\n${win}.selections.set([(0, 0)])`,
+      );
+      await settle();
+      interface FoldRow { line: number; top: number; bottom: number; twist: string | null; number: string | null; text: string }
+      const foldRows = () =>
+        js<FoldRow[]>(
+          "[...document.querySelectorAll('.rig-window .rig-line')].map((el) => { const r = el.getBoundingClientRect(); return { line: Number(el.dataset.line), top: r.top, bottom: r.bottom, " +
+            "twist: el.querySelector('.rig-gutter-col[data-column=\"fold\"]')?.textContent ?? null, number: el.querySelector('[data-kind=\"numbers\"]')?.textContent ?? null, " +
+            "text: el.querySelector('.rig-content')?.textContent ?? '' }; })",
+        );
+      const rowOf = (rows: FoldRow[], line: number) => rows.find((row) => row.line === line);
+      const twistOf = async (line: number) =>
+        js<number[]>(
+          `(() => { const r = document.querySelector('.rig-window .rig-line[data-line="${line}"] .rig-gutter-col[data-column="fold"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+        );
+      let foldShown = await foldRows();
+      check(
+        "fold.a_twist_on_the_line_that_can_be_folded",
+        rowOf(foldShown, 3)?.twist === "▾" && rowOf(foldShown, 1)?.twist === "" && foldShown.length === 9,
+        foldShown.map((row) => [row.line, row.twist]),
+      );
+      let twist = await twistOf(3);
+      await mouseAt(twist[0] as number, twist[1] as number);
+      await settle();
+      foldShown = await foldRows();
+      const first = rowOf(foldShown, 3);
+      const after = rowOf(foldShown, 7);
+      check(
+        "fold.a_click_on_the_twist_hides_the_lines",
+        first?.twist === "▸" && first.text.includes("…") &&
+          !rowOf(foldShown, 4) && !rowOf(foldShown, 5) && !rowOf(foldShown, 6) &&
+          after !== undefined && Math.abs(after.top - first.bottom) <= 1 && first.number === "3" && after.number === "7",
+        foldShown,
+      );
+      check("fold.the_count_of_lines_is_the_buffers", (await view()).lineCount === 9, (await view()).lineCount);
+      // Down from the fold's first line arrives at the line after the fold, and up comes back.
+      await control.eval(`${win}.selections.set([(_fo.line_start(3),) * 2])`);
+      await settle();
+      press("Down");
+      await settle();
+      const below = (await ui()).selections;
+      press("Up");
+      await settle();
+      const back = (await ui()).selections;
+      check(
+        "fold.down_and_up_step_over_a_closed_fold",
+        JSON.stringify(below) === "[[7,0,7,0]]" && JSON.stringify(back) === "[[3,0,3,0]]" && (await pyText("len(__import__('rig.folding').folding.of(_fo).closed)")) === "1",
+        { below, back },
+      );
+      twist = await twistOf(3);
+      await mouseAt(twist[0] as number, twist[1] as number);
+      await settle();
+      foldShown = await foldRows();
+      check(
+        "fold.a_second_click_shows_them_again",
+        rowOf(foldShown, 3)?.twist === "▾" && rowOf(foldShown, 5)?.text === "    b = 2" && foldShown.length === 9,
+        foldShown.map((row) => [row.line, row.twist, row.text]),
+      );
+      await control.eval(`${win}.show(_k)\ned.buffers.kill(_fo)`);
+      await settle();
+    }
+
     // -- search: a box of its own over the corner of the window, not the message strip --
     await control.eval(`_k.replace(0, len(_k), 'alpha beta gamma\\nsecond line here\\nthird beta'); ${win}.selections.set([(0, 0)])`);
     await settle();

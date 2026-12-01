@@ -9,7 +9,7 @@ import type { PreviewAction, PreviewDoc } from "./preview.ts";
 
 export type Run = [offset: number | null, text: string, face: number];
 export type ObjectRun = [offset: number | null, object: Record<string, unknown>];
-export type LineAttrs = { gutter?: Record<string, [string, number]>; [key: string]: unknown };
+export type LineAttrs = { gutter?: Record<string, [string, number]>; hidden?: boolean; [key: string]: unknown };
 export type Line = [attrs: LineAttrs, runs: Run[]];
 export type Selection = [anchorLine: number, anchorOffset: number, headLine: number, headOffset: number];
 export type FaceAttrs = Record<string, unknown>;
