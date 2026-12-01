@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from rig import _owner, paths
+from rig import _owner, macros, paths
 from rig.errors import NoFrame, Quit
 from rig.ownership import caller_module
 from rig.rpc.protocol import Connection
@@ -26,6 +26,7 @@ from rig.rpc.transport import Listener, socket_transport, stdio_transport
 from rig.stability import provisional
 
 if TYPE_CHECKING:
+    from rig.bookmarks import Bookmarks
     from rig.disk import Disk
     from rig.dispatch import Dispatcher
     from rig.journal import Journal
@@ -105,9 +106,11 @@ class Editor:
         from rig.clipboard import KillRing
         from rig.dispatch import Dispatcher
         from rig.display.faces import FaceTable
+        from rig.macros import Macros
         from rig.menu import Menu
         from rig.minibuffer import MinibufferAPI
         from rig.options import OptionStore, OptionView
+        from rig.registers import Registers
         from rig.text.buffer import BufferList
 
         self.frames: dict[int, Frame] = {}
@@ -132,6 +135,10 @@ class Editor:
         self.debugger = Debugger(self)
         self.minibuffer = MinibufferAPI(self)
         self.kill_ring = KillRing()
+        self.macros = Macros()
+        self.registers = Registers()
+        # Read from `bookmarks.json` when first asked for (`rig.bookmarks.of`).
+        self.bookmarks: Bookmarks | None = None
         self.menu = Menu()
         from rig.std import install_menu
 
@@ -402,6 +409,9 @@ class Editor:
         assert self.loop is not None
         context = contextvars.copy_context()
         context.run(pins_var.set, None)
+        # Nor is it part of a macro's run or of its undo step (ENGINE 7.6).
+        context.run(macros.playing.set, None)
+        context.run(macros.group.set, None)
         context.run(frame_var.set, frame if frame is not None else frame_var.get())
         label = name or getattr(coro, "__qualname__", "task")
         task = self.loop.create_task(self.aguard(f"in task {label}", coro), context=context)

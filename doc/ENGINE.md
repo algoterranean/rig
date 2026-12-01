@@ -1310,7 +1310,7 @@ text is appended, and `history_previous` and `history_next` walk it.
 **Messages.** There is no echo area. `ed.message(text, kind="info")` appends
 to `*messages*` and sends a `message` event to the frame concerned.
 
-### 7.6 Prefix arguments
+### 7.6 Prefix arguments, repeating and keyboard macros
 
 A prefix argument is typed before a command and modifies it (D25): `C-u 8`
 then a motion key moves eight times; a bare `C-u` often selects a variant of
@@ -1342,9 +1342,228 @@ class PrefixArg:
 - **From code.** Calling a command from Python or through `engine.call`
   passes the argument explicitly; no prefix state is involved.
 
-The dispatcher also records the last command that was not a prefix command,
-with its resolved arguments, as `ed.frame.last_command`. Repeating a command
-and keyboard macros would be built on that record; neither is designed yet.
+#### What the dispatcher records
+
+The dispatcher keeps a record of each command that input started: a key, typed
+or pasted text, or a call from a frontend. The record is a *step*: the
+command's name and the arguments that it ran with.
+
+```python
+@dataclass(frozen=True)
+class Step:
+    name: str  # the command
+    args: dict[str, Any]  # its arguments, by parameter name
+    extend: bool = False  # a shifted motion key started it
+
+
+@dataclass(frozen=True)
+class Key:
+    key: str  # a key that answered `ed.read_key()`
+```
+
+- The arguments of a step are the ones that were passed, the answers to its
+  `Ask.*` parameters, and the text or the name of its key. A `Prefix` or
+  `RawPrefix` value is kept only when a prefix argument was typed.
+- A prefix command (`@command(prefix=True)`) has no step of its own. What it
+  did is in the arguments of the command that follows it.
+- A command that another command calls has no step either. The step of the
+  outer command covers it.
+- `frame.last_command` is unchanged: the name and the passed arguments of the
+  last command that finished. `recenter`, `indent_line` and the yank commands
+  go on reading it.
+
+Two parameter annotations exist so that more answers are arguments.
+`Ask.char(prompt)` waits for one key and gives its character, which is how a
+register is named. `Ask.choice` accepts a function in place of a list, which
+is called when the question is asked: the names of the bookmarks are not
+known when the command is defined.
+
+#### Repeating a command
+
+`repeat` (`C-x z`) runs the last command again with the same arguments.
+Pressing `z` straight afterwards repeats once more.
+
+- The frame keeps the steps to repeat in `frame.repeatable`. They are replaced
+  when a command that input started finishes, so a command that asked a
+  question is repeated with its answer and does not ask again.
+- A run of typed characters is one entry, by the rule that makes it one undo
+  step (7.1): each character of the run adds its step to the entry.
+- A prefix argument given to `repeat` replaces the earlier one. It is put in
+  the `Prefix` and `RawPrefix` parameters of the command, whether or not the
+  command had a prefix the first time. For a run of typed characters, the
+  prefix is the number of times that the run is typed again.
+- A question that the command asks in its body, with `ed.minibuffer.read` or
+  `ed.read_key`, is asked again. Only the answers to parameters are kept.
+- `repeat` does not become the entry, so repeating twice repeats the same
+  command twice. A prefix argument given to `repeat` stays in the entry for
+  the next time. One use of `repeat` is one undo step.
+
+#### Keyboard macros
+
+A macro is a list of steps. The other choice was to record the keys that were
+typed, as Emacs and Vim do, and it was rejected for three reasons.
+
+- Keys depend on the keymaps at the time of the replay. A macro that was
+  recorded in a Python buffer would do something else in a buffer with another
+  mode, and would break when a key is bound again.
+- Keys that are replayed at once reach a prompt before its list of candidates
+  is ready. Candidates arrive asynchronously (7.5), and `<return>` in a prompt
+  that completes takes the highlighted one, so the replay would depend on
+  timing.
+- Steps can be written out as Python that a person can read and change.
+
+The cost of steps is that an answer must be an argument. That is already so
+for `Ask.*` parameters, which is most prompts. The rest are handled by
+recording what answered them:
+
+- While a recorded command waits for an answer to an `Ask.*` parameter, the
+  commands and keys that produce the answer are not recorded. The answer is.
+- While a recorded command waits in its body, as an incremental search or
+  `replace` does, the commands that run meanwhile are recorded as steps after
+  it. So are the keys that `ed.read_key()` receives. The replay starts the
+  command, and when it waits, runs the next steps, which answer it.
+
+`macro.start` (`<f3>`, `C-x (`) begins recording in its frame, and `macro.end`
+(`C-x )`) ends it. The steps become the *last macro*. An empty recording
+leaves the last macro as it was. `<f4>` is `macro.end_or_run`: it ends a
+recording, and otherwise runs the last macro. Commands that a mouse button or
+a drop started are not recorded, because they act where the pointer was.
+
+`macro.run` (`C-x e`) runs the last macro. A prefix argument runs it that many
+times, and a prefix argument of zero runs it as `macro.run_to_end` does.
+`macro.run_to_end` runs it again and again, and stops when a command fails,
+when the cursor is at the end of the buffer after a run, or when a run changed
+neither the text nor the selections.
+
+**The replay.** `macro.run` is one foreground command, and it holds the lane
+until the macro is over, so keys typed meanwhile wait for it. It runs each
+step as a task of its own. It goes on to the next step when every task it
+started has finished or is waiting for the user (`Dispatcher.wait`), and no
+prompt is still collecting candidates. A step that is waiting when the macro
+ends is cancelled, as `C-g` would cancel it. A background command is started
+and not waited for, as when it was typed.
+
+**Undo.** Every change of one run has the same invocation (5.5), so one run is
+one undo step in each buffer it changed. Three runs are three steps.
+
+**Several cursors.** A step records the command and not the selections. A
+command that runs once per selection (7.1) is one step however many cursors
+there were, and the replay runs it for every cursor that there is then. A
+macro recorded with one cursor therefore works at each of five, and a macro
+recorded with five works with one. Commands that add or drop cursors are steps
+like any other. A command that acts on the primary selection only, such as a
+search, does that in a replay as well.
+
+**Failure.** A step fails when its command raises an error, is cancelled, or
+is not defined any more. An incremental search that is accepted with no
+match, or with one that it went round the end of the buffer to reach, also
+fails a replay, though it does not when typed. Without that, a macro that
+searches would never reach an end. The run stops there, the
+steps after it are not run, and `macro.run` reports the command and the
+reason. What the earlier steps changed stays, and one undo takes it back.
+
+**`C-g`.** While a macro runs, `C-g` cancels `macro.run` as it cancels any
+foreground command, and with it the step that is running. While a macro is
+recorded, `C-g` cancels the innermost thing. If a command is running or a
+prompt is open, that is what is cancelled, and it is taken out of the
+recording with the steps that were recorded after it started. Otherwise
+`keyboard_quit` stops selecting or drops the extra cursors, as it does
+anywhere, and that is recorded. With none of that to do, it abandons the
+recording, and the last macro stays as it was.
+
+**An error while recording.** The command that failed is taken out of the
+recording in the same way, and recording goes on. A mistyped search does not
+have to be recorded again from the start. Emacs ends the definition here.
+
+**The debugger.** A pause (10.2) stops the main loop, and the debug loop has a
+dispatcher of its own that never records. Keys typed during a pause are
+therefore not in the macro, and recording goes on when the program continues.
+A macro that is running is stopped with everything else on the main loop, and
+continues with the command that paused. `debug.abort` fails that step.
+Starting a recording or running a macro from the debug loop is refused.
+
+**Naming, binding and saving.** `macro.name` makes the last macro a command
+with the name given, which then takes a prefix argument as `macro.run` does.
+`macro.bind` binds that command to a key sequence in the global map, and
+refuses a sequence that is bound already. `macro.save` appends the macro to
+the init file (EXTENSIONS 3.3) as Python:
+
+```python
+from rig import macros
+
+macros.define(
+    "fix_import",
+    [
+        macros.Step("start_of_line"),
+        macros.Step("search_forward"),
+        macros.Step("insert_text", {"text": "import"}),
+        macros.Step("minibuffer.submit"),
+        macros.Step("goto_line", {"line": 3}),
+    ],
+    key="C-c i",
+)
+```
+
+`macro.save` replaces what it wrote for the same name before. It refuses
+while a buffer that visits the init file has unsaved changes, because saving
+that buffer afterwards would overwrite the macro. `macros.define` is what
+`macro.name` calls, and the key belongs to the same module as the command, so
+both go when the definition is taken out of the file. An argument that has no Python
+literal (anything but text, numbers, paths, a `PrefixArg`, and lists and
+dictionaries of those) cannot be written, and `macro.save` says which step
+holds it.
+
+**Limits.** A step that chooses from a list by position (the kill ring's
+chooser, search everything) replays the keys and not the choice, and the list
+may be in another order by then. A search of a text so large that it is
+searched in a thread (SEARCH 10.2) may be accepted before its answer arrives.
+A macro that runs itself is stopped at twenty levels.
+
+#### Registers
+
+A register is a place with a one-character name that holds text or a
+position. Registers are the editor's (`ed.registers`) and last until it exits.
+
+| Command | Key | Does |
+|---|---|---|
+| `register.copy` | `C-x r s` | Copies the selections to a register: a piece for each, as a kill ring entry has (KILLRING 3). |
+| `register.insert` | `C-x r i` | Inserts a register's text at every cursor, spread as a yank spreads an entry. |
+| `register.save_position` | `C-x r <space>` | Saves the primary cursor's position. |
+| `register.jump` | `C-x r j` | Goes to a saved position, leaving a jump-list entry behind. |
+| `register.choose` | `C-x r r` | Lists the registers with their contents, in the kill ring's chooser (KILLRING 7). `<return>` inserts or jumps, and `C-d` empties the register. |
+
+Each command asks for the register with `Ask.char`, so the name is an
+argument and a macro or `repeat` does not ask again. A position is a marker
+(5.3), so it moves with the text. If its buffer has been killed and visited a
+file, the jump visits the file again and goes to where the marker last was.
+
+#### Bookmarks
+
+A bookmark is a named position in a file, and it lasts across restarts.
+
+- `bookmark.set` (`C-x r m`), `bookmark.jump` (`C-x r b`) and
+  `bookmark.delete` are the commands. A buffer with no file cannot have one.
+- Bookmarks are kept in `bookmarks.json` in the data directory, which is
+  replaced whole on each change as `apropos.json` is. A change holds a lock
+  on the file while it reads it again, changes what it read and writes it, so
+  two instances that change it at once both keep their bookmarks.
+- **A bookmark stores text near the position**: up to 40 characters before it
+  and 40 after it, with the offset and the line. A jump goes to the stored
+  offset if that text is still around it. Otherwise it looks for the text
+  after the position, then for the text before it, and takes the occurrence
+  nearest the stored offset. If neither is found, it goes to the stored line
+  and says that the text has changed. A bookmark therefore keeps its place
+  when lines are added above it, in this instance or by another program,
+  without a marker in a buffer that may not be open.
+- `apropos.search` finds bookmarks as the kind `bookmark` (SEARCH 3), and
+  choosing one jumps to it.
+
+#### Where things are
+
+`rig/macros.py` has the steps, the recorder, the player and the Python for a
+macro. The dispatcher makes the steps and has `Dispatcher.repeat`.
+`rig/registers.py` and `rig/bookmarks.py` are the two stores. The commands are
+in `rig/std/macros.py`, `rig/std/registers.py` and `rig/std/bookmarks.py`.
 
 ### 7.7 Context outside a command
 
@@ -2205,6 +2424,9 @@ rig/
   debug/pause.py         monitoring callbacks, ownership hand-over, debug loop
   debug/breakpoints.py  debug/ui.py
   clipboard.py           kill ring, clipboard requests
+  macros.py              steps, recording and replaying a macro, Python for one (7.6)
+  registers.py           registers: text and positions (7.6)
+  bookmarks.py           bookmarks and `bookmarks.json` (7.6)
   proc.py  timers.py     processes and timers (section 11)
   terminal/screen.py     a terminal's screen: the emulator (TERMINAL.md)
   terminal/keys.py       what a terminal sends for keys, pastes and the mouse
@@ -2478,8 +2700,6 @@ No open question blocks stage 0. These were considered and put off:
   different code point sequences and do not match each other. Whether
   search should treat them as equal is a separate question from cluster
   boundaries.
-- **Repeat and keyboard macros.** To be built on the dispatcher's record of
-  the last command (7.6).
 - **Persistent history.** Minibuffer history lists do not survive a restart.
 - **Very long lines.** The unit of display is a whole logical line, so a
   file with a single line of several megabytes is sent as one message and

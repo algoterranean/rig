@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import inspect
 import typing
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -60,7 +60,8 @@ class Ask:
     kind: str
     prompt: str
     history: str | None = None
-    choices: tuple[str, ...] = ()
+    # For a choice: the answers, or a function that lists them when asked.
+    choices: tuple[str, ...] | Callable[[], Iterable[str]] = ()
     initial: str = ""
 
     @staticmethod
@@ -80,8 +81,20 @@ class Ask:
         return Ask("command", prompt, "commands")
 
     @staticmethod
-    def choice(prompt: str, choices: list[str] | tuple[str, ...]) -> Ask:
-        return Ask("choice", prompt, None, tuple(choices))
+    def choice(
+        prompt: str,
+        choices: list[str] | tuple[str, ...] | Callable[[], Iterable[str]],
+        *,
+        history: str | None = None,
+    ) -> Ask:
+        """One of CHOICES.  A function is called each time the question is
+        asked, for answers that are not known when the command is defined."""
+        return Ask("choice", prompt, history, choices if callable(choices) else tuple(choices))
+
+    @staticmethod
+    def char(prompt: str) -> Ask:
+        """One character, taken from the next key with no Return (ENGINE 7.6)."""
+        return Ask("char", prompt)
 
     @staticmethod
     def integer(prompt: str) -> Ask:

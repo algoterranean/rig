@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from rig.clipboard import Entry
@@ -86,11 +87,21 @@ class _Ring:
         return found
 
 
-class Chooser:
-    """One use of the chooser: its input, and the buffer the preview is written in."""
+def _whole(value: Any) -> str:
+    """An entry as the preview shows it: every piece, with a rule between them."""
+    return f"\n{RULE}\n".join(value.pieces) if isinstance(value, Entry) else ""
 
-    def __init__(self, box: Minibuffer, origin: Buffer) -> None:
+
+class Chooser:
+    """One use of the chooser: its input, and the buffer the preview is written in.
+    TEXT_OF gives the preview of a candidate's value: the registers' chooser
+    is this one with its own (ENGINE 7.6)."""
+
+    def __init__(
+        self, box: Minibuffer, origin: Buffer, text_of: Callable[[Any], str] = _whole
+    ) -> None:
         self.box = box
+        self.text_of = text_of
         frame = box.frame
         # A buffer of its own: two choosers open in two frames each show what
         # their own highlight is on.  It goes when the chooser does.
@@ -118,8 +129,7 @@ class Chooser:
 
     def show(self, candidate: Candidate | None) -> None:
         """Write the highlighted entry, whole, in the preview."""
-        entry: Any = candidate.value if candidate is not None else None
-        text = f"\n{RULE}\n".join(entry.pieces) if isinstance(entry, Entry) else ""
+        text = self.text_of(candidate.value if candidate is not None else None)
         buffer = self.buffer
         if buffer.text != text:
             buffer.read_only = False
@@ -157,7 +167,7 @@ def _chooser() -> Chooser:
     box = Minibuffer.of(ed.view)
     found: Any = box.buffer.locals.get("chooser") if box is not None else None
     if not isinstance(found, Chooser):
-        raise RigError("Not choosing from the kill ring")
+        raise RigError("No chooser is open")
     return found
 
 

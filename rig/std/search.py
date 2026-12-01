@@ -10,6 +10,7 @@ from concurrent.futures import Future
 from concurrent.futures import TimeoutError as NotYet
 from typing import Any
 
+from rig import macros
 from rig import search as finding
 from rig.commands import command
 from rig.editor import current, ed
@@ -172,6 +173,10 @@ class Search:
         self.current: tuple[int, int] | None = None
         self.added: list[tuple[int, int]] = []  # matches kept selected with `add`
         self.failed = False
+        # The match the search is on was reached by going round the end of
+        # the buffer, or the start.  A macro's replay stops there (ENGINE 7.6).
+        # `locate` says so, whoever calls it: a step, or a match kept with `add`.
+        self.wrapped = False
         self.error = ""  # why there are no matches, when it is the pattern's fault
         self.tick = self.buffer.tick  # the text the matches were found in
         self.resume = self.start  # where to go on from when not on a match
@@ -284,9 +289,11 @@ class Search:
         if step > 0:
             later = [m for m in matches if m[0] >= from_pos]
             self.current = later[0] if later else (matches[0] if wrap else None)
+            self.wrapped = self.wrapped or (not later and wrap)
         else:
             earlier = [m for m in matches if m[1] <= from_pos]
             self.current = earlier[-1] if earlier else (matches[-1] if wrap else None)
+            self.wrapped = self.wrapped or (not earlier and wrap)
         self.failed = self.current is None
 
     def changed(self, text: str) -> None:
@@ -309,6 +316,10 @@ class Search:
         """Find the pattern, and go to the match at or after FROM_POS."""
 
         def placed() -> None:
+            if wrap:
+                # From where the search began: how the match is reached starts
+                # again.  A longer pattern goes on from a match instead.
+                self.wrapped = False
             self.locate(from_pos, self.direction, wrap=wrap)
             self.show()
 
@@ -419,6 +430,14 @@ async def _search(direction: int) -> None:
         search.finish(restore=not accepted)
         if answer.done() and not answer.cancelled():
             answer.exception()  # seen: nothing is left to warn about
+    if search.pattern and macros.replaying():
+        # Typed, a search may find nothing, or go round to the first match
+        # again.  In a macro the steps after it were recorded at a match
+        # further on, so the run stops (ENGINE 7.6).
+        if search.current is None or search.wrapped:
+            if view.id in frame.views and view.buffer is search.buffer:
+                view.selections.set(search.origin, search.origin_primary)
+            raise RigError(f"No match for {search.pattern}")
 
 
 @command

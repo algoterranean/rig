@@ -7,14 +7,16 @@ import asyncio
 import inspect
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from rig import commands as commands_module
 from rig import keys as keys_module
+from rig import macros
 from rig import preview as preview_module
 from rig.commands import Ask, Command, KeyName, KeyText, Prefix, PrefixArg, RawPrefix
-from rig.errors import Quit, ReadOnly, RigError, RpcError
+from rig.errors import NoFrame, Quit, ReadOnly, RigError, RpcError
 from rig.hooks import post_command, pre_command
 from rig.keymap import Keymap, global_map
 from rig.modes import Mode
@@ -54,6 +56,10 @@ class Dispatcher:
         # input is set aside for that loop instead of being started here.
         self.parked = False
         self._set_aside: list[tuple[int, Frame, str, Any, asyncio.Future[Any] | None]] = []
+        # The macro that is being recorded, if one is (ENGINE 7.6).
+        self.recorder: macros.Recorder | None = None
+        # The tasks whose command was `repeat`: it leaves the frame's entry as it was.
+        self._repeated: weakref.WeakSet[asyncio.Task[Any]] = weakref.WeakSet()
 
     def start(self) -> None:
         loop = self.editor.loop
@@ -101,9 +107,18 @@ class Dispatcher:
             self._holder = None
             self._answers.add(future)
             self.lane.release()
+        # A step of a macro does not hold the lane: `macro.run` does, and it
+        # runs the next step while this one waits (ENGINE 7.6).
+        player = macros.playing.get() if not held and task is not None else None
+        if player is not None and task is not None and player.active:
+            player.park(task, future)
+        else:
+            player = None
         try:
             return await future
         finally:
+            if player is not None and task is not None:
+                player.unpark(task)
             if held:
                 await self.lane.acquire()
                 self._holder = task
@@ -174,12 +189,15 @@ class Dispatcher:
                 return False
             if frame.key_waiters:
                 frame.key_waiters.pop(0).set_result(key)
+                recorder = self.recorder
+                if recorder is not None and recorder.frame is frame:
+                    recorder.add(macros.Key(key))
                 return False
             found = self._resolve(frame, key, over)
             if found is None:
                 return False
             command, extend = found
-            return self._launch(frame, command, key=key, extend=extend)
+            return self._launch(frame, command, key=key, extend=extend, pointer="mouse-" in key)
         if kind == "mouse":
             # A mouse key is looked up in the keymaps of the view the mouse
             # is over, which need not be the one with the keyboard.
@@ -197,7 +215,7 @@ class Dispatcher:
             if command is None:
                 return False
             args = (value,) if kind == "text" else (value["text"],) if kind == "paste" else ()
-            return self._launch(frame, command, args=args)
+            return self._launch(frame, command, args=args, pointer=kind == "drop")
         if kind == "call":
             name, args = value
             command = commands_module.lookup(name)
@@ -215,10 +233,12 @@ class Dispatcher:
         args: tuple[Any, ...] = (),
         extend: bool = False,
         future: asyncio.Future[Any] | None = None,
+        pointer: bool = False,
     ) -> bool:
         loop = self.editor.loop
         assert loop is not None
-        coro = self._run(frame, command, key, args, extend, future, not command.background)
+        origin = "pointer" if pointer else "input"
+        coro = self._run(frame, command, key, args, extend, future, not command.background, origin)
         if command.background:
             info = self.editor.start_task(coro, name=command.name, frame=frame)
             info.task.add_done_callback(lambda done: self._ended(done, frame, future, False))
@@ -344,10 +364,13 @@ class Dispatcher:
         extend: bool,
         future: asyncio.Future[Any] | None,
         foreground: bool,
+        origin: str,
     ) -> None:
         self._running += 1
         try:
-            result = await self.invoke(frame, command, key=key, args=args, extend=extend)
+            result = await self.invoke(
+                frame, command, key=key, args=args, extend=extend, origin=origin
+            )
             if future is not None and not future.done():
                 future.set_result(result)
         except BaseException as exc:
@@ -372,8 +395,15 @@ class Dispatcher:
         args: tuple[Any, ...] = (),
         kwargs: dict[str, Any] | None = None,
         extend: bool = False,
+        origin: str = "",
     ) -> Any:
-        """Run COMMAND for FRAME: context, arguments, hooks, undo, selections."""
+        """Run COMMAND for FRAME: context, arguments, hooks, undo, selections.
+
+        ORIGIN says what started it: "input" (a key, text, a frontend's call),
+        "pointer" (a mouse key or a drop), "replay" (a macro's step), or
+        nothing for a command that another command called.  Only a command
+        with an origin has a step (ENGINE 7.6).
+        """
         from rig import editor as editor_module
 
         editor = self.editor
@@ -385,19 +415,29 @@ class Dispatcher:
             # keys that answer a prompt the command opens.
             frame.prefix = None
         last = frame.last_command
+        # One run of a macro, or one `repeat`, is one undo step: its commands
+        # share an invocation.
+        joined = macros.group.get()
         # Typing is undone a run of characters at a time, not one by one.
-        invocation = undo.new_invocation()
-        if (
+        continues = (
             command.amalgamate
             and last is not None
             and last[0] == command.name
             and frame.typing_run[0] == (view.id, buffer.tick)
             and frame.typing_run[1] < int(editor.options.typing_undo_limit)
-        ):
-            invocation = frame.typing_run[2]
+        )
+        if continues:
+            invocation = joined or frame.typing_run[2]
             frame.typing_run = (frame.typing_run[0], frame.typing_run[1] + 1, invocation)
         else:
+            invocation = joined or undo.new_invocation()
             frame.typing_run = ((view.id, buffer.tick), 1, invocation)
+        # The macro being recorded takes the commands that input started in its frame.
+        recorder = self.recorder if origin in ("input", "pointer") else None
+        if recorder is not None and (recorder.frame is not frame or command.prefix):
+            recorder = None
+        step: macros.Step | None = None
+        marked: Any = None
         tokens = (
             undo.invocation.set(invocation),
             editor_module.frame_var.set(frame),
@@ -420,7 +460,31 @@ class Dispatcher:
                 raise RigError(f"{command.name} takes at most {len(plain)} arguments")
             resolved = dict(zip(plain, args, strict=False))
             resolved.update(kwargs or {})
-            resolved.update(await self._arguments(command, frame, prefix, key, (), resolved))
+            kept = dict(resolved)
+            if recorder is not None:
+                recorder.asking += 1  # the answers are recorded, not the keys that give them
+            try:
+                asked = await self._arguments(command, frame, prefix, key, (), resolved)
+            finally:
+                if recorder is not None:
+                    recorder.asking -= 1
+            resolved.update(asked)
+            if origin and not command.prefix:
+                # A prefix's value is part of the step only if a prefix was typed.
+                specs = {p.name: p.spec for p in command.params}
+                kept.update(
+                    (name, value)
+                    for name, value in asked.items()
+                    if prefix is not None
+                    or not (isinstance(specs[name], Prefix) or specs[name] is RawPrefix)
+                )
+                step = macros.Step(command.name, kept, extend)
+            if recorder is not None and step is not None:
+                if origin == "pointer":
+                    recorder.pointer = True  # it acts where the pointer was: left out
+                else:
+                    recorder.add(step)
+                    marked = macros.recorded.set(step)
             if command.per_selection:
                 name = next(p.name for p in command.params if p.is_selection)
                 for selection in list(view.selections):
@@ -436,20 +500,26 @@ class Dispatcher:
             await post_command.arun(command)
         except Quit:
             self._quit(frame)
+            self._failed(command, "cancelled", recorder, step)
         except asyncio.CancelledError:
             task = asyncio.current_task()
             if task is not None:
                 task.uncancel()
             self._quit(frame)
+            self._failed(command, "cancelled", recorder, step)
         except RigError as exc:
             if isinstance(exc, ReadOnly) and view.buffer is buffer and view.preview:
                 # A command that was refused part of the way through leaves
                 # the cursors of the text, which is not seen, where they were.
                 view.selections.set(*before)
             editor.message(str(exc), kind="error", frame=frame)
+            self._failed(command, str(exc), recorder, step)
         except Exception as exc:
             editor.report_exception(f"in {command.name}", exc, frame=frame, keep=True)
+            self._failed(command, f"{type(exc).__name__}: {exc}", recorder, step)
         finally:
+            if marked is not None:
+                macros.recorded.reset(marked)
             for token, var in zip(
                 tokens,
                 (
@@ -464,7 +534,87 @@ class Dispatcher:
             if extend and view.selections.extending:
                 view.selections.extending = was_extending
             self._finish(frame, command, view, before, tick, invocation, args)
+            if step is not None:
+                task = asyncio.current_task()
+                if task is not None and task in self._repeated:
+                    self._repeated.discard(task)  # `repeat` ran: what it repeats stays
+                elif continues and frame.repeatable:
+                    frame.repeatable.append(step)  # a run of typing is repeated whole
+                    frame.repeat_times = 1
+                else:
+                    frame.repeatable, frame.repeat_times = [step], 1
         return result
+
+    def _failed(
+        self,
+        command: Command,
+        reason: str,
+        recorder: macros.Recorder | None,
+        step: macros.Step | None,
+    ) -> None:
+        """COMMAND raised or was cancelled: a macro that is running stops, and
+        one that is being recorded loses the command (ENGINE 7.6)."""
+        if recorder is not None and step is not None and not command.background:
+            recorder.drop(step)
+        player = macros.playing.get()
+        if player is not None and player.active:
+            player.fail(command.name, reason)
+
+    # -- repeating and recording (ENGINE 7.6) ---------------------------------
+
+    async def repeat(self, frame: Frame, prefix: PrefixArg | None = None) -> None:
+        """Run the frame's last command again.  PREFIX replaces the prefix
+        argument it had, or is how many times a run of typing is typed again."""
+        steps = list(frame.repeatable)
+        if not steps:
+            raise RigError("Nothing to repeat")
+        task = asyncio.current_task()
+        if task is not None:
+            self._repeated.add(task)  # the command that this is does not become the entry
+        times = frame.repeat_times
+        if prefix is not None:
+            if len(steps) > 1:
+                times = max(0, prefix.value)
+            else:
+                steps = [self._with_prefix(steps[0], prefix)]
+        token = macros.group.set(macros.group.get() or undo.new_invocation())
+        try:
+            for _ in range(times):
+                for step in steps:
+                    command = commands_module.lookup(step.name)
+                    if command is None:
+                        raise RigError(f"no such command: {step.name}")
+                    await self.invoke(frame, command, kwargs=dict(step.args), extend=step.extend)
+        finally:
+            macros.group.reset(token)
+            if frame.id in self.editor.frames:
+                # A question in the command's body was answered by commands
+                # of their own: they are not what the next `repeat` repeats.
+                frame.repeatable, frame.repeat_times = steps, times
+
+    @staticmethod
+    def _with_prefix(step: macros.Step, prefix: PrefixArg) -> macros.Step:
+        command = commands_module.lookup(step.name)
+        args = dict(step.args)
+        for param in command.params if command is not None else ():
+            if isinstance(param.spec, Prefix):
+                args[param.name] = prefix.value
+            elif param.spec is RawPrefix:
+                args[param.name] = prefix
+        return macros.Step(step.name, args, step.extend)
+
+    def start_recording(self, frame: Frame) -> None:
+        if self.recorder is not None:
+            raise RigError("A macro is being recorded already")
+        self.recorder = macros.Recorder(frame)
+
+    def stop_recording(self) -> macros.Recorder | None:
+        """End the recording and return it.  The command that ends it is not
+        part of it."""
+        recorder, self.recorder = self.recorder, None
+        if recorder is not None:
+            recorder.drop(macros.recorded.get())
+        return recorder
 
     def _quit(self, frame: Frame) -> None:
         frame.prefix = None
@@ -542,8 +692,11 @@ class Dispatcher:
             "buffer": completion.buffers_completer,
             "command": completion.commands_completer,
         }.get(ask.kind)
+        if ask.kind == "char":
+            return await self._ask_char(ask.prompt)
         if ask.kind == "choice":
-            completer = completion.choices(ask.choices)
+            choices = ask.choices() if callable(ask.choices) else ask.choices
+            completer = completion.choices(choices)
         initial = ask.initial
         if ask.kind == "file" and not initial:
             # A file name starts where the project is, not where the engine
@@ -573,6 +726,23 @@ class Dispatcher:
                 raise RigError(f"not a number: {text}") from None
         return text
 
+    async def _ask_char(self, prompt: str) -> str:
+        """The character of the next key.  C-g and Escape cancel."""
+        frame = self.editor.frame
+        if frame is None:
+            raise NoFrame("nothing is attached to ask")
+        frame.show_keys(prompt)
+        try:
+            key = await self.editor.read_key()
+        finally:
+            frame.clear_keys()
+        if key in ("C-g", "<escape>"):
+            raise Quit("cancelled")
+        text = keys_module.text_of(key)
+        if text is None or len(text) != 1:
+            raise RigError(f"{keys_module.describe([key])} is not a character")
+        return text
+
     async def call(self, frame: Frame, name: str, args: list[Any] | tuple[Any, ...] = ()) -> Any:
         """Run the command NAME as if a key had invoked it, and return its result.
 
@@ -583,7 +753,7 @@ class Dispatcher:
         if command is None:
             raise RpcError(f"no such command: {name}")
         task = asyncio.current_task()
-        if task is not None and self._holder is task:
+        if task is not None and (self._holder is task or macros.replaying()):
             return await self.invoke(frame, command, args=tuple(args))
         loop = asyncio.get_running_loop()
         future: asyncio.Future[Any] = loop.create_future()
@@ -633,6 +803,9 @@ class Dispatcher:
     def in_foreground_command(self) -> bool:
         """True if the code now running on the loop thread is the lane's holder."""
         try:
-            return self._holder is not None and asyncio.current_task() is self._holder
+            if self._holder is None:
+                return False
+            # A macro's step runs for the holder, in a task of its own.
+            return asyncio.current_task() is self._holder or macros.replaying()
         except RuntimeError:
             return False

@@ -15,6 +15,7 @@ from rig.completion import Candidate
 from rig.editor import current, ed
 from rig.errors import Quit, RigError
 from rig.minibuffer import Minibuffer
+from rig.std import bookmarks
 from rig.std import help as help_commands
 
 
@@ -79,6 +80,8 @@ async def choose(item: Item, view: Any = None) -> None:
         ed.show(buffer, focus=True)
     elif kind == "file":
         ed.show(ed.buffers.visit(str(data)), focus=True)
+    elif kind == "bookmark":
+        bookmarks.go(item.key)
     elif kind in ("command", "key"):
         await ed.call(str(data))
     elif kind == "setting":

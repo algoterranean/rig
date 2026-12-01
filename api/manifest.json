@@ -30,6 +30,34 @@
    "since": "0.1"
   },
   {
+   "name": "rig.bookmarks.Bookmark",
+   "kind": "class",
+   "signature": "(name: 'str', file: 'str', pos: 'int', line: 'int', before: 'str', after: 'str') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.bookmarks.Bookmarks",
+   "kind": "class",
+   "signature": "(file: 'Path | None' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.bookmarks.locate",
+   "kind": "function",
+   "signature": "(bookmark: 'Bookmark', text: 'str') -> 'tuple[int, bool]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.bookmarks.of",
+   "kind": "function",
+   "signature": "(editor: 'Editor') -> 'Bookmarks'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.clipboard.Entry",
    "kind": "class",
    "signature": "(pieces: 'list[str]', source: 'str' = 'kill', time: 'float' = <factory>) -> None",
@@ -95,7 +123,7 @@
   {
    "name": "rig.commands.Ask",
    "kind": "class",
-   "signature": "(kind: 'str', prompt: 'str', history: 'str | None' = None, choices: 'tuple[str, ...]' = (), initial: 'str' = '') -> None",
+   "signature": "(kind: 'str', prompt: 'str', history: 'str | None' = None, choices: 'tuple[str, ...] | Callable[[], Iterable[str]]' = (), initial: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -711,7 +739,7 @@
   {
    "name": "rig.keymap.Keymap.bind",
    "kind": "method",
-   "signature": "(self, sequence: 'str', command: 'str | Keymap') -> 'None'",
+   "signature": "(self, sequence: 'str', command: 'str | Keymap', *, owner: 'str | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -796,6 +824,41 @@
    "name": "rig.live.keep",
    "kind": "function",
    "signature": "(key: 'str', factory: 'Callable[[], T]') -> 'T'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.Key",
+   "kind": "class",
+   "signature": "(key: 'str') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.Macro",
+   "kind": "class",
+   "signature": "(name: 'str', steps: 'tuple[Step | Key, ...]', key: 'str | None' = None) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.Step",
+   "kind": "class",
+   "signature": "(name: 'str', args: 'dict[str, Any]' = <factory>, extend: 'bool' = False) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.define",
+   "kind": "function",
+   "signature": "(name: 'str', steps: 'Steps', *, key: 'str | None' = None, owner: 'str | None' = None) -> 'Macro'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.to_python",
+   "kind": "function",
+   "signature": "(name: 'str', steps: 'Steps', key: 'str | None' = None) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1230,6 +1293,20 @@
    "name": "rig.project.Projects.reload",
    "kind": "method",
    "signature": "(self, root: 'Path | None' = None) -> 'list[Project]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.registers.Position",
+   "kind": "class",
+   "signature": "(marker: 'Marker') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.registers.Registers",
+   "kind": "class",
+   "signature": "() -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

@@ -42,6 +42,7 @@ were used recently or often come first.
 | project | Every project in the list. | Shows it. |
 | buffer | Every buffer, with its project where that is not the one on show. | Shows it. |
 | file | The files of the project on show: what git lists there (tracked, and new but not ignored), or with no repository, what is under the root, less hidden directories and those nobody means (`node_modules`, `__pycache__`, `.venv`). At most 20,000. | Visits it. |
+| bookmark | Every bookmark (ENGINE 7.6), with its file and line. | Goes to it, visiting the file. |
 | command | Every command, with its key and its summary. | Runs it. |
 | mode | The commands and the options that the buffer's modes define: its major mode's, its minor modes', the global ones'. | A command is run. An option is shown as a setting is. |
 | setting | Every option, with its value here. | Opens the settings view with that setting found, in a frontend that has the view; shows the option's help in one that has not. |
@@ -65,7 +66,8 @@ options a buffer overrides and its `locals`.
 | `?` | help |
 | `^` | key bindings |
 
-Without one, every kind is searched but help and keys. A key binding is
+Without one, every kind is searched but help and keys. No character narrows
+the search to bookmarks: `bookmark.jump` lists them alone. A key binding is
 also found by a query that is written as a key is: one with a modifier and
 a hyphen (`C-x`, `M-`, `s-p`) or that starts with `<`.
 
