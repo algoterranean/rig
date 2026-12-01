@@ -175,12 +175,20 @@ test("TAB unfolds a file, folds it from the file or from a hunk, and folds a sec
   assert.deepEqual(tabAction(find(lines, "stash:stash@{0}")), { fold: "stashes" });
   // What the engine is told: every file that is unfolded afterwards.
   assert.deepEqual(unfoldedFiles(UNFOLDED), [["changes", "src/a.ts"]]);
-  assert.deepEqual(unfoldedAfter(UNFOLDED, { unfold: ["staged", "src/a.ts"], open: true }), [
+  const now = unfoldedFiles(UNFOLDED);
+  const two = unfoldedAfter(now, { unfold: ["staged", "src/a.ts"], open: true });
+  assert.deepEqual(two, [
     ["changes", "src/a.ts"],
     ["staged", "src/a.ts"],
   ]);
-  assert.deepEqual(unfoldedAfter(UNFOLDED, { unfold: ["changes", "src/a.ts"], open: false }), []);
-  assert.deepEqual(unfoldedAfter(UNFOLDED, { unfold: ["changes", "src/a.ts"], open: true }), [["changes", "src/a.ts"]]);
+  assert.deepEqual(unfoldedAfter(now, { unfold: ["changes", "src/a.ts"], open: false }), []);
+  assert.deepEqual(unfoldedAfter(now, { unfold: ["changes", "src/a.ts"], open: true }), [["changes", "src/a.ts"]]);
+  // A second TAB before the engine has answered builds on the first.
+  assert.deepEqual(unfoldedAfter(two, { unfold: ["changes", "gone.txt"], open: true }), [
+    ["changes", "src/a.ts"],
+    ["staged", "src/a.ts"],
+    ["changes", "gone.txt"],
+  ]);
 });
 
 test("the keys on a hunk stage, unstage and discard that hunk", () => {

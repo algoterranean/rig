@@ -10,6 +10,7 @@ import {
   type GitInfo,
   type Line,
   SECTIONS,
+  type HunkSection,
   type Section,
   type SectionName,
   PANEL_COMMANDS,
@@ -22,6 +23,7 @@ import {
   stageAction,
   tabAction,
   unfoldedAfter,
+  unfoldedFiles,
   unstageAction,
   visibleLines,
 } from "./gitlines.ts";
@@ -77,6 +79,9 @@ export class GitPanel {
   // The folded sections of each project seen, by its root.
   private foldedBy = new Map<string, Set<string>>();
   private drawn = "";
+  // The unfolded files as the engine was last told them, until it answers:
+  // a second TAB before the answer builds on the first.
+  private unfoldedSent: [HunkSection, string][] | null = null;
 
   constructor(host: GitPanelHost) {
     this.host = host;
@@ -134,10 +139,14 @@ export class GitPanel {
   update(info: GitInfo | null, project: GitProject | null): void {
     const sameProject = (project?.root ?? null) === (this.project?.root ?? null) && project?.id === this.project?.id;
     this.project = project;
-    if (!sameProject) this.point = null;
+    if (!sameProject) {
+      this.point = null;
+      this.unfoldedSent = null;
+    }
     const key = JSON.stringify([info, project?.id ?? null, project?.root ?? null, [...this.folded].sort()]);
     if (key === this.drawn) return;
     this.drawn = key;
+    if (info !== this.info) this.unfoldedSent = null; // the engine has answered
     this.info = info;
     this.render();
   }
@@ -300,11 +309,12 @@ export class GitPanel {
   }
 
   /** Unfold a file to its hunks, or fold it: the engine is told, and answers with the hunks. */
-  private unfold(action: { unfold: ["changes" | "staged", string]; open: boolean }): void {
+  private unfold(action: { unfold: [HunkSection, string]; open: boolean }): void {
     if (this.info === null || this.project === null) return;
     // A hunk that is folded away cannot hold the point: its file's line takes it.
     if (!action.open) this.setPoint(`${action.unfold[0]}:${action.unfold[1]}`);
-    this.host.unfolded(this.project.id, unfoldedAfter(this.info, action));
+    this.unfoldedSent = unfoldedAfter(this.unfoldedSent ?? unfoldedFiles(this.info), action);
+    this.host.unfolded(this.project.id, this.unfoldedSent);
   }
 
   /** Fold or unfold a section, and tell the engine, which keeps the folds. */

@@ -146,10 +146,10 @@ export function unfoldedFiles(info: GitInfo): [HunkSection, string][] {
   return [...of("changes"), ...of("staged")];
 }
 
-/** The files unfolded once ACTION has been done. */
-export function unfoldedAfter(info: GitInfo, action: { unfold: [HunkSection, string]; open: boolean }): [HunkSection, string][] {
+/** The files unfolded once ACTION has been done to the files in UNFOLDED. */
+export function unfoldedAfter(unfolded: [HunkSection, string][], action: { unfold: [HunkSection, string]; open: boolean }): [HunkSection, string][] {
   const [section, path] = action.unfold;
-  const others = unfoldedFiles(info).filter(([s, p]) => s !== section || p !== path);
+  const others = unfolded.filter(([s, p]) => s !== section || p !== path);
   return action.open ? [...others, action.unfold] : others;
 }
 
