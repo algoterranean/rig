@@ -1062,8 +1062,8 @@ class Fold:
 
 | Source | The ranges |
 |---|---|
-| A parse tree with a `folds.scm` | Each node captured as `@fold` that covers more than one line, from its first line to its last. Where the node's last line begins with a closing token of the node itself (`}`, `)`, `end`), that line stays on show, so the range ends on the line before it. |
-| No tree, or no `folds.scm`, or code that did not parse | A line followed by lines indented more deeply, down to the last of them. Blank lines inside the block are part of it, and blank lines after it are not. Also a bracket that opens on one line and closes on a later one, from the opening line to the line before the closing one. Brackets in strings and comments are not counted (the scanner's answer). |
+| A parse tree with a `folds.scm` | Each node captured as `@fold` that covers more than one line, from its first line to its last. Where the node's last line begins with a closing token of the node itself (`}`, `)`, `end`), that line stays on show, so the range ends on the line before it. A match that also captures a `@fold.end` ends its range with that node, so that an `if` folds down to its `else` and not past it. The tree is used even where part of the code did not parse: the ranges of the rest are still right, and changing to indentation and back as a line is typed would make the twists flicker. |
+| No tree, or no `folds.scm` | A line followed by lines indented more deeply, down to the last of them. Blank lines inside the block are part of it, and blank lines after it are not. Also a bracket that opens on one line and closes on a later one, from the opening line to the line before the closing one. Brackets in strings and comments are not counted (the scanner's answer). |
 | A mode with headings | A heading's line, down to the line before the next heading of the same level or a higher one. Trailing blank lines stay on show. |
 
 Ranges that start on the same line are one range, the longest. A mode gives

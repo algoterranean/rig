@@ -364,6 +364,18 @@ class BufferTree:
         self._collect(self.grammar, tree.root_node, kind, start, end, 0, 0, found)
         return found
 
+    def matches(self, kind: str) -> list[dict[str, list[Any]]] | None:
+        """Every match of KIND's query in the whole tree, each as its nodes
+        by the name they were captured under.  The grammar's own only, and
+        not those of a language inside it.  None if the grammar has no such
+        query, or while the first parse is running."""
+        tree = self.ensure()
+        compiled = query(self.grammar, kind)
+        if tree is None or compiled is None:
+            return None
+        cursor = self._binding.QueryCursor(compiled)
+        return [captured for _pattern, captured in cursor.matches(tree.root_node)]
+
     def _collect(
         self, grammar: str, root: Any, kind: str, start: int, end: int, base: int, depth: int,
         found: list[tuple[int, int, str, int]],

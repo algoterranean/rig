@@ -455,6 +455,107 @@ def test_python_from_a_grammar_built_here() -> None:
     ]  # fmt: skip
 
 
+# -- folds and symbols (ALG-38) -------------------------------------------------------------------
+
+OUTLINE_SCRIPT = """
+import json, sys
+import rig.editor
+from rig import modes
+from rig.text.buffer import Buffer
+
+mode, text = sys.argv[1], sys.stdin.read()
+buffer = Buffer("sample", text)
+buffer.options.tree_sitter = "always"
+buffer.set_mode(modes.lookup(mode))
+tree = buffer.syntax.tree
+from rig.syntax import outline
+folds = outline.tree_folds(buffer, tree) if tree is not None else None
+symbols = outline.tree_symbols(buffer, tree) if tree is not None else None
+print(json.dumps({
+    "tree": tree is not None,
+    "folds": None if folds is None else [[f.first, f.last] for f in folds],
+    "symbols": None if symbols is None else [
+        [s.name, s.kind, buffer.line_of(s.start), buffer.line_of(s.end), buffer.line_of(s.at), s.parent]
+        for s in symbols
+    ],
+}))
+"""
+
+
+def outline_of(mode: str, grammar: str, text: str) -> tuple[list[list[int]], list[list[Any]]]:
+    """What the queries `folds.scm` and `textobjects.scm` of GRAMMAR give
+    for TEXT: the ranges that can be folded as [first line, last line], and
+    the symbols as [name, kind, first line, last line, the name's line, the
+    index of its parent]."""
+    needs(grammar)
+    done = subprocess.run(
+        [sys.executable, "-c", OUTLINE_SCRIPT, mode], input=text, text=True, capture_output=True,
+        env={**os.environ, "PYTHON_GIL": "0"}, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr[-2000:]
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    assert result["tree"] is True
+    assert result["folds"] is not None, f"{grammar} has no folds.scm that compiles"
+    assert result["symbols"] is not None, f"{grammar} has no textobjects.scm that compiles"
+    return result["folds"], result["symbols"]
+
+
+def test_python_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "python",
+        "python",
+        """\
+import os
+
+@decorate
+class A:
+    \"\"\"Doc
+    string.\"\"\"
+
+    def f(self, a,
+          b):
+        if a:
+            return [
+                1,
+            ]
+        else:
+            return 2
+
+    def g(self):
+        pass
+
+
+def top():
+    try:
+        x = {
+            "a": 1,
+        }
+    except E:
+        pass
+    return x
+""",
+    )
+    assert folds == [
+        [4, 18],  # the class, from its own line and not its decorator's
+        [5, 6],  # a string of more than one line
+        [8, 15],  # a function; its parameters start on the same line
+        [10, 13],  # an `if`, down to its `else` and not past it
+        [11, 12],  # the closing bracket's line stays on show
+        [14, 15],
+        [17, 18],
+        [21, 28],
+        [22, 25],  # a `try`, down to its `except`
+        [23, 24],
+        [26, 27],
+    ]
+    assert symbols == [
+        ["A", "class", 3, 18, 4, None],  # with its decorator
+        ["f", "method", 8, 15, 8, 0],
+        ["g", "method", 17, 18, 17, 0],
+        ["top", "function", 21, 28, 21, None],
+    ]
+
+
 # -- one language inside another ------------------------------------------------------------------
 
 
