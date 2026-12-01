@@ -403,9 +403,9 @@ alone.
 
 - Every buffer that visits a file which git tracks gets a gutter column
   named `changes`, after the line numbers. A line that was added or changed
-  since the index has a bar in it, and a line after which lines were
-  removed has a short mark. The faces are `git-added`, `git-changed` and
-  `git-removed`.
+  since the index has a bar in it, and the line that follows removed lines
+  has a short mark. The faces are those of a diff's marks: `added`,
+  `warning` and `error`.
 - The marks are spans with a `gutter` property in the layer `git`.
 - `git.next_change` and `git.previous_change` move between the marked
   blocks when no diff is on show.
@@ -992,6 +992,49 @@ Built as section 5.5 describes, with these details.
   unpushed sections in the Electron window (the engine's side of them is
   tested); `k` and `S`, `U` in the Electron window; the light theme's
   colours by eye; very large repositories; anything on Linux or Windows.
+
+### W-5c: hunks, branches, remotes, stashes, log and blame (ALG-37)
+
+Built as section 5.5.1 describes, a stage at a time.
+
+**Stage 1: staging by hunk.**
+
+- **Where things are.** `rig/git.py` reads a diff into its hunks
+  (`parse_diff`), builds the patch of one hunk (`hunk_patch`), and asks git
+  for a file's diff (`diff`). `rig/std/git.py` has the three commands.
+  `gitlines.ts` makes a line for each hunk and says what `TAB`, `s`, `u`
+  and `k` do on it.
+- **Git writes the diff in one fixed form.** The options that a user's
+  configuration can change are set on the command line: three lines of
+  context, the prefixes `a/` and `b/`, no colour, no external diff
+  program, no text conversion and no detection of renames.
+- **A hunk is named by its ranges.** The panel sends `@@ -2,7 +2,7 @@` and
+  the engine asks git for the diff again. When no hunk has those ranges,
+  the file has changed since the panel was drawn. The command then says so
+  and asks git for the status again.
+- **A diff on show follows the index.** After a hunk is staged or unstaged,
+  the side of the diff that shows the index is given the index's new text.
+- **`proc.run` takes `errors`.** With `surrogateescape`, output that is not
+  UTF-8 can be given back as input byte for byte. `git.git(..., exact=True)`
+  uses it for diffs.
+- **A click on a file's twist** unfolds the file. A click elsewhere on the
+  line opens the diff, as before.
+- **A hunk of more than 400 lines** is told to the frontend with its first
+  400 lines and a count of the others. At most 200 hunks of a file are
+  told. The commands are not limited in this way.
+- **Not built:** staging a part of a hunk, or a selection of lines.
+- **Verified:** 9 engine tests more. Four are of the parser and the patch,
+  with no git: two hunks, a file with no newline at its end, an empty
+  line of context, carriage returns, a diff of two files, a binary file.
+  Five use real git: the hunks that a frontend is told, each command by
+  ranges, each command at the cursor in the file and on both sides of a
+  diff, the refusals, and a file in Latin-1 with no last newline. 3 tests
+  more of the panel's lines and keys. In `npm run smoke`, with real keys:
+  `TAB` unfolds a file to two hunks, `s` on the second stages it alone, and
+  `TAB` on a hunk folds the file.
+- **Not verified:** `u` and `k` on a hunk in the Electron window (the
+  commands are tested in the engine); a click on a twist; a file with
+  `core.autocrlf` set; anything on Linux or Windows.
 
 ### W-6: session restore
 

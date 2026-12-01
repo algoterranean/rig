@@ -200,6 +200,161 @@ async def discard(path: str = "") -> None:
     ed.message(f"Discarded the changes to {target}" if not untracked else f"Removed {target}")
 
 
+# -- a hunk at a time (WORKSPACE 5.5) -----------------------------------------------------
+
+
+def _diff_at_focus() -> diffs.Diff | None:
+    """The diff of git's that the focused window is a side of."""
+    frame = ed.frame
+    shown: diffs.Diff | None = frame.diff if frame is not None else None
+    if shown is None or frame is None or not shown.alive() or shown.source is None:
+        return None
+    return shown if shown.side(frame.focus) is not None else None
+
+
+async def _hunk_file(path: str, staged: bool) -> tuple[git.Repository, str, diffs.Diff | None]:
+    """The repository and the file that a command about a hunk is about, and
+    the diff it was run in, if it was run in one with no PATH given."""
+    shown = None if path else _diff_at_focus()
+    if shown is not None and shown.source is not None:
+        top, target, shown_staged = shown.source
+        if shown_staged and not staged:
+            raise RigError("This diff shows what is staged: git.unstage_hunk takes it out")
+        if staged and not shown_staged:
+            raise RigError("This diff shows what is not staged: git.stage_hunk stages it")
+        path = str(Path(top) / target)
+    repository = await _repository(path)
+    return repository, _path(repository, path), shown
+
+
+async def _hunk(
+    repository: git.Repository, target: str, ranges: str, staged: bool, shown: diffs.Diff | None
+) -> tuple[git.FileDiff, git.Hunk]:
+    """The hunk a command is about: the one with RANGES, as the git panel
+    names it, or the one at the cursor."""
+    found = await git.diff(repository.top, target, staged=staged)
+    if found is None:
+        raise RigError(f"git would not say what has changed in {target}")
+    if not found.hunks:
+        raise RigError(f"{target} has no {'staged ' if staged else ''}changes in hunks")
+    if ranges:
+        hunk = found.named(ranges)
+        if hunk is None:
+            _changed()  # what the panel shows is out of date
+            raise RigError(f"{target} has changed: that hunk is not there now")
+        return found, hunk
+    frame = ed.frame
+    assert frame is not None
+    view = frame.focus
+    full = repository.top / target
+    if shown is None:
+        if staged:
+            raise RigError("Run this in a diff of what is staged, or from the git panel")
+        if ed.buffer.file is None or ed.buffer.file.resolve() != full.resolve():
+            raise RigError(f"The cursor is not in {target}")
+    # The lines git counts are the file's, which an unsaved buffer's are not.
+    if not staged and _unsaved(full):
+        raise RigError(f"Save {target} first: git compares the file, not the buffer")
+    line = view.buffer.line_offset(view.cursor.pos)[0]
+    hunk = found.at(line, old=shown is not None and shown.side(view) == 0)
+    if hunk is None:
+        raise RigError("There is no change at the cursor")
+    return found, hunk
+
+
+def _unsaved(full: Path) -> bool:
+    return any(buffer.file == full and buffer.modified for buffer in ed.buffers)
+
+
+def _set_text(buffer: Buffer, text: str) -> None:
+    """Make a read-only BUFFER hold TEXT."""
+    read_only, buffer.read_only = buffer.read_only, False
+    try:
+        if buffer.text != text:
+            buffer.replace(0, len(buffer), text)
+    finally:
+        buffer.read_only = read_only
+    buffer.undo.clear()
+    buffer.saved_tick = buffer.tick
+
+
+async def _refresh_diffs(repository: git.Repository, target: str) -> None:
+    """Bring the diffs on show of TARGET up to date with the index, which a
+    hunk was just put into or taken out of."""
+    top = str(repository.top)
+    for frame in list(ed.frames.values()):
+        shown: diffs.Diff | None = frame.diff
+        if shown is None or shown.source is None or shown.source[:2] != (top, target):
+            continue
+        index = await git.show(repository.top, f":{target}")
+        if shown.ended:
+            continue
+        if index is None:
+            shown.end(close=True)  # the file is in the index no more
+            continue
+        _set_text(shown.new_buffer if shown.source[2] else shown.old_buffer, index)
+        shown.compute()
+
+
+def _lines(hunk: git.Hunk) -> str:
+    return f"lines {hunk.new_start} to {hunk.new_start + max(hunk.new_count, 1) - 1}"
+
+
+@command(name="git.stage_hunk")
+async def stage_hunk(path: str = "", hunk: str = "") -> None:
+    """Stage one hunk of a file's changes: the one at the cursor, in the
+    file's buffer or in its diff.  HUNK names another by its ranges, such as
+    `@@ -1,3 +1,4 @@`, which is how the git panel runs this."""
+    repository, target, shown = await _hunk_file(path, False)
+    found, picked = await _hunk(repository, target, hunk, False, shown)
+    patch = git.hunk_patch(found, picked)
+    await _git(repository, "apply", "--cached", "--whitespace=nowarn", "-", input=patch)
+    _changed()
+    await _refresh_diffs(repository, target)
+    ed.message(f"Staged {_lines(picked)} of {target}")
+
+
+@command(name="git.unstage_hunk")
+async def unstage_hunk(path: str = "", hunk: str = "") -> None:
+    """Take one hunk of a file's staged changes out of the next commit: the
+    one at the cursor in a diff of what is staged, or the one HUNK names by
+    its ranges.  The file is not touched."""
+    repository, target, shown = await _hunk_file(path, True)
+    found, picked = await _hunk(repository, target, hunk, True, shown)
+    patch = git.hunk_patch(found, picked)
+    await _git(
+        repository, "apply", "--cached", "--reverse", "--whitespace=nowarn", "-", input=patch
+    )
+    _changed()
+    await _refresh_diffs(repository, target)
+    ed.message(f"Unstaged {_lines(picked)} of {target}")
+
+
+@command(name="git.discard_hunk")
+async def discard_hunk(path: str = "", hunk: str = "") -> None:
+    """Throw away one hunk of a file's changes that are not staged, after
+    asking: the one at the cursor, or the one HUNK names by its ranges."""
+    repository, target, shown = await _hunk_file(path, False)
+    full = repository.top / target
+    if _unsaved(full):
+        raise RigError(f"Save {target} first: git changes the file, not the buffer")
+    found, picked = await _hunk(repository, target, hunk, False, shown)
+    question = f"Discard {_lines(picked)} of the changes to {target}? They cannot be got back."
+    answer = await ed.minibuffer.read(f"{question} (y or n) ")
+    if answer.strip().lower() not in ("y", "yes"):
+        ed.message("Nothing was discarded")
+        return
+    if _unsaved(full):  # typed in while the question stood
+        raise RigError(f"Save {target} first: git changes the file, not the buffer")
+    patch = git.hunk_patch(found, picked)
+    await _git(repository, "apply", "--reverse", "--whitespace=nowarn", "-", input=patch)
+    for buffer in ed.buffers:
+        if buffer.file == full:
+            _reload(buffer)
+    _changed()
+    ed.message(f"Discarded {_lines(picked)} of the changes to {target}")
+
+
 @command(name="git.commit")
 async def commit(message: str = "") -> None:
     """Commit what is staged.  The message is asked for unless one is given."""
@@ -351,7 +506,8 @@ async def diff(path: str = "", staged: bool = False) -> None:
         a, b = parent.children.index(right), parent.children.index(left)
         parent.children[a], parent.children[b] = left, right
     left.show(old)
-    shown = diffs.Diff(frame, left, right, title=title, temporary=made)
+    source = (str(repository.top), target, staged)
+    shown = diffs.Diff(frame, left, right, title=title, temporary=made, source=source)
     frame.diff = shown
     changes = shown.changes()
     if shown.too_big:

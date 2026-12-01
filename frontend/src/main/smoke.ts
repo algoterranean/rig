@@ -2130,7 +2130,7 @@ export async function runSmoke(
       // -- the git panel, in the lower half of the details sidebar, and the diff (WORKSPACE 5.5, 8) --
       {
         interface RefLook { color: string; weight: number; italic: boolean; boxed: boolean; family: string }
-        interface PanelRow { id: string; kind: string; path: string | null; state: string; text: string; twist: string; rect: number[]; cut: boolean; point: boolean; refs: { name: string; kind: string; look: RefLook }[]; hash: RefLook | null; heading: RefLook | null; actions: Record<string, number[]> }
+        interface PanelRow { id: string; kind: string; path: string | null; state: string; text: string; twist: string; rect: number[]; cut: boolean; point: boolean; refs: { name: string; kind: string; look: RefLook }[]; hash: RefLook | null; heading: RefLook | null; actions: Record<string, number[]>; body: string[] | null; bodyRect: number[] | null; added: string | null; removed: string | null }
         interface PanelGroup { name: string; rect: number[]; lines: PanelRow[] }
         interface Panel { hint: string | null; active: boolean; point: string | null; folded: string[]; commitEnabled: boolean; commitRect: number[]; clean: boolean; sections: PanelGroup[] }
         const panel = async () => (await js<{ workbench: { gitPanel: Panel } }>("window.rigDebug.snapshot()")).workbench.gitPanel;
@@ -2346,6 +2346,59 @@ export async function runSmoke(
             !released.active,
           { afterClose, given: [given.active, given.point], moved: moved.point, onStory, keyStaged, keyUnstaged, quiet, folded: [folded.folded, folded.point], keptFold, unfolded: unfolded.folded, released: released.active, escapeKept },
         );
+
+        // TAB on a file's line unfolds it to its hunks; s on a hunk stages that hunk and no
+        // other; TAB on a hunk folds the file again (WORKSPACE 5.5.1, ALG-37).
+        {
+          press("c", ["control"]);
+          press("g");
+          press("g");
+          await settle();
+          await frames(4);
+          const hunksOf = async (group: string) => ((await panel()).sections.find((g) => g.name === group)?.lines ?? []).filter((r) => r.kind === "hunk");
+          const goTo = async (id: string) => {
+            const at = (await panel()).sections.flatMap((g) => g.lines).findIndex((r) => r.id === id);
+            await panelKey("Home");
+            for (let i = 0; i < at; i++) await panelKey("n");
+            return (await panel()).point;
+          };
+          await goTo("changes:story.txt");
+          await panelKey("Tab");
+          // A hunk's line says its ranges and then the line git names it by; its id ends in the ranges.
+          const rangesOf = async () => (await hunksOf("changes")).map((r) => r.id.split(":").slice(3).join(":"));
+          const ranges = await until('["@@ -2,7 +2,7 @@","@@ -77,6 +77,8 @@"]', rangesOf);
+          const open = await panel();
+          const hunks = await hunksOf("changes");
+          const fileRow = await rowOf("changes", "story.txt");
+          await shot("18b-hunks");
+          // n goes from the file to its first hunk and on to the second: s there stages it alone.
+          const onSecond = await goTo("hunk:changes:story.txt:@@ -77,6 +77,8 @@");
+          await panelKey("s");
+          const left = await until('["@@ -2,7 +2,7 @@"]', rangesOf);
+          const bothLists = JSON.stringify([(await shape())["staged"], (await shape())["changes"]]);
+          const cached = await pyText("_g('diff', '--cached')");
+          const pointAfterStage = (await panel()).point;
+          // TAB on the hunk that is left folds its file, and the point is on the file.
+          await goTo("hunk:changes:story.txt:@@ -2,7 +2,7 @@");
+          await panelKey("Tab");
+          const shut = await until("[]", rangesOf);
+          const closed = await panel();
+          await panelKey("Escape");
+          await control.call("engine.call", "git.unstage", ["story.txt"]);
+          await until("null", async () => (await shape())["staged"] ?? null);
+          check(
+            "git.a_file_unfolds_to_its_hunks_and_s_stages_one",
+            ranges === '["@@ -2,7 +2,7 @@","@@ -77,6 +77,8 @@"]' && open.point === "changes:story.txt" && fileRow.twist === "▾" &&
+              (hunks[0]?.body ?? []).includes("-line 5") && (hunks[0]?.body ?? []).includes("+line five") && (hunks[1]?.body ?? []).includes("+an added line") &&
+              hunks[0]?.text === "@@ -2,7 +2,7 @@ line 1" && hunks[0]?.added !== null && hunks[0]?.added !== hunks[0]?.removed &&
+              // Each line of a hunk is one row high: the eight lines of the first hunk, none of them wrapped.
+              (hunks[0]?.body ?? []).length === 8 && (hunks[0]?.bodyRect?.[3] ?? 999) < 8 * 1.6 * (hunks[0]?.rect[3] ?? 0) &&
+              onSecond === "hunk:changes:story.txt:@@ -77,6 +77,8 @@" && left === '["@@ -2,7 +2,7 @@"]' && bothLists === '[["modified story.txt"],["modified story.txt"]]' &&
+              cached.includes("+an added line") && !cached.includes("line five") && pointAfterStage !== null &&
+              shut === "[]" && closed.point === "changes:story.txt" && (await rowOf("changes", "story.txt")).twist === "▸",
+            { ranges, point: open.point, twist: fileRow.twist, body: hunks[0]?.body, colours: [hunks[0]?.added, hunks[0]?.removed], bodyRect: hunks[0]?.bodyRect, row: hunks[0]?.rect, onSecond, left, bothLists, pointAfterStage, shut, closed: closed.point },
+          );
+        }
 
         // c asks for the message in a prompt, whose keys are the engine's though the panel has
         // the keyboard; the Commit button does the same, and is there only with something staged.

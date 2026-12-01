@@ -829,3 +829,222 @@ def test_the_keyboard_is_given_to_the_git_panel(ui: HeadlessUI, repo: Path) -> N
     ui.eval("from rig import workbench\nworkbench.set_region(_f, 'details', False)")
     ui.keys("C-c", "g", "g")
     assert value(ui, "_f.regions['details']['shown']") is True
+
+
+# -- a hunk at a time (ALG-37) -----------------------------------------------------------
+
+TWO_HUNKS = """\
+diff --git a/long.txt b/long.txt
+index 1111111..2222222 100644
+--- a/long.txt
++++ b/long.txt
+@@ -2,7 +2,7 @@ line 1
+ line 2
+ line 3
+ line 4
+-line 5
++line five
+ line 6
+ line 7
+ line 8
+@@ -147,4 +147,5 @@ def where():
+ line 147
+ line 148
+ line 149
++line 149 and a half
+ line 150
+"""
+
+
+def test_a_diff_is_read_into_its_hunks() -> None:
+    from rig import git
+
+    found = git.parse_diff(TWO_HUNKS)
+    assert found.header == TWO_HUNKS.split("\n")[:4]
+    assert [h.ranges for h in found.hunks] == ["@@ -2,7 +2,7 @@", "@@ -147,4 +147,5 @@"]
+    first, second = found.hunks
+    assert (first.old_start, first.old_count, first.new_start, first.new_count) == (2, 7, 2, 7)
+    assert (second.context, second.lines[3]) == ("def where():", "+line 149 and a half")
+    assert found.named("@@ -147,4 +147,5 @@") is second and found.named("@@ -1 +1 @@") is None
+    # By line: of the new version, or of the old one.
+    assert found.at(5) is first and found.at(151) is second and found.at(151, old=True) is None
+    assert found.at(100) is None
+    described = second.describe()
+    assert described["ranges"] == "@@ -147,4 +147,5 @@" and described["more"] == 0
+    assert described["lines"][0] == " line 147"
+
+
+def test_the_patch_of_one_hunk_is_the_files_header_and_that_hunk() -> None:
+    from rig import git
+
+    found = git.parse_diff(TWO_HUNKS)
+    lines = TWO_HUNKS.split("\n")
+    assert git.hunk_patch(found, found.hunks[1]) == "\n".join(lines[:4] + lines[13:])
+    assert git.hunk_patch(found, found.hunks[0]) == "\n".join(lines[:13]) + "\n"
+
+
+def test_a_hunk_at_the_end_of_a_file_with_no_newline_keeps_gits_note_of_it() -> None:
+    from rig import git
+
+    text = (
+        "diff --git a/n.txt b/n.txt\n--- a/n.txt\n+++ b/n.txt\n"
+        "@@ -1,2 +1,2 @@\n-one\n+ONE\n two\n"
+        "@@ -8,2 +8,2 @@\n seven\n-eight\n\\ No newline at end of file\n"
+        "+EIGHT\n\\ No newline at end of file\n"
+    )
+    found = git.parse_diff(text)
+    assert [len(h.lines) for h in found.hunks] == [3, 5]
+    assert git.hunk_patch(found, found.hunks[1]).endswith(
+        " seven\n-eight\n\\ No newline at end of file\n+EIGHT\n\\ No newline at end of file\n"
+    )
+    # Where only the old version lacked the newline, the note is in the middle.
+    text = "--- a/n\n+++ b/n\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n"
+    assert git.parse_diff(text).hunks[0].lines == ["-a", "\\ No newline at end of file", "+a"]
+
+
+def test_what_is_not_one_files_hunks_has_none() -> None:
+    from rig import git
+
+    # An empty line of context written as an empty line (diff.suppressBlankEmpty).
+    text = "--- a/e\n+++ b/e\n@@ -1,3 +1,3 @@\n one\n\n-three\n+THREE\n"
+    assert [h.lines for h in git.parse_diff(text).hunks] == [[" one", "", "-three", "+THREE"]]
+    # Carriage returns are the file's, and stay.
+    text = "--- a/e\n+++ b/e\n@@ -1 +1 @@\n-one\r\n+ONE\r\n"
+    assert git.parse_diff(text).hunks[0].lines == ["-one\r", "+ONE\r"]
+    two = "diff --git a/x b/x\ndeleted file mode 100644\ndiff --git a/x b/x\nnew file mode 120000\n"
+    assert git.parse_diff(two + "@@ -0,0 +1 @@\n+y\n").hunks == []
+    assert git.parse_diff("diff --git a/i b/i\nBinary files a/i and b/i differ\n").hunks == []
+    assert git.parse_diff("").hunks == []
+
+
+def two_changes(repo: Path) -> None:
+    lines = NUMBERS.split("\n")
+    lines[4], lines[149] = "line five", "line one hundred and fifty"
+    (repo / "long.txt").write_text("\n".join(lines))
+
+
+def unfolded(ui: HeadlessUI, section: str, path: str) -> list[dict[str, Any]] | None:
+    """The hunks the frontend was told of a file, or None if it was told none."""
+    ui.idle()
+    git = ui.model.git
+    rows = git[section] if git is not None else []
+    return next((row.get("hunks") for row in rows if row["path"] == path), None)
+
+
+def test_an_unfolded_file_is_told_with_its_hunks(ui: HeadlessUI, repo: Path) -> None:
+    two_changes(repo)
+    add(ui, repo)
+    settled(ui, changes=[("long.txt", "modified")])
+    assert unfolded(ui, "changes", "long.txt") is None
+    current = next(w for w in ui.model.workspaces if w["current"])["id"]
+    ui.client.notify("ui.git_unfolded", current, [["changes", "long.txt"], ["nowhere", "x"]])
+    wait_for(lambda: unfolded(ui, "changes", "long.txt") is not None, "the hunks being told")
+    hunks = unfolded(ui, "changes", "long.txt")
+    assert hunks is not None
+    assert [h["ranges"] for h in hunks] == ["@@ -2,7 +2,7 @@", "@@ -147,7 +147,7 @@"]
+    assert "-line 5" in hunks[0]["lines"] and "+line five" in hunks[0]["lines"]
+    # The hunks follow the file from section to section only when asked for there.
+    ui.call("git.stage_hunk", "long.txt", "@@ -147,7 +147,7 @@")
+    assert ui.message == "Staged lines 147 to 153 of long.txt"
+    settled(ui, staged=[("long.txt", "modified")], changes=[("long.txt", "modified")])
+    wait_for(lambda: len(unfolded(ui, "changes", "long.txt") or []) == 1, "one hunk being left")
+    assert unfolded(ui, "staged", "long.txt") is None
+    assert "+line one hundred and fifty" in run_git(repo, "diff", "--cached")
+    assert "line five" not in run_git(repo, "diff", "--cached")
+    # Folded again; and a file with no changes left is folded by the engine.
+    ui.client.notify("ui.git_unfolded", current, [["staged", "long.txt"]])
+    wait_for(lambda: unfolded(ui, "staged", "long.txt") is not None, "the staged hunks")
+    assert unfolded(ui, "changes", "long.txt") is None
+    ui.call("git.unstage_hunk", "long.txt", "@@ -147,7 +147,7 @@")
+    settled(ui, staged=[])
+    assert value(ui, "_f.workspace.git_unfolded") == set()
+
+
+def test_a_hunk_is_staged_unstaged_and_discarded_by_its_ranges(ui: HeadlessUI, repo: Path) -> None:
+    two_changes(repo)
+    add(ui, repo)
+    settled(ui, changes=[("long.txt", "modified")])
+    ui.call("git.stage_hunk", "long.txt", "@@ -2,7 +2,7 @@")
+    settled(ui, staged=[("long.txt", "modified")], changes=[("long.txt", "modified")])
+    assert "+line five" in run_git(repo, "diff", "--cached")
+    # What the panel named is not there once the file has changed again.
+    ui.call("git.stage_hunk", "long.txt", "@@ -2,7 +2,7 @@")
+    assert ui.message == "long.txt has changed: that hunk is not there now"
+    ui.call("git.unstage_hunk", "long.txt", "@@ -2,7 +2,7 @@")
+    assert ui.message == "Unstaged lines 2 to 8 of long.txt"
+    settled(ui, staged=[], changes=[("long.txt", "modified")])
+    # Discarding asks, and takes the one change out of the file.
+    asked = answer(ui, "git.discard_hunk", ["long.txt", "@@ -2,7 +2,7 @@"], "n")
+    assert asked.startswith("Discard lines 2 to 8 of the changes to long.txt?")
+    assert "line five" in (repo / "long.txt").read_text()
+    ui.open(repo / "long.txt")
+    answer(ui, "git.discard_hunk", ["long.txt", "@@ -2,7 +2,7 @@"], "y")
+    wait_for(lambda: "line five" not in (repo / "long.txt").read_text(), "the hunk going")
+    assert "line one hundred and fifty" in (repo / "long.txt").read_text()
+    # The buffer that visits the file holds what the file now does.
+    wait_for(lambda: "line five" not in value(ui, "ed.buffer.text"), "the buffer being read again")
+    assert value(ui, "ed.buffer.modified") is False
+    ui.call("git.stage_hunk", "c.txt", "@@ -1 +1 @@")
+    assert ui.message == "c.txt has no changes in hunks"
+
+
+def test_a_hunk_is_staged_at_the_cursor_in_the_file_and_in_its_diff(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    two_changes(repo)
+    add(ui, repo)
+    ui.open(repo / "long.txt")
+    ui.eval("_b = ed.buffer")
+    ui.call("git.stage_hunk")
+    assert ui.message == "There is no change at the cursor"
+    ui.eval("_f.focus.selections.set([(_b.line_start(150),) * 2])")
+    ui.eval("_b.insert(len(_b), 'more')")
+    ui.call("git.stage_hunk")
+    assert ui.message == "Save long.txt first: git compares the file, not the buffer"
+    ui.call("git.discard_hunk")
+    assert ui.message == "Save long.txt first: git changes the file, not the buffer"
+    ui.eval("_b.delete(len(_b) - 4, len(_b)); _b.saved_tick = _b.tick")
+    ui.call("git.stage_hunk")
+    assert ui.message == "Staged lines 147 to 153 of long.txt"
+    assert "+line one hundred and fifty" in run_git(repo, "diff", "--cached")
+    # In the diff, on either side; the old side is then what the index holds.
+    ui.call("git.diff", "long.txt")
+    assert ui.message == "long.txt: staged ↔ file. 1 change."
+    ui.call("git.unstage_hunk")
+    assert ui.message == "This diff shows what is not staged: git.stage_hunk stages it"
+    ui.eval("_f.focus_view(_f.diff.old)")
+    ui.eval("_f.focus.selections.set([(_f.focus.buffer.line_start(5),) * 2])")
+    ui.call("git.stage_hunk")
+    assert ui.message == "Staged lines 2 to 8 of long.txt"
+    assert value(ui, "(_f.diff.changes(), 'line five' in _f.diff.old_buffer.text)") == ([], True)
+    settled(ui, staged=[("long.txt", "modified")], changes=[])
+    # And out again, from the diff of what is staged.
+    ui.call("git.diff", "long.txt", True)
+    ui.call("git.stage_hunk")
+    assert ui.message == "This diff shows what is staged: git.unstage_hunk takes it out"
+    ui.call("git.unstage_hunk")
+    assert ui.message == "Unstaged lines 2 to 8 of long.txt"
+    assert value(ui, "len(_f.diff.changes())") == 1
+    assert "line five" not in run_git(repo, "diff", "--cached")
+
+
+def test_a_hunk_of_a_file_that_is_not_utf8_and_has_no_last_newline_is_staged(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    (repo / "l.txt").write_bytes(b"caf\xe9\n" + b"x\n" * 20 + b"end")
+    run_git(repo, "add", "l.txt")
+    run_git(repo, "commit", "-q", "-m", "latin")
+    (repo / "l.txt").write_bytes(b"caf\xe9 au lait\n" + b"x\n" * 20 + b"the end")
+    add(ui, repo)
+    settled(ui, changes=[("l.txt", "modified")])
+    ui.call("git.stage_hunk", "l.txt", "@@ -19,4 +19,4 @@")
+    assert ui.message == "Staged lines 19 to 22 of l.txt"
+
+    def staged() -> bytes:
+        shown = ["git", "-C", str(repo), "show", ":l.txt"]
+        return subprocess.run(shown, check=True, capture_output=True).stdout
+
+    assert staged() == b"caf\xe9\n" + b"x\n" * 20 + b"the end"
+    ui.call("git.stage_hunk", "l.txt", "@@ -1,4 +1,4 @@")
+    settled(ui, staged=[("l.txt", "modified")], changes=[])
+    assert staged() == (repo / "l.txt").read_bytes()
