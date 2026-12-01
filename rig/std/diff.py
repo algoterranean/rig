@@ -133,7 +133,14 @@ def compare_buffers(
         found.append(buffer)
     if found[0] is found[1]:
         raise RigError("That is the same buffer twice")
-    open_diff(found[0], found[1], title=f"{old} ↔ {new}", made=[])
+    # A buffer that was made for the diff on show (the file as it is on the
+    # disk, say) would go with that diff: it is this one's now.
+    frame = ed.frame
+    last: diffs.Diff | None = frame.diff if frame is not None else None
+    made = [buffer for buffer in found if last is not None and buffer in last.temporary]
+    if last is not None:
+        last.temporary = [buffer for buffer in last.temporary if buffer not in made]
+    open_diff(found[0], found[1], title=f"{old} ↔ {new}", made=made)
 
 
 @command(name="diff.with_file")
@@ -241,10 +248,20 @@ def _copy(take: bool) -> None:
     if target.read_only:
         which = "This side" if take else "The other side"
         raise RigError(f"{which} cannot be changed: {target.name} is read-only")
-    start = shown.copy(block, to)
     changed: Any = view if take else (shown.new if side == 0 else shown.old)
+    before = (changed.selections.ranges(), changed.selections.primary_index)
+    start = shown.copy(block, to)
     changed.selections.set([(start, start)])
     changed.reveal(start, "center")
+    if not take:
+        # The edit is in a window that the command was not run in, so its
+        # selections are kept here for undo to put back, as the dispatcher
+        # keeps those of the window that the command was run in.
+        group = target.undo.last
+        if group is not None:
+            if group.before is None:
+                group.before = before
+            group.after = (changed.selections.ranges(), changed.selections.primary_index)
     left = len(shown.changes())
     rest = "The two are now the same." if not left else f"{left} left."
     ed.message(f"{'Took' if take else 'Gave'} the block. {rest}")

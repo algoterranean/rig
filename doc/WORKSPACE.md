@@ -508,7 +508,10 @@ left out, so that `count_a` against `count_b` marks the last letter only.
 Nothing inside the lines is marked when less than a third of the block is
 the same on both sides, because the two are then different texts and marks
 all over them would say nothing. A block of more than 200 lines or 20,000
-characters is not looked into.
+characters is not looked into. Neither is a block whose pieces repeat so
+much that matching them would hold the editor up, such as one word a
+thousand times over, and one comparison has a limit for all its blocks
+together.
 
 ### 8.5 Ignoring blanks
 
@@ -1128,6 +1131,16 @@ Built as section 8 describes, with these details.
 - **The compare selection** of the file tree is kept by the Electron
   frontend, as the tree's own selection is. The engine is told of it only
   when `diff.files` is run.
+- **What the marks inside a line may cost** is counted before the pieces
+  are matched: the number of pairs, one piece from each side, that are the
+  same piece. A block is looked into up to 500,000 pairs, which is about
+  30 ms, and all the blocks of one comparison up to 2,000,000.
+- **`diff.buffers` with a side of the diff on show** (the file as it is on
+  the disk, say) keeps that buffer for the new diff. It goes when the new
+  diff does.
+- **`diff.give` keeps the other window's selections** in the undo step, as
+  the dispatcher keeps those of the window that a command is run in, so
+  that `undo` there puts them back.
 - **Not built:** the filler rows of W11 (section 8.7), a question that
   stages the file, and keys in the file tree for the two menu items.
 - **Verified:** 19 tests in `tests/test_diff.py` (the comparison and the

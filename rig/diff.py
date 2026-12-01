@@ -13,6 +13,7 @@ from __future__ import annotations
 import difflib
 import re
 import time
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from rig.text.buffer import Buffer, Change
@@ -35,6 +36,13 @@ INLINE_FACE = "diff-changed-text"
 INLINE_PRIORITY = 10
 INLINE_MAX_LINES = 200
 INLINE_MAX_CHARS = 20_000
+# What a block may cost to look into: the number of pairs, one piece from
+# each side, that are the same piece.  Finding what matches takes time in
+# proportion to it, about 30 ms at this many, and a text of one word over
+# and over has the square of its length.  Every block of one comparison
+# together may cost a few times that.
+INLINE_MAX_WORK = 500_000
+INLINE_MAX_WORK_IN_ALL = 2_000_000
 # The least share of a block that must be the same on both sides for the
 # characters that differ to be worth marking.
 INLINE_LEAST_SAME = 1 / 3
@@ -69,11 +77,22 @@ def inline(old: str, new: str) -> tuple[list[Range], list[Range]]:
     """Where OLD and NEW, the two texts of one changed block, differ: the
     ranges of characters of each that the other does not have.  Both lists
     are empty when the texts have too little in common for that to say
-    anything, or are too long to look into."""
+    anything, or would take too long to look into."""
+    return _inline(old, new, INLINE_MAX_WORK)[0]
+
+
+def _inline(old: str, new: str, budget: int) -> tuple[tuple[list[Range], list[Range]], int]:
+    """What `inline` returns, and what finding it cost.  With a cost above
+    BUDGET the texts are not compared, and the cost returned is 0."""
+    nothing: tuple[list[Range], list[Range]] = ([], [])
     if len(old) + len(new) > INLINE_MAX_CHARS:
-        return [], []
+        return nothing, 0
     a: list[str] = _PIECES.findall(old)
     b: list[str] = _PIECES.findall(new)
+    in_a, in_b = Counter(a), Counter(b)
+    cost = sum(count * in_b[piece] for piece, count in in_a.items() if piece in in_b)
+    if cost > budget:
+        return nothing, 0
     codes = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
     starts_a, starts_b = _starts(a), _starts(b)
     found: tuple[list[Range], list[Range]] = ([], [])
@@ -100,8 +119,8 @@ def inline(old: str, new: str) -> tuple[list[Range], list[Range]]:
                 ranges.append((start, end))
     most = max(_inked(old), _inked(new))
     if most and same < most * INLINE_LEAST_SAME:
-        return [], []
-    return found
+        return nothing, cost
+    return found, cost
 
 
 def _inked(text: str) -> int:
@@ -174,10 +193,14 @@ class Diff:
     def _mark_inside(self, old_lines: list[str], new_lines: list[str]) -> None:
         """In each changed block, mark the characters that differ (WORKSPACE 8.4)."""
         layers = [buffer.layer(self.layer) for buffer in self.buffers]
+        left = INLINE_MAX_WORK_IN_ALL  # of what this comparison may cost
         for tag, a1, a2, b1, b2 in self.blocks:
             if tag != "replace" or (a2 - a1) + (b2 - b1) > INLINE_MAX_LINES:
                 continue
-            found = inline("\n".join(old_lines[a1:a2]), "\n".join(new_lines[b1:b2]))
+            found, cost = _inline(
+                "\n".join(old_lines[a1:a2]), "\n".join(new_lines[b1:b2]), min(left, INLINE_MAX_WORK)
+            )
+            left -= cost
             for buffer, layer, first, ranges in zip(
                 self.buffers, layers, (a1, b1), found, strict=True
             ):

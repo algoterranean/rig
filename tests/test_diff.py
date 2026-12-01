@@ -66,6 +66,18 @@ def test_two_different_texts_have_nothing_marked_inside() -> None:
     assert diff.inline(long + "x", long + "y") == ([], [])
 
 
+def test_a_text_of_one_word_over_and_over_is_not_looked_into() -> None:
+    # Every piece of one side is the same as thousands of the other's, and
+    # finding what matches would take seconds.
+    old, new = "x," * 4900 + "a", "x," * 4900 + "b"
+    assert len(old) + len(new) < diff.INLINE_MAX_CHARS
+    started = time.monotonic()
+    assert diff.inline(old, new) == ([], [])
+    assert time.monotonic() - started < 0.5
+    # A few hundred repeats are few enough.
+    assert marked("x," * 300 + "a", "x," * 300 + "b") == (["a"], ["b"])
+
+
 # -- against a running engine ------------------------------------------------------------
 
 
@@ -196,6 +208,13 @@ def test_a_buffer_against_its_file_shows_what_is_unsaved(
     assert ui.message == "The other side cannot be changed: *old.txt (on disk)* is read-only"
     ui.call("diff.take")
     assert texts(ui)[1] == OLD and ui.message == "Took the block. The two are now the same."
+    # The disk's side can be compared with another buffer.  It was made for
+    # this diff, and it is kept for the next one and goes with that.
+    ui.eval("ed.buffers.new('other', 'one\\nthree\\n')")
+    ui.call("diff.buffers", "*old.txt (on disk)*", "other")
+    assert value(ui, "ed.buffers.get('*old.txt (on disk)*') is _f.diff.old_buffer")
+    assert texts(ui) == (OLD, "one\nthree\n")
+    assert value(ui, "[w.buffer.name for w in _f.windows()]") == ["*old.txt (on disk)*", "other"]
     ui.call("diff.close")
     assert value(ui, "ed.buffers.get('*old.txt (on disk)*')") is None
     ui.eval("ed.buffers.new('scratch', 'x')")
@@ -240,6 +259,15 @@ def test_a_block_is_given_to_the_other_side(ui: HeadlessUI, pair: tuple[Path, Pa
     ui.eval("_f.focus_view(_f.diff.old)")
     ui.call("undo")
     assert texts(ui) == (OLD, NEW)
+    # Undo puts back the selections that the other window had, and redo the cursor at the block.
+    ui.eval("_v = _f.diff.old; _v.selections.set([(1, 3), (9, 9)])")
+    ui.eval("_f.focus_view(_f.diff.new)")
+    at_line(ui, "new", 2)
+    ui.call("diff.give")
+    ui.eval("_f.focus_view(_f.diff.old)")
+    ui.call("undo")
+    assert texts(ui) == (OLD, NEW)
+    assert value(ui, "_f.diff.old.selections.ranges()") == [(1, 3), (9, 9)]
     # From the old side, giving is what taking is from the new.
     at_line(ui, "old", 4)
     ui.call("diff.give")
