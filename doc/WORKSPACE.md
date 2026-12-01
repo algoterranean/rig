@@ -884,7 +884,8 @@ Built as sections 5.5 and 8 describe, with these details.
   `git.commit` (`C-c g c`), `git.refresh`, `git.diff` (`C-c g d`),
   `git.next_change` (`C-c g n`), `git.previous_change` (`C-c g p`),
   `git.close_diff` (`C-c g q`). Run by name they are about the buffer's
-  file. They work in every frontend.
+  file. They work in every frontend. ALG-40 renamed the last three to
+  `diff.next_change`, `diff.previous_change` and `diff.close`.
 - **The panel is about the whole repository** the project's root is in,
   not only the part under the root, since a commit is of everything
   staged. Paths are from the repository's top.
@@ -916,7 +917,7 @@ Built as sections 5.5 and 8 describe, with these details.
   They are worked out again 0.3 s after the last edit. Two sides of more
   than 40,000 lines together are not compared.
 - **A changed block is marked whole:** which words within a line differ
-  is not shown.
+  is not shown. ALG-40 shows them (section 8.4).
 - **Scrolling** one side brings the other to the matching line at its
   top. A side that has just been brought along is not taken to be the
   user scrolling for 0.3 s.
@@ -1080,3 +1081,65 @@ Built as section 9 describes, with these details.
 - **Nothing is said in `*messages*` for `never`.** A buffer whose tree is
   off by the option used to log "No parse tree for … ()" with no reason
   in the brackets. It logs nothing now: the user asked for it.
+
+### Compare and conflicts (ALG-40)
+
+Built as section 8 describes, with these details.
+
+- **Where things are.** Engine: `rig/diff.py` (the comparison, the marks
+  inside a line, the copying of a block), `rig/std/diff.py` (the `diff.*`
+  commands and the option, moved from `rig/std/git.py`), `rig/conflict.py`
+  (finding the conflicts, and the mode), `rig/std/conflict.py` (the
+  `conflict.*` commands, and the hooks that turn the mode on and off).
+  Electron: `frontend/src/renderer/treemenu.ts` holds the items of the file
+  tree's menu apart from the page, so that a unit test covers them.
+- **Both sides are listened to.** A diff used to compare again only when
+  its right side changed, because the left side was always read-only.
+- **Comparing two files visits both,** so each is an ordinary buffer with
+  its tab, and both stay open when the diff is closed. `diff.files` refuses
+  a directory, a file that is not there, a file that is shown and not
+  edited (an image), and the same file twice.
+- **`diff.with_file` in a diff** is about the right side when the left
+  side has the keyboard, since the left side is often a buffer with no
+  file.
+- **An edit that has not been compared yet** is compared before
+  `diff.take`, `diff.give` or a step, because they go by the blocks.
+- **A text with no line end after its last line** keeps none. A block
+  that reaches the end of such a text is copied with the line end before
+  each line and not after it.
+- **The marks inside a line** are spans with the face `diff-changed-text`
+  at priority 10, over the syntax faces and under a search's matches. The
+  face is in `base.toml` as a stronger mix of the theme's yellow. A theme
+  that sets `diff-changed` to another colour and does not set
+  `diff-changed-text` has yellow marks on its own row colour.
+- **`Mode.note()`** is new in the public API: what a mode has to say of
+  its buffer, which both modelines show after the mode's name
+  ("conflict:2"). The status bar's item comes from `conflict.count`.
+- **The offer to stage is a message,** not a question: "No conflicts are
+  left in a.txt. Save it, and C-c g s (git.stage) stages it." A question
+  after the last `keep` would have to be answered before `undo` could be
+  run.
+- **A conflict that never ends** costs one more reading of the lines after
+  its first marker, at most 20 times in a text. Past that the rest is not
+  read, so that a text of nothing but opening markers cannot hold the
+  editor up.
+- **`conflict.visit`** also turns the mode on in a buffer that was open
+  before the merge and has been read again since.
+- **The compare selection** of the file tree is kept by the Electron
+  frontend, as the tree's own selection is. The engine is told of it only
+  when `diff.files` is run.
+- **Not built:** the filler rows of W11 (section 8.7), a question that
+  stages the file, and keys in the file tree for the two menu items.
+- **Verified:** 19 tests in `tests/test_diff.py` (the comparison and the
+  marks inside a line with no engine; against a running engine, two files
+  and two buffers compared and edited, a buffer against its file, a block
+  taken and given with `undo`, the ends of a text, the option, the old
+  names), 19 in `tests/test_conflict.py` (the finding of conflicts,
+  including the three-part style and conflicts inside the base; in a real
+  repository in the middle of a merge, the mode, the faces, each way of
+  resolving, `undo`, the count, and staging), and one more in
+  `tests/test_git.py` (`diff.take` in `git.diff`). In the frontend, unit
+  tests of the menu's items and of the panel's `RET`, and one check in
+  `npm run smoke`: a right click on one file and then on another compares
+  the two. The test answers the native menu in place of the user
+  (`Shell.answerContextMenu`), so the menu itself is not drawn.

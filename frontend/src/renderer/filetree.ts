@@ -5,6 +5,7 @@
 
 import type { WorkspaceInfo } from "./model.ts";
 import { iconElement, iconFor } from "./icons.ts";
+import { treeMenuItems } from "./treemenu.ts";
 
 export interface FileEntry {
   name: string;
@@ -57,6 +58,8 @@ export class FileTree {
   private rows: Row[] = [];
   private rowEls = new Map<string, HTMLDivElement>();
   private selected: string | null = null;
+  /** The full path of the file chosen with "Select for Compare", if one was (WORKSPACE 8.2). */
+  private compare: string | null = null;
   private epoch = 0; // goes up when the project changes: answers for the old one are dropped
   private typed = "";
   private typedAt = 0;
@@ -280,20 +283,9 @@ export class FileTree {
   private menu(row: Row | null): void {
     if (!this.workspace || this.workspace.root === null) return;
     if (row) this.select(row.path, false);
-    const items = [
-      { id: "new_file", label: "New File…" },
-      { id: "new_folder", label: "New Folder…" },
-      ...(row
-        ? [
-            { id: "rename", label: "Rename…" },
-            { id: "delete", label: "Delete" },
-            { id: "copy", label: "Copy Path" },
-          ]
-        : [{ id: "refresh", label: "Read the Files Again" }]),
-      { id: "reveal", label: "Reveal in File Manager" },
-    ];
+    const path = this.absolute(row?.path ?? "");
+    const items = treeMenuItems(row ? row.entry : null, path, this.compare);
     void this.host.contextMenu(items).then((chosen) => {
-      const path = this.absolute(row?.path ?? "");
       if (chosen === "new_file") this.newIn("files.new_file", row);
       else if (chosen === "new_folder") this.newIn("files.new_folder", row);
       else if (chosen === "rename") this.host.command("files.rename", [path]);
@@ -301,6 +293,11 @@ export class FileTree {
       else if (chosen === "copy") this.host.command("files.copy_path", [path]);
       else if (chosen === "refresh") this.host.command("files.refresh");
       else if (chosen === "reveal") this.host.reveal(path);
+      else if (chosen === "compare_select") this.compare = path;
+      else if (chosen === "compare_with" && this.compare !== null) {
+        this.setActive(false); // the keyboard goes to the comparison
+        this.host.command("diff.files", [this.compare, path]);
+      }
     });
   }
 
@@ -386,6 +383,7 @@ export class FileTree {
   snapshot(): Record<string, unknown> {
     return {
       active: this.active,
+      compare: this.compare,
       requests: this.requests,
       hint: this.element.querySelector(".rig-pane-hint")?.textContent ?? null,
       rows: this.rows.map((row) => {

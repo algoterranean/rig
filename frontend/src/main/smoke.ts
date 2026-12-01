@@ -2123,6 +2123,45 @@ export async function runSmoke(
           asked === "New file in sub/deep/: " && made.paths.includes("sub/deep/made.txt") && made.buffer === "'made.txt'" && made.onDisk === "True",
           { asked, made },
         );
+        // -- two files compared from the tree's context menu (WORKSPACE 8.2, ALG-40) --
+        {
+          // The menu is native, so the test answers it in place of the user: the
+          // right click, the items offered and what choosing one does are real.
+          const offered: string[][] = [];
+          const menuAt = async (path: string, choose: string) => {
+            shell.answerContextMenu = (items) => {
+              offered.push(items.map((item) => item.label));
+              return items.some((item) => item.id === choose) ? choose : null;
+            };
+            const r = (await rowAt(path)).rect;
+            const [x, y] = [Math.round((r[0] ?? 0) + 40), Math.round((r[1] ?? 0) + (r[3] ?? 0) / 2)];
+            contents.sendInputEvent({ type: "mouseDown", x, y, button: "right", clickCount: 1 });
+            contents.sendInputEvent({ type: "mouseUp", x, y, button: "right", clickCount: 1 });
+            await frames(6);
+            await settle();
+            shell.answerContextMenu = null;
+          };
+          await menuAt("alpha.txt", "compare_select");
+          const selected = (await js<{ workbench: { tree: { compare: string | null } } }>("window.rigDebug.snapshot()")).workbench.tree.compare;
+          await menuAt("zeta.txt", "compare_with");
+          await frames(10);
+          await settle();
+          const sides = await pyText(`(lambda d: None if d is None else (d.old_buffer.name, d.new_buffer.name, d.old_buffer.read_only, len(d.changes()) > 0))(${fr}.diff)`);
+          const shown = (await arrangement()).views.filter((v) => v.inPanel === null && !v.inline);
+          const left = shown.find((v) => v.name === "alpha.txt");
+          const right = shown.find((v) => v.name === "zeta.txt");
+          await shot("16c-compare-from-the-tree");
+          check(
+            "files.two_files_are_compared_from_the_trees_menu",
+            offered.length === 2 && offered[0]?.includes("Select for Compare") === true && offered[0]?.includes("Compare with Selected") === false &&
+              offered[1]?.includes("Compare with Selected") === true && selected !== null && selected.endsWith("alpha.txt") &&
+              sides === "('alpha.txt', 'zeta.txt', False, True)" && left !== undefined && right !== undefined && (left.rect[0] ?? 0) < (right.rect[0] ?? 0),
+            { offered, selected, sides, shown: shown.map((v) => [v.name, v.rect]) },
+          );
+          await control.call("engine.call", "diff.close", []);
+          await frames(6);
+          await settle();
+        }
         await control.eval("ed.show(ed.buffers.visit(_wd / 'alpha' / 'alpha.txt'), focus=True)");
         await settle();
       }
