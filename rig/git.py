@@ -11,11 +11,16 @@ import asyncio
 import contextlib
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from rig import proc
+
+if TYPE_CHECKING:
+    from rig.editor import Editor
+    from rig.text.buffer import Buffer
 
 # The states a file can be in, the most pressing first: a directory takes the
 # most pressing state of anything inside it.
@@ -369,6 +374,26 @@ async def git(
         timeout=_TIMEOUT,
         errors="surrogateescape" if exact else "replace",
     )
+
+
+# Git run for a remote may merge: it takes the message it proposes, and
+# opens no editor to ask for another.
+_REMOTE_ENV = {**_ENV, "GIT_MERGE_AUTOEDIT": "no"}
+
+
+def start(
+    editor: Editor,
+    directory: Path,
+    *args: str,
+    buffer: Buffer | None = None,
+    on_exit: Callable[[proc.Process], Any] | None = None,
+) -> proc.Process:
+    """Start git in DIRECTORY and return at once: for a fetch, a pull or a
+    push, which take as long as the network does.  What git writes goes to
+    the end of BUFFER.  Git has no terminal and no input, so neither it nor
+    `ssh` can wait for a password (WORKSPACE 5.5.1)."""
+    argv = ["git", "-C", str(directory), *args]
+    return editor.spawn(argv, buffer=buffer, on_exit=on_exit, env=_REMOTE_ENV)
 
 
 def complaint(said: list[str]) -> str:

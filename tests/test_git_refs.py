@@ -171,3 +171,151 @@ def test_creating_and_deleting_branches(ui: HeadlessUI, repo: Path) -> None:
     assert ui.message == "Not a branch, nor a commit's hash: ; rm -rf x"
     ui.call("git.delete_branch", "nowhere")
     assert ui.message == "There is no local branch called nowhere"
+
+
+# -- remotes -----------------------------------------------------------------------------
+
+
+def output(ui: HeadlessUI) -> str:
+    return value(ui, "ed.buffers.get('*git*').text")
+
+
+def test_fetching_pulling_and_pushing(
+    ui: HeadlessUI, cloned: tuple[Path, Path], tmp_path: Path
+) -> None:
+    bare, work = cloned
+    # Someone else pushes a commit to the remote.
+    other = tmp_path / "other"
+    run_git(tmp_path, "clone", "-q", str(bare), str(other))
+    (other / "a.txt").write_text("alpha, theirs\n")
+    run_git(other, "commit", "-q", "-am", "theirs")
+    run_git(other, "push", "-q")
+    add(ui, work)
+    settled(ui, behind=0)
+    ui.call("git.fetch")
+    said(ui, "git fetch: done")
+    settled(ui, behind=1)
+    assert output(ui).startswith("$ git fetch\n")
+    assert value(ui, "ed.buffers.get('*git*').read_only") is True
+    ui.call("git.pull")
+    said(ui, "git pull: done")
+    settled(ui, behind=0)
+    assert (work / "a.txt").read_text() == "alpha, theirs\n"
+    (work / "c.txt").write_text("gamma, mine\n")
+    run_git(work, "commit", "-q", "-am", "mine")
+    ui.call("git.refresh")
+    settled(ui, ahead=1)
+    ui.call("git.push")
+    said(ui, "git push: done")
+    settled(ui, ahead=0)
+    assert run_git(bare, "log", "-1", "--format=%s", "main") == "mine\n"
+    # A remote is one that the repository has, and nothing else.
+    ui.call("git.fetch", "origin")
+    said(ui, "git fetch: done")
+    assert output(ui).startswith("$ git fetch origin\n")
+    ui.call("git.fetch", "--upload-pack=touch x")
+    assert ui.message == "The repository has no remote called --upload-pack=touch x"
+
+
+def test_git_for_a_remote_is_a_task_and_its_failure_shows_the_output(
+    ui: HeadlessUI, cloned: tuple[Path, Path]
+) -> None:
+    bare, work = cloned
+    # A hook that waits stands for a slow network.
+    hook = work / ".git" / "hooks" / "pre-push"
+    hook.write_text("#!/bin/sh\necho the hook is waiting >&2\nsleep 60\n")
+    hook.chmod(0o755)
+    run_git(work, "commit", "-q", "--allow-empty", "-m", "mine")
+    add(ui, work)
+    settled(ui, ahead=1)
+    ui.call("git.push")
+    assert ui.message == "git push…"
+    wait_for(lambda: "the hook is waiting" in output(ui), "git writing to the buffer")
+    # The status bar lists it by what it does, and the editor is not held up.
+    ui.idle()
+    assert "⟳ git push" in [item["text"] for item in ui.model.status[0]]
+    ui.call("git.fetch")
+    assert ui.message == "git is still running: see *git*"
+    assert ui.model.layout["panels"] == []
+    ui.eval("ed.buffers.get('*git*').locals['process'].kill()")
+    said(ui, "git push failed: see *git*")
+    # The output is in the bottom panel, where it can be read.
+    wait_for(lambda: (ui.idle(), len(ui.model.layout["panels"]) == 1)[1], "the panel")
+    assert run_git(bare, "log", "-1", "--format=%s", "main") == "first\n"
+    ui.call("git.output")
+    assert ui.message == "git push failed: see *git*"
+
+
+def test_a_push_with_no_upstream_offers_to_set_one(
+    ui: HeadlessUI, cloned: tuple[Path, Path], tmp_path: Path
+) -> None:
+    bare, work = cloned
+    run_git(work, "checkout", "-q", "-b", "topic")
+    add(ui, work)
+    settled(ui, branch="topic")
+    asked = answer(ui, "git.push", [], "n")
+    assert asked == "topic follows no branch. Push it to origin and follow it there? (y or n) "
+    said(ui, "Nothing was pushed")
+    assert "topic" not in run_git(bare, "branch")
+    answer(ui, "git.push", [], "y")
+    said(ui, "git push: done")
+    assert "topic" in run_git(bare, "branch") and upstream(work, "topic") == "origin/topic"
+    ui.call("git.pull")
+    said(ui, "git pull: done")
+    # With more than one remote, which one is asked.
+    backup = tmp_path / "backup.git"
+    run_git(tmp_path, "init", "-q", "--bare", str(backup))
+    run_git(work, "remote", "add", "backup", str(backup))
+    run_git(work, "checkout", "-q", "-b", "second")
+    ui.call("git.refresh")
+    settled(ui, branch="second")
+    ui.call("git.pull")
+    assert ui.message == "second follows no branch to pull from"
+    ui.call("git.push_force")
+    assert ui.message == "second follows no branch: git.push sets one"
+    assert asking(ui, "git.push") == "second follows no branch. Push it to which remote: "
+    assert ui.candidates() == ["backup", "origin"]
+    ui.type("backup")
+    ui.keys("<return>")
+    said(ui, "git push: done")
+    assert upstream(work, "second") == "backup/second"
+    assert "second" in run_git(backup, "branch") and "second" not in run_git(bare, "branch")
+
+
+def test_force_pushing_is_a_command_of_its_own_and_asks_first(
+    ui: HeadlessUI, cloned: tuple[Path, Path]
+) -> None:
+    bare, work = cloned
+    run_git(work, "commit", "-q", "--allow-empty", "-m", "one")
+    run_git(work, "push", "-q")
+    run_git(work, "commit", "-q", "--amend", "--allow-empty", "-m", "one, said better")
+    add(ui, work)
+    settled(ui, ahead=1, behind=1)
+    ui.call("git.push")
+    said(ui, "git push failed: see *git*")
+    assert "rejected" in output(ui)
+    asked = answer(ui, "git.push_force", [], "n")
+    assert asked == (
+        "Force push main over origin/main? The commits that are only there are thrown away."
+        " (y or n) "
+    )
+    said(ui, "Nothing was pushed")
+    assert run_git(bare, "log", "-1", "--format=%s", "main") == "one\n"
+    answer(ui, "git.push_force", [], "y")
+    said(ui, "git push: done")
+    assert run_git(bare, "log", "-1", "--format=%s", "main") == "one, said better\n"
+    assert output(ui).startswith("$ git push --force-with-lease\n")
+
+
+def test_a_repository_with_no_remote_has_nothing_to_fetch_or_push_to(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    add(ui, repo)
+    for command, message in (
+        ("git.fetch", "The repository has no remote"),
+        ("git.pull", "main follows no branch to pull from"),
+        ("git.push", "The repository has no remote to push to"),
+        ("git.output", "git has not been run for a remote yet"),
+    ):
+        ui.call(command)
+        assert ui.message == message

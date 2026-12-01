@@ -7,12 +7,19 @@ repository has, and a stash is `stash@{n}`.
 
 from __future__ import annotations
 
+from typing import Any
+
 from rig import git
 from rig.commands import command
 from rig.completion import Candidate, FunctionCompleter, rank
 from rig.editor import ed
 from rig.errors import RigError
+from rig.live import run as live
+from rig.proc import Process
 from rig.std import git as base
+from rig.std.shell import ProcessMode
+
+OUTPUT = "*git*"  # where fetching, pulling and pushing write what git says
 
 
 async def _yes(question: str) -> bool:
@@ -160,3 +167,124 @@ async def delete_branch(name: str = "") -> None:
     await base.run_git(repository, "branch", "-D", name, explain=True)
     base.changed()
     ed.message(f"Deleted the branch {name}")
+
+
+# -- remotes ---------------------------------------------------------------------------
+
+
+def _start(repository: git.Repository, what: str, args: list[str]) -> None:
+    """Run `git ARGS` as a task.  What git writes goes to the buffer `*git*`,
+    which is shown in the bottom panel if git fails."""
+    existing = ed.buffers.get(OUTPUT)
+    previous: Any = existing.locals.get("process") if existing is not None else None
+    if isinstance(previous, Process) and previous.running:
+        raise RigError(f"git is still running: see {OUTPUT}")
+    buffer = live.special_buffer(OUTPUT, ProcessMode)
+    buffer.insert(0, f"$ git {' '.join(args)}\n")
+    live.finish_special(buffer)
+
+    def finished(process: Process) -> None:
+        base.changed()  # what is ahead and behind, and the files after a pull
+        status = process.returncode
+        if process.error is not None:
+            ed.message(f"git could not be run: {process.error}", kind="error")
+        elif status == 0:
+            ed.message(f"git {what}: done")
+        else:
+            ed.message(f"git {what} failed: see {OUTPUT}", kind="error")
+            ed.show(buffer, "output")
+
+    process = git.start(ed, repository.top, *args, buffer=buffer, on_exit=finished)
+    buffer.locals["process"] = process
+    # Named for what it does, where the status bar lists the tasks.
+    for info in reversed(ed.tasks):
+        if info.name == "process git":
+            info.name = f"git {what}"
+            break
+    ed.message(f"git {what}…")
+    ed.update_frames()
+
+
+@command(name="git.output")
+def output() -> None:
+    """Show what git wrote when it last fetched, pulled or pushed."""
+    buffer = ed.buffers.get(OUTPUT)
+    if buffer is None:
+        raise RigError("git has not been run for a remote yet")
+    ed.show(buffer, "output")
+
+
+@command(name="git.fetch")
+async def fetch(remote: str = "") -> None:
+    """Fetch from a remote: the one that the branch follows, or REMOTE."""
+    repository = await base.repository_for()
+    remotes = await _remotes(repository)
+    if not remotes:
+        raise RigError("The repository has no remote")
+    if remote and remote not in remotes:
+        raise RigError(f"The repository has no remote called {remote}")
+    _start(repository, "fetch", ["fetch", remote] if remote else ["fetch"])
+
+
+@command(name="git.pull")
+async def pull() -> None:
+    """Pull from the branch that the current branch follows."""
+    repository = await base.repository_for()
+    if repository.upstream is None:
+        raise RigError(f"{repository.branch or 'HEAD'} follows no branch to pull from")
+    _start(repository, "pull", ["pull"])
+
+
+@command(name="git.push")
+async def push() -> None:
+    """Push the current branch to the branch that it follows.  When it
+    follows none, offer to push it to a remote and to follow the branch made
+    there."""
+    repository = await base.repository_for()
+    branch = repository.branch
+    if branch is None:
+        raise RigError("No branch is checked out, so there is none to push")
+    if repository.upstream is not None:
+        _start(repository, "push", ["push"])
+        return
+    remotes = await _remotes(repository)
+    if not remotes:
+        raise RigError("The repository has no remote to push to")
+    if len(remotes) == 1:
+        remote = remotes[0]
+        question = f"{branch} follows no branch. Push it to {remote} and follow it there?"
+        if not await _yes(question):
+            ed.message("Nothing was pushed")
+            return
+    else:
+        remote = await ed.minibuffer.read(
+            f"{branch} follows no branch. Push it to which remote: ",
+            completer=_completer([Candidate(name) for name in remotes]),
+            submit_selects=True,
+        )
+        remote = remote.strip()
+        if remote not in remotes:
+            raise RigError(f"The repository has no remote called {remote}")
+    refspec = f"refs/heads/{branch}:refs/heads/{branch}"
+    _start(repository, "push", ["push", "--set-upstream", remote, refspec])
+
+
+@command(name="git.push_force")
+async def push_force() -> None:
+    """Push the current branch over the branch that it follows, after asking.
+    Git refuses if that branch has commits that were never fetched
+    (`--force-with-lease`)."""
+    repository = await base.repository_for()
+    branch = repository.branch
+    if branch is None:
+        raise RigError("No branch is checked out, so there is none to push")
+    if repository.upstream is None:
+        raise RigError(f"{branch} follows no branch: git.push sets one")
+    question = (
+        f"Force push {branch} over {repository.upstream}? "
+        "The commits that are only there are thrown away."
+    )
+    if not await _yes(question):
+        ed.message("Nothing was pushed")
+        return
+    _start(repository, "push", ["push", "--force-with-lease"])

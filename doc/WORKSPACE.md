@@ -1104,6 +1104,37 @@ Built as section 5.5.1 describes, a stage at a time.
 - **Not verified:** a remote whose name has a `/` in it; a repository with
   hundreds of branches.
 
+**Stage 4: remotes.**
+
+- **`git.fetch` (`C-c g f`), `git.pull` (`C-c g F`), `git.push`
+  (`C-c g P`) and `git.push_force`** start git with `git.start` and return
+  at once. The task is listed as `git fetch`, `git pull` or `git push`.
+  When git exits, the message is "git push: done" or "git push failed: see
+  \*git\*", and the panel's lists are read again.
+- **`git.output`** shows the buffer `*git*` in the bottom panel at any
+  time. The buffer is in the mode of a program's output, so `C-c C-c`
+  interrupts git and `C-c C-k` kills it.
+- **One at a time.** A second command while git is running for a remote
+  is refused.
+- **`git.fetch` takes a remote**, which must be one that `git remote`
+  lists. With none it fetches as `git fetch` does.
+- **`git.pull` runs `git pull`** as the user's configuration has it. Git
+  is run with `GIT_MERGE_AUTOEDIT=no`, so a merge takes the message that
+  git proposes and no editor is opened.
+- **`git.push` with no upstream** pushes
+  `refs/heads/BRANCH:refs/heads/BRANCH` with `--set-upstream`. With one
+  remote it asks "y or n". With several it asks which remote, and that
+  choice is the consent.
+- **Verified:** 5 engine tests more, with a bare repository as the remote:
+  fetch, pull and push with the counts of ahead and behind following; a
+  push held by a hook, listed in the status bar as a task, a second
+  command refused while it runs, and its failure showing the bottom panel;
+  a push with no upstream, with one remote and with two; a rejected push
+  and the forced one after the question; a repository with no remote.
+- **Not verified:** a remote over `ssh` or `https`; a remote that asks
+  for a password (git is expected to fail with its own message); a pull
+  that ends in a conflict.
+
 ### W-6: session restore
 
 Built as section 9 describes, with these details.
