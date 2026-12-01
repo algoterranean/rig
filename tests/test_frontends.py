@@ -17,8 +17,9 @@ from pathlib import Path
 import pytest
 
 from rig.frontends.model import FrameModel, ViewModel
-from rig.frontends.monolayout import MonoView, cluster_width
+from rig.frontends.monolayout import MonoView
 from rig.frontends.tui import parse_keys, sgr
+from rig.text.graphemes import cluster_width
 
 SESSION = Path(__file__).parent / "data" / "sessions" / "basic.json"
 
@@ -106,6 +107,35 @@ def test_layout_requests() -> None:
     # A page is the height less one: three rows, which is all of line 1.
     assert mono.move([[1, 0, None]], "page", 1) == [[2, 0, 0]]
     assert (mono.model.top_line, mono.model.top_row) == (2, 0)  # and the view scrolled with it
+
+
+def test_layout_scroll_leaves_a_position_that_is_still_in_view() -> None:
+    mono = MonoView(view_of([f"line {n}" for n in range(1, 31)]), width=20, height=5)
+    assert mono.scroll([3, 2, None], 1) == [3, 2, None]
+    assert mono.viewport() == (2, 6, 5)
+    assert mono.scroll([3, 2, 7.0], 1) == [3, 2, 7.0]  # the goal is handed back as it came
+    assert mono.viewport() == (3, 7, 5)
+    assert mono.scroll([3, 2, None], -2) == [3, 2, None]
+    assert mono.viewport() == (1, 5, 5)
+
+
+def test_layout_scroll_brings_a_position_that_left_the_view_to_the_nearest_row() -> None:
+    mono = MonoView(view_of([f"line {n}" for n in range(1, 31)]), width=20, height=5)
+    assert mono.scroll([1, 2, None], 1) == [2, 2, 2]  # off the top: the first row
+    assert mono.scroll([2, 2, 2], 3) == [5, 2, 2]
+    assert mono.scroll([9, 4, None], -2) == [7, 4, 4]  # off the bottom: the last row
+    assert mono.viewport() == (3, 7, 5)
+    assert mono.scroll([3, 0, None], -100) == [3, 0, None]  # stops at the top of the text
+    assert mono.viewport() == (1, 5, 5)
+
+
+def test_layout_scroll_counts_the_rows_of_a_wrapped_line() -> None:
+    mono = MonoView(view_of(["abcdefghij", "xy", "0123456789", "z"]), width=4, height=3)
+    # Line 1 is three rows.  One row down, its second row is the first on screen.
+    assert mono.scroll([1, 5, None], 1) == [1, 5, None]
+    assert (mono.model.top_line, mono.model.top_row) == (1, 1)
+    assert mono.scroll([1, 1, None], 0) == [1, 5, 1]  # from the row that left, same column
+    assert mono.scroll([1, 5, None], 1) == [1, 9, 1]
 
 
 def test_gutter() -> None:
@@ -300,6 +330,96 @@ def test_a_frontend_that_cannot_get_the_lines_gives_up_and_the_engine_falls_back
         assert ui.cursors() == [(2, 0)]  # moved by logical line instead
         assert time.monotonic() - started < 2.0
         ui.client.notify("ui.detach")
+
+
+# -- scrolling without the cursor (ENGINE 7.8) ----------------------------------
+
+
+@pytest.fixture
+def tall(engine_path: Path):  # noqa: ANN201
+    """A view of five rows on a buffer of thirty lines."""
+    from rig.testing.headless import HeadlessUI
+
+    with HeadlessUI(engine_path, rows=7, cols=40) as ui:
+        lines = "\\n".join(f"line {n}" for n in range(1, 31))
+        ui.eval(
+            f"_w = ed.frames[{ui.frame_id}].window; _s = ed.buffers.new('scroll', '{lines}');"
+            " _w.show(_s)"
+        )
+        assert ui.mono.height == 5
+        yield ui
+        ui.client.notify("ui.detach")
+        ui.client.eval("ed.buffers.kill(_s)")
+
+
+def test_scroll_line_commands_leave_the_cursor_until_it_would_leave_the_view(tall) -> None:  # noqa: ANN001
+    ui = tall
+    ui.keys("<down>", "<down>", "<right>", "<right>")
+    assert ui.cursors() == [(3, 2)] and ui.mono.viewport()[:2] == (1, 5)
+    ui.keys("C-<down>", "C-<down>")
+    assert ui.cursors() == [(3, 2)] and ui.mono.viewport()[:2] == (3, 7)
+    ui.keys("C-<down>")  # the cursor's row leaves: it goes to the first row, in its column
+    assert ui.cursors() == [(4, 2)] and ui.mono.viewport()[:2] == (4, 8)
+    ui.keys("C-<up>")
+    assert ui.cursors() == [(4, 2)] and ui.mono.viewport()[:2] == (3, 7)
+    ui.keys("C-u", "4", "C-<down>")
+    assert ui.cursors() == [(7, 2)] and ui.mono.viewport()[:2] == (7, 11)
+    ui.keys("C-u", "9", "C-<up>")  # as far as the top, and the cursor to the last row
+    assert ui.cursors() == [(5, 2)] and ui.mono.viewport()[:2] == (1, 5)
+
+
+def test_scrolling_keeps_a_selection_and_the_other_cursors(tall) -> None:  # noqa: ANN001
+    ui = tall
+    ui.eval("_w.selections.set([(7, 9), (14, 14)], 0)")  # "li[ne]" on line 2, a cursor on line 3
+    ui.keys("C-<down>")
+    assert ui.mono.viewport()[:2] == (2, 6)
+    assert eval(ui.client.eval("_w.selections.ranges()")) == [(7, 9), (14, 14)]  # noqa: S307
+
+
+def test_scrolling_the_head_of_a_selection_out_of_view_keeps_its_anchor(tall) -> None:  # noqa: ANN001
+    ui = tall
+    ui.eval("_w.selections.set([(_s.line_start(4) + 2, 2)])")  # from line 4 back to line 1
+    ui.keys("C-<down>", "C-<down>")  # line 1 leaves the view, and the head goes to line 3
+    assert ui.mono.viewport()[:2] == (3, 7)
+    assert eval(
+        ui.client.eval("_w.selections.ranges() == [(_s.line_start(4) + 2, _s.line_start(3) + 2)]")
+    )  # noqa: S307
+    ui.eval("_w.selections.set([(2, _s.line_start(8) + 2)])")  # from line 1 on to line 8
+    ui.keys("C-<up>")  # line 8 is below the view now, and the head goes to line 6
+    assert ui.mono.viewport()[:2] == (2, 6)
+    assert eval(ui.client.eval("_w.selections.ranges() == [(2, _s.line_start(6) + 2)]"))  # noqa: S307
+
+
+def test_scrolling_changes_no_text_and_makes_no_undo_step(tall) -> None:  # noqa: ANN001
+    ui = tall
+    ui.type("x")
+    ui.keys("C-<down>", "C-<down>", "C-/")
+    assert ui.client.eval("_s.line_text(1)") == "'line 1'"
+
+
+def test_a_frontend_that_cannot_scroll_is_told_so(tall) -> None:  # noqa: ANN001
+    ui = tall
+    del ui.client.request_handlers["layout.scroll"]
+    ui.keys("<down>", "C-<down>")
+    assert ui.cursors() == [(2, 0)] and ui.mono.viewport()[:2] == (1, 5)
+    assert ui.message == "This frontend did not scroll the view"
+
+
+def test_recenter_puts_the_cursor_line_in_the_middle_then_the_top_then_the_bottom(tall) -> None:  # noqa: ANN001
+    ui = tall
+    ui.eval("_w.selections.set([(_s.line_start(15), _s.line_start(15))])")
+    assert ui.cursors() == [(15, 0)]
+    ui.keys("C-l")
+    assert ui.mono.viewport()[:2] == (13, 17)
+    ui.keys("C-l")
+    assert ui.mono.viewport()[:2] == (15, 19)
+    ui.keys("C-l")
+    assert ui.mono.viewport()[:2] == (11, 15)
+    ui.keys("C-l")
+    assert ui.mono.viewport()[:2] == (13, 17)
+    ui.keys("C-l", "<right>", "C-l")  # another command between: the middle again
+    assert ui.mono.viewport()[:2] == (13, 17)
+    assert ui.cursors() == [(15, 1)]
 
 
 # -- colours in a terminal (doc/THEMES.md T17) --------------------------------

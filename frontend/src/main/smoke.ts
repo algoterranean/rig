@@ -718,6 +718,61 @@ export async function runSmoke(
       { onReference, ...keyToFlush },
     );
 
+    // Scrolling by rows without the cursor, and recentring (ENGINE 7.8).
+    await control.eval(
+      `_rows = ed.buffers.new('scroll', '\\n'.join('row %d' % n for n in range(1, 301)))\n${win}.show(_rows)\n` +
+        `${win}.selections.set([(_rows.line_start(10) + 2, _rows.line_start(10) + 2)])`,
+    );
+    await settle();
+    const atStart = await view();
+    for (let i = 0; i < 3; i++) press("Down", ["control"]);
+    await settle();
+    v = await view();
+    u = await ui();
+    check(
+      "scroll.rows_scroll_and_the_cursor_stays",
+      atStart.firstVisibleText === "row 1" && v.firstVisibleText === "row 4" && JSON.stringify(u.selections) === "[[10,2,10,2]]",
+      { before: atStart.firstVisibleText, after: v.firstVisibleText, selections: u.selections },
+    );
+    for (let i = 0; i < 8; i++) press("Down", ["control"]);
+    await settle();
+    v = await view();
+    u = await ui();
+    check(
+      "scroll.the_cursor_goes_with_the_row_that_it_would_leave_by",
+      v.firstVisibleText === "row 12" && JSON.stringify(u.selections) === "[[12,2,12,2]]",
+      { top: v.firstVisibleText, selections: u.selections, scrollTop: v.scrollTop, metrics: await js<unknown>("window.rigDebug.metrics()"), estimate: v.estimate },
+    );
+    press("Up", ["control"]);
+    press("Up", ["control"]);
+    await settle();
+    v = await view();
+    u = await ui();
+    check(
+      "scroll.rows_scroll_back",
+      v.firstVisibleText === "row 10" && JSON.stringify(u.selections) === "[[12,2,12,2]]",
+      { top: v.firstVisibleText, selections: u.selections },
+    );
+    // A command brings the cursor into view first, as a user's cursor is:
+    // the lines around it are then laid out, and their heights are known.
+    await control.eval(`${win}.selections.set([(_rows.line_start(150), _rows.line_start(150))])`);
+    press("Right");
+    await settle();
+    const placed: [number, number][] = [];
+    for (let i = 0; i < 3; i++) {
+      press("l", ["control"]);
+      await settle();
+      placed.push((await view()).visible);
+    }
+    const [atMiddle, atTop, atBottom] = placed as [[number, number], [number, number], [number, number]];
+    check(
+      "scroll.recenter_is_the_middle_then_the_top_then_the_bottom",
+      Math.abs((atMiddle[0] + atMiddle[1]) / 2 - 150) <= 1 && atTop[0] === 150 && atBottom[1] === 150 && atBottom[0] < 150 && atTop[1] > 150,
+      placed,
+    );
+    await control.eval("ed.buffers.kill(_rows)");
+    await settle();
+
     // Gate C1: with a monospaced face and ASCII text, every answer equals the reference layout's.
     await control.eval(
       `ed.faces.define('default', fg='#d4d4d4', bg='#1e1e1e')\n` +
@@ -2534,7 +2589,7 @@ export async function runSmoke(
       await shot("22-settings-project");
       check(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
-        s.on === "Project (sproj)" && s.rows.length === 8 && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        s.on === "Project (sproj)" && s.rows.length === 9 && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },

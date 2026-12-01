@@ -282,7 +282,7 @@ def test_a_value_set_for_a_project_is_that_projects_only(tmp_path: Path) -> None
         # A project may set how its text is shown and typed, and nothing else.
         assert [e["name"] for e in described["settings"] if e["project"]] == [
             "auto_indent", "auto_pair", "fill_column", "indent_with_tabs", "line_numbers",
-            "show_matching_bracket", "tab_width", "wrap",
+            "show_matching_bracket", "tab_width", "trim_trailing_whitespace", "wrap",
         ]  # fmt: skip
         with pytest.raises(RemoteError, match="not a setting a project may set"):
             ui.client.call("settings.set", "project", "theme", "light")

@@ -278,6 +278,7 @@ The engine snaps whatever is reported to a grapheme cluster boundary
 |---|---|
 | `layout.move(view, positions, "visual_line", count)` | For each position: take its caret rectangle; step `count` visual rows using the rows' own rectangles, crossing into neighbouring logical lines as needed; hit-test at the goal x on the destination row. Returns position and goal x. |
 | `layout.move(…, "page", count)` | A page is the number of whole rows of the default face that fit in the view, less one. Scroll by `count` pages, then move each position that many visual rows, as for `visual_line`. |
+| `layout.scroll(view, position, count)` | Scroll by `count` rows of the default face. If the position's line is still wholly in view, return it unchanged. Otherwise hit-test at the goal x on the nearest row of the nearest line that is wholly in view. |
 | `layout.line_edge(view, line, offset, which)` | First or last position on the visual row containing the caret rectangle. |
 | `layout.viewport(view)` | From the height index and scroll offset. |
 | `layout.rect(view, line, offset)` | In view coordinates: the character's left edge and width, and the top and height of the visual row it is on. |
@@ -311,6 +312,19 @@ logical line. The reference terminal frontend does the same.
   it had sent and send those; the next render reports the real viewport and
   gets the first lot back. Correct, but two round trips of churn. A request
   for specific lines that does not move the held range would avoid it.
+- `layout.scroll` judges by whole logical lines, because `reveal` does: a
+  cursor on a wrapped line is moved as soon as the first row of that line is
+  cut off. The reference layout judges by rows.
+- `layout.scroll` moves the top of the view from the positions of the lines,
+  and not from the scroller's offset. The browser rounds that offset to
+  device pixels and a row is often a fraction of a pixel tall, so adding
+  rows to the rounded offset was 0.4 pixels further out at each press on a
+  display with one device pixel to a pixel. For the same reason, a line that
+  is cut off by less than a pixel counts as in view.
+- A reveal at `center` or `bottom` is placed from the heights that are
+  known. For a line far from the viewport they are estimates, so the line
+  can come out some rows from where it was asked for. `recenter` is exact
+  when the cursor is in view, which it is after any command.
 - Not tested in Electron: the 250 ms give-up. It is tested in the reference
   frontend.
 - Compared with the reference monospace layout, all answers agree when the
@@ -684,3 +698,6 @@ All are now in ENGINE.md (draft 13):
 - `ui.open_frame(options)`, engine to client.
 - `ui.scale(percent)`, engine to client, with the capability `scale` (8.5).
 - The `menu` redraw event.
+- `layout.scroll(view, position, count)`, engine to client (7). In a
+  frontend that does not answer it, `scroll_line_down` and `scroll_line_up`
+  only show a message.

@@ -13,20 +13,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from rig.frontends.model import ViewModel
+from rig.text.graphemes import cluster_width
 
 _iter_graphemes: Any = unicodedata.iter_graphemes  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
-
-
-def cluster_width(cluster: str) -> int:
-    """Terminal columns taken by one grapheme cluster."""
-    first = cluster[0]
-    if first == "\t":
-        return 1  # expanded by the caller
-    if "️" in cluster or unicodedata.east_asian_width(first) in ("W", "F"):
-        return 2
-    if unicodedata.category(first) in ("Mn", "Me", "Cf", "Cc"):
-        return 0 if len(cluster) == 1 and first != "‍" else 1
-    return 1
 
 
 def text_cells(text: str) -> list[tuple[str, int]]:
@@ -322,6 +311,20 @@ class MonoView:
             new_line, new_row, _ = self._step(line, row, count)
             results.append([new_line, self.offset_at(self.rows(new_line)[new_row], x), x])
         return results
+
+    def scroll(self, position: list[Any], count: int) -> list[Any]:
+        """Scroll COUNT rows.  Returns POSITION, or, if its row is no longer
+        on screen, the position at its goal on the nearest row that is."""
+        self.scroll_rows(count)
+        line, offset, goal = position
+        line = max(1, min(int(line), self.model.line_count))
+        row, col = self.locate(line, int(offset))
+        shown = [r for r in self.visible() if r is not None]
+        if not shown or any(r.line == line and r.index == row for r in shown):
+            return [line, int(offset), goal]
+        x = col if goal is None else goal
+        target = shown[0] if (line, row) < (shown[0].line, shown[0].index) else shown[-1]
+        return [target.line, self.offset_at(target, x), x]
 
     def line_edge(self, line: int, offset: int, which: str) -> list[int]:
         row = self.rows(line)[self.locate(line, offset)[0]]

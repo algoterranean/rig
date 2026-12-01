@@ -2256,9 +2256,23 @@
    "since": "0.1"
   },
   {
+   "name": "rig.window.View.recenter",
+   "kind": "method",
+   "signature": "(self, align: 'str' = 'center') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.window.View.reveal",
    "kind": "method",
    "signature": "(self, pos: 'int | None' = None, align: 'str' = 'nearest') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.window.View.scroll",
+   "kind": "method",
+   "signature": "(self, count: 'int') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

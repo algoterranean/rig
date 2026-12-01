@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Any, cast
 
 from rig.clipboard import Entry
 from rig.commands import KeyText, Prefix, command
 from rig.editor import ed
 from rig.selection import Selection
+from rig.text import transform
 
 
 @command(amalgamate=True)
@@ -92,6 +94,139 @@ def transpose_chars(sel: Selection) -> None:
         return
     buf.replace(left, right, buf[pos:right] + buf[left:pos])
     sel.select(right, right)
+
+
+Pair = tuple[tuple[int, int], tuple[int, int]]
+
+
+def _transpose(find: Callable[[Selection], Pair | None]) -> None:
+    """Swap, for each cursor, the two units that FIND gives for it, as
+    ((start, end), (start, end)) with the first before the second, and leave
+    the cursor after both.
+
+    The pairs are all found before anything is changed.  Run once for each
+    selection, two cursors in one word would swap the same pair twice and
+    put it back.  Here they share the pair, and a pair that overlaps one
+    already taken is left alone.  A swap does not change the length of the
+    text, so the positions of the other pairs stay right.
+    """
+    plan: list[tuple[Selection, Pair]] = []
+    pairs: list[Pair] = []
+    for sel in ed.view.selections:
+        found = find(sel)
+        if found is None:
+            continue
+        if pairs and found != pairs[-1] and found[0][0] < pairs[-1][1][1]:
+            continue
+        if not pairs or found != pairs[-1]:
+            pairs.append(found)
+        plan.append((sel, found))
+    buf = ed.view.buffer
+    for (a, b), (c, d) in pairs:
+        buf.replace(a, d, buf[c:d] + buf[b:c] + buf[a:b])
+    for sel, (_, (_, end)) in plan:
+        sel.select(end, end)
+    if pairs:
+        ed.view.selections.extending = False
+
+
+def _words(sel: Selection) -> Pair | None:
+    syntax = sel.buffer.syntax
+    start1 = syntax.prev_word_start(sel.head.pos)
+    end1 = syntax.next_word_end(start1)
+    end2 = syntax.next_word_end(end1)
+    start2 = syntax.prev_word_start(end2)
+    if start2 < end1:
+        # No word follows: the last two words are the ones.
+        start2, end2 = start1, end1
+        start1 = syntax.prev_word_start(start2)
+        end1 = syntax.next_word_end(start1)
+    if start1 < end1 <= start2 < end2:
+        return (start1, end1), (start2, end2)
+    return None
+
+
+@command
+def transpose_words() -> None:
+    """Swap the word before the cursor, or around it, with the word after
+    it.  With no word after the cursor, swap the two words before it."""
+    _transpose(_words)
+
+
+def _whole_expression(sel: Selection, pos: int, direction: int) -> tuple[int, int] | None:
+    """The expression after or before POS, or None when what is there is a
+    bracket with no partner on that side: the end of the group around POS."""
+    buf = sel.buffer
+    found = buf.syntax.expression_at(pos, direction)
+    if found is None:
+        return None
+    text = buf[found[0] : found[1]]
+    if any(text in pair for pair in buf.syntax.table.brackets):
+        return None
+    return found
+
+
+def _expressions(sel: Selection) -> Pair | None:
+    before = _whole_expression(sel, sel.head.pos, -1)
+    first = _whole_expression(sel, before[0], 1) if before is not None else None
+    second = _whole_expression(sel, first[1], 1) if first is not None else None
+    if first is not None and second is not None and first[1] <= second[0]:
+        return first, second
+    return None
+
+
+@command
+def transpose_expressions() -> None:
+    """Swap the expression before the cursor, or around it, with the one after it."""
+    _transpose(_expressions)
+
+
+def _change_case(sel: Selection, n: int, change: Callable[[str], str]) -> None:
+    """Put the selection, or N words from the cursor, through CHANGE.  The
+    new text may be longer or shorter than the old (`ß` is `SS` in upper
+    case), so the selection is set again from its length."""
+    buf = sel.buffer
+    syntax = buf.syntax
+    backward = sel.head.pos < sel.anchor.pos
+    start, end = sel.start, sel.end
+    selected = not sel.empty
+    if not selected:
+        for _ in range(abs(n)):
+            if n > 0:
+                end = syntax.next_word_end(end)
+            else:
+                start = syntax.prev_word_start(start)
+    old = buf[start:end]
+    new = change(old)
+    if new != old:
+        buf.replace(start, end, new)
+    end = start + len(new)
+    if not selected:
+        sel.select(end, end)
+    elif backward:
+        sel.select(end, start)
+    else:
+        sel.select(start, end)
+
+
+@command
+def upcase(sel: Selection, n: Annotated[int, Prefix()] = 1) -> None:
+    """Change the selection to upper case, or N words after the cursor."""
+    _change_case(sel, n, str.upper)
+
+
+@command
+def downcase(sel: Selection, n: Annotated[int, Prefix()] = 1) -> None:
+    """Change the selection to lower case, or N words after the cursor."""
+    _change_case(sel, n, str.lower)
+
+
+@command
+def capitalize(sel: Selection, n: Annotated[int, Prefix()] = 1) -> None:
+    """Give each word of the selection, or of N words after the cursor, a
+    capital first letter and make its other letters lower case."""
+    is_word = sel.buffer.syntax.table.is_word
+    _change_case(sel, n, lambda text: transform.capitalize_words(text, is_word))
 
 
 def _kill(ranges: list[tuple[Selection, int, int]], *, delete: bool = True) -> None:

@@ -428,6 +428,9 @@ rpc.onRequest("layout.move", async (view, positions, unit, count) => {
   perf.add("move", (performance.now() - began) / Math.max(1, places.length));
   return answer;
 });
+rpc.onRequest("layout.scroll", (view, position, count) =>
+  withView(view, (v) => v.geometry.scroll(position as unknown as Position, count as number)),
+);
 rpc.onRequest("layout.line_edge", (view, line, offset, which) =>
   withView(view, (v) => v.geometry.lineEdge(line as number, offset as number, which as string)),
 );

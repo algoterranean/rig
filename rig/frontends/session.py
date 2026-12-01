@@ -55,6 +55,7 @@ class Session:
         client.request_handlers.update(
             {
                 "layout.move": self._move,
+                "layout.scroll": self._scroll,
                 "layout.line_edge": self._line_edge,
                 "layout.viewport": self._viewport,
                 "layout.rect": self._rect,
@@ -428,6 +429,9 @@ class Session:
 
     def _move(self, view: int, positions: list[list[Any]], unit: str, count: int) -> Any:
         return self._answer(view, lambda mono: mono.move(positions, unit, count))
+
+    def _scroll(self, view: int, position: list[Any], count: int) -> Any:
+        return self._answer(view, lambda mono: mono.scroll(position, count))
 
     def _line_edge(self, view: int, line: int, offset: int, which: str) -> Any:
         return self._answer(view, lambda mono: mono.line_edge(line, offset, which))
