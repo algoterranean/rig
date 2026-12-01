@@ -7,6 +7,7 @@ import asyncio
 import inspect
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -57,6 +58,8 @@ class Dispatcher:
         self._set_aside: list[tuple[int, Frame, str, Any, asyncio.Future[Any] | None]] = []
         # The macro that is being recorded, if one is (ENGINE 7.6).
         self.recorder: macros.Recorder | None = None
+        # The tasks whose command was `repeat`: it leaves the frame's entry as it was.
+        self._repeated: weakref.WeakSet[asyncio.Task[Any]] = weakref.WeakSet()
 
     def start(self) -> None:
         loop = self.editor.loop
@@ -532,8 +535,9 @@ class Dispatcher:
                 view.selections.extending = was_extending
             self._finish(frame, command, view, before, tick, invocation, args)
             if step is not None:
-                if frame.keep_repeatable:
-                    frame.keep_repeatable = False  # `repeat` ran: what it repeats stays
+                task = asyncio.current_task()
+                if task is not None and task in self._repeated:
+                    self._repeated.discard(task)  # `repeat` ran: what it repeats stays
                 elif continues and frame.repeatable:
                     frame.repeatable.append(step)  # a run of typing is repeated whole
                 else:
@@ -563,7 +567,9 @@ class Dispatcher:
         steps = list(frame.repeatable)
         if not steps:
             raise RigError("Nothing to repeat")
-        frame.keep_repeatable = True
+        task = asyncio.current_task()
+        if task is not None:
+            self._repeated.add(task)  # the command that this is does not become the entry
         times = 1
         if prefix is not None:
             if len(steps) > 1:
@@ -580,6 +586,10 @@ class Dispatcher:
                     await self.invoke(frame, command, kwargs=dict(step.args), extend=step.extend)
         finally:
             macros.group.reset(token)
+            if frame.id in self.editor.frames:
+                # A question in the command's body was answered by commands
+                # of their own: they are not what the next `repeat` repeats.
+                frame.repeatable = steps
 
     @staticmethod
     def _with_prefix(step: macros.Step, prefix: PrefixArg) -> macros.Step:

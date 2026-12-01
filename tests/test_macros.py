@@ -121,7 +121,8 @@ def test_a_macro_is_written_as_python_that_defines_it_again(
     ]
     source = macros.to_python("fix_import", recorded, "C-c i")
     assert source.startswith("# The keyboard macro fix_import, written by macro.save.\n")
-    assert '        macros.Step("start_of_line"),\n' in source.replace("'", '"')
+    assert '        macros.Step("start_of_line"),\n' in source
+    assert '        macros.Step("insert_text", {"text": "say \\"hi\\"\\n"}),\n' in source
     made: list[Any] = []
     monkeypatch.setattr(
         macros, "define", lambda name, steps, key=None: made.append((name, steps, key))
@@ -164,7 +165,10 @@ def test_repeat_runs_the_last_command_with_its_prefix_argument(ui: HeadlessUI) -
     assert ui.cursors() == [(1, 17)]
     ui.keys("C-b", "C-u", "4", "C-x", "z")  # and a command that had none takes one
     assert ui.cursors() == [(1, 12)]
-    assert value(ui, f"ed.frames[{ui.frame_id}].repeatable") == [Step("backward_char")]
+    # The entry now has the prefix, so `z` goes on with it.
+    assert value(ui, f"ed.frames[{ui.frame_id}].repeatable") == [Step("backward_char", {"n": 4})]
+    ui.keys("z")
+    assert ui.cursors() == [(1, 8)]
 
 
 def test_repeat_types_a_run_of_characters_again_as_one_undo_step(ui: HeadlessUI) -> None:
@@ -188,6 +192,18 @@ def test_repeat_does_not_ask_again_for_an_answer(ui: HeadlessUI) -> None:
     assert ui.prompt is None and text(ui) == "hihi"
     ui.keys("<f8>", "q", "C-x", "z")  # a character asked for is an argument as well
     assert text(ui) == "hihiqqqq"
+
+
+def test_repeat_leaves_its_entry_alone_when_a_question_is_answered_meanwhile(
+    ui: HeadlessUI,
+) -> None:
+    ui.keys("<f6>", "a")  # `t.key` waits for a key in its body
+    assert text(ui) == "[a]"
+    ui.keys("C-x", "z", "b")  # so repeating it asks again
+    assert text(ui) == "[a][b]"
+    ui.keys("C-x", "z", "c")  # and again: the keys that answered are not the entry
+    assert text(ui) == "[a][b][c]"
+    assert value(ui, f"ed.frames[{ui.frame_id}].repeatable") == [Step("t.key")]
 
 
 def test_repeat_with_nothing_to_repeat_says_so(engine: Path) -> None:

@@ -1394,8 +1394,9 @@ Pressing `z` straight afterwards repeats once more.
   prefix is the number of times that the run is typed again.
 - A question that the command asks in its body, with `ed.minibuffer.read` or
   `ed.read_key`, is asked again. Only the answers to parameters are kept.
-- `repeat` does not replace the entry, so repeating twice repeats the same
-  command twice. One use of `repeat` is one undo step.
+- `repeat` does not become the entry, so repeating twice repeats the same
+  command twice. A prefix argument given to `repeat` stays in the entry for
+  the next time. One use of `repeat` is one undo step.
 
 #### Keyboard macros
 
@@ -1551,6 +1552,13 @@ A bookmark is a named position in a file, and it lasts across restarts.
   without a marker in a buffer that may not be open.
 - `apropos.search` finds bookmarks as the kind `bookmark` (SEARCH 3), and
   choosing one jumps to it.
+
+#### Where things are
+
+`rig/macros.py` has the steps, the recorder, the player and the Python for a
+macro. The dispatcher makes the steps and has `Dispatcher.repeat`.
+`rig/registers.py` and `rig/bookmarks.py` are the two stores. The commands are
+in `rig/std/macros.py`, `rig/std/registers.py` and `rig/std/bookmarks.py`.
 
 ### 7.7 Context outside a command
 
@@ -2411,6 +2419,9 @@ rig/
   debug/pause.py         monitoring callbacks, ownership hand-over, debug loop
   debug/breakpoints.py  debug/ui.py
   clipboard.py           kill ring, clipboard requests
+  macros.py              steps, recording and replaying a macro, Python for one (7.6)
+  registers.py           registers: text and positions (7.6)
+  bookmarks.py           bookmarks and `bookmarks.json` (7.6)
   proc.py  timers.py     processes and timers (section 11)
   terminal/screen.py     a terminal's screen: the emulator (TERMINAL.md)
   terminal/keys.py       what a terminal sends for keys, pastes and the mouse

@@ -9,6 +9,7 @@ again.  The commands are in `rig.std.macros`.
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -307,7 +308,10 @@ class Unwritable(RigError):
 
 
 def _literal(value: Any) -> str:
-    if value is None or isinstance(value, (bool, int, str)):
+    if isinstance(value, str):
+        # With double quotes, as the rest of an init file is likely to be.
+        return json.dumps(value, ensure_ascii=False)
+    if value is None or isinstance(value, (bool, int)):
         return repr(value)
     if isinstance(value, float) and math.isfinite(value):
         return repr(value)
@@ -317,7 +321,7 @@ def _literal(value: Any) -> str:
             f"{value.negative})"
         )
     if isinstance(value, Path):
-        return f"macros.Path({str(value)!r})"
+        return f"macros.Path({_literal(str(value))})"
     if isinstance(value, (list, tuple)):
         items = [_literal(item) for item in cast("list[Any]", value)]
         if isinstance(value, tuple):
@@ -337,13 +341,13 @@ def _header(name: str) -> str:
 def to_python(name: str, steps: Steps, key: str | None = None) -> str:
     """The Python that defines the macro STEPS as the command NAME (ENGINE 7.6)."""
     lines = [_header(name), "from rig import macros", "", "macros.define("]
-    lines += [f"    {name!r},", "    ["]
+    lines += [f"    {_literal(name)},", "    ["]
     for number, step in enumerate(steps, 1):
         try:
             if isinstance(step, Key):
-                lines.append(f"        macros.Key({step.key!r}),")
+                lines.append(f"        macros.Key({_literal(step.key)}),")
                 continue
-            parts = [repr(step.name)]
+            parts = [_literal(step.name)]
             if step.args:
                 parts.append(_literal(step.args))
             if step.extend:
@@ -354,7 +358,7 @@ def to_python(name: str, steps: Steps, key: str | None = None) -> str:
             raise Unwritable(f"Step {number} ({what}): {exc}") from None
     lines.append("    ],")
     if key:
-        lines.append(f"    key={key!r},")
+        lines.append(f"    key={_literal(key)},")
     lines.append(")")
     return "\n".join(lines) + "\n"
 
