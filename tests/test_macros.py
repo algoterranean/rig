@@ -299,6 +299,24 @@ def test_a_search_that_turned_back_without_going_round_does_not_stop_a_macro(
     assert text(ui) == "foo foo foo!\nfoo foo foo!\n"
 
 
+def test_a_search_that_keeps_matches_and_goes_round_stops_a_macro(ui: HeadlessUI) -> None:
+    fill(ui, "foo foo\nfoo foo\n")
+    # Two matches kept with M-m, then typed over: a cursor at each.
+    ui.keys("<f3>", "C-s", "f", "o", "o", "M-m", "<return>", "X", "C-g", "C-e", "C-f", "<f4>")
+    assert text(ui) == "X X\nfoo foo\n" and ui.cursors() == [(2, 0)]
+    ui.keys("<f4>")
+    assert text(ui) == "X X\nX X\n"
+    # One match ahead of the cursor and one behind it: keeping the first
+    # takes the search round to the second.
+    ui.eval(
+        "_b.replace(0, len(_b), 'foo a\\nb foo\\n')\n"
+        f"ed.frames[{ui.frame_id}].window.selections.set([(4, 4)])"
+    )
+    ui.keys("<f4>")
+    assert ui.message == "The macro stopped at search_forward: No match for foo"
+    assert text(ui) == "foo a\nb foo\n" and ui.cursors() == [(1, 4)]
+
+
 def test_run_to_end_stops_when_a_command_fails_or_the_buffer_ends(ui: HeadlessUI) -> None:
     fill(ui, "a foo\nb foo\nc foo\nd\n")
     ui.keys("<f3>", "C-s", "f", "o", "o", "<return>", "C-e", "!", "<f4>")

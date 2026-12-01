@@ -175,8 +175,8 @@ class Search:
         self.failed = False
         # The match the search is on was reached by going round the end of
         # the buffer, or the start.  A macro's replay stops there (ENGINE 7.6).
+        # `locate` says so, whoever calls it: a step, or a match kept with `add`.
         self.wrapped = False
-        self._round = False  # the last `locate` went round
         self.error = ""  # why there are no matches, when it is the pattern's fault
         self.tick = self.buffer.tick  # the text the matches were found in
         self.resume = self.start  # where to go on from when not on a match
@@ -283,18 +283,17 @@ class Search:
 
     def locate(self, from_pos: int, step: int, *, wrap: bool) -> None:
         matches = self.matches
-        self._round = False
         if not matches:
             self.current, self.failed = None, bool(self.pattern)
             return
         if step > 0:
             later = [m for m in matches if m[0] >= from_pos]
             self.current = later[0] if later else (matches[0] if wrap else None)
-            self._round = not later and wrap
+            self.wrapped = self.wrapped or (not later and wrap)
         else:
             earlier = [m for m in matches if m[1] <= from_pos]
             self.current = earlier[-1] if earlier else (matches[-1] if wrap else None)
-            self._round = not earlier and wrap
+            self.wrapped = self.wrapped or (not earlier and wrap)
         self.failed = self.current is None
 
     def changed(self, text: str) -> None:
@@ -317,10 +316,11 @@ class Search:
         """Find the pattern, and go to the match at or after FROM_POS."""
 
         def placed() -> None:
+            if wrap:
+                # From where the search began: how the match is reached starts
+                # again.  A longer pattern goes on from a match instead.
+                self.wrapped = False
             self.locate(from_pos, self.direction, wrap=wrap)
-            # From where the search began, this is the whole of how the match
-            # was reached.  A longer pattern goes on from a match instead.
-            self.wrapped = self._round if wrap else self.wrapped
             self.show()
 
         self.find(placed)
@@ -343,7 +343,6 @@ class Search:
             self.locate(self.current[1] if direction > 0 else self.current[0], direction, wrap=True)
         else:
             self.locate(self.resume, direction, wrap=True)
-        self.wrapped = self.wrapped or self._round
         self.show()
 
     def show(self) -> None:
