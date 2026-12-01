@@ -1119,6 +1119,20 @@ def test_a_tracked_files_buffer_has_marks_where_it_differs_from_the_index(
     time.sleep(0.5)
     assert gutter_marks(ui) == []
     assert value(ui, "list(ed.buffer.options.gutter_columns)") == ["numbers"]
+    # For a file in no repository git is not started at all.
+    ui.eval(
+        "from rig import git as _git\n_asked = []\n_show = _git.show\n"
+        "async def _counting(directory, what):\n"
+        "    _asked.append(what)\n    return await _show(directory, what)\n"
+        "_git.show = _counting"
+    )
+    outside = repo.parent / "outside.txt"
+    outside.write_text("in no repository\n")
+    ui.open(outside)
+    ui.open(repo / "c.txt")
+    wait_for(lambda: value(ui, "_asked") == [":./c.txt"], "git being asked of the tracked file")
+    assert value(ui, "list(ed.buffers.get('outside.txt').options.gutter_columns)") == ["numbers"]
+    ui.eval("_git.show = _show")
 
 
 def test_the_marks_can_be_turned_off_and_stepped_over(ui: HeadlessUI, repo: Path) -> None:

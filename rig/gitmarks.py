@@ -14,7 +14,7 @@ import difflib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from rig import git
+from rig import git, vcs
 from rig.hooks import post_command, ui_attached
 from rig.options import Option
 from rig.text.buffer import Buffer, Change
@@ -130,7 +130,9 @@ def look(editor: Editor) -> None:
             if state.asked == generation:
                 continue
             state.asked = generation
-            if not buffer.options.git_gutter:
+            # A file in no repository is not asked about: git is not started
+            # for it.  The branch is read from a file, and costs a stat.
+            if not buffer.options.git_gutter or vcs.branch(buffer.file) is None:
                 _clear(editor, buffer, state)
                 continue
             _background(editor, "reading git's version", _read(editor, buffer, state, generation))

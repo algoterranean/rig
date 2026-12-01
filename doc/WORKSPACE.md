@@ -1047,7 +1047,9 @@ Built as section 5.5.1 describes, a stage at a time.
   and not shown is marked when a window shows it.
 - **The index's version is read with `git show :./NAME`** in the file's
   own directory, so the repository is not looked for first. A file that
-  git does not track gets no marks and no column.
+  git does not track gets no marks and no column. For a file in no
+  repository git is not started: `rig/vcs.py` finds that out from the
+  disk.
 - **The column is added once**, when git first has a version of the
   buffer's file. The text of a buffer therefore moves two cells to the
   right one time, shortly after the file is opened, and not when the first
