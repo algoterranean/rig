@@ -1454,8 +1454,10 @@ like any other. A command that acts on the primary selection only, such as a
 search, does that in a replay as well.
 
 **Failure.** A step fails when its command raises an error, is cancelled, or
-is not defined any more. An accepted incremental search that found nothing
-also fails a replay, though it does not when typed. The run stops there, the
+is not defined any more. An incremental search that is accepted with no
+match, or with one that it went round the end of the buffer to reach, also
+fails a replay, though it does not when typed. Without that, a macro that
+searches would never reach an end. The run stops there, the
 steps after it are not run, and `macro.run` reports the command and the
 reason. What the earlier steps changed stays, and one undo takes it back.
 
@@ -1464,7 +1466,9 @@ foreground command, and with it the step that is running. While a macro is
 recorded, `C-g` cancels the innermost thing. If a command is running or a
 prompt is open, that is what is cancelled, and it is taken out of the
 recording with the steps that were recorded after it started. Otherwise
-`keyboard_quit` abandons the recording, and the last macro stays as it was.
+`keyboard_quit` stops selecting or drops the extra cursors, as it does
+anywhere, and that is recorded. With none of that to do, it abandons the
+recording, and the last macro stays as it was.
 
 **An error while recording.** The command that failed is taken out of the
 recording in the same way, and recording goes on. A mistyped search does not

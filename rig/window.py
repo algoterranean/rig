@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from rig.commands import PrefixArg
     from rig.editor import Editor
     from rig.keymap import Keymap
+    from rig.macros import Step
     from rig.minibuffer import Minibuffer
     from rig.rpc.protocol import Connection
     from rig.workspace import Workspace
@@ -788,6 +789,9 @@ class Frame:
         # Input state (ENGINE 7.2, 7.6).
         self.prefix: PrefixArg | None = None
         self.last_command: tuple[str, tuple[Any, ...]] | None = None
+        # What `repeat` runs again: one command's step, or a run of typing's.
+        self.repeatable: list[Step] = []
+        self.keep_repeatable = False
         self.transient: Keymap | None = None
         self.pending_keys: list[str] = []
         self.key_waiters: list[asyncio.Future[str]] = []

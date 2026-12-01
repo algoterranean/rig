@@ -10,6 +10,7 @@ from concurrent.futures import Future
 from concurrent.futures import TimeoutError as NotYet
 from typing import Any
 
+from rig import macros
 from rig import search as finding
 from rig.commands import command
 from rig.editor import current, ed
@@ -419,6 +420,18 @@ async def _search(direction: int) -> None:
         search.finish(restore=not accepted)
         if answer.done() and not answer.cancelled():
             answer.exception()  # seen: nothing is left to warn about
+    if search.pattern and macros.replaying():
+        # Typed, a search may find nothing, or go round to the first match
+        # again.  In a macro the steps after it were recorded at a match
+        # further on, so the run stops (ENGINE 7.6).
+        found = search.current
+        ahead = found is not None and (
+            found[0] >= search.start if search.direction > 0 else found[1] <= search.start
+        )
+        if not ahead:
+            if view.id in frame.views and view.buffer is search.buffer:
+                view.selections.set(search.origin, search.origin_primary)
+            raise RigError(f"No match for {search.pattern}")
 
 
 @command

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from rig import _owner, paths
+from rig import _owner, macros, paths
 from rig.errors import NoFrame, Quit
 from rig.ownership import caller_module
 from rig.rpc.protocol import Connection
@@ -105,6 +105,7 @@ class Editor:
         from rig.clipboard import KillRing
         from rig.dispatch import Dispatcher
         from rig.display.faces import FaceTable
+        from rig.macros import Macros
         from rig.menu import Menu
         from rig.minibuffer import MinibufferAPI
         from rig.options import OptionStore, OptionView
@@ -132,6 +133,7 @@ class Editor:
         self.debugger = Debugger(self)
         self.minibuffer = MinibufferAPI(self)
         self.kill_ring = KillRing()
+        self.macros = Macros()
         self.menu = Menu()
         from rig.std import install_menu
 
@@ -402,6 +404,9 @@ class Editor:
         assert self.loop is not None
         context = contextvars.copy_context()
         context.run(pins_var.set, None)
+        # Nor is it part of a macro's run or of its undo step (ENGINE 7.6).
+        context.run(macros.playing.set, None)
+        context.run(macros.group.set, None)
         context.run(frame_var.set, frame if frame is not None else frame_var.get())
         label = name or getattr(coro, "__qualname__", "task")
         task = self.loop.create_task(self.aguard(f"in task {label}", coro), context=context)

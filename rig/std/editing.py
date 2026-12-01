@@ -407,8 +407,15 @@ def restore_last_selection() -> None:
 
 @command
 def keyboard_quit() -> None:
-    """Cancel: stop selecting, drop extra cursors, forget a pending prefix."""
+    """Cancel: stop selecting, drop extra cursors, forget a pending prefix.
+    With none of that to do, abandon the macro that is being recorded."""
     selections = ed.view.selections
+    idle = len(selections) == 1 and selections.primary.empty and not selections.extending
+    recorder = ed.dispatcher.recorder
+    if idle and recorder is not None and recorder.frame is ed.frame:
+        ed.dispatcher.stop_recording()
+        ed.message("Quit: the macro is not kept")
+        return
     if selections.extending or len(selections) == 1:
         selections.collapse()
     else:

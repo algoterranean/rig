@@ -20,6 +20,7 @@ from rig.std import (
     help,  # noqa: A004
     killring,
     lines,
+    macros,
     media,
     mouse,
     movement,
@@ -58,6 +59,7 @@ __all__ = [
     "help",
     "killring",
     "lines",
+    "macros",
     "media",
     "mouse",
     "movement",
@@ -112,6 +114,9 @@ _BINDINGS = {
     "C-/": "undo", "C-_": "undo", "M-/": "redo", "C-?": "redo",
     "C-<space>": "set_anchor", "C-x h": "select_all", "s-a": "select_all",
     "C-x C-x": "restore_last_selection",
+    "C-x z": "repeat",
+    "<f3>": "macro.start", "C-x (": "macro.start", "C-x )": "macro.end",
+    "<f4>": "macro.end_or_run", "C-x e": "macro.run",
     "C-g": "keyboard_quit",
     # structure
     "C-M-f": "forward_expression", "C-M-b": "backward_expression", "C-M-u": "up_expression",

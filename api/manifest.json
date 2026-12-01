@@ -95,7 +95,7 @@
   {
    "name": "rig.commands.Ask",
    "kind": "class",
-   "signature": "(kind: 'str', prompt: 'str', history: 'str | None' = None, choices: 'tuple[str, ...]' = (), initial: 'str' = '') -> None",
+   "signature": "(kind: 'str', prompt: 'str', history: 'str | None' = None, choices: 'tuple[str, ...] | Callable[[], Iterable[str]]' = (), initial: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -796,6 +796,41 @@
    "name": "rig.live.keep",
    "kind": "function",
    "signature": "(key: 'str', factory: 'Callable[[], T]') -> 'T'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.Key",
+   "kind": "class",
+   "signature": "(key: 'str') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.Macro",
+   "kind": "class",
+   "signature": "(name: 'str', steps: 'tuple[Step | Key, ...]', key: 'str | None' = None) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.Step",
+   "kind": "class",
+   "signature": "(name: 'str', args: 'dict[str, Any]' = <factory>, extend: 'bool' = False) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.define",
+   "kind": "function",
+   "signature": "(name: 'str', steps: 'Steps', *, key: 'str | None' = None, owner: 'str | None' = None) -> 'Macro'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.macros.to_python",
+   "kind": "function",
+   "signature": "(name: 'str', steps: 'Steps', key: 'str | None' = None) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
