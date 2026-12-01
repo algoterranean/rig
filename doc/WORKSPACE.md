@@ -329,8 +329,148 @@ replaced a panel in the style of VS Code (ALG-13).
   listed.
 - Read again at the same moments as the file tree.
 
-Left for later: a file's line unfolding to its hunks, with staging by hunk;
-Magit's menus for push, pull, fetch, branch, rebase and log; blame.
+Section 5.5.1 adds staging by hunk, marks in the gutter, branches, remotes,
+stashes, the log and blame (ALG-37).
+
+Left for later: Magit's menus of keys; an askpass helper that asks for a
+password in a prompt; rebasing, cherry-picking and merging; the resolving of
+conflicts (ALG-40).
+
+#### 5.5.1 Hunks, branches, remotes, stashes, log and blame (ALG-37)
+
+The work has seven stages, in the order of use. Each stage can be merged
+alone.
+
+**Decisions taken before the code**
+
+- **A name given to git cannot be an option.** A branch's name is refused
+  when it starts with `-`, and git checks it as `refs/heads/NAME` with
+  `git check-ref-format`. A remote is chosen from the remotes that
+  `git remote` lists, and a name that is not in that list is refused. A
+  stash is `stash@{n}` and a commit is a hash, as `git.show_commit` already
+  requires. A path always comes after `--`.
+- **Git never waits for a password.** Every git process has
+  `GIT_TERMINAL_PROMPT=0`, no input, and a session of its own with no
+  terminal, so neither git nor `ssh` can ask on a terminal. A credential
+  helper, an agent for `ssh`, and a `GIT_ASKPASS` or `SSH_ASKPASS` program
+  that the user has set all work as they do elsewhere. When none of them
+  answers, git fails and its message is in the output. An askpass helper
+  that opens a prompt in the editor is left for later.
+- **Blame is drawn as virtual text** before each line (`before_text`), in a
+  read-only buffer that holds the file's text. A gutter column for marks is
+  one cell wide in the protocol, and blame needs about thirty cells. Virtual
+  text needs no change to the protocol and is drawn by both frontends.
+- **The panel gets single keys and no menus.** `b`, `f`, `F`, `P`, `l` and
+  `z` each run the one command that is used most. The other commands are
+  run by name. Magit's menus can be added later without changing these
+  keys.
+- **The gutter marks are computed off the main thread.** The buffer's text
+  is compared with the index's version in a worker thread, 0.3 seconds
+  after the last edit, as `rig/disk.py` compares texts. The index's version
+  is read from git once for each time that the files are said to have
+  changed. A buffer of more than 40,000 lines gets no marks.
+
+**Stage 1: staging by hunk**
+
+- `TAB` on a file's line under Unstaged changes or Staged changes unfolds
+  the file to its hunks, and `TAB` again folds it. `TAB` on a hunk folds
+  its file. On every other line `TAB` folds the section, as before.
+- A hunk is drawn as its heading (`@@ -2,7 +2,7 @@` and the function that
+  git names) with its lines under it, the added and removed lines in
+  colour. The point moves from hunk to hunk, not from line to line.
+- `s` on a hunk stages it, `u` unstages it, and `k` discards it after
+  asking. `RET` opens the file's diff.
+- The frontend sends `ui.git_unfolded` with the files that are unfolded,
+  and the engine answers with the repository again, where the row of each
+  such file has `hunks` (section 6). The engine keeps the unfolded files
+  for the session. A file that has no changes left is folded by the engine.
+- `git.stage_hunk`, `git.unstage_hunk` and `git.discard_hunk` take a path
+  and the ranges of a hunk, which is how the panel runs them. With no
+  argument they act on the hunk at the cursor: in the file's buffer, or on
+  either side of its diff. A buffer with unsaved changes is refused,
+  because git counts the lines of the file.
+- The patch is git's own diff of the file, cut down to the file's header
+  and the one hunk, and given to `git apply --cached` (staging),
+  `git apply --cached --reverse` (unstaging) or `git apply --reverse`
+  (discarding). The hunk's line numbers are correct without a change: the
+  other hunks are either on both sides of what the patch is applied to, or
+  on neither. The diff is read and written byte for byte, so a file that is
+  not UTF-8 can be staged by hunk.
+- A hunk here is git's hunk, with three lines of context. Two changes that
+  are closer than seven lines are one hunk, and they are staged together.
+
+**Stage 2: marks in the gutter**
+
+- Every buffer that visits a file which git tracks gets a gutter column
+  named `changes`, after the line numbers. A line that was added or changed
+  since the index has a bar in it, and a line after which lines were
+  removed has a short mark. The faces are `git-added`, `git-changed` and
+  `git-removed`.
+- The marks are spans with a `gutter` property in the layer `git`.
+- `git.next_change` and `git.previous_change` move between the marked
+  blocks when no diff is on show.
+- The option `git_gutter` (on) turns the marks off.
+
+**Stage 3: branches**
+
+- `git.switch_branch` offers the local branches and then the remote ones.
+  A remote branch with no local branch of its name gets one that tracks it.
+- `git.create_branch` asks for a name, makes the branch at `HEAD` and
+  switches to it. `git.delete_branch` deletes a branch that is merged, and
+  asks before it deletes one that is not.
+- Git decides whether a switch is safe. When git refuses, because a file's
+  changes would be overwritten, its message is shown and nothing is done.
+  After a switch the buffers are read again by `rig/disk.py`. A buffer with
+  unsaved changes is kept as it is, with the warning that `disk.py` gives
+  for a file that changed on the disk.
+
+**Stage 4: remotes**
+
+- `git.fetch`, `git.pull` and `git.push` each run git as a task. The status
+  bar shows the task, and the output goes to the buffer `*git*` in the
+  bottom panel. The panel is shown when git fails.
+- `git.push` on a branch with no upstream asks whether to push to a remote
+  and set it as the upstream. With more than one remote it asks which.
+- `git.push_force` is a separate command. It asks first, and it uses
+  `--force-with-lease`.
+
+**Stage 5: stashes**
+
+- `git.stash` asks for a message, which may be empty, and stashes the
+  changes. `git.stash_pop`, `git.stash_apply` and `git.stash_drop` take
+  `stash@{n}`, and the newest stash when none is given. Dropping asks
+  first.
+- On the panel `z` runs `git.stash`. On a stash's line `a` applies it, `A`
+  pops it and `k` drops it.
+
+**Stage 6: log**
+
+- `git.log` shows the history of the current branch, and `git.log_file`
+  the history of a file, in a read-only buffer with one line for each
+  commit: the short hash, the date, the author, the refs and the subject.
+- `RET` on a line runs `git.show_commit` for that commit. The option
+  `git_log_commits` (500) is how many commits are listed.
+
+**Stage 7: blame**
+
+- `git.blame` shows the file in a read-only buffer named `*blame NAME*`,
+  with the short hash, the author and the date before each line. They come
+  from `git blame --porcelain`. A line that follows a line of the same
+  commit shows the hash only as blank space of the same width.
+- `RET` on a line shows that line's commit.
+
+**The panel's new keys**
+
+| Key | Does |
+|---|---|
+| `TAB` | on a file: unfold it to its hunks, or fold it; on a hunk: fold its file |
+| `s`, `u`, `k` | on a hunk: stage, unstage, or discard that hunk |
+| `b` | switch branch |
+| `f`, `F`, `P` | fetch; pull; push |
+| `l` | show the log |
+| `z` | stash the changes |
+| `a`, `A` | on a stash: apply it; pop it |
+| `k` | on a stash: drop it, after asking |
 
 ### 5.6 Options sidebar
 
@@ -391,6 +531,7 @@ Frontend to engine:
 | `ui.status(side, index)` | notification | The user clicked an item of the status bar. The engine runs the command it put there, in the view the bar describes; the frontend names no command. |
 | `ui.folders(workspace, open)` | notification | The directories now open in a project's file tree, each from its root. The engine keeps them for the session and does nothing else with them. |
 | `ui.git_folded(workspace, sections)` | notification | The sections now folded in a project's git panel, by name. The engine keeps them for the session, as it keeps the folders. |
+| `ui.git_unfolded(workspace, files)` | notification | The files now unfolded to their hunks in a project's git panel, each `[section, path]` with a section of `changes` or `staged`. The engine sends `git` again, and the row of each such file has `hunks`: a list of `{"ranges", "context", "lines", "more"}`. `ranges` is the hunk's heading up to the second `@@` and is the hunk's name. `context` is what git wrote after it. `lines` is the hunk's lines, each with the character that git put first, and `more` is how many lines were left out of a hunk of more than 400. |
 | `ui.tab(view, action, index, to)` | notification | `activate`, `close`, or `move` (to the place `to`) the tab at `index` of the window `view`. |
 | `engine.call(command, args)` | request | Everything else: `project.switch`, `git.stage`, `files.rename` and the rest are commands. |
 
