@@ -12,9 +12,12 @@ import {
   SECTIONS,
   type Section,
   type SectionName,
+  PANEL_COMMANDS,
+  applyAction,
   discardAction,
   openAction,
   pointAfter,
+  popAction,
   sectionsOf,
   stageAction,
   tabAction,
@@ -406,10 +409,20 @@ export class GitPanel {
       case "Enter":
         if (line) this.run(openAction(line, this.info?.top ?? ""));
         return true;
-      default:
+      case "a":
+        if (line) this.run(applyAction(line));
+        return true;
+      case "A":
+        if (line) this.run(popAction(line));
+        return true;
+      default: {
+        // A key that runs one command wherever the point is: b, f, F, P, l, z.
+        const command = Object.hasOwn(PANEL_COMMANDS, event.key) ? PANEL_COMMANDS[event.key] : undefined;
+        if (command !== undefined) this.host.command(command, []);
         // Any other bare key is the panel's too, and does nothing: a character
         // is not typed into the text behind it, nor does Backspace delete there.
         return true;
+      }
     }
   }
 

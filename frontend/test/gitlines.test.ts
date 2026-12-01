@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type GitInfo, type Line, discardAction, openAction, pointAfter, sectionsOf, stageAction, tabAction, unfoldedAfter, unfoldedFiles, unstageAction, visibleLines } from "../src/renderer/gitlines.ts";
+import { type GitInfo, type Line, PANEL_COMMANDS, applyAction, discardAction, openAction, pointAfter, popAction, sectionsOf, stageAction, tabAction, unfoldedAfter, unfoldedFiles, unstageAction, visibleLines } from "../src/renderer/gitlines.ts";
 
 const commit = (hash: string, subject: string, refs: [string, string][] = []) => ({ hash, subject, refs: refs.map(([name, kind]) => ({ name, kind })) });
 
@@ -200,4 +200,26 @@ test("the keys on a hunk stage, unstage and discard that hunk", () => {
   // When a hunk has been staged, the point is on the line that took its place.
   const after = visibleLines(sectionsOf({ ...info, changes: [{ path: "src/a.ts", state: "modified", hunks: [hunk("@@ -40,3 +40,4 @@", [" x", "+y"])] }] }), new Set());
   assert.equal(pointAfter(after, unstaged.id, lines.indexOf(unstaged)), "hunk:changes:src/a.ts:@@ -40,3 +40,4 @@");
+});
+
+// -- stashes, and the keys that run one command (ALG-37) ------------------------------
+
+test("a, A and k on a stash apply it, pop it and drop it", () => {
+  const lines = visibleLines(sectionsOf(INFO), new Set());
+  const stash = find(lines, "stash:stash@{0}");
+  assert.deepEqual(applyAction(stash), { command: "git.stash_apply", args: ["stash@{0}"] });
+  assert.deepEqual(popAction(stash), { command: "git.stash_pop", args: ["stash@{0}"] });
+  assert.deepEqual(discardAction(stash), { command: "git.stash_drop", args: ["stash@{0}"] });
+  // They are a stash's keys only: on a file a and A do nothing, and k discards the file.
+  const file = find(lines, "changes:src/a.ts");
+  assert.equal(applyAction(file), null);
+  assert.equal(popAction(file), null);
+  assert.deepEqual(discardAction(file), { command: "git.discard", args: ["src/a.ts"] });
+  assert.equal(applyAction(find(lines, "heading:stashes")), null);
+});
+
+test("b, f, F, P, l and z each run one command", () => {
+  assert.deepEqual(PANEL_COMMANDS, { b: "git.switch_branch", f: "git.fetch", F: "git.pull", P: "git.push", l: "git.log", z: "git.stash" });
+  // None of them is a key that the panel already had.
+  for (const key of ["n", "p", "s", "u", "S", "U", "k", "c", "g", "a", "A"]) assert.equal(Object.hasOwn(PANEL_COMMANDS, key), false);
 });

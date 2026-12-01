@@ -1193,6 +1193,11 @@ Built as section 5.5.1 describes, a stage at a time.
 - **Not verified:** a file of many thousands of lines (git has ten
   seconds to answer); blame in the terminal frontend by eye.
 
+**The panel's keys.** `b`, `f`, `F`, `P`, `l` and `z` are a table in
+`gitlines.ts` (`PANEL_COMMANDS`), and `a`, `A` and `k` on a stash are
+functions there, with 2 unit tests more. They were not pressed in the
+Electron window.
+
 ### W-6: session restore
 
 Built as section 9 describes, with these details.

@@ -183,12 +183,33 @@ export function unstageAction(line: Line): Action {
   return null;
 }
 
-/** What `k` does on a line: discard a file's changes that are not staged, or one hunk of them (the engine asks first). */
+/** What `k` does on a line: discard a file's changes that are not staged, or one hunk of them, or drop a stash (the engine asks first). */
 export function discardAction(line: Line): Action {
+  if (line.kind === "stash") return { command: "git.stash_drop", args: [line.ref] };
   if (line.kind === "hunk" && line.section === "changes") return { command: "git.discard_hunk", args: [line.path, line.hunk.ranges] };
   if (line.kind === "file" && (line.section === "changes" || line.section === "untracked")) return { command: "git.discard", args: [line.path] };
   return null;
 }
+
+/** What `a` does on a line: apply the stash at point, which keeps it. */
+export function applyAction(line: Line): Action {
+  return line.kind === "stash" ? { command: "git.stash_apply", args: [line.ref] } : null;
+}
+
+/** What `A` does on a line: pop the stash at point, which drops it. */
+export function popAction(line: Line): Action {
+  return line.kind === "stash" ? { command: "git.stash_pop", args: [line.ref] } : null;
+}
+
+/** The keys that run one command wherever the point is (WORKSPACE.md section 5.5.1). */
+export const PANEL_COMMANDS: Readonly<Record<string, string>> = {
+  b: "git.switch_branch",
+  f: "git.fetch",
+  F: "git.pull",
+  P: "git.push",
+  l: "git.log",
+  z: "git.stash",
+};
 
 /** What `RET` or a click does on a line: show what it is about, or fold its section. */
 export function openAction(line: Line, top: string): Action {
