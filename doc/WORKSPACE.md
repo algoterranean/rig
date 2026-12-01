@@ -46,7 +46,7 @@ All by the user, 2026-11-27, unless a reason says otherwise.
 | W5 | Editor tabs are per window, as in VS Code. | |
 | W6 | In scope: tabs, git actions with side-by-side diffs, session restore. Out: section 1's non-goals. | |
 | W7 | The meta bar holds a field and toggles for the sidebars. The field ran `M-x` at first; since ALG-19 it searches everything (`doc/SEARCH.md`). | |
-| W8 | The options sidebar is built as a region that can be shown and hidden, and is empty. | Its contents are to be decided later. |
+| W8 | The options sidebar is built as a region that can be shown and hidden, and is empty. | Its contents are to be decided later. ALG-38 decided them: it holds the outline (5.6). |
 | W9 | One engine holds every project. The kill ring, configuration, extensions and key bindings are shared. | Proposed here. Switching is then instant and nothing has to be handed between processes. |
 | W10 | The user-facing word is "project". In engine code the class is `Workspace`. | `rig/project.py` already means a directory's `.rig/settings.toml` (ENGINE D31). |
 | W11 | The two sides of a diff are not kept level row for row. They scroll together by matching lines. | Level rows need filler the protocol cannot ask for yet. ALG-40 left it so: the filler is to be designed with the hidden lines of ALG-38, as one change to the `lines` event (section 8.7). |
@@ -1551,3 +1551,42 @@ Built as section 8 describes, with these details.
   `npm run smoke`: a right click on one file and then on another compares
   the two. The test answers the native menu in place of the user
   (`Shell.answerContextMenu`), so the menu itself is not drawn.
+
+### The outline (ALG-38)
+
+Built as section 5.6 says, with these details.
+
+- **Where things are.** `rig/outline.py` holds the symbols of a buffer for
+  those that list them: `symbols_of`, the cached rows of an outline that is
+  on show, `describe` and `stamp` for `workbench.sync`, and `choose` for
+  `ui.outline`. `view.focus_outline` is in `rig/std/workbench.py`. In the
+  Electron frontend, `outlinerows.ts` has the rows, the row of the cursor
+  and what a key does, as functions of the symbols alone, and `outline.ts`
+  draws them with the file tree's classes.
+- **The cursor's row is marked by the frontend.** Section 6 first had a
+  `current` index in the event. The event would then have been sent again,
+  whole, each time the cursor crossed into another symbol. The frontend has
+  the cursor's line from `selections`, so the symbols carry their first and
+  last lines and nothing is sent when the cursor moves.
+- **A row is chosen by its index and its name.** `ui.outline(index, name)`
+  names both. If the text changed after the outline was sent, the engine
+  reads the symbols again and goes to the nearest symbol of that name.
+- **The outline is sent again only when its stamp changes**: the window,
+  the buffer's name, and a count that goes up when the symbols are read and
+  are different. `workbench.sync` does not compare the rows at each update.
+- **A buffer that is not outlined is not read.** After an edit, the symbols
+  are read 0.3 seconds later only if a frame's outline shows that buffer.
+  Otherwise they are read when its outline is next asked for.
+- **An outline of more than 2,000 symbols is cut short** at 2,000.
+- **Folded rows are kept by name**, as the names from the top of the tree
+  down to the row. A folded row stays folded when symbols are added above
+  it, and two symbols of one name under one parent fold together.
+- **Verification.** `tests/test_workbench.py` has four tests of the event:
+  sent while the sidebar is shown and not otherwise, following the window,
+  read again after a pause, a row chosen by index and by name, and nothing
+  sent to a frontend that draws no workbench. `frontend/test/outlinerows.test.ts`
+  has eight tests of the rows and keys. The smoke test has five checks:
+  the tree with its kinds and indentation, the marked row and a click, a
+  twist folding rows, the keyboard, and the outline going with the sidebar.
+- **Not done:** the outline's folded rows are not kept in the session; the
+  kinds have letters and not icons; a row cannot be searched by typing.

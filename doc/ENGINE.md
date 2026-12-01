@@ -1190,6 +1190,52 @@ the indentation (F8).
 6. `textobjects.scm` with names and `folds.scm` for the other pinned
    grammars.
 
+**As built (stages 1 to 5).**
+
+- *Where things are.* `rig/syntax/outline.py` works out the folds and the
+  symbols, and `BufferSyntax.folds` and `symbols` keep the answer until the
+  text, the mode or the tree changes. `rig/modes/headings.py` reads the
+  headings of Markdown, Org, reStructuredText and LaTeX from their lines.
+  `rig/folding.py` keeps the closed folds and decorates lines;
+  `rig/std/folding.py` has the commands. `View._lines`, `View._fill` and
+  `View.info` in `rig/window.py` send hidden lines, count the margin in
+  lines on show, and add the column. In the Electron frontend `folds.ts`
+  has the counting of lines on show, and `heights.ts`, `view.ts` and
+  `geometry.ts` use it. The terminal frontend gives a hidden line no rows
+  (`monolayout.py`).
+- *A fold is opened by an edit that reaches one of its hidden lines*, where
+  a line is counted as it was numbered before the edit. Typing on the first
+  line leaves the fold closed. Joining the first line to the next opens it.
+- *The cursor is checked by a display preparer* of the buffer, which runs
+  before each view of it is brought up to date, and not by a hook after
+  commands. A cursor moved by a timer or by another frame is checked too.
+- *The twists of open ranges are worked out only for a buffer that a window
+  with the column shows.* A view with no gutter does not ask for them.
+- *Headings come from the lines in both cases.* A Markdown buffer with a
+  parse tree still takes its headings from `headings.markdown`, which
+  passes over fences and front matter. It does not read a heading inside a
+  quotation or a list item.
+- *Symbols without a tree need the mode's `definers`.* C has only `struct`,
+  `union` and `enum` there, so a C function is a symbol only with a tree.
+- *Cost.* `rig.tools.bench --keys 2000 --check` passes. A key in a
+  10,000-line Python buffer takes about 0.05 ms more than before (0.48 ms
+  against 0.43 ms at the median), which is the fold column's lookup for
+  each line that is built and the timer that is set again at each edit.
+- *Verification.* `tests/test_outline.py` (21 tests): the fallback's folds
+  and symbols for indented and bracketed text, and the four kinds of
+  heading. `tests/test_folding.py` (25 tests): the closed folds through
+  edits, and against a running engine the `lines` that a frontend is sent,
+  motion over a fold, `goto_line` and a search that open one, the levels,
+  the press on a twist, and a fold of 600 lines with the text after it
+  held. `tests/test_session.py` has one test of the folds that are kept.
+  `tests/test_tree_languages.py` has one test of Python's two queries.
+  `frontend/test/folds.test.ts` (7 tests): heights and counting with hidden
+  lines. The smoke test has five checks of folding in a real window.
+- *Stage 6 is not done.* Only Python has a `folds.scm` and names in its
+  `textobjects.scm`. Every other language folds by indentation and
+  brackets, and lists the symbols that its mode's `definers` find, whether
+  or not its grammar is built.
+
 ## 6. Options
 
 Typed, documented, optionally buffer-local settings, replacing Emacs's

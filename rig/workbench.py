@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 # that have one.  The names are those of CLAUDE.md.
 REGIONS = ("meta", "project", "details", "options", "status")
 WIDTHS = {"project": 11.0, "details": 17.0, "options": 17.0}
-HIDDEN_AT_FIRST = ("options",)  # nothing is in it yet (WORKSPACE W8)
+HIDDEN_AT_FIRST = ("options",)  # the outline: asked for when it is wanted (WORKSPACE 5.6)
 MIN_WIDTH, MAX_WIDTH = 6.0, 60.0
 
 Option(

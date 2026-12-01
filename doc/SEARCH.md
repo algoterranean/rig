@@ -119,6 +119,13 @@ for the view to search for when it opens (an addition; `doc/SETTINGS.md`).
 
 Built as above, with these details.
 
+- **The symbols of the buffer (ALG-38)** are a kind that only `$` searches.
+  `Item` has a `position`, which orders things that match equally well, so
+  that the symbols are in the order of the text until something is typed.
+  Choosing one calls `outline.go_to` and is not counted as a use.
+  `symbol.search` is `apropos.search` with `$` typed. The source and the
+  jump are in `rig/outline.py`; `tests/test_apropos.py` has four tests.
+
 - **Where things are.** `rig/apropos.py`: items, sources, matching,
   order, use. `rig/std/apropos.py`: the commands `apropos.search` and
   `apropos.forget`, and what choosing an item does. Electron: the field in
