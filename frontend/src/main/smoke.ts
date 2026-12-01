@@ -2427,6 +2427,32 @@ export async function runSmoke(
           await shot("18c-gutter-marks");
         }
 
+        // git.blame shows the file with a note before each line: the commit, its author and
+        // the day.  The note is drawn in the row and is not part of the line's text.
+        {
+          await control.call("engine.call", "git.blame", ["story.txt"]);
+          await frames(8);
+          await settle();
+          const blamed = await js<{ name: string | null; rows: string[]; noteColour: string; textColour: string }>(
+            `(() => { const lines = [...document.querySelectorAll('.rig-window .rig-line')]; const row = lines.find((l) => (l.textContent ?? '').includes('line 2')); const spans = row ? [...row.querySelectorAll('span')].filter((e) => e.children.length === 0 && (e.textContent ?? '').trim() !== '') : []; const note = spans.find((e) => (e.textContent ?? '').includes('│')); const text = spans.find((e) => (e.textContent ?? '').includes('line 2')); return { name: null, rows: lines.slice(0, 3).map((l) => l.textContent ?? ''), noteColour: note ? getComputedStyle(note).color : '', textColour: text ? getComputedStyle(text).color : '' }; })()`,
+          );
+          const head = (await pyText("_g('log', '-1', '--format=%h', '--abbrev=8', '--', 'story.txt').strip()")).replace(/'/g, "");
+          const blameBuffer = await pyText("(_wf.focus.buffer.name, _wf.focus.buffer.text.split('\\n')[1])");
+          await shot("18d-blame");
+          await control.eval(`ed.buffers.kill(ed.buffers.get('*blame story.txt*'))\ned.show(ed.buffers.visit(_wd / 'alpha' / 'story.txt'), focus=True)`);
+          await frames(6);
+          await settle();
+          check(
+            "git.blame_puts_the_commit_before_each_line",
+            head.length === 8 && (blamed.rows[0] ?? "").includes(`${head} t`) && (blamed.rows[0] ?? "").includes("│ line 1") &&
+              // The second line is of the same commit: its note is blank, and the bar still stands.
+              !(blamed.rows[1] ?? "").includes(head) && (blamed.rows[1] ?? "").includes("│ line 2") &&
+              blamed.noteColour !== "" && blamed.noteColour !== blamed.textColour &&
+              blameBuffer === "('*blame story.txt*', 'line 2')",
+            { head, blamed, blameBuffer },
+          );
+        }
+
         // c asks for the message in a prompt, whose keys are the engine's though the panel has
         // the keyboard; the Commit button does the same, and is there only with something staged.
         await control.call("engine.call", "git.stage", ["story.txt"]);

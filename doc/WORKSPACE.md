@@ -1169,6 +1169,30 @@ Built as section 5.5.1 describes, a stage at a time.
 - **Not verified:** a history of tens of thousands of commits with the
   option raised.
 
+**Stage 7: blame.**
+
+- **`git.blame` (`C-c g B`)** writes the buffer `*blame NAME*`, which is
+  in the mode of the file, so its text is highlighted as the file's is.
+  The note before a line is the hash cut to 8 characters, the author cut
+  to 12, and the day on the author's clock. The note is on an empty span
+  at the start of the line, in the face `dim`.
+- **The keys are the buffer's own keymap:** `RET` and a double click show
+  the line's commit, and `q` closes the window.
+- **A line that is not committed** has "not committed yet" as its note,
+  and `RET` there says so.
+- **Git is asked about the file as it was saved.** When a buffer of the
+  file has unsaved changes, the message says that.
+- **Verified:** 3 tests more: the parser, with a commit that covers two
+  lines, an empty line, a line that starts with a tab, an uncommitted line
+  and two time zones; and the command against real git with two authors,
+  the notes, the text that the frontend is given, `RET` on a committed and
+  on an uncommitted line, and unsaved changes; and a file that git has
+  never seen. In `npm run smoke`: the
+  note is drawn before the line's text in another colour, and the buffer's
+  text does not hold it. A picture was saved and looked at.
+- **Not verified:** a file of many thousands of lines (git has ten
+  seconds to answer); blame in the terminal frontend by eye.
+
 ### W-6: session restore
 
 Built as section 9 describes, with these details.

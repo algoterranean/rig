@@ -13,6 +13,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -435,6 +436,64 @@ def parse_history(output: str) -> list[HistoryCommit]:
         if len(fields) == 5 and fields[0]:
             commits.append(HistoryCommit(*fields))
     return commits
+
+
+@dataclass
+class BlameLine:
+    """A line of a file, and the commit that it is from."""
+
+    hash: str  # in full; all zeros for a line that is not committed
+    author: str
+    date: str  # the day, as the author's clock had it: 2026-11-29
+    summary: str
+    text: str
+
+    @property
+    def committed(self) -> bool:
+        return self.hash.strip("0") != ""
+
+
+_BLAME_HEAD = re.compile(r"([0-9a-f]{40,64}) \d+ \d+(?: \d+)?")
+
+
+def _day(seconds: str, zone: str) -> str:
+    """The day of a time that git gives as seconds and a zone such as `+0130`."""
+    try:
+        minutes = int(zone[1:3]) * 60 + int(zone[3:5])
+        offset = timedelta(minutes=-minutes if zone.startswith("-") else minutes)
+        return datetime.fromtimestamp(int(seconds), timezone(offset)).strftime("%Y-%m-%d")
+    except ValueError, IndexError, OverflowError, OSError:
+        return ""
+
+
+def parse_blame(output: str) -> list[BlameLine]:
+    """Read `git blame --porcelain`: a line for each line of the file.  Git
+    says who made a commit only where the commit first appears."""
+    known: dict[str, dict[str, str]] = {}
+    lines: list[BlameLine] = []
+    current = ""
+    for line in output.split("\n"):
+        if line.startswith("\t"):
+            about = known.get(current, {})
+            day = _day(about.get("author-time", ""), about.get("author-tz", "+0000"))
+            lines.append(
+                BlameLine(
+                    current,
+                    about.get("author", ""),
+                    day,
+                    about.get("summary", ""),
+                    line[1:].rstrip("\r"),
+                )
+            )
+            continue
+        head = _BLAME_HEAD.fullmatch(line)
+        if head is not None:
+            current = head[1]
+            known.setdefault(current, {})
+        elif current:
+            key, _, value = line.partition(" ")
+            known[current].setdefault(key, value)
+    return lines
 
 
 async def show(directory: Path, what: str) -> str | None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from rig import git
+from rig import git, modes
 from rig.commands import command
 from rig.editor import ed
 from rig.errors import RigError
@@ -43,6 +43,13 @@ class LogMode(live.SpecialMode):
 assert LogMode.keymap is not None
 LogMode.keymap.bind("<return>", "git.show_commit_at_point")
 LogMode.keymap.bind("<double-mouse-1>", "git.show_commit_at_point")
+
+# The keys of a blame, which is in the mode of its file: they are the
+# buffer's own keymap.
+blame_keys = Keymap("git-blame")
+blame_keys.bind("<return>", "git.show_commit_at_point")
+blame_keys.bind("<double-mouse-1>", "git.show_commit_at_point")
+blame_keys.bind("q", "quit_window")
 
 
 @command(name="git.show_commit_at_point")
@@ -143,3 +150,60 @@ async def log_file(path: str = "") -> None:
     name = Path(target).name
     count = await _log(repository, f"*git log {name}*", "--follow", "--", target)
     ed.message(f"{target}: {_counted(count)}")
+
+
+# -- blame ---------------------------------------------------------------------------------
+
+HASH_WIDTH = 8
+BLAME_AUTHOR_WIDTH = 12
+
+
+@command(name="git.blame")
+async def blame(path: str = "") -> None:
+    """Show who last changed each line of a file: the commit's short hash,
+    its author and its date stand before the line.  With no PATH, the
+    buffer's file.  It is the file as it was saved that git is asked about.
+    `RET` on a line shows that line's commit."""
+    repository = await base.repository_for(path)
+    target = base.path_of(repository, path)
+    if target in repository.untracked:
+        raise RigError(f"{target} is new: git has no history of it")
+    said = await base.run_git(repository, "blame", "--porcelain", "--", target, explain=True)
+    lines = git.parse_blame(said)
+    name = Path(target).name
+    text = "\n".join(line.text for line in lines)
+    buffer = ed.buffers.get(f"*blame {name}*") or ed.buffers.new(f"*blame {name}*")
+    buffer.read_only = False
+    for layer in buffer.layers:
+        layer.clear()
+    buffer.replace(0, len(buffer), "")
+    mode = modes.mode_for(name, text.split("\n", 1)[0])
+    if not isinstance(buffer.mode, mode):
+        buffer.set_mode(mode)
+    _write(buffer, text, repository.top)
+    buffer.keymap = blame_keys
+    history = buffer.layer(LAYER)
+    blank = " " * (HASH_WIDTH + 1 + BLAME_AUTHOR_WIDTH + 1 + 10)
+    before: git.BlameLine | None = None
+    for number, line in enumerate(lines, 1):
+        start = buffer.line_start(number)
+        if before is not None and before.hash == line.hash:
+            note = blank  # the commit of the line above: said once
+        elif line.committed:
+            author = line.author[:BLAME_AUTHOR_WIDTH].ljust(BLAME_AUTHOR_WIDTH)
+            note = f"{line.hash[:HASH_WIDTH]} {author} {line.date}"
+        else:
+            note = "not committed yet".ljust(len(blank))
+        # An empty span at the start of the line: its face is the note's, not the text's.
+        history.add(
+            start,
+            start,
+            commit=line.hash[:HASH_WIDTH] if line.committed else "",
+            before_text=note + " │ ",
+            face="dim",
+            help=line.summary,
+        )
+        before = line
+    _show(buffer)
+    unsaved = any(b.file == repository.top / target and b.modified for b in ed.buffers)
+    ed.message(f"{target}: who changed each line" + (", as it was last saved" if unsaved else ""))

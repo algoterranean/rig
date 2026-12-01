@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import test_git as kit
-from test_git import add, run_git, value
+from test_git import add, run_git, value, wait_for
 
 from rig import git
 from rig.testing.headless import HeadlessUI
@@ -102,3 +102,104 @@ def test_a_repository_with_no_commit_has_no_log(ui: HeadlessUI, tmp_path: Path) 
     assert ui.message == "There are no commits yet"
     ui.call("git.log_file", "x.txt")
     assert ui.message == "There are no commits yet"
+
+
+# -- blame ------------------------------------------------------------------------------
+
+BLAME = "\n".join(
+    [
+        f"{'a' * 40} 1 1 2",
+        "author Ann Lee",
+        "author-mail <ann@example.invalid>",
+        "author-time 1795908600",  # 00:30 on the 29th there, the 28th in UTC
+        "author-tz +0100",
+        "committer C",
+        "summary The first of them",
+        "filename b.txt",
+        "\tone",
+        f"{'a' * 40} 2 2",
+        "\t\tindented with a tab",
+        f"{'b' * 40} 3 3 1",
+        "author Bo",
+        "author-time 1796022000",  # 23:00 on the 29th there, the 30th in UTC
+        "author-tz -0800",
+        "summary A second",
+        "previous " + "a" * 40 + " b.txt",
+        "filename b.txt",
+        "\t",
+        f"{'0' * 40} 4 4 1",
+        "author Not Committed Yet",
+        "author-time 1796083200",
+        "author-tz +0000",
+        "summary Version of b.txt from b.txt",
+        "filename b.txt",
+        "\tnew here",
+        "",
+    ]
+)
+
+
+def test_a_blame_is_read_into_a_line_for_each_line_of_the_file() -> None:
+    lines = git.parse_blame(BLAME)
+    assert [line.text for line in lines] == ["one", "\tindented with a tab", "", "new here"]
+    # Who made a commit is said once, and holds for every line of that commit.
+    assert [line.author for line in lines] == ["Ann Lee", "Ann Lee", "Bo", "Not Committed Yet"]
+    assert lines[1].summary == "The first of them" and lines[0].hash == "a" * 40
+    # The day is the one that the author's clock had.
+    assert [line.date for line in lines[1:3]] == ["2026-11-29", "2026-11-29"]
+    assert [line.committed for line in lines] == [True, True, True, False]
+    assert git.parse_blame("") == []
+
+
+def test_blame_says_who_changed_each_line(ui: HeadlessUI, repo: Path) -> None:
+    history(repo)
+    (repo / "b.txt").write_text("one\nTWO\nthree\nfour\nfive\nsix\nseven\n")
+    add(ui, repo)
+    ui.open(repo / "b.txt")
+    ui.call("git.blame")
+    assert ui.message == "b.txt: who changed each line"
+    assert value(ui, "(ed.buffer.name, ed.buffer.read_only, ed.buffer.modified)") == (
+        "*blame b.txt*", True, False,
+    )  # fmt: skip
+    # The buffer holds the file's text, and the note before each line is not part of it.
+    assert lines(ui) == ["one", "TWO", "three", "four", "five", "six", "seven"]
+    notes = value(
+        ui,
+        "[(s.get('commit'), s.get('before_text')) for s in sorted(ed.buffer.layer('git-history'),"
+        " key=lambda s: s.start) if s.get('before_text')]",
+    )
+    hashes = run_git(repo, "log", "--format=%h", "--abbrev=8", "--", "b.txt").split()
+    louder, sixth, first = hashes
+    today = run_git(repo, "log", "-1", "--format=%ad", "--date=short").strip()
+    assert [commit for commit, _ in notes] == [first, louder, first, first, first, sixth, ""]
+    assert notes[0][1] == f"{first} t            {today} │ "
+    assert notes[1][1] == f"{louder} Ann Lee      {today} │ "
+    # A line of the same commit as the line above says so by saying nothing.
+    assert notes[3][1].strip() == "│" and len(notes[3][1]) == len(notes[0][1])
+    assert notes[6][1].startswith("not committed yet ") and len(notes[6][1]) == len(notes[0][1])
+    # The frontend is given the note as text that is drawn and is not the buffer's.
+    ui.idle()
+    assert ui.text_rows_shown()[1].lstrip(" 2").startswith(f"{louder} Ann Lee")
+    # RET on a line shows that line's commit.
+    ui.keys("<down>")
+    ui.keys("<return>")
+    assert value(ui, "ed.buffer.name") == f"*commit {louder}*"
+    assert "two, louder" in value(ui, "ed.buffer.text")
+    ui.eval("_v = ed.show(ed.buffers.get('*blame b.txt*'), focus=True)")
+    ui.eval("_v.selections.set([(len(_v.buffer),) * 2])")
+    ui.keys("<return>")
+    assert ui.message == "This line has not been committed yet"
+    # With unsaved changes, it is the file as it was saved that git was asked about.
+    ui.eval("_b = ed.buffers.get('b.txt'); _b.insert(0, 'typed ')")
+    ui.call("git.blame", "b.txt")
+    assert ui.message == "b.txt: who changed each line, as it was last saved"
+    assert lines(ui)[0] == "one"
+    wait_for(lambda: value(ui, "ed.buffer.name") == "*blame b.txt*")
+
+
+def test_a_file_that_git_has_never_seen_has_no_blame(ui: HeadlessUI, repo: Path) -> None:
+    (repo / "new.txt").write_text("new\n")
+    add(ui, repo)
+    ui.call("git.blame", "new.txt")
+    assert ui.message == "new.txt is new: git has no history of it"
+    assert value(ui, "ed.buffers.get('*blame new.txt*')") is None
