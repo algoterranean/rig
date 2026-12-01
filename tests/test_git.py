@@ -312,6 +312,23 @@ def test_the_marks_follow_the_text(ui: HeadlessUI, repo: Path) -> None:
     wait_for(lambda: marks(ui, "new") == [(6, "diff-added")], "the new line being marked")
 
 
+def test_taking_a_block_puts_back_what_git_has(ui: HeadlessUI, repo: Path) -> None:
+    (repo / "b.txt").write_text("one\nTWO\nthree\nfour\nfive\nsix\n")
+    add(ui, repo)
+    ui.call("git.diff", "b.txt")
+    # Git's side is read-only: nothing is given to it, and it takes nothing.
+    ui.call("diff.give")
+    assert ui.message == "The other side cannot be changed: *b.txt (staged)* is read-only"
+    ui.call("diff.take")  # at the first change, in the file's window
+    assert value(ui, "_f.diff.new_buffer.text") == "one\ntwo\nthree\nfour\nfive\nsix\n"
+    assert marks(ui, "new") == [(6, "diff-added")] and ui.message == "Took the block. 1 left."
+    ui.call("undo")
+    assert value(ui, "_f.diff.new_buffer.text") == "one\nTWO\nthree\nfour\nfive\nsix\n"
+    ui.eval("_f.focus_view(_f.diff.old)")
+    ui.call("diff.take")
+    assert ui.message == "This side cannot be changed: *b.txt (staged)* is read-only"
+
+
 def test_stepping_between_changes(ui: HeadlessUI, repo: Path) -> None:
     lines = NUMBERS.split("\n")
     lines[9], lines[99] = "line ten", "line one hundred"

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from rig import vcs
+from rig import conflict, vcs
 from rig.options import Option
 
 if TYPE_CHECKING:
@@ -230,6 +230,10 @@ def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, 
     count = len(window.selections)
     if count > 1:
         right.append(_item(f"{count} selections"))
+    conflicts = conflict.count(buffer)
+    if conflicts:
+        text = f"{conflicts} conflict{'s' if conflicts != 1 else ''}"
+        right.append(_item(text, "conflict.next", "Merge conflicts left: go to the next"))
     mode = buffer.mode
     if mode is not None:
         # A window that shows the document and not the text says so.

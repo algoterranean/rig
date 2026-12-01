@@ -7,6 +7,7 @@ from rig.keymap import global_map
 from rig.std import (
     appearance,
     apropos,
+    conflict,
     cursors,
     diff,
     editing,
@@ -42,6 +43,7 @@ from rig.std import (
 __all__ = [
     "apropos",
     "appearance",
+    "conflict",
     "cursors",
     "diff",
     "editing",
@@ -251,6 +253,12 @@ MENU = [
     ("Tools/Compare/Take This Block", "diff.take"),
     ("Tools/Compare/Give This Block", "diff.give"),
     ("Tools/Compare/Close", "diff.close"),
+    ("Tools/Merge Conflicts/Next Conflict", "conflict.next"),
+    ("Tools/Merge Conflicts/Previous Conflict", "conflict.previous"),
+    ("Tools/Merge Conflicts/Keep Ours", "conflict.keep_ours"),
+    ("Tools/Merge Conflicts/Keep Theirs", "conflict.keep_theirs"),
+    ("Tools/Merge Conflicts/Keep Both", "conflict.keep_both"),
+    ("Tools/Merge Conflicts/Keep the Base", "conflict.keep_base"),
     ("Tools/Extensions", "extensions.list"),
     ("Tools/Toggle Breakpoint", "debug.toggle_breakpoint"),
     ("Tools/Inspect Last Error", "debug.inspect"),
