@@ -263,6 +263,42 @@ def test_the_folders_open_in_the_file_tree_are_kept(tmp_path: Path, tree: Path) 
         assert ui.model.workspaces[1]["folders"] == ["src", "src/deep"]
 
 
+def test_the_closed_folds_of_a_file_are_kept(tmp_path: Path, tree: Path) -> None:
+    data = tmp_path / "data"
+    code = tree / "alpha" / "code.py"
+    code.write_text("def f():\n    a = 1\n    return a\n\n\ndef g():\n    return 2\n")
+    other = tree / "alpha" / "other.py"
+    other.write_text("def h():\n    return 3\n")
+    folds = "[[f.first, f.last] for f in __import__('rig.folding').folding.of(_b).closed]"
+    with engine(data) as ui:
+        ui.call("project.add", str(tree / "alpha"))
+        ui.open(other)
+        ui.call("fold.close_all")
+        ui.open(code)
+        ui.call("fold.close_all")
+
+        def written() -> bool:
+            try:
+                return len(saved(data)["projects"][1].get("folds", {})) == 2
+            except OSError, ValueError, IndexError:
+                return False  # not written yet, or being written
+
+        wait_for(written, "writing the folds")
+        assert saved(data)["projects"][1]["folds"] == {
+            str(other): [[1, 2, "def h():"]],
+            str(code): [[1, 3, "def f():"], [6, 7, "def g():"]],
+        }
+        stop(ui)
+    # One file is changed while the editor is not running: a fold whose first
+    # line is another line now is left open, and the one that is as it was is closed.
+    code.write_text("import os\ndef f():\n    a = 1\n    return a\n\ndef g():\n    return 2\n")
+    with engine(data) as ui:
+        ui.eval(f"_b = ed.buffers.find_file({str(code)!r})")
+        assert value(ui, folds) == [[6, 7]]
+        ui.eval(f"_b = ed.buffers.find_file({str(other)!r})")
+        assert value(ui, folds) == [[1, 2]]
+
+
 def test_the_sections_folded_in_the_git_panel_are_kept(tmp_path: Path, tree: Path) -> None:
     data = tmp_path / "data"
     with engine(data) as ui:

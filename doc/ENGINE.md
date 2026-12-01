@@ -1109,7 +1109,7 @@ change.
 
 - A hidden line is sent as `[{"hidden": true}, []]` and is not built.
 - The first line of a closed fold is built as usual, and then gets a run of
-  virtual text at its end, ` … ` in the face `fold`, and `▸` in the gutter
+  virtual text at its end, ` … ` in the face `dim`, and `▸` in the gutter
   column `fold`.
 - A line that starts a range that can be folded, and is open, gets `▾` in
   that column.
@@ -1131,9 +1131,10 @@ twists only on its closed folds.
 
 **Motion.** `layout.move` and `layout.scroll` step over hidden lines in the
 frontend (4.4). Where no frontend answers, the engine's own step by logical
-lines skips them. After every command, and before a view is brought up to
-date, a closed fold with the head of a selection on one of its hidden lines
-is opened (F4, F5). An anchor on a hidden line opens nothing.
+lines skips them. Before a view is brought up to date, a closed fold with
+the head of a selection on one of its hidden lines is opened (F4, F5). That
+is after every command, and after anything else that moves a cursor. An
+anchor on a hidden line opens nothing.
 
 **Commands.**
 
@@ -1143,12 +1144,12 @@ is opened (F4, F5). An anchor on a hidden line opens nothing.
 | `fold.close_all` | `C-c f c` | Closes every range, the ranges inside others too. |
 | `fold.open_all` | `C-c f o` | Opens every closed fold. |
 | `fold.close_to_level` | `C-c f l` | With the prefix argument N (1 without one), closes every range that is N deep or deeper, and opens the ranges above that. `C-u 2 C-c f l` leaves each class open and its methods closed. |
-| `fold.toggle_at_mouse` | `<gutter-mouse-1>` in the column `fold` | Toggles the range that starts on the line that was pressed. |
+| `mouse.gutter` | `<gutter-mouse-1>` | In the column `fold`, toggles the range that starts on the line that was pressed. |
 | `symbol.search` | `M-g i`, `s-O` | Opens the search of everything narrowed to the buffer's symbols (`doc/SEARCH.md`). |
 
-`<gutter-mouse-1>` was the debugger's alone. It is now `mouse.gutter`, which
-looks at the column that was pressed: `fold` toggles a fold, and any other
-column sets or removes a breakpoint as before.
+`<gutter-mouse-1>` was the debugger's alone. `mouse.gutter` looks at the
+column that was pressed: `fold` toggles a fold, and any other column sets or
+removes a breakpoint as before (`debug.toggle_breakpoint_at_mouse`).
 
 **The session.** `session.json` keeps, for each project, the closed folds of
 its files: `"folds": {path: [[first, last, text], ...]}`, where `text` is the
