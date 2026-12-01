@@ -109,6 +109,7 @@ class Editor:
         from rig.menu import Menu
         from rig.minibuffer import MinibufferAPI
         from rig.options import OptionStore, OptionView
+        from rig.registers import Registers
         from rig.text.buffer import BufferList
 
         self.frames: dict[int, Frame] = {}
@@ -134,6 +135,7 @@ class Editor:
         self.minibuffer = MinibufferAPI(self)
         self.kill_ring = KillRing()
         self.macros = Macros()
+        self.registers = Registers()
         self.menu = Menu()
         from rig.std import install_menu
 
