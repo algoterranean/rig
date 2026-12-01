@@ -2273,7 +2273,7 @@ export async function runSmoke(
             scrolled.fresh[0] > stepped.fresh[0] + 5 && scrolled.old[0] > stepped.old[0] + 5 && Math.abs(scrolled.old[0] - scrolled.match) <= 1,
           { stepped, scrolled },
         );
-        await control.call("engine.call", "git.close_diff", []);
+        await control.call("engine.call", "diff.close", []);
         await frames(6);
         await settle();
         const afterClose = (await arrangement()).views.filter((v) => v.inPanel === null && !v.inline).map((v) => v.name);

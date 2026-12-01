@@ -261,7 +261,7 @@ def marks(ui: HeadlessUI, which: str) -> list[tuple[int, str]]:
         ui,
         f"sorted((s.buffer.line_offset(s.start)[0] if hasattr(s, 'buffer') else "
         f"_f.diff.{which}_buffer.line_offset(s.start)[0], s.props['line']['face']) "
-        f"for s in _f.diff.{which}_buffer.layer(_f.diff.layer))",
+        f"for s in _f.diff.{which}_buffer.layer(_f.diff.layer) if 'line' in s.props)",
     )
 
 
@@ -331,7 +331,7 @@ def test_stepping_between_changes(ui: HeadlessUI, repo: Path) -> None:
     assert (value(ui, line), ui.message) == (100, "Change 2 of 3")
     # From the old side too, where the lines are numbered as they were.
     ui.eval("_f.focus_view(_f.diff.old)")
-    ui.call("git.next_change")
+    ui.call("diff.next_change")
     assert value(ui, "_f.focus is _f.diff.old") and value(ui, line) == 150
 
 
@@ -410,7 +410,7 @@ def test_closing_either_window_ends_the_diff(ui: HeadlessUI, repo: Path) -> None
         "b.txt", tabs,
     )  # fmt: skip
     assert "a.txt" in tabs
-    ui.call("git.next_change")
+    ui.call("diff.next_change")
     assert ui.message == "No diff is on show"
 
 
@@ -421,7 +421,7 @@ def test_what_cannot_be_compared(ui: HeadlessUI, repo: Path, tmp_path: Path) -> 
     assert windows(ui) == ["new.txt"] and "nothing to compare" in ui.message
     ui.call("git.diff", "a.txt")
     assert ui.message == "a.txt: staged ↔ file. The two are the same."
-    ui.call("git.close_diff")
+    ui.call("diff.close")
     outside = tmp_path / "outside.txt"
     outside.write_text("x\n")
     ui.call("git.diff", str(outside))

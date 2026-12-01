@@ -13,13 +13,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from rig import diff as diffs
 from rig import filetree, git, modes, trash
 from rig.commands import command
 from rig.editor import current, ed
 from rig.errors import RigError
-from rig.hooks import post_command
 from rig.options import Option
+from rig.std.diff import close_last, open_diff, temporary
 from rig.text.buffer import Buffer, decode
 
 
@@ -293,17 +292,6 @@ async def show_commit(commit: str = "") -> None:
 # -- the diff (WORKSPACE 8) -----------------------------------------------------------
 
 
-def _temporary(name: str, text: str, like: str) -> Buffer:
-    """A read-only buffer holding TEXT, a version of the file called LIKE."""
-    buffer = ed.buffers.new(name, text)
-    buffer.set_mode(modes.mode_for(like, text.split("\n", 1)[0]))
-    buffer.undo.clear()
-    buffer.saved_tick = buffer.tick
-    buffer.read_only = True
-    buffer.locals["unlisted"] = True  # not a tab of anything, nor a row in the sidebar
-    return buffer
-
-
 @command(name="git.diff")
 async def diff(path: str = "", staged: bool = False) -> None:
     """Show what has changed in a file, side by side: at the left what git
@@ -312,23 +300,20 @@ async def diff(path: str = "", staged: bool = False) -> None:
     repository = await _repository(path)
     target = _path(repository, path)
     full = repository.top / target
-    frame = ed.frame
-    assert frame is not None
     if target in repository.untracked:
         ed.show(ed.buffers.visit(full), focus=True)
         ed.message(f"{target} is new: there is nothing to compare it with")
         return
     name = Path(target).name
-    if frame.diff is not None:
-        frame.diff.end(close=True)  # one at a time: the last one's buffers and window go
+    close_last()  # one at a time, and its buffers go before others of the same names are made
     made: list[Buffer] = []
     if staged:
         before = await git.show(repository.top, f"HEAD:{target}")
         after = await git.show(repository.top, f":{target}")
         if after is None:
             raise RigError(f"{target} is not staged")
-        old = _temporary(f"*{name} (last commit)*", before or "", name)
-        new = _temporary(f"*{name} (staged)*", after, name)
+        old = temporary(f"*{name} (last commit)*", before or "", name)
+        new = temporary(f"*{name} (staged)*", after, name)
         made = [old, new]
         title = f"{target}: last commit ↔ staged"
     else:
@@ -337,95 +322,8 @@ async def diff(path: str = "", staged: bool = False) -> None:
             raise RigError(f"git has no version of {target} to compare with")
         if not full.is_file():
             raise RigError(f"{target} has been deleted: there is no file to show")
-        old = _temporary(f"*{name} (staged)*", before, name)
+        old = temporary(f"*{name} (staged)*", before, name)
         made = [old]
         new = ed.buffers.visit(full)
         title = f"{target}: staged ↔ file"
-    # The file's side goes in the window as any buffer would, so that window
-    # keeps its tabs; the old side gets a window of its own at its left.
-    ed.show(new, focus=True)
-    right = frame.window
-    left = frame.split(right, "h", focus=False)
-    parent: Any = frame._parent_of(left)  # pyright: ignore[reportPrivateUsage]
-    if parent is not None:
-        a, b = parent.children.index(right), parent.children.index(left)
-        parent.children[a], parent.children[b] = left, right
-    left.show(old)
-    shown = diffs.Diff(frame, left, right, title=title, temporary=made)
-    frame.diff = shown
-    changes = shown.changes()
-    if shown.too_big:
-        ed.message(f"{title}. Too long to mark what differs.")
-    elif not changes:
-        ed.message(f"{title}. The two are the same.")
-    else:
-        _go(shown, right, changes[0])
-        count = len(changes)
-        ed.message(f"{title}. {count} change{'s' if count != 1 else ''}.")
-
-
-def _go(shown: diffs.Diff, view: Any, block: diffs.Block) -> None:
-    """Put VIEW's cursor at BLOCK, and bring the other side to match."""
-    side = shown.side(view)
-    line = (block[1] if side == 0 else block[3]) + 1
-    line = max(1, min(view.buffer.line_count, line))
-    start = view.buffer.line_start(line)
-    view.selections.set([(start, start)])
-    view.reveal(start, "center")
-    other = shown.new if side == 0 else shown.old
-    there = max(1, min(other.buffer.line_count, (block[3] if side == 0 else block[1]) + 1))
-    start = other.buffer.line_start(there)
-    other.selections.set([(start, start)])
-    other.reveal(start, "center")
-
-
-def _step(direction: int) -> None:
-    frame = ed.frame
-    shown: diffs.Diff | None = frame.diff if frame is not None else None
-    if shown is None or not shown.alive():
-        raise RigError("No diff is on show")
-    assert frame is not None
-    view: Any = frame.focus if shown.side(frame.focus) is not None else shown.new
-    side = shown.side(view)
-    changes = shown.changes()
-    if not changes:
-        raise RigError("The two are the same")
-    here = view.buffer.line_offset(view.cursor.pos)[0] - 1
-    starts = [block[1] if side == 0 else block[3] for block in changes]
-    if direction > 0:
-        index = next((i for i, start in enumerate(starts) if start > here), None)
-    else:
-        index = next((i for i in reversed(range(len(starts))) if starts[i] < here), None)
-    if index is None:
-        raise RigError("No more changes that way")
-    _go(shown, view, changes[index])
-    ed.message(f"Change {index + 1} of {len(changes)}")
-
-
-@command(name="git.next_change")
-def next_change() -> None:
-    """In a diff, go to the next place the two sides differ."""
-    _step(1)
-
-
-@command(name="git.previous_change")
-def previous_change() -> None:
-    """In a diff, go to the previous place the two sides differ."""
-    _step(-1)
-
-
-@command(name="git.close_diff")
-def close_diff() -> None:
-    """End the diff on show: its marks go, and the window with the old version."""
-    frame = ed.frame
-    if frame is None or frame.diff is None:
-        raise RigError("No diff is on show")
-    frame.diff.end(close=True)
-
-
-@post_command.add
-def _after_command(_command: Any) -> None:
-    # Closing either window, or showing something else in one, ends the diff.
-    for frame in list(ed.frames.values()):
-        if frame.diff is not None:
-            diffs.check(frame)
+    open_diff(old, new, title=title, made=made)

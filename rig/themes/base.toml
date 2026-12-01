@@ -32,6 +32,7 @@ info = "blue"
 "diff-added-bg" = "blend(green, bg, 0.20)"
 "diff-removed-bg" = "blend(red, bg, 0.20)"
 "diff-changed-bg" = "blend(yellow, bg, 0.20)"
+"diff-changed-text-bg" = "blend(yellow, bg, 0.45)"
 "match-bg" = "blend(yellow, bg, 0.30)"
 shadow = "#000000"
 # The modeline's text and its ground; a theme that sets the face
@@ -120,6 +121,13 @@ breakpoint = { fg = "error" }
 "diff-added" = { bg = "diff-added-bg" }
 "diff-removed" = { bg = "diff-removed-bg" }
 "diff-changed" = { bg = "diff-changed-bg" }
+# The characters that differ inside a changed row, over the row's own face.
+"diff-changed-text" = { bg = "diff-changed-text-bg" }
+# The parts of a merge conflict (WORKSPACE 8.6): rows, as a diff's are.
+"conflict-ours" = { bg = "blend(green, bg, 0.20)" }
+"conflict-theirs" = { bg = "blend(blue, bg, 0.20)" }
+"conflict-base" = { bg = "bg-raised" }
+"conflict-marker" = { bg = "blend(fg, bg, 0.22)" }
 
 # -- syntax (5.2) --
 keyword = { fg = "magenta" }
