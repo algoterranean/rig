@@ -1717,6 +1717,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.text.buffer.Buffer.changed_on_disk",
+   "kind": "method",
+   "signature": "(self) -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.text.buffer.Buffer.changed_since",
    "kind": "method",
    "signature": "(self, tick: 'int') -> 'bool'",

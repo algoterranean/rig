@@ -12,6 +12,16 @@ from rig.editor import ed
 from rig.errors import RigError
 
 
+async def choice(question: str, answers: dict[str, str]) -> str:
+    """Ask QUESTION in the prompt area.  ANSWERS has a letter for each answer
+    and the word that it stands for; either may be typed.  Returns the word,
+    or "" for anything else, which every caller takes as "do nothing"."""
+    typed = (await ed.minibuffer.read(question)).strip().lower()
+    if typed in answers:
+        return answers[typed]
+    return typed if typed in answers.values() else ""
+
+
 @command(name="files.find")
 def find_file(path: Annotated[Path, Ask.file("Find file: ")]) -> None:
     """Visit PATH in a buffer."""
@@ -27,6 +37,20 @@ async def save_file() -> None:
     if buffer.file is None:
         text = await ed.minibuffer.read("Write file: ", history="files")
         buffer.file = Path(text).expanduser().resolve()
+    elif buffer.changed_on_disk():
+        # Another program wrote the file since the buffer read it (ENGINE 11.2).
+        answer = await choice(
+            f"{buffer.file.name} changed on disk since it was read. "
+            "(o overwrite, c compare, q cancel) ",
+            {"o": "overwrite", "c": "compare"},
+        )
+        if answer == "compare":
+            await ed.call("diff.with_file")
+            ed.message(f"Not saved: {buffer.file.name} on disk is at the left")
+            return
+        if answer != "overwrite":
+            ed.message("Not saved")
+            return
     buffer.save()
     ed.message(f"Wrote {buffer.file}")
 

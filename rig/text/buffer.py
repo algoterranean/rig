@@ -558,6 +558,16 @@ class Buffer:
         self.disk_stamp = stamp_of(target)
         after_save.run(self, buffer=self)
 
+    @provisional("0.1")
+    def changed_on_disk(self) -> bool:
+        """Whether the file is there and is not as the buffer last read or
+        wrote it: a save now would write over what another program wrote.
+        A file that is gone has not changed in this sense."""
+        if self.file is None or self.media is not None:
+            return False
+        stamp = stamp_of(self.file)
+        return stamp is not None and stamp != self.disk_stamp
+
     def __repr__(self) -> str:
         return f"<Buffer {self.name!r} {len(self.store)} chars>"
 
