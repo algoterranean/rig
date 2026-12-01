@@ -1150,6 +1150,25 @@ Built as section 5.5.1 describes, a stage at a time.
 - **Not verified:** a pop that ends in a conflict (git's message is
   shown, and the stash is kept by git).
 
+**Stage 6: log.**
+
+- **Where things are.** `rig/std/git_history.py` has the commands of this
+  stage and the next. `git.parse_history` reads git's output.
+- **`git.log` (`C-c g l`) and `git.log_file` (`C-c g L`)** write the
+  buffers `*git log*` and `*git log NAME*`. A line is the short hash, the
+  day, the author cut to 16 characters, the refs in brackets as git writes
+  them, and the subject. `git.log_file` follows renames (`--follow`).
+- **`RET` or a double click runs `git.show_commit_at_point`**, which reads
+  the commit from a span on the line. The buffer keeps the top of its
+  repository, so the commit is looked for there and not in the project's
+  repository.
+- **Verified:** 4 tests more: the parser; the log of a branch with the
+  hashes, a tag, another author, the columns, the face of the hash, `RET`
+  and the option; the log of a file by path and for the buffer's file
+  through a rename; a repository with no commit.
+- **Not verified:** a history of tens of thousands of commits with the
+  option raised.
+
 ### W-6: session restore
 
 Built as section 9 describes, with these details.

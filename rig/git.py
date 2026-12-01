@@ -412,6 +412,31 @@ def complaint(said: list[str]) -> str:
     return said[-1].strip() if said else "failed"
 
 
+# -- history: the log and blame (WORKSPACE 5.5.1) ----------------------------------------
+
+
+@dataclass
+class HistoryCommit:
+    """A commit as a line of `git.log`: `refs` is as git writes them,
+    such as `HEAD -> main, origin/main, tag: v1`."""
+
+    hash: str
+    date: str
+    author: str
+    refs: str
+    subject: str
+
+
+def parse_history(output: str) -> list[HistoryCommit]:
+    """Read `git log --format=%h%x1f%ad%x1f%an%x1f%D%x1f%s%x1e`."""
+    commits: list[HistoryCommit] = []
+    for record in output.split("\x1e"):
+        fields = record.strip("\n").split("\x1f")
+        if len(fields) == 5 and fields[0]:
+            commits.append(HistoryCommit(*fields))
+    return commits
+
+
 async def show(directory: Path, what: str) -> str | None:
     """The text of WHAT, as `git show` names things: `:path` is the index's
     version of a file, `HEAD:path` the last commit's.  None if there is none."""
