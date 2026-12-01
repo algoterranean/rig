@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Annotated, Any, cast
 
 from rig import paths
+from rig.backup import Copy
 from rig.commands import Ask, RawPrefix, command
-from rig.completion import all_buffers_completer, buffers_completer
+from rig.completion import Candidate, FunctionCompleter, all_buffers_completer, buffers_completer
 from rig.editor import ed
 from rig.errors import RigError
 from rig.options import Option
@@ -89,6 +90,44 @@ async def revert_file() -> None:
     if disk is None or not await disk.revert(buffer):
         raise RigError(f"{buffer.file} could not be read")
     ed.message(f"Read {buffer.file} again")
+
+
+@command(name="files.restore_backup")
+async def restore_backup() -> None:
+    """Show a backup of the buffer's file beside the buffer: the copy at the
+    left, the buffer at the right.  Asked for is which copy, the newest
+    first.  Nothing is changed until text is taken from the copy and saved.
+    Backups are made when the `backup` option is on."""
+    from rig.std import diff
+    from rig.text.buffer import decode
+
+    buffer = ed.buffer
+    backups = ed.backups
+    if buffer.file is None:
+        raise RigError("The buffer has no file")
+    copies: list[Copy] = backups.store.copies(buffer.file) if backups is not None else []
+    if not copies:
+        raise RigError(f"There are no backups of {buffer.file.name}")
+    offered = [Candidate(copy.label, f"{copy.size:,} bytes", copy) for copy in copies]
+    # Two copies made within a second read the same: the newer is the one meant.
+    by_label = {candidate.text: candidate.value for candidate in reversed(offered)}
+
+    def offer(text: str) -> list[Candidate]:
+        return [c for c in offered if text in c.text] if text else offered
+
+    name = buffer.file.name
+    typed = await ed.minibuffer.read(
+        f"Backup of {name} from: ", completer=FunctionCompleter(offer), submit_selects=True
+    )
+    copy = by_label.get(typed.strip())
+    if copy is None:
+        raise RigError(f"There is no backup of {name} from {typed.strip() or 'then'}")
+    try:
+        text = decode(copy.path.read_bytes())[0]
+    except OSError as exc:
+        raise RigError(f"The backup could not be read: {exc}") from None
+    old = diff.temporary(f"*{name} (backup of {copy.label})*", text, name)
+    diff.open_diff(old, buffer, title=f"{name}: backup of {copy.label} ↔ buffer", made=[old])
 
 
 @command(name="buffers.switch")

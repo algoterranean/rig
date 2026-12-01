@@ -283,6 +283,7 @@ MENU = [
     ("Tools/Compare/Two Files…", "diff.files"),
     ("Tools/Compare/Two Buffers…", "diff.buffers"),
     ("Tools/Compare/Buffer with Its File", "diff.with_file"),
+    ("Tools/Compare/Buffer with a Backup…", "files.restore_backup"),
     ("Tools/Compare/Next Change", "diff.next_change"),
     ("Tools/Compare/Previous Change", "diff.previous_change"),
     ("Tools/Compare/Take This Block", "diff.take"),
