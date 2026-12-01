@@ -369,6 +369,19 @@ async def status(conn: Connection, side: str, index: int) -> None:
     await workbench.run_status_item(_frame(conn), str(side), int(index))
 
 
+@method("ui.outline")
+def outline_row(conn: Connection, index: int, name: str | None = None) -> None:
+    """The user chose a row of the outline (WORKSPACE 6): the engine goes to
+    the symbol at INDEX of the outline that it sent.  NAME is what the row
+    reads, by which the symbol is found if the text has changed since."""
+    from rig import outline, workbench
+
+    frame = _frame(conn)
+    workbench.give_up_questions(frame)
+    outline.choose(frame, int(index), None if name is None else str(name))
+    frame.schedule_update()
+
+
 @method("input.interrupt")
 def interrupt(conn: Connection) -> None:
     """Out-of-band cancel.  It is acted on from the reader thread (see `attach`);

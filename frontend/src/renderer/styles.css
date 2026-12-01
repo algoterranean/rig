@@ -468,6 +468,35 @@ body {
   white-space: normal;
 }
 
+/* The outline in the options sidebar (WORKSPACE 5.6).  Its rows are drawn as
+   the file tree's are; these are what is its own. */
+/* A letter for the kind of symbol, where the file tree has an icon. */
+.rig-outline-kind {
+  flex: none;
+  width: 1.2em;
+  margin-right: 0.3em;
+  text-align: center;
+  font-size: 0.85em;
+  color: var(--rig-hue-grey);
+}
+
+.rig-outline-kind.rig-outline-class,
+.rig-outline-kind.rig-outline-type,
+.rig-outline-kind.rig-outline-module {
+  color: var(--rig-hue-yellow);
+}
+
+.rig-outline-kind.rig-outline-function,
+.rig-outline-kind.rig-outline-method {
+  color: var(--rig-hue-blue);
+}
+
+/* The symbol that holds the cursor. */
+.rig-outline-row.rig-outline-current .rig-file-name {
+  color: var(--rig-accent);
+  font-weight: 600;
+}
+
 /* The file tree (WORKSPACE 5.4). */
 .rig-file-tree {
   min-height: 100%;

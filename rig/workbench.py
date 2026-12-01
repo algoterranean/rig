@@ -268,6 +268,13 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "git" not in frame.sent_workbench or git != frame.sent_workbench["git"]:
         body.append(["git", git])
         frame.sent_workbench["git"] = git
+    # The outline of the options sidebar, while that is shown (section 5.6).
+    from rig import outline
+
+    outlined = outline.stamp(frame)
+    if "outline" not in frame.sent_workbench or outlined != frame.sent_workbench["outline"]:
+        body.append(["outline", outline.describe(frame)])
+        frame.sent_workbench["outline"] = outlined
     status = describe_status(frame)
     if status != frame.sent_workbench.get("status"):
         body.append(["status", status[0], status[1]])

@@ -363,4 +363,6 @@ def symbols_of(buffer: Buffer) -> list[Symbol]:
         found = tree_symbols(buffer, tree)
         if found:
             return found
+    if not getattr(buffer.mode, "definers", None):
+        return []  # nothing to go by; the folds need not be worked out for it
     return fallback_symbols(buffer, buffer.syntax.folds())

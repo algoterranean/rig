@@ -140,7 +140,7 @@ _BINDINGS = {
     "C-M-a": "start_of_definition", "C-M-e": "end_of_definition", "C-M-h": "select_definition",
     # folding (std/folding.py)
     "C-c f f": "fold.toggle", "C-c f c": "fold.close_all", "C-c f o": "fold.open_all",
-    "C-c f l": "fold.close_to_level",
+    "C-c f l": "fold.close_to_level", "C-c f s": "view.focus_outline",
     # the size of everything (std/scale.py)
     "C-=": "view.scale_up", "C--": "view.scale_down", "C-0": "view.scale_reset",
     "s-=": "view.scale_up", "s--": "view.scale_down", "s-0": "view.scale_reset",

@@ -488,7 +488,7 @@ the focused window, as a tree. It is hidden by default.
   row shows a symbol's name with a small letter for its kind, and is
   indented under its parent.
 - The row of the symbol that holds the cursor is marked, and is kept in
-  view. It is the innermost symbol whose range holds the cursor.
+  view. It is the innermost symbol whose lines hold the cursor's line.
 - A click on a row, or `RET` on it, puts the cursor on the symbol's name,
   leaves an entry in the window's jump list, and gives the keyboard back to
   the window.
@@ -553,7 +553,7 @@ Engine to frontend, in `redraw`:
 | `["status", left, right]` | The status bar's items at each end: `{"text", "command", "title"}`, the last two optional. Clicking an item with a `command` runs it. An item may also have `icon`, the name of a picture to draw in place of the text (`tree-sitter` is the only one), and with it `on`: in colour if true, greyed if not. A frontend that draws no pictures shows the text. The middle of the bar is the `message` events there have always been. |
 | `["git", {"top", "branch", "head", "upstream", "ahead", "behind", "staged", "changes", "untracked", "conflicted", "head_subject", "upstream_subject", "recent", "stashes", "unpulled", "unpushed"} or null]` | The repository the current project is in; `null` when it is in none, or git has not answered yet. Each of the first four lists is of `{"path", "state"}`, the path from the repository's `top`; a state is `modified`, `added`, `deleted`, `renamed`, `copied`, `untracked` or `conflicted`. `recent`, `unpulled` and `unpushed` are lists of commits, newest first: `{"hash", "subject", "refs"}`, where `hash` is abbreviated and each of `refs` is `{"name", "kind"}` with a kind of `current`, `local`, `remote`, `remote-head` or `tag`. `stashes` is a list of `{"ref", "subject"}`. |
 | `["files_changed", workspace]` | Listings the frontend holds for this project may be out of date: ask again. |
-| `["outline", {"view", "name", "symbols", "current"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, line]` in the order of the text, where `depth` is 0 for a symbol with no parent. `current` is the index of the symbol that holds the cursor, or -1. `null` while the options sidebar is hidden. Sent again when any of it changes. |
+| `["outline", {"view", "name", "symbols"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, first, last]` in the order of the text, where `depth` is 0 for a symbol with no parent, and `first` and `last` are the lines of the whole symbol. `null` while the options sidebar is hidden. Sent again when the window, the buffer or the symbols change. The frontend marks the row that holds the cursor itself: it has the cursor's line from `selections`, so that moving the cursor sends nothing more. |
 
 One notification outside `redraw`: `ui.focus("files")` asks the frontend to
 give the keyboard to its file tree, `ui.focus("git")` to its git panel, and
@@ -573,7 +573,7 @@ Frontend to engine:
 | `ui.folders(workspace, open)` | notification | The directories now open in a project's file tree, each from its root. The engine keeps them for the session and does nothing else with them. |
 | `ui.git_folded(workspace, sections)` | notification | The sections now folded in a project's git panel, by name. The engine keeps them for the session, as it keeps the folders. |
 | `ui.git_unfolded(workspace, files)` | notification | The files now unfolded to their hunks in a project's git panel, each `[section, path]` with a section of `changes` or `staged`. The engine sends `git` again, and the row of each such file has `hunks`: a list of `{"ranges", "context", "lines", "more"}`. `ranges` is the hunk's heading up to the second `@@` and is the hunk's name. `context` is what git wrote after it. `lines` is the hunk's lines, each with the character that git put first, and `more` is how many lines were left out of a hunk of more than 400. |
-| `ui.outline(index)` | notification | The user chose a row of the outline. The engine goes to the symbol at `index` of the outline that it last sent; the frontend names no position. |
+| `ui.outline(index, name)` | notification | The user chose a row of the outline. The engine goes to the symbol at `index` of the outline that it last sent; the frontend names no position. `name` is what the row reads. If the text has changed since the outline was sent, the engine reads the symbols again and goes to the nearest one of that name. |
 | `ui.tab(view, action, index, to)` | notification | `activate`, `close`, or `move` (to the place `to`) the tab at `index` of the window `view`. |
 | `engine.call(command, args)` | request | Everything else: `project.switch`, `git.stage`, `files.rename` and the rest are commands. |
 

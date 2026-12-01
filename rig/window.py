@@ -409,8 +409,10 @@ class View:
                                    "mode": options.line_numbers})  # fmt: skip
             else:
                 gutter.append({"id": column, "kind": "marks", "side": "left", "width": 1})
-        if folding.has_column(self.buffer) and folding.COLUMN not in options.gutter_columns:
+        columns = options.gutter_columns
+        if columns and folding.COLUMN not in columns and folding.has_column(self.buffer):
             # The twists of what can be folded, next to the text (ENGINE 5.9).
+            # A view that was given no gutter (a preview, a prompt) gets none.
             gutter.append({"id": folding.COLUMN, "kind": "marks", "side": "left", "width": 1})
             folding.of(self.buffer).watch()
         info: dict[str, Any] = {

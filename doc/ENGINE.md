@@ -1116,8 +1116,10 @@ change.
 - Closing or opening a fold marks its lines as changed, so they are sent
   again like an edit. The count of lines does not change.
 - A window has the column `fold` when the option `fold_gutter` is on (it is
-  by default) and the buffer's mode is for code or markup. It is the last
-  column on the left, next to the text.
+  by default), the buffer's mode is for code or markup, and the buffer has
+  a gutter at all: one whose `gutter_columns` is empty, as a prompt's and a
+  preview's are, gets none. It is the last column on the left, next to the
+  text.
 - The lines that the engine fills in around the viewport (4.3) are counted
   as lines on show, so that a long closed fold in view does not leave the
   frontend without the text after it. A fold of very many lines costs one

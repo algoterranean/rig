@@ -129,6 +129,7 @@ const workbench = new Workbench(root, chrome.main, chrome.strip, {
   reveal: (path) => host.reveal(path),
   folders: (workspace, open) => rpc.notify("ui.folders", workspace, open),
   gitFolded: (workspace, sections) => rpc.notify("ui.git_folded", workspace, sections),
+  outline: (index, name) => rpc.notify("ui.outline", index, name),
   gitUnfolded: (workspace, files) => rpc.notify("ui.git_unfolded", workspace, files),
   prompting: () => chrome.promptShown,
   listFiles: (workspace, directory) => rpc.call("files.list", workspace, directory) as unknown as Promise<FileEntry[]>,
@@ -465,12 +466,13 @@ rpc.onNotification("ui.scale", (percent) => {
 rpc.onNotification("ui.focus", (what) => {
   if (what === "files") workbench.focusFiles();
   if (what === "git") workbench.focusGit();
+  if (what === "outline") workbench.focusOutline();
 });
 // While the file tree or the git panel has the keyboard, bare keys are its own.
 input.intercept = (event) => {
   const settingsKey = settingsView.key(event);
   if (settingsKey !== false) return settingsKey;
-  return workbench.git.key(event) || workbench.files.key(event);
+  return workbench.git.key(event) || workbench.files.key(event) || workbench.outline.key(event);
 };
 // A press of the mouse anywhere is the end of both.  (A click in either
 // gives it the keyboard again: that comes after the press.)
@@ -479,6 +481,7 @@ window.addEventListener(
   () => {
     workbench.files.setActive(false);
     workbench.git.setActive(false);
+    workbench.outline.setActive(false);
   },
   true,
 );

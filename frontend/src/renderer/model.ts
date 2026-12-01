@@ -3,6 +3,7 @@
 
 // A text run, or an inline object standing for buffer text (an image, a minibuffer).
 import type { GitInfo } from "./gitpanel.ts";
+import type { OutlineInfo } from "./outlinerows.ts";
 import type { SettingsDescription } from "./settings.ts";
 import type { MediaAction, MediaInfo } from "./media.ts";
 import type { PreviewAction, PreviewDoc } from "./preview.ts";
@@ -207,6 +208,8 @@ export class FrameModel {
   settings: SettingsDescription | null = null;
   /** The current project's repository as git describes it; null when it is in none. */
   git: GitInfo | null = null;
+  /** The symbols of the buffer in the focused window, while the options sidebar is shown (WORKSPACE 5.6). */
+  outline: OutlineInfo | null = null;
   faces = new Map<number, FaceAttrs>();
   // Images and other resources by id.  Drawing them is stage F3.
   resources = new Map<number, { kind: string; source: Record<string, unknown> }>();
@@ -291,6 +294,9 @@ export class FrameModel {
           break;
         case "git":
           this.git = a[0] as GitInfo | null;
+          break;
+        case "outline":
+          this.outline = a[0] as OutlineInfo | null;
           break;
         case "files_changed":
           this.filesChanged += 1;
