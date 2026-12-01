@@ -30,6 +30,34 @@
    "since": "0.1"
   },
   {
+   "name": "rig.bookmarks.Bookmark",
+   "kind": "class",
+   "signature": "(name: 'str', file: 'str', pos: 'int', line: 'int', before: 'str', after: 'str') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.bookmarks.Bookmarks",
+   "kind": "class",
+   "signature": "(file: 'Path | None' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.bookmarks.locate",
+   "kind": "function",
+   "signature": "(bookmark: 'Bookmark', text: 'str') -> 'tuple[int, bool]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.bookmarks.of",
+   "kind": "function",
+   "signature": "(editor: 'Editor') -> 'Bookmarks'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.clipboard.Entry",
    "kind": "class",
    "signature": "(pieces: 'list[str]', source: 'str' = 'kill', time: 'float' = <factory>) -> None",

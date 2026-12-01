@@ -26,6 +26,7 @@ from rig.rpc.transport import Listener, socket_transport, stdio_transport
 from rig.stability import provisional
 
 if TYPE_CHECKING:
+    from rig.bookmarks import Bookmarks
     from rig.disk import Disk
     from rig.dispatch import Dispatcher
     from rig.journal import Journal
@@ -136,6 +137,8 @@ class Editor:
         self.kill_ring = KillRing()
         self.macros = Macros()
         self.registers = Registers()
+        # Read from `bookmarks.json` when first asked for (`rig.bookmarks.of`).
+        self.bookmarks: Bookmarks | None = None
         self.menu = Menu()
         from rig.std import install_menu
 

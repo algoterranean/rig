@@ -7,6 +7,7 @@ from rig.keymap import global_map
 from rig.std import (
     appearance,
     apropos,
+    bookmarks,
     conflict,
     cursors,
     diff,
@@ -45,6 +46,7 @@ from rig.std import (
 __all__ = [
     "apropos",
     "appearance",
+    "bookmarks",
     "conflict",
     "cursors",
     "diff",
@@ -122,6 +124,7 @@ _BINDINGS = {
     "C-x r s": "register.copy", "C-x r i": "register.insert",
     "C-x r <space>": "register.save_position", "C-x r j": "register.jump",
     "C-x r r": "register.choose",
+    "C-x r m": "bookmark.set", "C-x r b": "bookmark.jump",
     "C-g": "keyboard_quit",
     # structure
     "C-M-f": "forward_expression", "C-M-b": "backward_expression", "C-M-u": "up_expression",

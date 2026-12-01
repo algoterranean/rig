@@ -34,11 +34,14 @@ if TYPE_CHECKING:
     from rig.window import Frame
 
 # The kinds, in the order that breaks a tie (SEARCH 5).
-KINDS = ("project", "buffer", "file", "mode", "command", "local", "setting", "help", "key")
+KINDS = (
+    "project", "buffer", "file", "bookmark", "mode", "command", "local", "setting", "help", "key",
+)  # fmt: skip
 # What a line says an item is.
 LABELS = {
     "project": "project", "buffer": "buffer", "file": "file", "mode": "mode",
     "command": "command", "setting": "setting", "local": "local", "help": "help", "key": "key",
+    "bookmark": "bookmark",
 }  # fmt: skip
 # A first character that narrows the search to these kinds (SEARCH 4).
 PREFIXES: dict[str, tuple[str, ...]] = {
@@ -51,7 +54,7 @@ PREFIXES: dict[str, tuple[str, ...]] = {
     "^": ("key",),
 }
 # Searched when nothing narrows: help and keys would list most things thrice.
-GENERAL = ("project", "buffer", "file", "mode", "command", "setting", "local")
+GENERAL = ("project", "buffer", "file", "bookmark", "mode", "command", "setting", "local")
 # A query that is written as a key is: `C-x`, `M-`, `s-p`, `<f5>`.
 _KEYLIKE = re.compile(r"(?:^|\s)(?:[CMSsAH]-|<)")
 _BOUNDARY = " ._-/"
@@ -441,6 +444,16 @@ async def _files(editor: Editor, frame: Frame) -> list[Item]:
         full = str(root / name)
         found.append(Item("file", full, name, "", full, same=f"file\t{full}"))
     return found
+
+
+@source("bookmark")
+def _bookmarks(editor: Editor, frame: Frame) -> list[Item]:
+    from rig import bookmarks
+
+    return [
+        Item("bookmark", mark.name, mark.name, f"{paths.abbreviate(Path(mark.file))}:{mark.line}")
+        for mark in bookmarks.of(editor).entries.values()
+    ]
 
 
 @source("command")
