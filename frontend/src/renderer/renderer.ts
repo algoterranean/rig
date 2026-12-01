@@ -16,6 +16,7 @@ import { type Json, RemoteError, Rpc } from "./protocol.ts";
 import { ViewElement } from "./view.ts";
 import { zoomFactor } from "../main/scale.ts";
 import { SettingsView } from "./settings.ts";
+import { switchesOf, switchesPrefix } from "./searchbox.ts";
 
 const PROTOCOL = 1;
 const SEARCH_PLACE = "search";
@@ -117,6 +118,7 @@ chrome.main.prepend(workspace.root, workspace.floatingLayer);
 // The frame around the main area (WORKSPACE 5).  A click there is a command
 // for the engine; it is sent as a notification, since one that asks the user
 // something does not answer until they have.
+chrome.onCommand = (name) => rpc.notify("engine.call", name, []);
 const workbench = new Workbench(root, chrome.main, chrome.strip, {
   command: (name, args = []) => rpc.notify("engine.call", name, args),
   statusItem: (side, index) => rpc.notify("ui.status", side, index),
@@ -259,7 +261,7 @@ function syncViews(): void {
       // The one named place this frontend offers: the search box.
       live.add(model);
       search = elementFor(model, true);
-      chrome.setSearch(runsText(shown.options["label"]), search.root);
+      chrome.setSearch(runsText(shown.options["label"]), search.root, switchesOf(shown.options));
       continue;
     }
     const chooser = shown.host["kind"] === "place" && shown.host["name"] === CHOOSER_PLACE;
@@ -268,7 +270,8 @@ function syncViews(): void {
     prompt = elementFor(model, true);
     prompt.minLines = Number(shown.options["min_lines"] ?? 1);
     prompt.maxLines = shown.options["multiline"] ? Number(shown.options["max_lines"] ?? 10) : 1;
-    label = runsText(shown.options["label"]);
+    // A prompt has no buttons for its switches: the ones that are on are named.
+    label = switchesPrefix(switchesOf(shown.options)) + runsText(shown.options["label"]);
     // The chooser is the prompt with a second view beside its list: the
     // whole of whatever is highlighted.
     const previewModel = chooser ? frame.views.get(Number(shown.options["preview"])) : undefined;

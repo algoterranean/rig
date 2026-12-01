@@ -877,6 +877,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.minibuffer.Switch",
+   "kind": "class",
+   "signature": "(name: 'str', text: 'str', title: 'str', command: 'str', on: 'Callable[[], bool]') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.modes.FundamentalMode",
    "kind": "class",
    "signature": "() -> 'None'",
@@ -1216,6 +1223,41 @@
    "name": "rig.project.Projects.reload",
    "kind": "method",
    "signature": "(self, root: 'Path | None' = None) -> 'list[Project]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.results.buffer",
+   "kind": "function",
+   "signature": "() -> 'Buffer | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.results.go",
+   "kind": "function",
+   "signature": "(span: 'Span', held: 'Buffer') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.results.results",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'list[Span]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.results.step",
+   "kind": "function",
+   "signature": "(delta: 'int') -> 'Span'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.results.use",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

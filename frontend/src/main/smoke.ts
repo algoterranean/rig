@@ -1008,6 +1008,60 @@ export async function runSmoke(
         (await pyText(`${win}.selections.primary.text`)) === "'beta'" && (await ui()).focus !== mainId,
       { searching, selected: await pyText(`${win}.selections.primary.text`) },
     );
+    // The three switches of the search are buttons in the box: a click turns
+    // one on, the pattern is then a regular expression, and the box stays open.
+    interface SearchSwitch { name: string; text: string; on: boolean; rect: number[] }
+    const switchesNow = async (): Promise<{ label: string; text: string; failing: boolean; rect: number[]; switches: SearchSwitch[] } | null> =>
+      (await js<{ chrome: { search: { label: string; text: string; failing: boolean; rect: number[]; switches: SearchSwitch[] } | null } }>("window.rigDebug.snapshot()")).chrome.search;
+    const switchesOff = await switchesNow();
+    const regexpSwitch = switchesOff?.switches.find((s) => s.name === "regexp");
+    const midOf = (r: number[]): [number, number] => [(r[0] as number) + (r[2] as number) / 2, (r[1] as number) + (r[3] as number) / 2];
+    if (regexpSwitch) await mouseAt(...midOf(regexpSwitch.rect));
+    await settle();
+    type(".");
+    await settle();
+    const switchesOn = await switchesNow();
+    await shot("7b-search-switches");
+    const box = switchesOff?.rect ?? [0, 0, 0, 0];
+    check(
+      "f4.search_switches",
+      switchesOff !== null && switchesOn !== null &&
+        switchesOff.switches.map((s) => `${s.text}:${s.on}`).join(" ") === ".*:false Aa:false W:false" &&
+        switchesOn.switches.map((s) => `${s.text}:${s.on}`).join(" ") === ".*:true Aa:false W:false" &&
+        // Inside the box, at its right, on the row of the pattern.
+        switchesOff.switches.every((s) => (s.rect[0] as number) > (box[0] as number) + (box[2] as number) / 2 &&
+          (s.rect[0] as number) + (s.rect[2] as number) <= (box[0] as number) + (box[2] as number) &&
+          (s.rect[1] as number) >= (box[1] as number) && (s.rect[3] as number) > 8 && (s.rect[2] as number) > 8) &&
+        switchesOn.text === "beta." && switchesOn.label === "Search [1/1]: " && !switchesOn.failing && (await ui()).focus !== mainId &&
+        (await pyText(`${win}.selections.primary.text`)) === "'beta '",
+      { switchesOff, switchesOn, selected: await pyText(`${win}.selections.primary.text`) },
+    );
+    // A pattern that is no regular expression is said in the label, in the colour of an error.
+    press("Backspace");
+    type("(");
+    await settle();
+    const badPattern = await switchesNow();
+    await shot("7c-search-bad-pattern");
+    // The label is long: the switches are still in the box, where they were.
+    check(
+      "f4.search_bad_pattern",
+      badPattern !== null && badPattern.label === "Bad pattern (missing ), unterminated subpattern): " && badPattern.failing &&
+        JSON.stringify(badPattern.switches.map((s) => s.rect)) === JSON.stringify(switchesOn?.switches.map((s) => s.rect)) &&
+        JSON.stringify(badPattern.rect) === JSON.stringify(box),
+      badPattern,
+    );
+    press("Backspace");
+    await settle();
+    const regexpOn = (await switchesNow())?.switches.find((s) => s.name === "regexp");
+    if (regexpOn) await mouseAt(...midOf(regexpOn.rect));
+    await settle();
+    const switchedBack = await switchesNow();
+    const keptSwitches = await pyText("(lambda s: (s.regexp, s.case, s.word))(__import__('rig.std.search').std.search.switches())");
+    check(
+      "f4.search_switch_off_again",
+      switchedBack !== null && switchedBack.switches.every((s) => !s.on) && switchedBack.label === "Search [1/2]: " && switchedBack.text === "beta",
+      { switchedBack, keptSwitches, message: (await ui()).chrome.message },
+    );
     press("s", ["control"]);
     await settle();
     const second2 = (await js<{ chrome: { search: SearchBox | null } }>("window.rigDebug.snapshot()")).chrome.search;

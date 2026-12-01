@@ -1,6 +1,8 @@
 // The frame around the views (FRONTEND 5.6): the prompt palette, the completion
 // popup, and the message strip.  Everything shown is text set with textContent.
 
+import { type Switch, failing } from "./searchbox.ts";
+
 export class Chrome {
   /** Where the main view goes. */
   readonly main: HTMLDivElement;
@@ -18,6 +20,10 @@ export class Chrome {
   private searchBox: HTMLDivElement;
   private searchLabel: HTMLSpanElement;
   private searchSlot: HTMLDivElement;
+  private searchSwitches: HTMLDivElement;
+  private switchesKey = "";
+  /** Run a command of the engine's: set by the page, for a click on a switch. */
+  onCommand: (command: string) => void = () => {};
 
   constructor() {
     const div = (className: string) => {
@@ -61,7 +67,14 @@ export class Chrome {
     this.searchLabel = document.createElement("span");
     this.searchLabel.className = "rig-searchbox-label";
     this.searchSlot = div("rig-searchbox-input");
-    this.searchBox.append(this.searchLabel, this.searchSlot);
+    // The switches of the search (regular expression, match case, whole word):
+    // each a button that says whether it is on (doc/SEARCH.md 10.3).
+    this.searchSwitches = div("rig-searchbox-switches");
+    this.searchSwitches.setAttribute("role", "group");
+    this.searchSwitches.setAttribute("aria-label", "Search options");
+    // A press here must not take the keyboard from the pattern being typed.
+    this.searchSwitches.addEventListener("mousedown", (event) => event.preventDefault());
+    this.searchBox.append(this.searchLabel, this.searchSlot, this.searchSwitches);
     this.main.append(this.palette, this.searchBox, this.toasts);
     // Where these go in the window is the workbench's business.
   }
@@ -90,18 +103,38 @@ export class Chrome {
   }
 
   /** Show the search box with this label around the given minibuffer view, or hide it. */
-  setSearch(label: string | null, view: HTMLElement | null): void {
+  setSearch(label: string | null, view: HTMLElement | null, switches: Switch[] = []): void {
     const shown = label !== null && view !== null;
     this.searchBox.hidden = !shown;
     if (!shown) {
       this.searchSlot.replaceChildren();
       return;
     }
+    const key = JSON.stringify(switches);
+    if (key !== this.switchesKey) {
+      this.switchesKey = key;
+      this.searchSwitches.replaceChildren(
+        ...switches.map((item) => {
+          const button = document.createElement("button");
+          button.className = "rig-searchbox-switch";
+          button.classList.toggle("rig-on", item.on);
+          button.textContent = item.text;
+          button.title = item.title;
+          button.tabIndex = -1;
+          button.dataset["name"] = item.name;
+          button.setAttribute("aria-label", item.title);
+          button.setAttribute("aria-pressed", String(item.on));
+          button.addEventListener("click", () => this.onCommand(item.command));
+          return button;
+        }),
+      );
+    }
     if (this.searchLabel.textContent !== label) {
       this.searchLabel.textContent = label;
+      this.searchLabel.title = label.trimEnd(); // in full, where the box has cut it
       this.searchBox.setAttribute("aria-label", label.replace(/[:\s]+$/, "") || "Search");
     }
-    this.searchBox.classList.toggle("rig-searchbox-failing", label.startsWith("No match"));
+    this.searchBox.classList.toggle("rig-searchbox-failing", failing(label));
     if (this.searchSlot.firstChild !== view) this.searchSlot.replaceChildren(view);
   }
 
@@ -182,6 +215,16 @@ export class Chrome {
         : {
             label: this.searchLabel.textContent,
             text: this.searchSlot.querySelector(".rig-content")?.textContent ?? "",
+            failing: this.searchBox.classList.contains("rig-searchbox-failing"),
+            switches: [...this.searchSwitches.querySelectorAll<HTMLElement>(".rig-searchbox-switch")].map((el) => {
+              const r = el.getBoundingClientRect();
+              return {
+                name: el.dataset["name"] ?? "",
+                text: el.textContent ?? "",
+                on: el.classList.contains("rig-on"),
+                rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+              };
+            }),
             rect: (() => {
               const r = this.searchBox.getBoundingClientRect();
               return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];

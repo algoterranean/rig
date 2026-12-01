@@ -22,6 +22,14 @@ from rig.rpc.api import PROTOCOL
 from rig.testing.client import Client, NotReady
 
 
+def label_text(options: dict[str, Any]) -> str:
+    """A minibuffer's label as text, with the switches that are on before it
+    (SEARCH 10.3): `[.* Aa] Search: `."""
+    label = "".join(str(run[1]) for run in options.get("label", []))
+    on = [str(switch.get("text", "")) for switch in options.get("switches", []) if switch.get("on")]
+    return f"[{' '.join(on)}] {label}" if on else label
+
+
 class Session:
     def __init__(
         self,
@@ -74,7 +82,7 @@ class Session:
         prompt = self.model.prompt
         if prompt is None:
             return ""
-        return "".join(str(run[1]) for run in prompt[1].get("label", []))
+        return label_text(prompt[1])
 
     @property
     def prompt_rows(self) -> int:

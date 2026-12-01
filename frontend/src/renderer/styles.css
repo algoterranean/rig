@@ -1433,8 +1433,14 @@ body {
   box-shadow: 0 6px 20px color-mix(in srgb, var(--rig-shadow) 45%, transparent);
 }
 
+/* A long label (what is wrong with a pattern) is cut, so that the pattern
+   and the switches stay in the box. */
 .rig-searchbox-label {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: pre;
   opacity: 0.8;
 }
@@ -1451,6 +1457,38 @@ body {
 .rig-searchbox-failing .rig-searchbox-label {
   color: var(--rig-error);
   opacity: 1;
+}
+
+/* The switches of the search: small buttons after the pattern, lit when on. */
+.rig-searchbox-switches {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-left: 0.5em;
+}
+
+.rig-searchbox-switch {
+  font: inherit;
+  font-size: 0.85em;
+  min-width: 1.9em;
+  padding: 0 0.3em;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.rig-searchbox-switch:hover {
+  background: var(--rig-hover);
+  opacity: 1;
+}
+
+.rig-searchbox-switch.rig-on {
+  opacity: 1;
+  border-color: var(--rig-accent);
+  background: color-mix(in srgb, var(--rig-accent) 22%, transparent);
 }
 
 /* `display: flex` above would otherwise show a box that is meant to be hidden. */

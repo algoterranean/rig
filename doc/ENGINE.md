@@ -219,7 +219,7 @@ decides how it looks on screen.
 | `["reveal", win, line, offset, align]` | Scroll so the position, normally the primary cursor, is visible. `align` is `nearest`, `center`, `top` or `bottom`, or `end` for the end of the text whatever line that is by then (`doc/TERMINAL.md` 6). |
 | `["modeline", win, runs, right]` | The window's status line. `right`, which may be left out, is runs drawn at its right-hand end; where the two do not both fit, `runs` is cut short. |
 | `["popup_show", items, selected, win, line, offset]`, `["popup_hide"]` | A completion or menu popup anchored to a buffer position. The UI draws and places it. |
-| `["minibuffer_show", view, host, options]`, `["minibuffer_hide", view]` | Display or remove a minibuffer that is not inline. `host` is `{"kind": "prompt"}` for the frame's prompt area, or `{"kind": "place", "name": ...}` for a named part of the UI. `options` has `label` (runs), `multiline`, `min_lines`, `max_lines`, `placeholder`, `masked`, and optionally `preview`: the id of a view to draw beside the minibuffer's candidates, showing the whole of the highlighted one (the place `chooser`; KILLRING.md 7.2). Its text arrives through `lines` like any view's. |
+| `["minibuffer_show", view, host, options]`, `["minibuffer_hide", view]` | Display or remove a minibuffer that is not inline. `host` is `{"kind": "prompt"}` for the frame's prompt area, or `{"kind": "place", "name": ...}` for a named part of the UI. `options` has `label` (runs), `multiline`, `min_lines`, `max_lines`, `placeholder`, `masked`, and optionally `preview`: the id of a view to draw beside the minibuffer's candidates, showing the whole of the highlighted one (the place `chooser`; KILLRING.md 7.2). Its text arrives through `lines` like any view's. Optionally also `switches`: a list of what is on or off in this minibuffer, each with `name`, `text` (a few characters to show it by), `title`, `command` (the command that changes it) and `on`. A frontend draws them as it likes (SEARCH.md 10.3). |
 | `["menu", items]` | The application menu (8.6): a tree of `{"label", "command", "key", "enabled", "children"}`. Choosing an item sends `engine.call` with its command. Sent on attach and whenever it changes. |
 | `["focus", view]` | Which view has keyboard focus. |
 | `["message", runs, kind]` | A transient message for the user. `kind` is `info`, `warning`, `error`, or `keys` for a pending key sequence or prefix argument. The UI chooses where to show it. |
@@ -1238,6 +1238,7 @@ class Minibuffer:
     max_lines: int
     placeholder: str
     masked: bool  # for passwords
+    switches: list[Switch]  # what is on or off here, shown by the frontend
     completer: Completer | None
     history: str | None  # name of a history list
     text: str  # the current contents
@@ -2439,7 +2440,7 @@ above.
 | A command computes without awaiting | The loop stalls: no redisplay, no cancel request delivered | The reader-thread fallback interrupt after 200 ms; `in_thread` for heavy work; a debug warning for any loop turn over 50 ms, naming the command. |
 | Pure Python is too slow for the store or the view builder | Typing lag in large or heavily decorated files | Latency benchmark from stage 3; both sit behind narrow interfaces that a native extension can replace. |
 | In-place patching has edge cases | A redefinition silently does not take effect | Every fallback to rebinding produces a visible warning naming the object. |
-| Interrupt cannot break a blocking C call | A runaway regex freezes the engine | Timeouts on searches started by commands; long work goes to `in_thread`. |
+| Interrupt cannot break a blocking C call | A runaway regex freezes the engine | Timeouts on searches started by commands; long work goes to `in_thread`. A pattern that the user types is matched in a worker thread and given up after `search_timeout` (SEARCH.md 10.2, T5). |
 | One process holds all state | A crash loses unsaved work | Recovery journal in stage 7. |
 | The socket evaluates arbitrary code | Local privilege issue | stdio or a 0600 Unix socket only; no TCP without an explicit flag and a token. |
 | `tree-sitter` does not support the free-threaded build | No parse tree, or the GIL is re-enabled when it loads | It is optional (D21); the scanner covers every standard command. Rechecked on 2026-11-27 with free-threaded 3.15.2 on macOS arm64: `tree-sitter` 0.27.0 still has no prebuilt wheel, builds from source, and still re-enables the GIL on import. `tree-sitter-python` 0.25.0 still fails to import as published: its source package leaves out `src/scanner.c`; built with that file added, it loads and parses. So by default the engine does not load the binding on a free-threaded Python (the option `tree_sitter`, 5.9), and a session started with `PYTHON_GIL=0` does. Recheck when either package publishes a free-threaded wheel. Rechecked on 2026-11-28 with eleven more grammars (5.9, "Tree-sitter on this Python"): the binding is unchanged, and four grammars of twelve load as published. |
