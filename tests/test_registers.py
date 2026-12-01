@@ -26,6 +26,8 @@ def test_a_register_holds_text_in_pieces_or_a_position_that_moves() -> None:
     assert registers.get("a") is entry and entry.text == "one\ntwo"
     position = registers.set_position("é", buffer, 4)
     assert isinstance(position, Position) and position.pos == 4 and position.file is None
+    buffer.file = Path("/somewhere/renamed.txt")  # saved under a name, or renamed
+    assert position.file == Path("/somewhere/renamed.txt")
     buffer.insert(0, "zero\n")
     assert position.pos == 9  # a marker: it moved with the text
     registers.set_text("é", ["over"])  # a register holds one thing

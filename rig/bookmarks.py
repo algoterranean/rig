@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+from collections.abc import Generator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -20,6 +21,11 @@ from rig.stability import provisional
 
 if TYPE_CHECKING:
     from rig.editor import Editor
+
+try:
+    import fcntl
+except ImportError:  # Windows: no lock, as for the extensions environment
+    fcntl = None
 
 FILE = "bookmarks.json"
 CONTEXT = 40  # characters kept on each side of the position
@@ -169,18 +175,37 @@ class Bookmarks:
             raise RigError(f"No bookmark is called {name}")
         return found
 
+    @contextlib.contextmanager
+    def _change(self) -> Generator[None]:
+        """Hold the file for one change: reading it, changing what was read
+        and writing it.  Two instances that each read before either wrote
+        would each write without the other's bookmark."""
+        fd = -1
+        if self.file is not None and fcntl is not None:
+            with contextlib.suppress(OSError):
+                self.file.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(self.file.with_name(self.file.name + ".lock"), os.O_RDWR | os.O_CREAT)
+                fcntl.flock(fd, fcntl.LOCK_EX)  # held for microseconds: wait for it
+        try:
+            self.refresh()
+            yield
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
     def set(self, bookmark: Bookmark) -> bool:
         """Keep BOOKMARK, in place of one with its name.  False if the file
         could not be written: the bookmark then lasts until the editor exits."""
-        self.refresh()
-        self.entries[bookmark.name] = bookmark
-        return self.save()
+        with self._change():
+            self.entries[bookmark.name] = bookmark
+            return self.save()
 
     def delete(self, name: str) -> bool:
-        self.refresh()
-        self.get(name)
-        del self.entries[name]
-        return self.save()
+        """Forget the bookmark NAME.  False if the file could not be written."""
+        with self._change():
+            self.get(name)
+            del self.entries[name]
+            return self.save()
 
 
 def bookmarks_file() -> Path:

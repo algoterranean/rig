@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -100,6 +101,27 @@ def test_what_another_instance_wrote_is_read_before_a_change(tmp_path: Path) -> 
     assert Bookmarks(file).names() == ["mine", "theirs"]
     theirs.refresh()
     assert theirs.names() == ["mine", "theirs"]
+
+
+@pytest.mark.skipif(bookmarks.fcntl is None, reason="no file locks here")
+def test_a_change_waits_for_another_that_has_read_and_not_yet_written(tmp_path: Path) -> None:
+    file = tmp_path / "bookmarks.json"
+    mine, theirs = Bookmarks(file), Bookmarks(file)
+    done = threading.Event()
+
+    def their_change() -> None:
+        theirs.set(make("theirs", "/f", "abc", 1))
+        done.set()
+
+    with mine._change():  # pyright: ignore[reportPrivateUsage]
+        # Mine has read the file.  Theirs must not read it before mine is written.
+        other = threading.Thread(target=their_change)
+        other.start()
+        assert not done.wait(0.2)
+        mine.entries["mine"] = make("mine", "/f", "abc", 2)
+        mine.save()
+    other.join(5)
+    assert done.is_set() and Bookmarks(file).names() == ["mine", "theirs"]
 
 
 def test_a_file_that_is_not_ours_or_cannot_be_written_loses_nothing(tmp_path: Path) -> None:
@@ -238,3 +260,29 @@ def test_the_engine_reads_bookmarks_another_instance_wrote(ui: HeadlessUI, tmp_p
     other.set(make("from-outside", tmp_path / "f.py", TEXT, TEXT.index("def two")))
     ui.call("bookmark.jump", "from-outside")
     assert ui.cursors() == [(5, 0)]
+
+
+def test_a_deletion_that_could_not_be_written_says_so(ui: HeadlessUI) -> None:
+    ui.call("bookmark.set", "kept")
+    ui.eval("_held = _bm.of(ed); _held.save = lambda: False")
+    ui.call("bookmark.delete", "kept")
+    assert "could not be written: it will be back at the next start" in ui.message
+    ui.eval("del _held.save")
+
+
+def test_the_way_back_is_kept_by_the_window_that_the_jump_is_made_in(ui: HeadlessUI) -> None:
+    ui.keys("M->", "C-p", "C-p")
+    ui.call("bookmark.set", "two")
+    ui.keys("M-<", "C-n", "C-x", "2")  # two windows on the file, both at line 2
+    ui.eval("_s = ed.buffers.new('elsewhere'); ed.frame.focus.show(_s)")
+    state = "{v.id: (v.buffer.name, v.cursor.pos) for v in ed.frame.windows()}"
+    before = value(ui, state)
+    here = value(ui, "ed.frame.focus.id")
+    ui.call("bookmark.jump", "two")
+    there = value(ui, "ed.frame.focus.id")
+    assert there != here  # the window that showed the file already takes the jump
+    assert value(ui, "(ed.frame.focus.buffer.name, ed.frame.focus.cursor.pos)") == ("f.py", 26)
+    ui.call("jump_back")
+    assert value(ui, "ed.frame.focus.id") == there
+    assert value(ui, state)[there] == before[there]
+    ui.eval("ed.buffers.kill(_s)")

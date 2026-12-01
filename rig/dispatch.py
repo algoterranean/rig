@@ -540,8 +540,9 @@ class Dispatcher:
                     self._repeated.discard(task)  # `repeat` ran: what it repeats stays
                 elif continues and frame.repeatable:
                     frame.repeatable.append(step)  # a run of typing is repeated whole
+                    frame.repeat_times = 1
                 else:
-                    frame.repeatable = [step]
+                    frame.repeatable, frame.repeat_times = [step], 1
         return result
 
     def _failed(
@@ -570,7 +571,7 @@ class Dispatcher:
         task = asyncio.current_task()
         if task is not None:
             self._repeated.add(task)  # the command that this is does not become the entry
-        times = 1
+        times = frame.repeat_times
         if prefix is not None:
             if len(steps) > 1:
                 times = max(0, prefix.value)
@@ -589,7 +590,7 @@ class Dispatcher:
             if frame.id in self.editor.frames:
                 # A question in the command's body was answered by commands
                 # of their own: they are not what the next `repeat` repeats.
-                frame.repeatable = steps
+                frame.repeatable, frame.repeat_times = steps, times
 
     @staticmethod
     def _with_prefix(step: macros.Step, prefix: PrefixArg) -> macros.Step:

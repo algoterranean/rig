@@ -43,9 +43,12 @@ def go(name: str) -> None:
     if not file.is_file():
         raise RigError(f"The file of bookmark {name} is gone: {paths.abbreviate(file)}")
     origin = ed.window
-    origin.jumps.push(origin.buffer, origin.cursor.pos)
+    left = (origin.buffer, origin.cursor.pos)
     buffer = ed.buffers.visit(file)
     view = ed.show(buffer, focus=True)
+    # The way back is kept by the window that the jump is made in.  Another
+    # window that showed the file already keeps where its own cursor was.
+    view.jumps.push(*(left if view is origin else (view.buffer, view.cursor.pos)))
     pos, found = bookmarks.locate(mark, buffer.text)
     view.selections.keep_primary()
     view.selections.primary.select(pos, pos)
@@ -65,5 +68,12 @@ def bookmark_jump(
 @command(name="bookmark.delete")
 def bookmark_delete(name: Annotated[str, Ask.choice("Delete bookmark: ", _names)]) -> None:
     """Forget the bookmark NAME."""
-    bookmarks.of(current()).delete(name)
-    ed.message(f"Bookmark {name} deleted")
+    if bookmarks.of(current()).delete(name):
+        ed.message(f"Bookmark {name} deleted")
+    else:
+        file = paths.abbreviate(bookmarks.bookmarks_file())
+        ed.message(
+            f"Bookmark {name} deleted, but {file} could not be written: "
+            "it will be back at the next start",
+            kind="warning",
+        )

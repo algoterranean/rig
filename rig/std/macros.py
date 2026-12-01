@@ -146,6 +146,10 @@ def macro_save() -> None:
     macro = _named()
     block = macros.to_python(macro.name, macro.steps, macro.key)
     file = paths.init_file()
+    resolved = file.resolve()
+    if any(buffer.file == resolved and buffer.modified for buffer in ed.buffers):
+        # Written under it, the macro would be lost when the buffer is saved.
+        raise RigError(f"{paths.abbreviate(file)} has changes that are not saved: save it first")
     try:
         source = file.read_text(encoding="utf-8") if file.exists() else ""
         file.parent.mkdir(parents=True, exist_ok=True)

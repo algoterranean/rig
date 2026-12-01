@@ -28,10 +28,11 @@ class Keymap:
         self.catch_all: str | None = None
 
     @provisional("0.1")
-    def bind(self, sequence: str, command: str | Keymap) -> None:
-        """Bind a key sequence such as "C-x C-f" to a command name or a keymap."""
+    def bind(self, sequence: str, command: str | Keymap, *, owner: str | None = None) -> None:
+        """Bind a key sequence such as "C-x C-f" to a command name or a keymap.
+        OWNER is the module that the binding belongs to: the caller's, if not given."""
         keys = keys_module.parse(sequence)
-        owner = caller_module()
+        owner = owner or caller_module()
         keymap = self
         for key in keys[:-1]:
             inner = keymap._bindings.get(key)

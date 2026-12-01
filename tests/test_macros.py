@@ -183,6 +183,16 @@ def test_repeat_types_a_run_of_characters_again_as_one_undo_step(ui: HeadlessUI)
     assert text(ui) == "abc"
 
 
+def test_a_prefix_given_to_repeat_stays_for_a_run_of_typing(ui: HeadlessUI) -> None:
+    ui.type("ab")
+    ui.keys("C-u", "2", "C-x", "z")
+    assert text(ui) == "ab" * 3
+    ui.keys("z")  # twice again, not once
+    assert text(ui) == "ab" * 5
+    ui.keys("C-e", "x", "C-x", "z")  # another command: its count is its own
+    assert text(ui) == "ab" * 5 + "xx"
+
+
 def test_repeat_does_not_ask_again_for_an_answer(ui: HeadlessUI) -> None:
     ui.keys("<f5>")
     assert ui.prompt is not None
@@ -271,6 +281,22 @@ def test_a_macro_that_fails_halfway_stops_there(ui: HeadlessUI) -> None:
     assert ui.cursors() == [(2, 6)]  # and the cursor is where the last good run left it
     ui.keys("x")  # the lane is free again
     assert text(ui) == "a foo!\nb foo!x\nd\n"
+
+
+def test_a_search_that_turned_back_without_going_round_does_not_stop_a_macro(
+    ui: HeadlessUI,
+) -> None:
+    fill(ui, "foo foo foo\nfoo foo foo\n")
+    # To the third match, and back to the second: none of it round the end.
+    ui.keys(
+        "<f3>", "C-s", "f", "o", "o", "C-s", "C-s", "C-r", "<return>", "C-e", "!", "C-f", "<f4>"
+    )
+    assert text(ui) == "foo foo foo!\nfoo foo foo\n" and ui.cursors() == [(2, 0)]
+    ui.keys("<f4>")
+    assert text(ui) == "foo foo foo!\nfoo foo foo!\n"
+    ui.keys("<f4>")  # nothing further on: the search goes round, and that stops it
+    assert ui.message == "The macro stopped at search_forward: No match for foo"
+    assert text(ui) == "foo foo foo!\nfoo foo foo!\n"
 
 
 def test_run_to_end_stops_when_a_command_fails_or_the_buffer_ends(ui: HeadlessUI) -> None:
@@ -394,3 +420,34 @@ def test_running_while_recording_and_with_no_macro_is_refused(ui: HeadlessUI) ->
     assert ui.message == "A macro is being recorded: end it first"
     ui.keys("<f4>")
     assert ui.message == "Nothing was recorded: the last macro is kept"
+
+
+def test_a_macro_is_not_saved_under_an_init_file_with_unsaved_changes(ui: HeadlessUI) -> None:
+    init = Path(value(ui, "str(__import__('rig.paths').paths.init_file())"))
+    init.parent.mkdir(parents=True, exist_ok=True)
+    init.write_text("x = 1\n", encoding="utf-8")
+    ui.keys("<f3>", "y", "<f4>")
+    ui.call("macro.name", "t.unsaved")
+    ui.eval(f"_i = ed.buffers.visit({str(init)!r}); _i.insert(0, '# not saved yet\\n')")
+    ui.call("macro.save")
+    assert ui.message.endswith("init.py has changes that are not saved: save it first")
+    assert init.read_text(encoding="utf-8") == "x = 1\n"
+    ui.eval("ed.buffers.kill(_i)")
+    ui.call("macro.save")
+    assert init.read_text(encoding="utf-8").startswith("x = 1\n\n# The keyboard macro t.unsaved")
+    os.unlink(init)
+
+
+def test_the_key_of_a_macro_belongs_to_whoever_defined_the_macro() -> None:
+    from rig.keymap import global_map
+    from rig.ownership import ownership
+
+    macros.define("t.owned", [Step("start_of_line")], key="<f20>", owner="t_some_module")
+    try:
+        assert global_map.lookup(["<f20>"]) == "t.owned"
+        # Taken out of its module, the command goes, and its key with it.
+        ownership.release("t_some_module")
+        assert global_map.lookup(["<f20>"]) is None
+    finally:
+        macros.defined.pop("t.owned", None)
+        global_map.unbind("<f20>")

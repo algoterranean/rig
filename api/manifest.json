@@ -739,7 +739,7 @@
   {
    "name": "rig.keymap.Keymap.bind",
    "kind": "method",
-   "signature": "(self, sequence: 'str', command: 'str | Keymap') -> 'None'",
+   "signature": "(self, sequence: 'str', command: 'str | Keymap', *, owner: 'str | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1299,7 +1299,7 @@
   {
    "name": "rig.registers.Position",
    "kind": "class",
-   "signature": "(marker: 'Marker', file: 'Path | None') -> None",
+   "signature": "(marker: 'Marker') -> None",
    "tier": "provisional",
    "since": "0.1"
   },

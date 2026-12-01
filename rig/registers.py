@@ -21,11 +21,16 @@ class Position:
     """A place in a buffer.  The marker moves with the text."""
 
     marker: Marker
-    file: Path | None  # the file the buffer visited, to go back to if the buffer is killed
 
     @property
     def buffer(self) -> Buffer:
         return self.marker.buffer
+
+    @property
+    def file(self) -> Path | None:
+        """The file the buffer visits, or visited when it was killed: where
+        to go back to then.  It is the buffer's, so a rename is followed."""
+        return self.marker.buffer.file
 
     @property
     def pos(self) -> int:
@@ -52,7 +57,7 @@ class Registers:
         return entry
 
     def set_position(self, name: str, buffer: Buffer, pos: int) -> Position:
-        position = Position(Marker(buffer, pos), buffer.file)
+        position = Position(Marker(buffer, pos))
         self.entries[self.check(name)] = position
         return position
 

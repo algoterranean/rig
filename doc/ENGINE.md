@@ -1504,7 +1504,11 @@ macros.define(
 )
 ```
 
-`macros.define` is what `macro.name` calls. An argument that has no Python
+`macro.save` replaces what it wrote for the same name before. It refuses
+while a buffer that visits the init file has unsaved changes, because saving
+that buffer afterwards would overwrite the macro. `macros.define` is what
+`macro.name` calls, and the key belongs to the same module as the command, so
+both go when the definition is taken out of the file. An argument that has no Python
 literal (anything but text, numbers, paths, a `PrefixArg`, and lists and
 dictionaries of those) cannot be written, and `macro.save` says which step
 holds it.
@@ -1540,8 +1544,9 @@ A bookmark is a named position in a file, and it lasts across restarts.
 - `bookmark.set` (`C-x r m`), `bookmark.jump` (`C-x r b`) and
   `bookmark.delete` are the commands. A buffer with no file cannot have one.
 - Bookmarks are kept in `bookmarks.json` in the data directory, which is
-  replaced whole on each change as `apropos.json` is. The file is read again
-  before a change if another instance has written it.
+  replaced whole on each change as `apropos.json` is. A change holds a lock
+  on the file while it reads it again, changes what it read and writes it, so
+  two instances that change it at once both keep their bookmarks.
 - **A bookmark stores text near the position**: up to 40 characters before it
   and 40 after it, with the offset and the line. A jump goes to the stored
   offset if that text is still around it. Otherwise it looks for the text

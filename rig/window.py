@@ -791,6 +791,7 @@ class Frame:
         self.last_command: tuple[str, tuple[Any, ...]] | None = None
         # What `repeat` runs again: one command's step, or a run of typing's.
         self.repeatable: list[Step] = []
+        self.repeat_times = 1  # how many times a run of typing is typed again
         self.transient: Keymap | None = None
         self.pending_keys: list[str] = []
         self.key_waiters: list[asyncio.Future[str]] = []

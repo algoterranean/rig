@@ -296,7 +296,7 @@ def define(name: str, steps: Steps, *, key: str | None = None, owner: str | None
     commands_module.command(name=name)(run)
     defined[name] = macro
     if key:
-        global_map.bind(key, name)
+        global_map.bind(key, name, owner=run.__module__)  # the key goes with the command
     return macro
 
 
