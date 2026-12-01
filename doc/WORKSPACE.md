@@ -480,7 +480,40 @@ alone.
 
 ### 5.6 Options sidebar
 
-A region with a heading and nothing in it. Hidden by default.
+The options sidebar holds the outline (ALG-38): the symbols of the buffer in
+the focused window, as a tree. It is hidden by default.
+
+- The symbols are those of `buf.syntax.symbols()` (ENGINE 5.9): the
+  functions, classes and types of code, and the headings of a document. A
+  row shows a symbol's name with a small letter for its kind, and is
+  indented under its parent.
+- The row of the symbol that holds the cursor is marked, and is kept in
+  view. It is the innermost symbol whose range holds the cursor.
+- A click on a row, or `RET` on it, puts the cursor on the symbol's name,
+  leaves an entry in the window's jump list, and gives the keyboard back to
+  the window.
+- A row with rows under it has a twist. A click on the twist, or `<left>`
+  and `<right>` on the row, folds and unfolds it in the outline. This is the
+  outline's own folding and not the text's. The frontend keeps it while the
+  buffer is the one outlined, and it is not kept in the session.
+- The outline follows the focused window. While a prompt has the keyboard it
+  stays with the window that last had it, as the right-hand end of the
+  status bar does.
+- The symbols are read when the outline first shows a buffer, and again 0.3
+  seconds after the last edit. Between the two, the marked row can be a line
+  or two out of place.
+- A buffer with no symbols gets the heading and the words "No symbols".
+- `view.focus_outline` (`C-c f s`) shows the sidebar and gives the keyboard
+  to the outline, where `<up>` and `<down>` move, `RET` jumps and `<escape>`
+  goes back to the text. `view.toggle_options_sidebar` shows and hides the
+  sidebar as before.
+
+The outline is drawn by the frontend from an event (section 6), as the file
+tree and the git panel are, and is not a buffer in a panel. A tree of rows
+to click and fold is a widget. The terminal frontend has no sidebars: there
+the same symbols are listed by `symbol.search` (`doc/SEARCH.md` 4).
+
+Nothing is worked out for the outline while the options sidebar is hidden.
 
 ### 5.7 Status bar
 
@@ -520,9 +553,11 @@ Engine to frontend, in `redraw`:
 | `["status", left, right]` | The status bar's items at each end: `{"text", "command", "title"}`, the last two optional. Clicking an item with a `command` runs it. An item may also have `icon`, the name of a picture to draw in place of the text (`tree-sitter` is the only one), and with it `on`: in colour if true, greyed if not. A frontend that draws no pictures shows the text. The middle of the bar is the `message` events there have always been. |
 | `["git", {"top", "branch", "head", "upstream", "ahead", "behind", "staged", "changes", "untracked", "conflicted", "head_subject", "upstream_subject", "recent", "stashes", "unpulled", "unpushed"} or null]` | The repository the current project is in; `null` when it is in none, or git has not answered yet. Each of the first four lists is of `{"path", "state"}`, the path from the repository's `top`; a state is `modified`, `added`, `deleted`, `renamed`, `copied`, `untracked` or `conflicted`. `recent`, `unpulled` and `unpushed` are lists of commits, newest first: `{"hash", "subject", "refs"}`, where `hash` is abbreviated and each of `refs` is `{"name", "kind"}` with a kind of `current`, `local`, `remote`, `remote-head` or `tag`. `stashes` is a list of `{"ref", "subject"}`. |
 | `["files_changed", workspace]` | Listings the frontend holds for this project may be out of date: ask again. |
+| `["outline", {"view", "name", "symbols", "current"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, line]` in the order of the text, where `depth` is 0 for a symbol with no parent. `current` is the index of the symbol that holds the cursor, or -1. `null` while the options sidebar is hidden. Sent again when any of it changes. |
 
 One notification outside `redraw`: `ui.focus("files")` asks the frontend to
-give the keyboard to its file tree, and `ui.focus("git")` to its git panel.
+give the keyboard to its file tree, `ui.focus("git")` to its git panel, and
+`ui.focus("outline")` to its outline.
 
 `win_info` gains `tabs`: `[{"title", "modified", "active", "path"}]`, the last
 only for a buffer with a file (section 7). It is absent when the `tabs`
@@ -538,6 +573,7 @@ Frontend to engine:
 | `ui.folders(workspace, open)` | notification | The directories now open in a project's file tree, each from its root. The engine keeps them for the session and does nothing else with them. |
 | `ui.git_folded(workspace, sections)` | notification | The sections now folded in a project's git panel, by name. The engine keeps them for the session, as it keeps the folders. |
 | `ui.git_unfolded(workspace, files)` | notification | The files now unfolded to their hunks in a project's git panel, each `[section, path]` with a section of `changes` or `staged`. The engine sends `git` again, and the row of each such file has `hunks`: a list of `{"ranges", "context", "lines", "more"}`. `ranges` is the hunk's heading up to the second `@@` and is the hunk's name. `context` is what git wrote after it. `lines` is the hunk's lines, each with the character that git put first, and `more` is how many lines were left out of a hunk of more than 400. |
+| `ui.outline(index)` | notification | The user chose a row of the outline. The engine goes to the symbol at `index` of the outline that it last sent; the frontend names no position. |
 | `ui.tab(view, action, index, to)` | notification | `activate`, `close`, or `move` (to the place `to`) the tab at `index` of the window `view`. |
 | `engine.call(command, args)` | request | Everything else: `project.switch`, `git.stage`, `files.rename` and the rest are commands. |
 
