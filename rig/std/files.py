@@ -6,10 +6,32 @@ from pathlib import Path
 from typing import Annotated, Any, cast
 
 from rig import paths
+from rig.backup import Copy
 from rig.commands import Ask, RawPrefix, command
-from rig.completion import all_buffers_completer, buffers_completer
+from rig.completion import Candidate, FunctionCompleter, all_buffers_completer, buffers_completer
 from rig.editor import ed
 from rig.errors import RigError
+from rig.options import Option
+from rig.text.buffer import Buffer
+
+Option(
+    "confirm_exit",
+    bool,
+    True,
+    "Ask before quitting when files have changes that are not saved. "
+    "Off, the editor quits at once and the changes are kept for `recover`.",
+    group="Files and session",
+)
+
+
+async def choice(question: str, answers: dict[str, str]) -> str:
+    """Ask QUESTION in the prompt area.  ANSWERS has a letter for each answer
+    and the word that it stands for; either may be typed.  Returns the word,
+    or "" for anything else, which every caller takes as "do nothing"."""
+    typed = (await ed.minibuffer.read(question)).strip().lower()
+    if typed in answers:
+        return answers[typed]
+    return typed if typed in answers.values() else ""
 
 
 @command(name="files.find")
@@ -27,6 +49,20 @@ async def save_file() -> None:
     if buffer.file is None:
         text = await ed.minibuffer.read("Write file: ", history="files")
         buffer.file = Path(text).expanduser().resolve()
+    elif buffer.changed_on_disk():
+        # Another program wrote the file since the buffer read it (ENGINE 11.2).
+        answer = await choice(
+            f"{buffer.file.name} changed on disk since it was read. "
+            "(o overwrite, c compare, q cancel) ",
+            {"o": "overwrite", "c": "compare"},
+        )
+        if answer == "compare":
+            await ed.call("diff.with_file")
+            ed.message(f"Not saved: {buffer.file.name} on disk is at the left")
+            return
+        if answer != "overwrite":
+            ed.message("Not saved")
+            return
     buffer.save()
     ed.message(f"Wrote {buffer.file}")
 
@@ -54,6 +90,44 @@ async def revert_file() -> None:
     if disk is None or not await disk.revert(buffer):
         raise RigError(f"{buffer.file} could not be read")
     ed.message(f"Read {buffer.file} again")
+
+
+@command(name="files.restore_backup")
+async def restore_backup() -> None:
+    """Show a backup of the buffer's file beside the buffer: the copy at the
+    left, the buffer at the right.  Asked for is which copy, the newest
+    first.  Nothing is changed until text is taken from the copy and saved.
+    Backups are made when the `backup` option is on."""
+    from rig.std import diff
+    from rig.text.buffer import decode
+
+    buffer = ed.buffer
+    backups = ed.backups
+    if buffer.file is None:
+        raise RigError("The buffer has no file")
+    copies: list[Copy] = backups.store.copies(buffer.file) if backups is not None else []
+    if not copies:
+        raise RigError(f"There are no backups of {buffer.file.name}")
+    offered = [Candidate(copy.label, f"{copy.size:,} bytes", copy) for copy in copies]
+    # Two copies made within a second read the same: the newer is the one meant.
+    by_label = {candidate.text: candidate.value for candidate in reversed(offered)}
+
+    def offer(text: str) -> list[Candidate]:
+        return [c for c in offered if text in c.text] if text else offered
+
+    name = buffer.file.name
+    typed = await ed.minibuffer.read(
+        f"Backup of {name} from: ", completer=FunctionCompleter(offer), submit_selects=True
+    )
+    copy = by_label.get(typed.strip())
+    if copy is None:
+        raise RigError(f"There is no backup of {name} from {typed.strip() or 'then'}")
+    try:
+        text = decode(copy.path.read_bytes())[0]
+    except OSError as exc:
+        raise RigError(f"The backup could not be read: {exc}") from None
+    old = diff.temporary(f"*{name} (backup of {copy.label})*", text, name)
+    diff.open_diff(old, buffer, title=f"{name}: backup of {copy.label} ↔ buffer", made=[old])
 
 
 @command(name="buffers.switch")
@@ -188,7 +262,64 @@ def open_settings_file(scope: str = "user") -> None:
     ed.show(ed.buffers.visit(file), focus=True)
 
 
+def unsaved_files() -> list[Buffer]:
+    """The buffers that visit a file and have changes that are not saved:
+    what is asked about before the engine stops (ENGINE 11.1)."""
+    return [b for b in ed.buffers if b.file is not None and b.media is None and b.modified]
+
+
+def _named(buffers: list[Buffer]) -> str:
+    names = ", ".join(buffer.name for buffer in buffers[:3])
+    return names if len(buffers) <= 3 else f"{names} and {len(buffers) - 3} more"
+
+
 @command(name="engine.exit")
-def exit_engine() -> None:
-    """Stop the engine."""
+async def exit_engine() -> None:
+    """Stop the engine.  If files have changes that are not saved, they are
+    named and asked about first: save all of them, quit and leave the changes
+    to `recover`, or do not quit.  The `confirm_exit` option, when off, quits
+    without the question."""
+    unsaved = unsaved_files() if ed.options.confirm_exit and ed.frame is not None else []
+    if not unsaved:
+        ed.stop()
+        return
+    journal = ed.journal
+    lost = [buffer for buffer in unsaved if journal is None or not journal.wanted(buffer)]
+    what = "1 file has" if len(unsaved) == 1 else f"{len(unsaved)} files have"
+    leave = "quit and keep the changes for recover"
+    if lost:
+        # The journal is off, or one of them is too long for it.
+        leave = f"quit and LOSE the changes to {_named(lost)}"
+    answer = await choice(
+        f"{what} changes that are not saved: {_named(unsaved)}. (s save all, q {leave}, c cancel) ",
+        {"s": "save", "q": "quit"},
+    )
+    if answer not in ("quit", "save"):
+        ed.message("Not quitting")
+        return
+    # The question gave up the command lane while it waited, so another
+    # window may have changed a file that it did not name.
+    now = unsaved_files()
+    if answer == "quit":
+        late = [buffer for buffer in now if buffer not in unsaved]
+        if late:
+            ed.message(
+                f"Not quitting: {_named(late)} changed while the question was open",
+                kind="warning",
+            )
+            return
+        ed.stop()
+        return
+    kept: list[str] = []
+    for buffer in now:
+        if buffer.changed_on_disk():
+            kept.append(f"{buffer.name} changed on disk")  # which `files.save` asks about
+            continue
+        try:
+            buffer.save()
+        except OSError as exc:
+            kept.append(f"{buffer.name} could not be written ({exc.strerror or exc})")
+    if kept:
+        ed.message(f"Not quitting: {'; '.join(kept)}", kind="warning")
+        return
     ed.stop()

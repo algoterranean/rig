@@ -370,7 +370,9 @@ def test_a_save_while_the_file_is_being_read_wins(ui: HeadlessUI, tmp_path: Path
     # The save comes after the file was read: one that came before would make
     # what is read the saved text, which this is not about.
     wait_for(lambda: value(ui, "_was_read.is_set()"), "the file to be read")
-    ui.keys("C-x", "C-s")  # the file is the buffer's text again
+    ui.keys("C-x", "C-s")
+    ui.type("o")  # asked, because the file changed: the buffer is written over it
+    ui.keys("<return>")  # the file is the buffer's text again
     ui.eval("_go.set()")
     wait_for(lambda: not value(ui, "ed.disk._looking"), "the look at the disk")
     # What was read is older than the save, and is not put in the buffer.
@@ -424,3 +426,187 @@ def test_a_picture_replaced_by_one_of_the_same_size_and_time_is_shown_again(
     assert (now.st_mtime_ns, now.st_size) == (was.st_mtime_ns, was.st_size)
     look(ui)
     assert value(ui, "_f.window.info()['media']['version']") != before
+
+
+# -- a save over a file that changed (ALG-41) ------------------------------------------
+
+
+def changed_under(ui: HeadlessUI, file: Path) -> None:
+    """Visit FILE, type in its buffer, and have another program write the file."""
+    file.write_text("one\n")
+    ui.open(file)
+    no_timer(ui)
+    ui.type("mine ")
+    write(file, "theirs\n")
+
+
+def answer(ui: HeadlessUI, typed: str) -> None:
+    ui.keys("C-x", "C-s")
+    assert ui.prompt is not None and "a.txt changed on disk since it was read" in ui.prompt
+    ui.type(typed)
+    ui.keys("<return>")
+
+
+def test_a_buffer_knows_that_its_file_changed(tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    buffer = BufferList().visit(file)
+    assert not buffer.changed_on_disk()
+    write(file, "two\n")
+    assert buffer.changed_on_disk()
+    buffer.save()
+    assert not buffer.changed_on_disk()
+    file.unlink()
+    assert not buffer.changed_on_disk()  # nothing is there to write over
+    absent = BufferList().visit(tmp_path / "new.txt")
+    assert not absent.changed_on_disk()
+    (tmp_path / "new.txt").write_text("made by another program\n")
+    assert absent.changed_on_disk()
+    assert not Buffer("no file").changed_on_disk()
+
+
+def test_a_save_over_a_changed_file_can_overwrite_it(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    changed_under(ui, file)
+    answer(ui, "o")
+    assert file.read_text() == "mine one\n"
+    assert value(ui, "ed.buffer.modified") is False
+    assert ui.message.startswith("Wrote ")
+    ui.type("x")
+    ui.keys("C-x", "C-s")  # the file is the buffer's again: nothing is asked
+    assert ui.prompt is None and file.read_text() == "mine xone\n"
+
+
+def test_a_save_over_a_changed_file_can_be_cancelled(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    changed_under(ui, file)
+    answer(ui, "q")
+    assert file.read_text() == "theirs\n" and ui.message == "Not saved"
+    assert value(ui, "ed.buffer.modified") is True
+    answer(ui, "what")  # an answer that is none of them writes nothing either
+    assert file.read_text() == "theirs\n"
+    ui.keys("C-x", "C-s")
+    ui.keys("C-g")
+    assert ui.prompt is None and file.read_text() == "theirs\n"
+    assert text(ui, "a.txt") == "mine one\n"
+
+
+def test_a_save_over_a_changed_file_can_compare_first(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    changed_under(ui, file)
+    answer(ui, "compare")  # the word is taken as its letter is
+    assert file.read_text() == "theirs\n"
+    assert value(ui, "ed.buffer.modified") is True
+    # The file as it is on disk is at the left, and the buffer at the right.
+    assert value(ui, "_f.diff is not None and _f.diff.old_buffer.text") == "theirs\n"
+    assert value(ui, "_f.diff.new_buffer.name") == "a.txt"
+    assert "Not saved" in ui.message
+    # The file is still not the one the buffer read, so the next save asks again.
+    answer(ui, "o")
+    assert file.read_text() == "mine one\n"
+
+
+def test_a_save_is_not_asked_about_when_the_file_is_gone_or_the_same(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    ui.open(file)
+    no_timer(ui)
+    ui.type("a")
+    ui.keys("C-x", "C-s")
+    assert ui.prompt is None and file.read_text() == "aone\n"
+    file.unlink()
+    ui.type("b")
+    ui.keys("C-x", "C-s")
+    assert ui.prompt is None and file.read_text() == "abone\n"
+
+
+def test_a_change_that_no_look_has_seen_is_asked_about_too(ui: HeadlessUI, tmp_path: Path) -> None:
+    # The stamp is compared at the time of the save, not at the last poll,
+    # and a buffer with nothing unsaved is asked about as well.
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    ui.open(file)
+    ui.eval("ed.options.auto_revert = False")
+    write(file, "theirs\n")
+    answer(ui, "q")
+    assert file.read_text() == "theirs\n"
+
+
+# -- saving unasked (ALG-41) -----------------------------------------------------------
+
+
+def test_which_buffers_are_saved_unasked(tmp_path: Path) -> None:
+    from rig.autosave import savable
+
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    buffers = BufferList()
+    buffer = buffers.visit(file)
+    assert not savable(buffer)  # nothing in it is unsaved
+    buffer.insert(0, "x")
+    assert savable(buffer)
+    write(file, "theirs\n")
+    assert not savable(buffer)  # the file changed: `files.save` asks about that
+    file.unlink()
+    assert not savable(buffer)  # the file is gone
+    new = buffers.visit(tmp_path / "new.txt")
+    new.insert(0, "x")
+    assert not savable(new)  # the first save of a new file is the user's
+    loose = buffers.new("loose", "text")
+    loose.insert(0, "x")
+    assert not savable(loose)
+
+
+def test_files_are_saved_when_the_window_loses_focus(ui: HeadlessUI, tmp_path: Path) -> None:
+    a, b = tmp_path / "a.txt", tmp_path / "b.txt"
+    for file in (a, b):
+        file.write_text("one\n")
+        ui.open(file)
+        ui.type("x")
+    no_timer(ui)
+    ui.client.notify("input.focus", False)
+    ui.idle()
+    assert a.read_text() == "one\n"  # the option is off unless it is set
+    ui.eval("ed.options.auto_save = 'focus'")
+    write(b, "theirs\n")
+    ui.client.notify("input.focus", False)
+    ui.idle()
+    assert a.read_text() == "xone\n"
+    assert b.read_text() == "theirs\n"  # not written over
+    assert value(ui, "[b.modified for b in ed.buffers if b.file]") == [False, True]
+
+
+def test_files_are_saved_after_a_pause_in_the_changes(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    ui.open(file)
+    no_timer(ui)
+    ui.eval("ed.options.auto_save = 'delay'\ned.options.auto_save_delay = 0.3")
+    began = time.monotonic()
+    ui.type("abc")
+    time.sleep(0.15)
+    ui.type("d")  # the pause starts again at each change
+    last = time.monotonic()
+    if last - began < 0.28:
+        assert file.read_text() == "one\n"
+    wait_for(lambda: file.read_text() == "abcdone\n", "the save")
+    assert time.monotonic() - last > 0.2
+    assert value(ui, "ed.buffer.modified") is False
+
+
+def test_a_save_that_was_not_asked_for_does_not_trim(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    ui.open(file)
+    no_timer(ui)
+    ui.eval("ed.options.trim_trailing_whitespace = True\ned.options.auto_save = 'focus'")
+    ui.keys("C-e")
+    ui.type("  ")
+    ui.client.notify("input.focus", False)
+    ui.idle()
+    assert file.read_text() == "one  \n"  # the spaces just typed are still there
+    ui.type(" ")
+    ui.keys("C-x", "C-s")
+    assert file.read_text() == "one\n"

@@ -179,9 +179,112 @@ def test_a_clean_exit_keeps_what_is_unsaved_and_writes_what_was_waiting(tmp_path
         ui.type("last words ")
         assert texts(data) == {}
         ui.client.notify("engine.call", "engine.exit", [])
+        ui.idle()
+        # The question changes nothing in what the journal does (ALG-41).
+        assert ui.prompt == (
+            "1 file has changes that are not saved: a.txt. "
+            "(s save all, q quit and keep the changes for recover, c cancel) "
+        )
+        ui.client.notify("input.key", "q")
+        ui.client.notify("input.key", "<return>")
         wait_for(lambda: texts(data) == {"a.txt": "last words x\n"})
     with engine(data) as ui:
         assert "Unsaved text from a buffer" in ui.message
+
+
+def stopped(ui: HeadlessUI) -> bool:
+    try:
+        ui.client.call("engine.idle", 1.0, timeout=2.0)
+    except Exception:  # noqa: BLE001 - the connection went with the engine
+        return True
+    return False
+
+
+def test_quitting_can_be_cancelled(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    (tmp_path / "a.txt").write_text("x\n")
+    with engine(data) as ui:
+        ui.open(tmp_path / "a.txt")
+        ui.type("y")
+        assert ui.client.call("engine.unsaved") == ["a.txt"]
+        ui.keys("C-x", "C-c")
+        assert ui.prompt is not None and "1 file has changes that are not saved" in ui.prompt
+        ui.type("c")
+        ui.keys("<return>")
+        assert ui.message == "Not quitting"
+        ui.keys("C-x", "C-c")
+        ui.keys("C-g")
+        assert ui.prompt is None
+        assert value(ui.client, "ed.buffer.text") == "yx\n"  # and the engine is still there
+
+
+def test_quitting_can_save_everything_first(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    files = [tmp_path / name for name in ("a.txt", "b.txt", "c.txt", "d.txt")]
+    with engine(data) as ui:
+        for file in files:
+            file.write_text("x\n")
+            ui.open(file)
+            ui.type("y")
+        # A buffer with no file is not asked about: "save all" could not save it.
+        ui.eval("ed.show(ed.buffers.get('*scratch*'), focus=True)")
+        ui.type("a note")
+        ui.keys("C-x", "C-c")
+        assert ui.prompt is not None
+        assert ui.prompt.startswith(
+            "4 files have changes that are not saved: a.txt, b.txt, c.txt and 1 more. (s save all"
+        )
+        ui.client.notify("input.key", "s")
+        ui.client.notify("input.key", "<return>")
+        wait_for(lambda: stopped(ui))
+    assert [file.read_text() for file in files] == ["yx\n"] * 4
+    # What has no file is the journal's, as before.
+    assert list(texts(data)) == ["*scratch*"]
+
+
+def test_saving_everything_does_not_write_over_a_file_that_changed(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    a, b = tmp_path / "a.txt", tmp_path / "b.txt"
+    with engine(data) as ui:
+        for file in (a, b):
+            file.write_text("x\n")
+            ui.open(file)
+            ui.type("y")
+        ui.eval("ed.options.auto_revert = False")
+        time.sleep(0.01)
+        b.write_text("theirs, and longer\n")
+        ui.keys("C-x", "C-c")
+        ui.type("s")
+        ui.keys("<return>")
+        assert ui.message == "Not quitting: b.txt changed on disk"
+        assert a.read_text() == "yx\n" and b.read_text() == "theirs, and longer\n"
+        assert ui.client.call("engine.unsaved") == ["b.txt"]
+
+
+def test_the_question_says_when_quitting_loses_the_changes(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    (tmp_path / "a.txt").write_text("x\n")
+    with engine(data) as ui:
+        ui.eval("ed.options.journal = False")
+        ui.open(tmp_path / "a.txt")
+        ui.type("y")
+        ui.keys("C-x", "C-c")
+        assert ui.prompt is not None and "q quit and LOSE the changes to a.txt" in ui.prompt
+        ui.keys("C-g")
+
+
+def test_quitting_without_the_question(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    (tmp_path / "a.txt").write_text("x\n")
+    with engine(data) as ui:
+        ui.eval("ed.options.confirm_exit = False")
+        ui.open(tmp_path / "a.txt")
+        ui.type("y")
+        assert ui.client.call("engine.unsaved") == []
+        ui.client.notify("input.key", "C-x")
+        ui.client.notify("input.key", "C-c")
+        wait_for(lambda: texts(data) == {"a.txt": "yx\n"})
+        wait_for(lambda: stopped(ui))
 
 
 def test_an_engine_with_nothing_unsaved_leaves_nothing_behind(tmp_path: Path) -> None:
@@ -381,3 +484,33 @@ def test_stopping_waits_for_a_write_that_is_under_way(tmp_path: Path) -> None:
         assert texts(data) == {"untitled": "first second third"}
         (session,) = list((data / "journal").iterdir())
         assert sorted(p.name for p in session.iterdir()) == ["1.json", "lock"]
+
+
+def test_a_file_changed_while_the_question_was_open_is_not_lost(tmp_path: Path) -> None:
+    # The question gives up the command lane, so a file that it did not
+    # name can be changed before it is answered.
+    data = tmp_path / "data"
+    a, b = tmp_path / "a.txt", tmp_path / "b.txt"
+    with engine(data) as ui:
+        for file in (a, b):
+            file.write_text("x\n")
+            ui.open(file)
+        ui.eval("ed.show(ed.buffers.get('a.txt'), focus=True)")
+        ui.type("y")
+        ui.keys("C-x", "C-c")
+        assert (
+            ui.prompt is not None and "1 file has changes that are not saved: a.txt." in ui.prompt
+        )
+        ui.eval("ed.buffers.get('b.txt').insert(0, 'late ')")
+        ui.type("q")
+        ui.keys("<return>")
+        assert ui.message == "Not quitting: b.txt changed while the question was open"
+        # "Save all" saves it with the rest, and then the editor quits.
+        ui.keys("C-x", "C-c")
+        assert ui.prompt is not None and "2 files have changes" in ui.prompt
+        ui.eval("ed.buffers.get('b.txt').insert(0, 'later ')")
+        ui.client.notify("input.key", "s")
+        ui.client.notify("input.key", "<return>")
+        wait_for(lambda: stopped(ui))
+    assert a.read_text() == "yx\n" and b.read_text() == "later late x\n"
+    assert texts(data) == {}

@@ -3730,6 +3730,62 @@ export async function runSmoke(
       { before: beforeDrop.attaches, after: afterDrop.attaches, frame: state.frame, text: await pyText("_k.text") },
     );
 
+    // -- a very long line is shown as the piece around the cursor (ENGINE 8.3) --
+    await control.eval(
+      "_was = ed.buffer\n_ll = ed.buffers.new('long-line')\n" +
+        "_ll.insert(0, ''.join(f'<{n:05d}>' for n in range(7000)) + '\\nend\\n')\n" +
+        "ed.show(_ll, focus=True)\ned.view.selections.set([(0, 0)])\ned.view.reveal(0, 'top')",
+    );
+    await settle();
+    const firstLine = "document.querySelector('.rig-window .rig-content').textContent";
+    const longHead = await js<string>(firstLine);
+    // The end of the line is the real end, and the piece that is drawn follows the cursor there.
+    await control.eval("ed.view.selections.set([(49000, 49000)])\ned.view.reveal()");
+    await settle();
+    const longTail = await js<string>(firstLine);
+    const caretShown = await js<boolean>("document.querySelector('.rig-window .rig-cursor') !== null");
+    type("z");
+    await settle();
+    const longTyped = await js<string>(firstLine);
+    check(
+      "alg41.a_very_long_line_is_drawn_a_piece_at_a_time",
+      longHead.startsWith("<00000><00001>") && longHead.endsWith(" [… 39,000 characters]") && longHead.length < 10_100 &&
+        longTail.startsWith("[40,000 characters …] ") && longTail.endsWith("<06999>") && longTail.length < 10_100 &&
+        longTyped.endsWith("<06999>z") && caretShown && (await pyText("len(_ll)")) === "49006",
+      { head: [longHead.slice(0, 20), longHead.slice(-30), longHead.length], tail: [longTail.slice(0, 30), longTail.slice(-20), longTail.length], typed: longTyped.slice(-12), caretShown },
+    );
+    await control.eval("ed.show(_was, focus=True)\nfrom rig.std.files import kill as _kill\n_kill(_ll)");
+    await settle();
+
+    // -- closing the last window asks about files that are not saved (ENGINE 11.1) --
+    shell.askBeforeQuit = true;
+    await control.eval(
+      "import tempfile, pathlib\n_qf = pathlib.Path(tempfile.mkdtemp()) / 'unsaved.txt'\n_qf.write_text('x\\n')\n" +
+        "_qb = ed.buffers.visit(_qf)\n_qb.insert(0, 'kept ')",
+    );
+    state.window.close();
+    let question: string | null = null;
+    for (let i = 0; i < 100 && question === null; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      question = state.window.isDestroyed() ? "closed" : (await ui()).chrome.prompt;
+    }
+    press("c");
+    press("Enter");
+    await settle();
+    const afterCancel = state.window.isDestroyed() ? null : (await ui()).chrome;
+    check(
+      "alg41.closing_the_last_window_asks_about_unsaved_files",
+      // (Other files of the test may be unsaved as well, and are named with it.)
+      question !== null && /^\d+ files? ha(s|ve) changes that are not saved: .*unsaved\.txt/.test(question) && question.includes("(s save all, q quit") &&
+        afterCancel !== null && afterCancel.prompt === null && afterCancel.message === "Not quitting" &&
+        (await pyText("(len(ed.frames), _qb.modified)")) === "(1, True)",
+      { question, afterCancel },
+    );
+    // Saved, nothing is asked about, and the test closes windows unasked as before.
+    await control.eval("_qb.save()\nfrom rig.std.files import kill as _kill\n_kill(_qb)");
+    shell.askBeforeQuit = false;
+    await settle();
+
     // -- the engine dies: say so, start another, attach afresh --
     shell.answerEngineGone = () => true;
     const oldEngine = shell.engine();

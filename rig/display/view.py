@@ -18,45 +18,111 @@ Provider = Callable[["Buffer", int, int], Iterable[Decoration]]
 Line = list[Any]  # [attrs, runs]
 
 
-def build_line(buffer: Buffer, line: int, faces: FaceTable, providers: Iterable[Provider]) -> Line:
+MARK_FACE = "comment"  # the face of the note at a cut end of a long line
+
+
+def piece_start(length: int, limit: int, at: int | None, was: int = 0) -> int:
+    """Where the piece that is shown of a line of LENGTH characters starts,
+    when at most LIMIT are shown (ENGINE 8.3).
+
+    With the cursor AT an offset in the line, the piece is the one that has
+    the cursor between a half and three quarters of the way through it, as
+    far as the ends of the line allow.  Pieces start at multiples of a
+    quarter of the limit, so the piece changes only when the cursor passes
+    one.  With no cursor in the line it stays where it WAS."""
+    if limit <= 0 or length <= limit:
+        return 0
+    step = max(1, limit // 4)
+    last = -(-(length - limit) // step) * step  # the first start whose piece reaches the end
+    if at is None:
+        return max(0, min(was - was % step, last))
+    return max(0, min((at - limit // 2) // step * step, last))
+
+
+def piece_of(buffer: Buffer, line: int, limit: int, begin: int) -> tuple[int, int] | None:
+    """The piece of LINE that is shown, as positions in BUFFER, when the
+    piece is to start BEGIN characters into the line: None if the line is
+    within LIMIT.  Both ends are moved back to a grapheme cluster boundary,
+    so a cursor that is in the piece as `piece_start` chose it is still in it."""
+    start = buffer.line_start(line)
+    end = buffer.line_end(line)
+    if limit <= 0 or end - start <= limit:
+        return None
+    first = min(start + begin, end)
+    last = min(first + limit, end)
+    if first > start and not buffer.is_boundary(first):
+        first = buffer.prev_boundary(first)
+    if last < end and not buffer.is_boundary(last):
+        last = buffer.prev_boundary(last)
+    return first, max(last, first)
+
+
+def _cut_note(count: int, *, before: bool) -> str:
+    return f"[{count:,} characters …] " if before else f" [… {count:,} characters]"
+
+
+def build_line(
+    buffer: Buffer,
+    line: int,
+    faces: FaceTable,
+    providers: Iterable[Provider],
+    *,
+    part: tuple[int, int] | None = None,
+    limit: int = 0,
+) -> Line:
     """Build 1-based LINE of BUFFER: ``[attrs, runs]``.
 
     Each run is ``[offset, text, face_id]``; offset is in code points from the
     start of the line, or None for virtual text that is not in the buffer.
+
+    PART, for a line that is too long to send whole, is the piece of it to
+    build, as positions in the buffer: a note of how much is not shown goes
+    at each cut end.  Of such a line only the first LIMIT characters are
+    highlighted.
     """
-    start = buffer.line_start(line)
-    end = buffer.line_end(line)
+    line_start = buffer.line_start(line)
+    line_end = buffer.line_end(line)
+    start, end = (line_start, line_end) if part is None else part
     text = buffer.store.slice(start, end)
     attrs: dict[str, Any] = {}
     gutter: dict[str, tuple[int, list[Any]]] = {}
 
     # Everything that styles or alters this line, as (start, end, priority, props).
     pieces: list[tuple[int, int, int, dict[str, Any]]] = []
-    for provider in providers:
-        for d_start, d_end, face, priority in provider(buffer, start, end):
-            if d_start < end and d_end > start:
-                pieces.append((max(d_start, start), min(d_end, end), priority, {"face": face}))
+    # What is highlighted: all of the line, or of a long one what is both
+    # within the limit and in the piece.
+    lit = line_end if part is None else min(end, line_start + limit)
+    if lit < end and not buffer.is_boundary(lit):
+        lit = buffer.prev_boundary(lit)  # a cluster is all in one face
+    if lit > start:
+        for provider in providers:
+            # A provider is asked from the start of the line: the scanner's
+            # state is that of the start of a line (5.9).
+            for d_start, d_end, face, priority in provider(buffer, line_start, lit):
+                if d_start < lit and d_end > start:
+                    pieces.append((max(d_start, start), min(d_end, lit), priority, {"face": face}))
     for layer in buffer.layers:
-        for span in layer.overlapping(start, end):
+        for span in layer.overlapping(line_start, line_end):
             props = span.props
             line_props = props.get("line")
-            if line_props and span.start >= start:
+            if line_props and span.start >= line_start:
                 attrs.update(line_props)
             mark = props.get("gutter")
-            if mark and start <= span.start <= end:
+            if mark and line_start <= span.start <= line_end:
                 column = mark.get("column", "signs")
                 priority = mark.get("priority", span.priority)
                 if column not in gutter or priority >= gutter[column][0]:
                     face_id = faces.id_for(mark["face"]) if mark.get("face") else 0
                     gutter[column] = (priority, [mark.get("text", ""), face_id])
-            pieces.append((max(span.start, start), min(span.end, end), span.priority, props))
+            if span.start <= end and span.end >= start:  # in the piece that is built
+                pieces.append((max(span.start, start), min(span.end, end), span.priority, props))
     if gutter:
         attrs["gutter"] = {column: mark for column, (_, mark) in gutter.items()}
     if isinstance(attrs.get("face"), str):
         # A face for the whole row, its background from edge to edge.
         attrs["face"] = faces.id_for(attrs["face"])
 
-    if not pieces:
+    if not pieces and part is None:
         return [attrs, [[0, text, 0]] if text else []]
 
     # Cut the line wherever something starts or ends, then style each segment.
@@ -66,6 +132,8 @@ def build_line(buffer: Buffer, line: int, faces: FaceTable, providers: Iterable[
         cuts.add(p_end)
     ordered = sorted(cuts)
     runs: list[list[Any]] = []
+    if start > line_start:
+        runs.append([None, _cut_note(start - line_start, before=True), faces.id_for(MARK_FACE)])
 
     def emit(offset: int | None, run_text: str, face_id: int) -> None:
         if not run_text:
@@ -119,7 +187,7 @@ def build_line(buffer: Buffer, line: int, faces: FaceTable, providers: Iterable[
         for props in virtual_at.get((seg_start, "display"), ()):
             # An inline object stands in place of the text its span covers.
             runs.append(
-                [seg_start - start, {**props["display"], "covers": props["_end"] - seg_start}]
+                [seg_start - line_start, {**props["display"], "covers": props["_end"] - seg_start}]
             )
         if i + 1 == len(ordered):
             break
@@ -133,5 +201,8 @@ def build_line(buffer: Buffer, line: int, faces: FaceTable, providers: Iterable[
         if len(active) > 1:
             active.sort(key=lambda p: p[2])
         names = tuple(props["face"] for _, _, _, props in active if props.get("face"))
-        emit(seg_start - start, text[seg_start - start : seg_end - start], faces.id_for(names))
+        shown = text[seg_start - start : seg_end - start]
+        emit(seg_start - line_start, shown, faces.id_for(names))
+    if end < line_end:
+        runs.append([None, _cut_note(line_end - end, before=False), faces.id_for(MARK_FACE)])
     return [attrs, runs]

@@ -176,7 +176,8 @@ timestamp, to a file for debugging.
 | `engine.eval(source, mode="auto")` | request | Evaluate Python in the scratch module; returns `repr` or an error. Used by scripts and tests. |
 | `engine.call(command, args)` | request | Run a named command. |
 | `engine.about()` | request | The name, version, commit and copyright line of Rig, and `notices`: the licences of everything that the Python package contains, each with a title and a text. A frontend shows them in its About window (FRONTEND.md section 8.5). |
-| `engine.exit()` | notification | Ask the engine to exit. Sent by the app when it quits (DISTRIBUTION.md section 7). |
+| `engine.exit()` | notification | Ask the engine to exit. It stops at once, with no question. Sent by the app when it quits (DISTRIBUTION.md section 7). |
+| `engine.unsaved()` | request | The names of the buffers that visit a file and have unsaved changes: what the `engine.exit` command would ask about (11.1). Empty when `confirm_exit` is off. The app asks this before it closes its last window. |
 | `engine.idle(timeout)` | request | Returns once all input has been handled and every responsive frame is up to date. For tests and scripts. |
 | `ui.attach(options)` | request | Carries the frontend's protocol version and capabilities, which must be compatible (STABILITY.md section 5). Create a frame for this connection and start receiving `redraw` for it. Options name the UI's capabilities, e.g. `{"rich_text": true, "images": true}`. Returns the frame id and a reattach token. With `{"frame": id, "token": ...}` it reattaches to an existing frame instead (4.6). |
 | `ui.resync()` | request | Ask for the full state again on this connection (4.6). |
@@ -246,6 +247,12 @@ so a cursor is never placed inside a cluster.
 
 All offsets are in code points. A JavaScript frontend must convert to and
 from UTF-16 indices.
+
+The text runs of a line need not start at offset 0 or reach the end of the
+buffer line. A line that is longer than `long_line_limit` is sent as one
+piece of its text, with virtual text at each cut end that says how much is
+not shown (8.3). A frontend draws a position that is outside the runs at
+the nearest end of them, as it does for invisible text.
 
 **What a frontend holds.** For each view the frontend holds one contiguous
 range of lines, and the engine always knows which. Three rules keep the two
@@ -605,8 +612,70 @@ Each change appends `(pos, removed_text, inserted_text)` to
 the buffer's log, tagged with the command invocation that made it. A group
 is one invocation's changes to the buffer (section 7.1); consecutive single-character inserts are merged into one group up to a size
 limit. A group also records the window's selections before and after, so
-undo and redo put every cursor back. The model is linear undo with a redo
-stack that is discarded by a new edit.
+undo and redo put every cursor back.
+
+**The undo tree.** The groups of a buffer form a tree (ALG-41). Each group is
+a node, and its parent is the state of the text that the group changed. The
+root is the text as the buffer first held it. The buffer is always at one
+node.
+
+- `undo` reverses the group of the current node and moves to its parent.
+- `redo` makes again the changes of one child and moves to it. The child is
+  the one that the buffer was last at, so `redo` goes back the way that
+  `undo` came.
+- A new edit after an undo adds a second child to the current node. The
+  groups that were undone stay in the tree as another branch, where the
+  linear model discarded them.
+- `undo.tree` (`C-x u`) lists the nodes in a buffer, one line for each, with
+  the time of the change and the beginning of its text. Under a node with
+  several children, each child begins a branch with a line that says which
+  branch it is and which one `redo` takes. The older branches are indented,
+  and the newest continues in the column of its parent, so that a long
+  history of trials does not move ever further to the right. The current
+  node is marked with `*`. Return on a line (`undo.tree_go`) takes the text
+  to that node: it undoes up to the nearest node that the two have in common
+  and redoes down from there. `g` draws the list again.
+
+`undo` and `redo` therefore behave as they did in the linear model. The tree
+adds only a way back to changes that an edit after an undo used to discard.
+
+**Undo that lasts.** The tree of a file's buffer is written to disk when the
+buffer is saved, and read back when the file is next visited, so undo works
+across a restart (`rig/undostore.py`).
+
+- The trees are kept in `undo/` in the data directory, beside
+  `session.json`. Each file has one JSON file there, named by a hash of its
+  path. Directories are created with mode 0700 and files with 0600, as for
+  the journal, because a tree holds text of the file.
+- A stored tree holds the path of the file, the SHA-256 hash of the bytes of
+  the file as it was saved, the nodes, and which node the text was at. A
+  node holds its parent, its time, its edits and its selections before and
+  after.
+- The tree is taken on the owner thread after a save. A worker thread
+  hashes the file and writes the tree. The tree is not written if the
+  file's stamp is no longer the one that the save left. A save that a
+  command makes can change the text itself (trailing whitespace is
+  trimmed), and the dispatcher records the selections of that group when
+  the command is over. The tree is therefore written at the end of the
+  command, with those selections.
+- On a visit, the stored tree is used only if the hash of the bytes that
+  were read is the stored hash. A file that another program has changed
+  since therefore starts with an empty tree, and the stored one is removed.
+- The `undo_persist_limit` option (1,000,000) limits the characters of
+  removed and inserted text in one stored tree. A longer tree is cut: the
+  stored part starts at the node that the text is at and grows by the
+  newest neighbouring group until the next one does not fit. What is kept
+  is always connected, so every stored node can be reached. The oldest
+  changes and the oldest branches are the ones that are left out.
+- The `typing_undo_limit` option decides the groups when the text is typed.
+  A stored tree holds the groups as they were made, so a later change of
+  that option does not regroup stored steps. The limit of the store counts
+  characters, not steps.
+- A stored tree that has not been written for 90 days is removed when the
+  engine starts. The `undo_persist` option turns the storing and the
+  reading off.
+
+The tree in memory has no limit, as the linear log had none.
 
 ### 5.6 Files
 
@@ -1305,7 +1374,19 @@ provides the usual filters. The same mechanism serves completion in ordinary
 buffers.
 
 **History.** `history="files"` names a list kept by the engine. Submitted
-text is appended, and `history_previous` and `history_next` walk it.
+text is appended, and `history_previous` and `history_next` walk it. The
+searches are among these lists (`search`, `replace`).
+
+The lists last across a restart (ALG-41, `rig/history.py`). They are written
+to `history.json` in the data directory by the pattern of `session.json`:
+looked at every few seconds, written whole when they have changed, taken on
+the owner thread and written in a worker thread, and written once more when
+the engine stops. The file is read at startup, after the user's code. Each
+list holds at most `history_limit` entries (200), and the oldest are dropped
+first. A prompt that hides what is typed (`masked`) keeps no history, so no
+password reaches the file. The `history_persist` option turns the writing
+and the reading off. Two engines that run at once do not merge their lists:
+the one that stops last writes the file.
 
 **Messages.** There is no echo area. `ed.message(text, kind="info")` appends
 to `*messages*` and sends a `message` event to the frame concerned.
@@ -1732,6 +1813,50 @@ output from a background task appears as it arrives. An update:
 When the frontend reports a new viewport, the engine sends any lines it is
 missing for the visible range plus a margin of about two pages either side,
 so ordinary scrolling does not wait on the engine.
+
+**Very long lines** (ALG-41). The unit of display is a logical line, and a
+line of several megabytes would be one message and one paragraph. A line
+that is longer than the `long_line_limit` option (10,000 characters; 0 for
+no limit) is therefore sent a piece at a time.
+
+- The piece is at most `long_line_limit` characters, and it is the one that
+  holds the view's primary cursor. With the cursor elsewhere, the piece is
+  the one that was last sent, or the start of the line. A run of virtual
+  text in the `comment` face at each cut end says how many characters
+  precede or follow, for example `[… 1,990,000 characters]`.
+- The piece moves in steps of a quarter of the limit. It is chosen so that
+  the cursor is between a half and three quarters of the way through it,
+  except at the two ends of the line. A cursor that moves along the line
+  therefore has the line sent again only at each quarter of the limit.
+- Both ends of a piece are moved back to a grapheme cluster boundary (5.8),
+  so that no cluster is divided.
+- The text in the buffer is whole, and every command acts on all of it. A
+  cursor moves through the line as through any other, `end_of_line` goes to
+  the real end, and a search finds a match anywhere in the line. Each of
+  these moves the cursor, and the piece that is sent follows it. Only the
+  primary cursor is followed: another cursor or a selection end that is
+  outside the piece is drawn at the nearest end of it.
+- Movement by visual line (4.4) is answered by the frontend from the piece
+  that it holds. From the first or last row of a piece it goes to the
+  neighbouring line of the buffer, not to the rest of the long line.
+- Highlighting stops at the limit. The first `long_line_limit` characters
+  of a line are highlighted, and the rest are in the default face. The
+  scanner (5.9) reads only those characters, so the state that the next
+  line starts in is the state at the limit.
+- Bracket matching stops at the limit as well. A bracket that is beyond the
+  limit in its line is not matched, and is not given as the partner of
+  another. The scanner's search for a partner gives up at a line that is
+  cut, because a partner in the part that is not read cannot be told from
+  one that is missing. A parse tree has read all of every line, so its
+  answer across a cut line is right and is given.
+- A change of `long_line_limit` discards what the scanner read and has
+  every view sent its lines again.
+- The user is told once for each buffer, in the frame that shows it, that
+  the buffer has such lines and what follows from it.
+
+What is not limited: the store, the journal and a search still handle the
+whole line, and finding the grapheme clusters of a line that is not ASCII
+takes time in proportion to its length after each change.
 
 Faces are named (`default`, `keyword`, `heading-1`, `selection`, ...) and
 defined by the active theme with the attributes listed in 4.3. The view
@@ -2331,9 +2456,32 @@ journal keeps the text of every buffer with unsaved changes on disk.
   that reaches the disk after a later step for the same entry is dropped.
   An older text cannot replace a newer one or bring back a removed entry.
 - **At exit** the engine writes what was waiting and keeps the entries of
-  buffers that are still unsaved. This is also the present answer to what
-  happens to unsaved buffers when the editor is closed (section 16): they
-  are offered back next time. A prompt before closing is still open.
+  buffers that are still unsaved, which are offered back next time.
+- **The question before exit** (ALG-41) is added in front of that, and
+  changes nothing in what the journal does. The `engine.exit` command looks
+  for buffers that visit a file and have unsaved changes. If there are any,
+  it names them and asks: `s` saves all of them and quits, `q` quits and
+  leaves them to the journal, and `c` or `C-g` cancels. When the journal
+  does not keep one of them (`journal` is off, or the buffer is over
+  `journal_limit`), the question says that `q` loses its changes. A buffer
+  with no file is not asked about, because "save all" could not save it; the
+  journal keeps it as before. "Save all" does not write over a file that
+  changed on disk (11.2): the buffers that it could save are saved, the
+  others are named, and the editor does not quit. The question gives up the
+  command lane while it waits, so a file that it did not name can be changed
+  before the answer. The unsaved files are therefore listed again after the
+  answer: "save all" saves those, and "quit" does not quit if a file has
+  become unsaved meanwhile. The `confirm_exit` option, when off, restores
+  quitting without a question.
+- **Closing the last window** of the Electron frontend, and its Quit menu
+  item, ask the same question. The main process holds the close back and
+  asks the engine which buffers are unsaved (`engine.unsaved`). With none,
+  the window closes at once. Otherwise the `engine.exit` command is run in
+  that window, where the question is shown. A second request to close while
+  the question is open closes without an answer, so an engine that does not
+  respond cannot keep a window open; the journal still has the text. The
+  RPC method `engine.exit`, a SIGTERM and a SIGINT stop the engine without
+  a question.
 - **At start.** Entries in directories whose lock no running engine holds
   are what earlier engines left. If there are any, the first frame to attach
   is told: "Unsaved text from 2 buffers was kept when the editor last
@@ -2393,8 +2541,63 @@ longer holds (ALG-25). `rig/disk.py` does this.
 - The `auto_revert` option turns the polling off. The `after_revert` hook
   runs with the buffer after each rereading.
 
-The editor does not ask before a save overwrites a file that changed on
-disk while its buffer had unsaved changes. The warning is the only notice.
+**A save over a file that changed** stops and asks (ALG-41). `files.save`
+compares the file's stamp with the buffer's at the time of the save
+(`Buffer.changed_on_disk`), whether or not a poll has seen the change. If
+they differ, the question is "overwrite, compare, or cancel":
+
+- `o` writes the buffer over the file.
+- `c` writes nothing and runs `diff.with_file`, which shows the file at the
+  left and the buffer at the right (WORKSPACE 8.3). A later save asks again,
+  because the file is still not the one that the buffer read.
+- `q`, any other answer, or `C-g` writes nothing.
+
+A file that was removed is written again without a question, because
+nothing is overwritten. A file that appeared where the buffer found none
+counts as changed. `files.save_as` does not ask: it names the file that it
+writes.
+
+### 11.3 Saving unasked, and backups
+
+**Saving unasked** (`auto_save`, ALG-41, `rig/autosave.py`). The option has
+three values. `off` is the default. `focus` saves when the frontend's window
+loses focus. `delay` saves `auto_save_delay` seconds (1.0) after the last
+change to any buffer. Each time, every buffer is saved that has unsaved
+changes, visits a file, and whose file still has the stamp that the buffer
+last read or wrote. A file that changed on disk, a file that was removed
+and a file that was never written are left to `files.save`, which asks or
+creates. A save that fails is reported once for each buffer. The save is an
+ordinary one, with the `before_save` and `after_save` hooks, except that it
+does not trim trailing whitespace (`trim_trailing_whitespace`): trimming
+would remove a space that the user has just typed. A hook can tell such a
+save by `buffer.locals["auto_saving"]`.
+
+**Backups** (`backup`, off by default, `rig/backup.py`). With the option on,
+a save first copies the file as it is on disk, when this engine did not
+write those contents itself. That is the first save over a file in a
+session, and any later save over a file that another program wrote in the
+meantime. The saves in between replace text that the engine wrote and that
+undo still holds, so they are not copied.
+
+- The copies are in `backups/` in the data directory. Each file has a
+  directory there, named by a hash of its path, which holds a `path` file
+  with the path and one copy for each backup, named by its time in UTC.
+  Modes are 0700 and 0600.
+- A project's files and other files are treated alike. Nothing is written
+  inside a project, so nothing has to be ignored by git, and a copy remains
+  when the project's directory is removed.
+- Two limits are applied after each copy. Copies older than `backup_days`
+  (30) are removed. Then the oldest copies are removed until the total is
+  at most `backup_megabytes` (200). A file that is larger than the total is
+  not copied, with one warning. Two engines share the store, so pruning
+  removes only the copies that it chose, and a file's directory only when
+  nothing is left in it: a copy that another engine made in the meantime
+  remains.
+- `files.restore_backup` asks which copy of the current file, newest first,
+  and opens it in a comparison with the buffer: the copy at the left, the
+  buffer at the right. Nothing is changed until the user takes text from
+  the copy and saves.
+- A copy that cannot be made does not stop the save. The user is warned.
 
 ## 12. Package layout
 
@@ -2685,25 +2888,16 @@ No open question blocks stage 0. These were considered and put off:
 - **Embedded frontend content.** Letting an extension place arbitrary HTML in
   a line or a whole window. Powerful in Electron, impossible in the terminal
   frontend. To be revisited when a concrete feature needs it.
-- **Undo tree.** The change log already records enough to build one.
 - **Native text store.** Only if the latency benchmark calls for it (D10).
 - **Engine lifecycle, remaining part.** Who starts the engine is settled:
   one per app instance (D29, DISTRIBUTION.md section 7). Unsaved buffers are
   kept in the recovery journal when the instance exits and offered back the
-  next time (11.1). Still open: whether to ask before closing.
-- **Auto-save and backups.** Only the crash-recovery journal (11.1) and
-  the rereading of files that change on disk (11.2) are built. A prompt
-  before a save overwrites a file that changed on disk is also open.
+  next time, after a question (11.1).
 - **Embedded languages and word segmentation** for scripts written without
   spaces (5.9).
 - **Normalisation in search.** A composed `é` and a decomposed one are
   different code point sequences and do not match each other. Whether
   search should treat them as equal is a separate question from cluster
   boundaries.
-- **Persistent history.** Minibuffer history lists do not survive a restart.
-- **Very long lines.** The unit of display is a whole logical line, so a
-  file with a single line of several megabytes is sent as one message and
-  laid out as one paragraph. A rule for splitting or truncating such lines
-  is needed before the editor is usable on minified or generated files.
 - **Message framing.** Newline-delimited JSON was chosen over LSP-style
   length headers for simplicity; switching is confined to the transport.

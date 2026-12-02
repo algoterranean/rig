@@ -240,7 +240,16 @@ class BufferSyntax:
         return self.scanner.kind_at(pos)
 
     @provisional("0.1")
+    def beyond_limit(self, pos: int) -> bool:
+        """Whether POS is in the part of a very long line that is not
+        highlighted and whose brackets are not matched (ENGINE 8.3)."""
+        limit = self.scanner.limit()
+        return limit > 0 and self.buffer.line_offset(pos)[1] >= limit
+
+    @provisional("0.1")
     def matching_bracket(self, pos: int) -> int | None:
+        if not 0 <= pos < len(self.buffer) or self.beyond_limit(pos):
+            return None
         tree = self._trusted_tree(pos, pos) if 0 <= pos < len(self.buffer) else None
         if tree is not None:
             pairs = dict(self.table.brackets)
@@ -256,7 +265,11 @@ class BufferSyntax:
                 else:
                     partner = None
                 if partner is not None:
-                    return tree.pos(partner.start_byte)
+                    found = tree.pos(partner.start_byte)
+                    # The tree has read all of every line, so its answer is
+                    # right across a line that is cut.  One that is beyond
+                    # the limit is still not given: no bracket there is matched.
+                    return None if self.beyond_limit(found) else found
             if ch not in pairs and ch not in closers:
                 return None
         return self.scanner.matching_bracket(pos)
@@ -428,3 +441,20 @@ def _tree_option_changed(value: Any, buffer: Any = None) -> None:
 
 
 options["tree_sitter"].on_change.add(_tree_option_changed)
+
+
+def _limit_option_changed(value: Any, buffer: Any = None) -> None:
+    """`long_line_limit` changed: what the scanner read of each line is of
+    the old limit, and so is what every view was sent (ENGINE 8.3)."""
+    from rig.editor import _current  # pyright: ignore[reportPrivateUsage]
+
+    editor = _current.get(None)
+    targets = [buffer] if buffer is not None else list(editor.buffers) if editor else []
+    for target in targets:
+        syntax = target.locals.get("_syntax")
+        if isinstance(syntax, BufferSyntax):
+            syntax.scanner.reset()
+        target.invalidate(0, len(target))
+
+
+options["long_line_limit"].on_change.add(_limit_option_changed)

@@ -31,6 +31,8 @@ class LineScan:
     segments: list[tuple[int, int, str]]  # (start, end, "string" or "comment") within the line
     brackets: list[tuple[int, str]]  # (offset, character), in code only
     end: State
+    # Whether the line is longer than what was scanned of it (`long_line_limit`).
+    cut: bool = False
 
 
 @functools.cache
@@ -200,19 +202,41 @@ class Scanner:
             through = last
             self.buffer.after_notify(lambda: self.buffer.invalidate_lines(new_after, through))
 
+    def limit(self) -> int:
+        """How many characters of a line are read: `long_line_limit`, or 0 for all."""
+        return int(self.buffer.options.get("long_line_limit", 0))
+
+    def reset(self) -> None:
+        """Forget what was scanned: the limit changed, so the lines that
+        were cut are not the same ones, nor the states after them."""
+        self._states = [CODE]
+        self._lines.clear()
+
+    def _head(self, line: int, limit: int) -> tuple[str, bool]:
+        """(the text of LINE that is read, whether that is less than all of
+        it).  The rest of a very long line is not looked at (ENGINE 8.3)."""
+        buf = self.buffer
+        start, end = buf.line_start(line), buf.line_end(line)
+        if limit <= 0 or end - start <= limit:
+            return buf.store.slice(start, end), False
+        return buf.store.slice(start, start + limit), True
+
     def state_at(self, line: int) -> State:
         """The state at the start of 1-based LINE."""
-        buf = self.buffer
-        while len(self._states) < line:
-            number = len(self._states)
-            self._states.append(scan_line(buf.line_text(number), self._states[-1], self.table).end)
+        if len(self._states) < line:
+            limit = self.limit()
+            while len(self._states) < line:
+                text, _ = self._head(len(self._states), limit)
+                self._states.append(scan_line(text, self._states[-1], self.table).end)
         return self._states[line - 1]
 
     def line(self, line: int) -> LineScan:
         cached = self._lines.get(line)
         if cached is not None and cached[0] == self.buffer.tick:
             return cached[1]
-        scan = scan_line(self.buffer.line_text(line), self.state_at(line), self.table)
+        text, cut = self._head(line, self.limit())
+        scan = scan_line(text, self.state_at(line), self.table)
+        scan.cut = cut
         if len(self._lines) > 512:
             self._lines.clear()
         self._lines[line] = (self.buffer.tick, scan)
@@ -241,10 +265,16 @@ class Scanner:
             return None
         opener, closer = pair
         line, offset = buf.line_offset(pos)
+        limit = self.limit()
+        if 0 < limit <= offset:
+            return None  # beyond what is read of a very long line
         depth = 0
+        # The search gives up at a line that was not read to its end: a
+        # partner in the rest of it cannot be told from one that is missing.
         if ch == opener:
             for number in range(line, min(buf.line_count, line + SEARCH_LINES) + 1):
-                for at, bracket in self.line(number).brackets:
+                scan = self.line(number)
+                for at, bracket in scan.brackets:
                     if number == line and at < offset:
                         continue
                     if bracket == opener:
@@ -253,8 +283,12 @@ class Scanner:
                         depth -= 1
                         if depth == 0:
                             return buf.line_start(number) + at
+                if scan.cut:
+                    return None
         else:
             for number in range(line, max(1, line - SEARCH_LINES) - 1, -1):
+                if number != line and self.line(number).cut:
+                    return None
                 for at, bracket in reversed(self.line(number).brackets):
                     if number == line and at > offset:
                         continue
@@ -273,7 +307,12 @@ class Scanner:
         closes = {c: o for o, c in self.table.brackets}
         opens = {o for o, _ in self.table.brackets}
         pending: list[str] = []  # closing brackets seen, awaiting their openers
+        limit = self.limit()
+        if 0 < limit <= offset:
+            return None  # beyond what is read of a very long line
         for number in range(line, max(1, line - SEARCH_LINES) - 1, -1):
+            if number != line and self.line(number).cut:
+                return None  # what is between is not all read
             for at, bracket in reversed(self.line(number).brackets):
                 if number == line and at >= offset:
                     continue

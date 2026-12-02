@@ -524,6 +524,18 @@ class Buffer:
     # -- files --------------------------------------------------------------
 
     @provisional("0.1")
+    def encoded(self) -> bytes:
+        """The bytes that a save would write now: the text with the buffer's
+        line endings, in its encoding, after its byte order mark if it has one."""
+        text = self.store.snapshot()
+        if self.newline != "\n":
+            text = text.replace("\n", self.newline)
+        data = text.encode(self.encoding, errors="surrogateescape")
+        if self.bom:
+            data = codecs.BOM_UTF8 + data
+        return data
+
+    @provisional("0.1")
     def save(self, path: Path | None = None) -> None:
         """Write the buffer to PATH, or to its file."""
         if self.media is not None:
@@ -535,12 +547,7 @@ class Buffer:
         if self.file is None:
             raise ValueError(f"buffer {self.name} has no file")
         before_save.run(self, buffer=self)
-        text = self.store.snapshot()
-        if self.newline != "\n":
-            text = text.replace("\n", self.newline)
-        data = text.encode(self.encoding, errors="surrogateescape")
-        if self.bom:
-            data = codecs.BOM_UTF8 + data
+        data = self.encoded()
         target = self.file
         target.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
@@ -557,6 +564,16 @@ class Buffer:
         self.saved_tick = self.tick
         self.disk_stamp = stamp_of(target)
         after_save.run(self, buffer=self)
+
+    @provisional("0.1")
+    def changed_on_disk(self) -> bool:
+        """Whether the file is there and is not as the buffer last read or
+        wrote it: a save now would write over what another program wrote.
+        A file that is gone has not changed in this sense."""
+        if self.file is None or self.media is not None:
+            return False
+        stamp = stamp_of(self.file)
+        return stamp is not None and stamp != self.disk_stamp
 
     def __repr__(self) -> str:
         return f"<Buffer {self.name!r} {len(self.store)} chars>"
