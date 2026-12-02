@@ -289,7 +289,13 @@ def set_indentation(buffer: Buffer, line: int, width: int) -> None:
 @command
 def indent_line(sel: Selection) -> None:
     """Indent the cursor's line as its surroundings suggest.  Repeating the
-    command steps the indentation back a level at a time."""
+    command steps the indentation back a level at a time.  With the trigger
+    of a snippet before the cursor, expand the snippet instead
+    (`tab_expands_snippets`)."""
+    from rig.std.snippets import try_expand
+
+    if try_expand(sel):
+        return
     buffer = sel.buffer
     syntax = buffer.syntax
     if not sel.empty:
@@ -328,6 +334,9 @@ def indent_line(sel: Selection) -> None:
 @command(amalgamate=True)
 def newline_and_indent(sel: Selection) -> None:
     """Insert a line break, and indent the new line if `auto_indent` is on."""
+    from rig.std.snippets import abbreviate
+
+    abbreviate(sel, "\n")
     buffer = sel.buffer
     sel.replace("\n")
     if buffer.options.auto_indent:

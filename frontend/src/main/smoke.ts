@@ -2953,7 +2953,7 @@ export async function runSmoke(
       await shot("22-settings-project");
       check(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
-        s.on === "Project (sproj)" && s.rows.length === 9 && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        s.on === "Project (sproj)" && s.rows.length === 13 && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },
@@ -3627,6 +3627,48 @@ export async function runSmoke(
       } finally {
         clipboard.writeText(keptClipboard);
       }
+    }
+
+    // -- a list at the cursor: `complete_word` (TYPING 4.3) --
+    {
+      await control.eval(
+        `_sel39 = ${win}.selections.ranges()\n_b39 = ${win}.buffer\n_cw = ed.buffers.new('words.py')\n_cw.set_mode('python')\n` +
+          `_cw.insert(0, 'configure = 1\\nconfig = 2\\n\\nx = con')\n${win}.show(_cw)\n${win}.selections.set([(len(_cw), len(_cw))])`,
+      );
+      await settle();
+      await frames(4);
+      interface Anchored { items: string[]; notes: string[]; selected: string | null; above: boolean; rect: { left: number; top: number; right: number; bottom: number } }
+      const lists = async () => (await js<{ chrome: { anchored: Anchored | null; popup: string[] | null } }>("window.rigDebug.snapshot()")).chrome;
+      press("/", ["control", "alt"]);
+      await settle();
+      await frames(2);
+      const first = await lists();
+      // Where the word starts, which is where the list is to be: line 4, offset 4.
+      const word = await js<{ x: number; y: number } | null>(`window.rigDebug.pointAt(${(await ui()).mainView}, 4, 4)`);
+      press("/", ["control", "alt"]);
+      await settle();
+      await frames(2);
+      const second = await lists();
+      const completed = await pyText("_cw.line_text(4)");
+      await shot("14-complete-word");
+      type("."); // any other key leaves the word, and the list goes
+      await settle();
+      await frames(2);
+      const after = await lists();
+      const left = await pyText("_cw.line_text(4)");
+      check(
+        "words.list_at_the_cursor",
+        first.anchored !== null && JSON.stringify(first.anchored.items) === '["config","configure"]' && first.anchored.selected === "config" &&
+          first.popup === null && word !== null &&
+          // Under the line of the word, with its left edge at the word's.
+          Math.abs(first.anchored.rect.left - (word.x - 1)) <= 2 && !first.anchored.above &&
+          first.anchored.rect.top > word.y && first.anchored.rect.top - word.y < 40 && first.anchored.rect.bottom > first.anchored.rect.top + 20 &&
+          second.anchored?.selected === "configure" && completed === "'x = configure'" &&
+          after.anchored === null && left === "'x = configure.'",
+        { first, word, second, completed, after, left },
+      );
+      await control.eval(`${win}.show(_b39)\n${win}.selections.set(_sel39)\ned.buffers.kill(_cw)`);
+      await settle();
     }
 
     // -- step 12, F5: themes, labels, and the performance budgets --

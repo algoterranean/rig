@@ -1,7 +1,26 @@
 // The frame around the views (FRONTEND 5.6): the prompt palette, the completion
 // popup, and the message strip.  Everything shown is text set with textContent.
 
+import { type Anchor, placePopup } from "./popupplace.ts";
 import { type Switch, failing } from "./searchbox.ts";
+
+/** The rows of a list of candidates, with one of them highlighted (none, for -1). */
+function popupRows(items: [string, string][], selected: number): HTMLDivElement[] {
+  return items.map(([text, annotation], index) => {
+    const row = document.createElement("div");
+    row.className = index === selected ? "rig-popup-item rig-selected" : "rig-popup-item";
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", index === selected ? "true" : "false");
+    const name = document.createElement("span");
+    name.className = "rig-popup-text";
+    name.textContent = text;
+    const note = document.createElement("span");
+    note.className = "rig-popup-note";
+    note.textContent = annotation;
+    row.append(name, note);
+    return row;
+  });
+}
 
 export class Chrome {
   /** Where the main view goes. */
@@ -17,6 +36,9 @@ export class Chrome {
   private keysEl: HTMLSpanElement;
   private toasts: HTMLDivElement;
   private popupKey = "";
+  /** The list that is shown at a place in a view's text (doc/TYPING.md 4.3). */
+  private anchored: HTMLDivElement;
+  private anchoredKey = "";
   private searchBox: HTMLDivElement;
   private searchLabel: HTMLSpanElement;
   private searchSlot: HTMLDivElement;
@@ -75,7 +97,11 @@ export class Chrome {
     // A press here must not take the keyboard from the pattern being typed.
     this.searchSwitches.addEventListener("mousedown", (event) => event.preventDefault());
     this.searchBox.append(this.searchLabel, this.searchSlot, this.searchSwitches);
-    this.main.append(this.palette, this.searchBox, this.toasts);
+    this.anchored = div("rig-popup rig-popup-anchored");
+    this.anchored.setAttribute("role", "listbox");
+    this.anchored.setAttribute("aria-label", "Completions");
+    this.anchored.hidden = true;
+    this.main.append(this.palette, this.searchBox, this.anchored, this.toasts);
     // Where these go in the window is the workbench's business.
   }
 
@@ -152,22 +178,43 @@ export class Chrome {
       this.popup.replaceChildren();
       return;
     }
-    const rows = items.map(([text, annotation], index) => {
-      const row = document.createElement("div");
-      row.className = index === selected ? "rig-popup-item rig-selected" : "rig-popup-item";
-      row.setAttribute("role", "option");
-      row.setAttribute("aria-selected", index === selected ? "true" : "false");
-      const name = document.createElement("span");
-      name.className = "rig-popup-text";
-      name.textContent = text;
-      const note = document.createElement("span");
-      note.className = "rig-popup-note";
-      note.textContent = annotation;
-      row.append(name, note);
-      return row;
-    });
-    this.popup.replaceChildren(...rows);
+    this.popup.replaceChildren(...popupRows(items, selected));
     this.popup.querySelector(".rig-selected")?.scrollIntoView({ block: "nearest" });
+  }
+
+  /**
+   * The candidates at a place in a view's text.  `at` is that place in client
+   * coordinates: the list goes under its line, or above it when there is no
+   * room under it.  `null` for either hides the list.
+   */
+  setAnchoredPopup(items: [string, string][] | null, selected: number, at: Anchor | null): void {
+    const list = this.anchored;
+    if (!items || items.length === 0 || !at) {
+      if (!list.hidden) {
+        list.hidden = true;
+        list.replaceChildren();
+        this.anchoredKey = "";
+      }
+      return;
+    }
+    const key = JSON.stringify([items, selected]);
+    if (key !== this.anchoredKey) {
+      this.anchoredKey = key;
+      list.replaceChildren(...popupRows(items, selected));
+    }
+    list.hidden = false;
+    // Measured where it is, then put in its place: the two are in the
+    // coordinates of the main area, which the list is a child of.
+    const area = this.main.getBoundingClientRect();
+    const anchor = { left: at.left - area.left, top: at.top - area.top, bottom: at.bottom - area.top };
+    const placed = placePopup(anchor, { width: list.offsetWidth, height: list.offsetHeight }, { width: area.width, height: area.height });
+    list.style.left = `${placed.left}px`;
+    list.style.top = `${placed.top}px`;
+    list.classList.toggle("rig-above", placed.above);
+    if (key !== list.dataset["scrolled"]) {
+      list.dataset["scrolled"] = key;
+      list.querySelector(".rig-selected")?.scrollIntoView({ block: "nearest" });
+    }
   }
 
   /** The latest message.  Warnings and errors also appear as a toast for a while. */
@@ -206,6 +253,15 @@ export class Chrome {
       promptText: this.palette.hidden ? null : (this.promptSlot.querySelector(".rig-lines")?.textContent ?? ""),
       popup: this.popup.hidden ? null : [...this.popup.querySelectorAll(".rig-popup-text")].map((el) => el.textContent),
       popupSelected: this.popup.querySelector(".rig-selected .rig-popup-text")?.textContent ?? null,
+      anchored: this.anchored.hidden
+        ? null
+        : {
+            items: [...this.anchored.querySelectorAll(".rig-popup-text")].map((el) => el.textContent),
+            notes: [...this.anchored.querySelectorAll(".rig-popup-note")].map((el) => el.textContent),
+            selected: this.anchored.querySelector(".rig-selected .rig-popup-text")?.textContent ?? null,
+            above: this.anchored.classList.contains("rig-above"),
+            rect: (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(this.anchored.getBoundingClientRect()),
+          },
       message: this.messageEl.textContent,
       messageKind: this.messageEl.dataset["kind"] ?? null,
       keys: this.keysEl.textContent,

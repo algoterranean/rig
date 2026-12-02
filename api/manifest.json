@@ -1493,6 +1493,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.project.root_of",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'Path | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.registers.Position",
    "kind": "class",
    "signature": "(marker: 'Marker') -> None",
@@ -1776,6 +1783,160 @@
    "name": "rig.session.Session",
    "kind": "class",
    "signature": "(editor: 'Editor', path: 'Path') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.Snippet",
+   "kind": "class",
+   "signature": "(name: 'str', body: 'str', trigger: 'str' = '', modes: 'tuple[str, ...]' = (), description: 'str' = '', auto: 'bool' = False, source: 'str' = '') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.add",
+   "kind": "function",
+   "signature": "(snippet: 'Snippet') -> 'Snippet'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.automatic",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer', word: 'str') -> 'Snippet | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.Place",
+   "kind": "class",
+   "signature": "(number: 'int', start: 'int', end: 'int', parent: 'int | None' = None, choices: 'tuple[str, ...]' = ()) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.Rendered",
+   "kind": "class",
+   "signature": "(text: 'str', places: 'tuple[Place, ...]') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.parse",
+   "kind": "function",
+   "signature": "(body: 'str') -> 'tuple[Node, ...]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.plain",
+   "kind": "function",
+   "signature": "(nodes: 'tuple[Node, ...]', variables: 'Mapping[str, str] | None' = None) -> 'str'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.render",
+   "kind": "function",
+   "signature": "(nodes: 'tuple[Node, ...]', indent: 'str' = '', unit: 'str' = '\\t', variables: 'Mapping[str, str] | None' = None) -> 'Rendered'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.for_buffer",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'dict[str, Snippet]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.reload",
+   "kind": "function",
+   "signature": "() -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.remove",
+   "kind": "function",
+   "signature": "(name: 'str', modes: 'tuple[str, ...]' = ()) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.trigger_before",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer', pos: 'int') -> 'tuple[Snippet, int] | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.Speller",
+   "kind": "class",
+   "signature": "(dictionary: 'Dictionary | None', own: 'Iterable[str]' = ()) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.Speller.check",
+   "kind": "method",
+   "signature": "(self, word: 'str') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.Speller.suggest",
+   "kind": "method",
+   "signature": "(self, word: 'str') -> 'list[str]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.find",
+   "kind": "function",
+   "signature": "(language: 'str', extra: 'str' = '') -> 'Path | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.hunspell.Dictionary",
+   "kind": "class",
+   "signature": "(dic: 'str', aff: 'str' = '') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.hunspell.Dictionary.check",
+   "kind": "method",
+   "signature": "(self, word: 'str') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.hunspell.Dictionary.knows",
+   "kind": "method",
+   "signature": "(self, word: 'str') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.hunspell.Dictionary.load",
+   "kind": "method",
+   "signature": "(cls, dic: 'Path', aff: 'Path | None' = None) -> 'Dictionary'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.hunspell.Dictionary.suggest",
+   "kind": "method",
+   "signature": "(self, word: 'str', limit: 'int' = 8) -> 'list[str]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.words",
+   "kind": "function",
+   "signature": "(text: 'str') -> 'list[tuple[int, int, str]]'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2571,6 +2732,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.window.Frame.hide_popup",
+   "kind": "method",
+   "signature": "(self, popup: 'Popup | None' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.window.Frame.place",
    "kind": "method",
    "signature": "(self, minibuffer: 'Minibuffer', name: 'str') -> 'None'",
@@ -2606,6 +2774,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.window.Frame.show_popup",
+   "kind": "method",
+   "signature": "(self, view: 'View', pos: 'int', items: 'Iterable[Any]', selected: 'int' = 0, *, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None) -> 'Popup'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.window.Frame.split",
    "kind": "method",
    "signature": "(self, window: 'Window', direction: 'str' = 'v', *, focus: 'bool' = True) -> 'Window'",
@@ -2630,6 +2805,13 @@
    "name": "rig.window.Frame.windows",
    "kind": "method",
    "signature": "(self) -> 'list[Window]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.window.Popup",
+   "kind": "class",
+   "signature": "(view: 'View', anchor: 'Marker', items: 'list[Any]', selected: 'int' = 0, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2714,6 +2896,13 @@
    "name": "rig.window.Window.tabs",
    "kind": "property",
    "signature": "(self) -> 'list[Buffer]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.words.candidates",
+   "kind": "function",
+   "signature": "(prefix: 'str', text: 'str', pos: 'int', others: 'Iterable[tuple[str, Any]]' = (), *, word_chars: 'str' = '_') -> 'list[tuple[str, str]]'",
    "tier": "provisional",
    "since": "0.1"
   },

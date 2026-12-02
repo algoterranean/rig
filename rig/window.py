@@ -8,6 +8,8 @@ import itertools
 import secrets
 import time
 import weakref
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from rig import folding, vcs
@@ -17,7 +19,7 @@ from rig.errors import FrontendGone, NoFrame, RigError, RpcError
 from rig.selection import JumpList, SelectionSet
 from rig.stability import provisional
 from rig.text.buffer import Buffer, Change
-from rig.text.marker import Cursor
+from rig.text.marker import Cursor, Marker
 
 if TYPE_CHECKING:
     from rig.commands import PrefixArg
@@ -839,6 +841,24 @@ class Split:
 
 
 @provisional("0.1")
+@dataclass(eq=False)
+class Popup:
+    """A list shown at a place in a view's text: `Frame.show_popup`."""
+
+    view: View
+    anchor: Marker  # where in the text the list is shown
+    items: list[Any]  # `rig.completion.Candidate`s
+    selected: int = 0  # the item that is highlighted, or -1 for none
+    keymap: Any = None
+    on_close: Callable[[], None] | None = None
+
+    def live(self, focus: View) -> bool:
+        """Whether the list can still be shown: its view has the keyboard and
+        shows the buffer that the list was made for."""
+        return focus is self.view and self.view.buffer is self.anchor.buffer
+
+
+@provisional("0.1")
 class Frame:
     """One attached frontend: its windows, and the pacing of updates to it (ENGINE 4.8)."""
 
@@ -889,6 +909,9 @@ class Frame:
         self._keys_timer: asyncio.TimerHandle | None = None
         self._popup_dirty = False
         self._popup_shown = False
+        # The list that is shown at a place in a view's text, if one is
+        # (doc/TYPING.md 4.3).  A prompt's candidates are not this.
+        self.popup: Popup | None = None
         self._sent_menu: Any = None
         scratch = editor.buffers.get("*scratch*")
         if scratch is None:  # an empty buffer is falsy, so test for None
@@ -1205,6 +1228,45 @@ class Frame:
         self._popup_dirty = True
         self.schedule_update()
 
+    @provisional("0.1")
+    def show_popup(
+        self,
+        view: View,
+        pos: int,
+        items: Iterable[Any],
+        selected: int = 0,
+        *,
+        keymap: Any = None,
+        on_close: Callable[[], None] | None = None,
+    ) -> Popup:
+        """Show ITEMS, which are `Candidate`s, as a list at position POS of
+        VIEW's text, with the one at SELECTED highlighted (none, if that is
+        -1).  A frame has one such list: this replaces the one before.
+
+        While the list is shown and VIEW has the keyboard, KEYMAP is asked
+        for a key before the keymaps of the buffer.  The list goes when it is
+        hidden, and when VIEW loses the keyboard or shows another buffer;
+        ON_CLOSE is then called.
+        """
+        self.hide_popup()
+        popup = Popup(view, view.buffer.marker(pos), list(items), selected, keymap, on_close)
+        self.popup = popup
+        self.popup_changed()
+        return popup
+
+    @provisional("0.1")
+    def hide_popup(self, popup: Popup | None = None) -> None:
+        """Hide the list that `show_popup` showed: POPUP, if that is the one
+        on show, or whichever is."""
+        current = self.popup
+        if current is None or (popup is not None and popup is not current):
+            return
+        self.popup = None
+        current.anchor.detach()
+        self.popup_changed()
+        if current.on_close is not None:
+            self.editor.guard("closing a popup", current.on_close)
+
     def clipboard_set(self, text: str) -> None:
         """Put TEXT on the frontend's system clipboard (ENGINE 4.5)."""
         self.last_clipboard = text
@@ -1233,13 +1295,23 @@ class Frame:
             if self._sent_minibuffers.get(view_id) != described:
                 body.append(["minibuffer_show", view_id, *described])
                 self._sent_minibuffers[view_id] = described
+        if self.popup is not None and not self.popup.live(self.focus):
+            # Its view has lost the keyboard, or shows another buffer.  Looked
+            # at every time, since neither of those says that a list changed.
+            self.hide_popup()
         if self._popup_dirty:
             self._popup_dirty = False
             owner = self.minibuffers.get(self.focus.id)
+            own = self.popup
             if owner is not None and owner.candidates:
                 line, offset = owner.buffer.line_offset(0)
                 items = [[c.text, c.annotation] for c in owner.candidates]
                 body.append(["popup_show", items, owner.selected, owner.view.id, line, offset])
+                self._popup_shown = True
+            elif own is not None and own.items:
+                line, offset = own.view.buffer.line_offset(own.anchor.pos)
+                items = [[c.text, c.annotation] for c in own.items]
+                body.append(["popup_show", items, own.selected, own.view.id, line, offset])
                 self._popup_shown = True
             elif self._popup_shown:
                 body.append(["popup_hide"])
