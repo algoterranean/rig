@@ -358,6 +358,14 @@ def _kernel_labels() -> list[str]:
     return [spec.label() for spec in _kernels(_notebook())]
 
 
+def _writable(notebook: Notebook) -> None:
+    """Refuse, before anything is started or changed, to run cells in a
+    notebook that is read-only: a run replaces outputs, which undo does
+    not bring back, and the choice of a kernel is written to the notebook."""
+    assert notebook.buffer is not None
+    notebook.buffer.check_writable()
+
+
 def _runner(notebook: Notebook) -> Runner:
     if notebook.runner is None:
         notebook.runner = Runner(notebook)
@@ -417,6 +425,7 @@ def select_kernel(
     is kept for the file, and written to the notebook as Jupyter writes it.
     A kernel that was running for the notebook is stopped."""
     notebook = _notebook()
+    _writable(notebook)
     spec = next((spec for spec in _kernels(notebook) if kernel in (spec.label(), spec.name)), None)
     if spec is None and kernel:
         spec = kernelspec.load(Path(kernel).expanduser())  # the directory of a specification
@@ -433,6 +442,7 @@ async def run_cell() -> None:
     """Run this cell.  Its outputs are shown below it as they arrive.  The
     first run asks which kernel to use."""
     notebook = _notebook()
+    _writable(notebook)
     buffer = notebook.buffer
     assert buffer is not None
     with buffer.undo.group():
@@ -447,6 +457,7 @@ async def run_cell() -> None:
 async def run_and_advance() -> None:
     """Run this cell and go to the next one.  After the last cell a new one is added."""
     notebook = _notebook()
+    _writable(notebook)
     buffer = notebook.buffer
     assert buffer is not None
     with buffer.undo.group():
@@ -464,6 +475,7 @@ async def run_and_advance() -> None:
 async def run_all() -> None:
     """Run every code cell, from the first.  An error stops the cells after it."""
     notebook = _notebook()
+    _writable(notebook)
     buffer = notebook.buffer
     assert buffer is not None
     with buffer.undo.group():
@@ -477,6 +489,7 @@ async def run_all() -> None:
 async def run_above() -> None:
     """Run every code cell above this one."""
     notebook = _notebook()
+    _writable(notebook)
     buffer = notebook.buffer
     assert buffer is not None
     with buffer.undo.group():

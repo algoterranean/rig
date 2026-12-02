@@ -484,6 +484,28 @@ def test_text_above_the_first_marker_is_run_with_the_rest(ui: HeadlessUI, tmp_pa
     assert [len(cell["outputs"]) for cell in cells] == [2, 1]
 
 
+def test_no_cell_is_run_and_no_kernel_is_chosen_in_a_notebook_that_is_read_only(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = opened(ui, tmp_path, [RUN])
+    before = file.read_bytes()
+    ui.eval("ed.buffer.read_only = True")
+    ui.call("notebook.select_kernel", str(tmp_path / "jupyter" / "kernels" / "testkernel"))
+    assert "read-only" in ui.message and value(ui, f"{NB}.runner is None")
+    ui.eval("ed.buffer.read_only = False")
+    start(ui, tmp_path)
+    ui.call("files.save")
+    kept = file.read_bytes()
+    ui.eval("ed.buffer.read_only = True")
+    for keys in (("C-c", "C-c"), ("S-<return>",), ("C-c", "C-r"), ("C-c", "C-u")):
+        ui.keys(*keys)
+        ui.idle()
+        assert "read-only" in ui.message, keys
+    assert value(ui, f"{NB}.runner.current is None and not {NB}.runner.waiting")
+    assert below(ui, "1 + 1") == [] and value(ui, "ed.buffer.modified") is False
+    assert file.read_bytes() == kept != before
+
+
 def test_a_request_for_input_opens_a_prompt(ui: HeadlessUI, tmp_path: Path) -> None:
     opened(ui, tmp_path, [INPUT])
     start(ui, tmp_path)

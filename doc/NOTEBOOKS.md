@@ -607,6 +607,8 @@ Built as section 8 describes. These points add to it or differ from it.
   directory, by the path of the notebook. `metadata.kernelspec` is written
   when a kernel is chosen, and `metadata.language_info` when the kernel
   answers, as Jupyter writes them. Both make the buffer modified.
+- **No cell is run in a buffer that is read-only**, and no kernel is chosen
+  for one. A run replaces outputs, which undo does not bring back.
 - **One cell runs at a time.** The engine sends the next cell when the one
   before has ended, so an error or an interrupt empties the list of cells
   that wait. A cell that waits or runs shows `[*]`. The source that is run
@@ -644,7 +646,7 @@ Built as section 8 describes. These points add to it or differ from it.
 
 Verified:
 
-- `tests/test_notebook_kernel.py` (25). Unit tests of the outputs, from the
+- `tests/test_notebook_kernel.py` (26). Unit tests of the outputs, from the
   recorded messages of a real kernel and from messages written by hand: the
   form that Jupyter writes, streams, an error, a clear that waits, which
   data is split into lines, and the limit. A unit test of where kernels are
@@ -652,7 +654,8 @@ Verified:
   drawn and saved; the prompt for a kernel and the choice kept; outputs as
   they arrive and an interrupt; cells in order and an error; run and
   advance; a cell that was typed, and text above the first marker; input,
-  and a prompt closed and opened again; a restart; a kernel that dies and
+  and a prompt closed and opened again; a read-only notebook; a restart; a
+  kernel that dies and
   is started again; a Python without the client; the kernel stopped when
   the buffer is killed and when
   the engine stops, with a real process standing for the kernel. Two more
