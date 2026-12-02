@@ -110,6 +110,18 @@ class _State:
         self.pending = kept
         return taken
 
+    def release(self) -> None:
+        """Stop holding back the word that was being typed: its line is to
+        be checked like any other."""
+        typed, self.typed = self.typed, None
+        deferred, self.deferred = self.deferred, False
+        if typed is None:
+            return
+        if deferred:
+            line = self.buffer.line_of(typed.pos)
+            self.add(self.buffer.line_start(line), self.buffer.line_end(line))
+        typed.detach()
+
     def clear(self) -> None:
         for low, high in self.pending:
             low.detach()
@@ -347,11 +359,14 @@ def check_buffer() -> None:
     state = _need_state()
     check_all(state)
     count = len(state.buffer.layer(LAYER))
-    ed.message("No misspelled words" if count == 0 else f"{count} misspelled words")
+    said = {0: "No misspelled words", 1: "1 misspelled word"}
+    ed.message(said.get(count, f"{count} misspelled words"))
 
 
 def check_all(state: _State) -> None:
-    """Check everything of STATE's buffer that has not been checked."""
+    """Check everything of STATE's buffer that has not been checked, the
+    word that is being typed included: whoever asks wants all of it."""
+    state.release()
     for start, end in state.take(0, len(state.buffer)):
         _check_range(state, start, end, None)
 
@@ -406,7 +421,6 @@ def _need_state() -> _State:
 
 def _misspellings(state: _State) -> list[tuple[int, int]]:
     """Every misspelled word of the buffer, in order, with all of it checked."""
-    state.typed = None
     check_all(state)
     return [(span.start, span.end) for span in state.buffer.layer(LAYER)]
 
@@ -580,11 +594,7 @@ def _cursor_left_a_word(command: Any) -> None:
     at = state.typed.pos
     if at in _cursors(state.buffer):
         return
-    state.deferred = False
-    state.typed.detach()
-    state.typed = None
-    line = state.buffer.line_of(at)
-    state.add(state.buffer.line_start(line), state.buffer.line_end(line))
+    state.release()
     _kick()
 
 

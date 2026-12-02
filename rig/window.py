@@ -1269,14 +1269,14 @@ class Frame:
             if self._sent_minibuffers.get(view_id) != described:
                 body.append(["minibuffer_show", view_id, *described])
                 self._sent_minibuffers[view_id] = described
+        if self.popup is not None and not self.popup.live(self.focus):
+            # Its view has lost the keyboard, or shows another buffer.  Looked
+            # at every time, since neither of those says that a list changed.
+            self.hide_popup()
         if self._popup_dirty:
             self._popup_dirty = False
             owner = self.minibuffers.get(self.focus.id)
             own = self.popup
-            if own is not None and not own.live(self.focus):
-                self.hide_popup()  # its view has lost the keyboard, or shows another buffer
-                self._popup_dirty = False
-                own = None
             if owner is not None and owner.candidates:
                 line, offset = owner.buffer.line_offset(0)
                 items = [[c.text, c.annotation] for c in owner.candidates]

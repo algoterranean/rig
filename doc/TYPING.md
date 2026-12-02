@@ -533,9 +533,31 @@ All three stages were built as described, with the differences below.
   entries, takes 0.05 seconds. Checking a source file of 1 500 lines takes
   0.08 seconds.
 
+### What the review found
+
+Greptile's review of pull request 11 found five faults. Each is fixed, with
+a test that fails without the fix.
+
+- **A body nested very deeply ended the reading of its file with an
+  error**, and so stopped typing, since the files are read when a word ends.
+  Stops are now read to a depth of 32, and what is deeper is text. A file's
+  snippet that is deeper is skipped and reported. An error in reading one
+  file no longer stops the reading of the others.
+- **A stop whose default text referred to itself (`${1:$1}`) never
+  finished.** A stop that is met inside its own default text now has no text
+  there.
+- **The word that was being typed was missed by the commands.** `spell.next`
+  and `spell.check_buffer` now check it like any other.
+- **A list stayed when its view was given another buffer.** The frame now
+  looks at this on every update, and not only when a list has changed.
+- **`complete_word` copied the text of every other buffer** before the limit
+  on how much is read was applied. The buffers are now given as they are,
+  and only what is looked at is taken from each. A word that the limit cuts
+  short is no longer offered.
+
 ### Verified
 
-- `tests/test_snippets.py` (34 tests), `tests/test_words.py` (14) and
+- `tests/test_snippets.py` (35 tests), `tests/test_words.py` (15) and
   `tests/test_spell.py` (19) pass, and so does
   `frontend/test/popupplace.test.ts`.
 - The whole suite passes with `-n auto`, but for

@@ -79,23 +79,24 @@ _active: weakref.WeakKeyDictionary[Any, _Completion] = (
 )
 
 
-def _others(buffer: Buffer) -> list[tuple[str, str]]:
-    """The other texts that words are taken from: the buffers on show in the
-    frame, then the rest of the project's."""
+def _others(buffer: Buffer) -> list[tuple[str, Buffer]]:
+    """The other buffers that words are taken from: those on show in the
+    frame, then the rest of the project's.  Their text is not copied here:
+    `words.candidates` takes as much of each as it looks at."""
     frame = ed.frame
     found: list[Buffer] = []
     if frame is not None:
         found.extend(window.buffer for window in frame.windows())
         project = ed.workspaces.of(buffer) or frame.workspace
         found.extend(ed.workspaces.buffers(project))
-    texts: list[tuple[str, str]] = []
+    others: list[tuple[str, Buffer]] = []
     seen: set[int] = {id(buffer)}
     for other in found:
         if id(other) in seen or other.media is not None or "minibuffer" in other.locals:
             continue
         seen.add(id(other))
-        texts.append((other.name, other[0 : words.LIMIT]))
-    return texts
+        others.append((other.name, other))
+    return others
 
 
 def _begin(view: Any) -> _Completion:

@@ -2755,7 +2755,7 @@
   {
    "name": "rig.words.candidates",
    "kind": "function",
-   "signature": "(prefix: 'str', text: 'str', pos: 'int', others: 'Iterable[tuple[str, str]]' = (), *, word_chars: 'str' = '_') -> 'list[tuple[str, str]]'",
+   "signature": "(prefix: 'str', text: 'str', pos: 'int', others: 'Iterable[tuple[str, Any]]' = (), *, word_chars: 'str' = '_') -> 'list[tuple[str, str]]'",
    "tier": "provisional",
    "since": "0.1"
   },

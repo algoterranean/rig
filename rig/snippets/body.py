@@ -112,6 +112,11 @@ class Variable:
 
 Node = Text | Stop | Variable
 
+# How deep stops may be inside one another.  No body that is written by hand
+# comes near it, and one from a file is read without asking: a body nested
+# deeper than Python's own limit would otherwise end the reading with an error.
+MAX_DEPTH = 32
+
 _NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 _INT = re.compile(r"[0-9]+")
 
@@ -120,6 +125,8 @@ class _Parser:
     def __init__(self, source: str) -> None:
         self.s = source
         self.pos: int = 0
+        self.depth = 0
+        self.too_deep = False  # something was nested past MAX_DEPTH, and is text
 
     def _peek(self, text: str) -> bool:
         return self.s.startswith(text, self.pos)
@@ -180,8 +187,13 @@ class _Parser:
         choices: tuple[str, ...] = ()
         transform: Transform | None = None
         if self._peek(":"):
+            if self.depth >= MAX_DEPTH:
+                self.too_deep = True
+                return None
             self.pos += 1
+            self.depth += 1
             children = self.nodes("}")
+            self.depth -= 1
         elif self._peek("|") and number is not None:
             self.pos += 1
             read = self._choices()
@@ -351,7 +363,15 @@ class _Parser:
 def parse(body: str) -> tuple[Node, ...]:
     """BODY as a tree.  Anything that is not a stop or a variable is text:
     no body is refused."""
-    return _Parser(body).nodes()
+    return read(body)[0]
+
+
+def read(body: str) -> tuple[tuple[Node, ...], bool]:
+    """BODY as a tree, and whether part of it was nested more deeply than
+    `MAX_DEPTH` and so is text."""
+    parser = _Parser(body)
+    nodes = parser.nodes()
+    return nodes, parser.too_deep
 
 
 def walk(nodes: tuple[Node, ...]) -> Iterator[Node]:
@@ -414,6 +434,9 @@ class _Renderer:
         self.length = 0
         self.at_line_start = True
         self.places: list[Place] = []
+        # The stops whose default text is being put in.  A stop that is met
+        # inside its own default text (`${1:$1}`) has no text there.
+        self.inside: set[int] = set()
         # The copy of each stop that has default text gives it to the others.
         self.defaults: dict[int, Stop] = {}
         highest = 0
@@ -478,11 +501,15 @@ class _Renderer:
             index = len(self.places)
             self.places.append(Place(node.number, start, start, parent, node.choices))
         source = self.defaults.get(node.number, node)
-        if source.choices:
+        if node.number in self.inside:
+            pass
+        elif source.choices:
             self.emit(source.choices[0], literal=True)
         else:
             # The copy that has the default text also has the stops inside it.
+            self.inside.add(node.number)
             self.render(source.children, index, places and source is node)
+            self.inside.discard(node.number)
         if index is not None:
             place = self.places[index]
             self.places[index] = Place(place.number, start, self.length, parent, place.choices)

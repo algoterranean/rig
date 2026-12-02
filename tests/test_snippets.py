@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from rig import snippets
-from rig.snippets.body import Stop, Text, Transform, Variable, parse, problems, render
+from rig.snippets.body import Stop, Text, Transform, Variable, parse, problems, read, render
 from rig.testing import running_engine
 from rig.testing.headless import HeadlessUI
 
@@ -73,6 +73,29 @@ def test_what_is_not_a_stop_is_text() -> None:
     nodes = parse("${TM_FILENAME/(/x/}")
     assert "is not accepted" in problems(nodes)[0]
     assert render(nodes, variables={"TM_FILENAME": "a.py"}).text == "a.py"
+
+
+def test_a_body_that_is_nested_very_deeply_or_refers_to_itself(tmp_path: Path) -> None:
+    # Past a depth that no body has, what would be a stop is text.
+    deep = "${1:" * 5000 + "x" + "}" * 5000
+    nodes, too_deep = read(deep)
+    assert too_deep
+    render(nodes)  # and it is put in the text without an error
+    numbered = "".join(f"${{{n}:" for n in range(1, 41)) + "x" + "}" * 40
+    nodes, too_deep = read(numbered)
+    tail = "".join(f"${{{n}:" for n in range(33, 41)) + "x" + "}" * 8
+    assert too_deep and render(nodes).text == tail
+    assert read("${1:a ${2:b ${3:c}}}")[1] is False
+    # A file with such a body loses that snippet, says so, and is read once.
+    file = tmp_path / "all.toml"
+    file.write_text(f"[deep]\nbody = '{deep}'\n[fine]\nbody = 'ok'\n")
+    found, wrong = snippets.load(file, trusted=False)
+    assert [s.name for s in found] == ["fine"]
+    assert wrong == ["all.toml: deep (its stops are nested too deeply)"]
+    # A stop whose default text is itself, or comes back to it, has none there.
+    assert render(parse("${1:$1}")).text == ""
+    assert render(parse("${1:a$1b} $1")).text == "ab ab"
+    assert render(parse("${1:a $2} ${2:b $1}")).text == "a b  b a "
 
 
 def test_the_body_is_indented_as_the_line_it_is_put_on() -> None:

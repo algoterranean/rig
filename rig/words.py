@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from typing import Any
 
 from rig.stability import provisional
 
@@ -33,7 +34,7 @@ def candidates(
     prefix: str,
     text: str,
     pos: int,
-    others: Iterable[tuple[str, str]] = (),
+    others: Iterable[tuple[str, Any]] = (),
     *,
     word_chars: str = "_",
 ) -> list[tuple[str, str]]:
@@ -43,8 +44,11 @@ def candidates(
     with a use nearest to POS before the others; of two that are as near,
     the one before POS is first.  They are from "".  The words of OTHERS,
     which are (name, text) pairs, follow in the order in which they are
-    first met, each from the name of its text.  A word is given once.  PREFIX
-    itself is not given, and neither is the word that POS is in.
+    first met, each from the name of its text.  A text of OTHERS may be a
+    string or anything with a length that gives a piece of itself as a
+    string, as a buffer does: only as much of it as is looked at is taken.
+    A word is given once.  PREFIX itself is not given, and neither is the
+    word that POS is in.
     """
     if not prefix:
         return []
@@ -52,10 +56,13 @@ def candidates(
     # Around POS, if TEXT is very long.
     low = max(0, pos - LIMIT // 2)
     nearest: dict[str, tuple[int, int]] = {}
-    for match in pattern.finditer(text, low, min(len(text), low + LIMIT)):
+    high = min(len(text), low + LIMIT)
+    for match in pattern.finditer(text, low, high):
         start, end = match.span()
         if start <= pos <= end:
             continue  # the word that is being typed
+        if end == high < len(text):
+            continue  # cut short by where the reading stops
         key = (pos - end, 0) if end <= pos else (start - pos, 1)
         word = match.group()
         if word not in nearest or key < nearest[word]:
@@ -68,8 +75,10 @@ def candidates(
             break
         end = min(len(other), LIMIT, budget)
         budget -= end
-        for match in pattern.finditer(other, 0, end):
+        for match in pattern.finditer(other[0:end]):
             word = match.group()
+            if match.end() == end < len(other):
+                continue  # cut short by where the reading stops
             if word not in seen:
                 seen.add(word)
                 found.append((word, name))

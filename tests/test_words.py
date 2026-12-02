@@ -71,6 +71,33 @@ def test_the_words_of_other_texts_follow() -> None:
     assert found == [("result", ""), ("return", "a.py"), ("render", "a.py"), ("repeat", "b.py")]
 
 
+def test_no_more_of_the_other_texts_is_read_than_is_looked_at(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Text:
+        """Something with a length that gives its text a piece at a time, as a buffer is."""
+
+        def __init__(self, text: str) -> None:
+            self.text = text
+            self.taken = 0
+
+        def __len__(self) -> int:
+            return len(self.text)
+
+        def __getitem__(self, piece: slice) -> str:
+            found = self.text[piece]
+            self.taken += len(found)
+            return found
+
+    monkeypatch.setattr(words, "LIMIT", 40)
+    monkeypatch.setattr(words, "OTHERS_LIMIT", 100)
+    others = [Text(f"word{n} " * 20) for n in range(6)]
+    found = words.candidates("wo", "wo", 2, [(f"t{n}", text) for n, text in enumerate(others)])
+    # (A word that the end of what was taken cuts short is not a word.)
+    assert [word for word, _ in found] == ["word0", "word1", "word2"]
+    assert [text.taken for text in others] == [40, 40, 20, 0, 0, 0]
+
+
 def test_a_very_long_text_is_read_around_the_cursor() -> None:
     far = "wordfar " + "x " * words.LIMIT
     text = far + "wordnear wo"
@@ -243,7 +270,7 @@ def test_a_popup_of_ones_own(ui: HeadlessUI) -> None:
     ui.idle()
     assert popup(ui)["selected"] == 0  # type: ignore[index]
     # It goes when the view shows another buffer, and says so.
-    ui.eval("_w.show(ed.buffers.get('*scratch*')); _f.popup_changed()")
+    ui.eval("_w.show(ed.buffers.get('*scratch*'))")
     ui.idle()
     assert popup(ui) is None and value(ui, "(_closed, _f.popup)") == ([1], None)
     ui.eval("_w.show(_b)")

@@ -266,6 +266,19 @@ def test_the_marks_after_an_edit(ui: HeadlessUI, tmp_path: Path) -> None:
     ui.type(" is wrnog")
     settle(ui)
     assert marked(ui) == []
+    # A command that asks about misspelled words has it all the same.
+    ui.call("spell.check_buffer")
+    assert ui.message == "1 misspelled word" and marked(ui) == ["wrnog"]
+    ui.keys("<backspace>")
+    ui.type("g")  # typed again: held back again
+    settle(ui)
+    assert marked(ui) == []
+    ui.keys("C-c", "$", "p")
+    assert marked(ui) == ["wrnog"] and ui.message.startswith("wrnog")
+    ui.keys("C-e", "<backspace>")
+    ui.type("g")
+    settle(ui)
+    assert marked(ui) == []
     # It is once the cursor has left it, or the word has been ended.
     ui.keys("C-a")
     settle(ui)

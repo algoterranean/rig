@@ -133,7 +133,12 @@ def directory(path: Path, *, trusted: bool) -> tuple[list[Snippet], list[str]]:
         except OSError:
             files = []
         for file in files:
-            read, said = load(file, trusted=trusted)
+            try:
+                read, said = load(file, trusted=trusted)
+            except Exception as exc:
+                # Whatever a file holds, it is one file that is not read: the
+                # others are, and typing goes on.
+                read, said = [], [f"{file.name}: {type(exc).__name__}: {exc}"]
             snippets.extend(read)
             wrong.extend(said)
         found = _read[path] = (snippets, wrong)
@@ -314,7 +319,10 @@ def load(file: Path, *, trusted: bool) -> tuple[list[Snippet], list[str]]:
             continue
         if isinstance(description, list):
             description = " ".join(str(part) for part in cast(list[Any], description))
-        nodes = _parsed(text_of)
+        nodes, too_deep = body_module.read(text_of)
+        if too_deep:
+            wrong.append(f"{where} (its stops are nested too deeply)")
+            continue
         said = body_module.problems(nodes)
         if said:
             wrong.append(f"{where} ({said[0]})")
