@@ -447,3 +447,82 @@ def test_a_search_several_cursors_and_one_undo_reach_across_the_cells(
         ("markdown", "The total."),
         ("code", "print(total)"),
     ]
+
+
+# -- points from the review of this stage ---------------------------------------------------------
+
+
+def test_the_outputs_of_a_notebook_that_is_read_only_are_not_cleared(
+    ui: HeadlessUI, three: Path
+) -> None:
+    at(ui, "a = 1")
+    line = value(ui, "ed.buffer.text").split("\n").index("print(a)") + 1
+    ui.eval("ed.buffer.read_only = True")
+    ui.keys("C-c", "C-o")
+    ui.idle()
+    assert "read-only" in ui.message
+    assert below_text(ui, line) == ["1"] and value(ui, "ed.buffer.modified") is False
+    ui.keys("C-c", "M-o")
+    ui.idle()
+    assert "read-only" in ui.message
+    assert below_text(ui, line) == ["1"] and value(ui, "ed.buffer.modified") is False
+    ui.eval("ed.buffer.read_only = False")
+    assert saved(ui, three) == THREE
+
+
+def copy_second_cell_below_itself(ui: HeadlessUI) -> None:
+    """Copy the first code cell as text, marker and all, and change the copy's text."""
+    ui.eval(
+        "_b = ed.buffer; _t = _b[_b.line_start(5):_b.line_end(7)]; "
+        "_b.insert(_b.line_end(7), '\\n' + _t.replace('a = 1', 'copy = 1'))"
+    )
+
+
+def test_a_copy_that_is_moved_above_its_original_does_not_take_its_outputs(
+    ui: HeadlessUI, three: Path
+) -> None:
+    copy_second_cell_below_itself(ui)
+    at(ui, "copy = 1")
+    ui.keys("C-c", "C-<up>")
+    assert [source for _, source in shape(ui)][1:3] == ["copy = 1\nprint(a)", "a = 1\nprint(a)"]
+    assert len({c.handle for c in nbcells.parse(value(ui, "ed.buffer.text"))}) == 4
+    written = saved(ui, three)
+    # The original is as it was, and the copy is a new cell.
+    assert written[2] == THREE[1]
+    assert written[1]["outputs"] == [] and written[1]["execution_count"] is None
+    assert written[1]["id"] not in ("one", "")
+    # One undo takes back the move and the handle that the copy was given.
+    ui.call("undo")
+    assert [source for _, source in shape(ui)][1:3] == ["a = 1\nprint(a)", "copy = 1\nprint(a)"]
+
+
+def test_a_copy_does_not_take_the_outputs_of_an_original_that_is_deleted(
+    ui: HeadlessUI, three: Path
+) -> None:
+    copy_second_cell_below_itself(ui)
+    at(ui, "a = 1")
+    ui.keys("C-c", "C-d")
+    assert [source for _, source in shape(ui)][1] == "copy = 1\nprint(a)"
+    written = saved(ui, three)
+    assert written[1]["outputs"] == [] and written[1]["id"] != "one"
+    # The original comes back from the kill ring with what it had.
+    ui.keys("M-<")
+    ui.keys("C-y")
+    ui.idle()
+    assert saved(ui, three)[0] == THREE[1]
+
+
+def test_the_only_cell_is_deleted_and_yanked_as_it_was(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "n.ipynb"
+    only = code("x", "one", [stream("out\n")], 3)
+    file.write_bytes(as_file([only]))
+    ui.open(file)
+    ui.idle()
+    before = value(ui, "ed.buffer.text")
+    at(ui, "x")
+    ui.keys("C-c", "C-d")
+    assert value(ui, "ed.buffer.text") == ""
+    ui.keys("C-y")
+    ui.idle()
+    assert value(ui, "ed.buffer.text") == before
+    assert saved(ui, file) == [only]
