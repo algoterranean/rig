@@ -60,14 +60,24 @@ def _own_handle(notebook: Notebook, index: int, cell: Cell) -> str:
 
 
 def _marked(notebook: Notebook) -> tuple[int, Cell]:
-    """The cell that the cursor is in, after text above the first marker has
-    been given a marker: a cell command then finds every cell the same way."""
+    """The cell that the cursor is in, after the markers have been put in
+    order for a cell command.  Text above the first marker is given a
+    marker, so that a command finds every cell the same way.  A cell whose
+    marker has the handle of a cell before it, which is what a cell copied
+    as text has, is given a handle of its own.  A command that then moves
+    or removes the first of the two would otherwise hand its outputs, its
+    metadata and its `id` to the copy (doc/NOTEBOOKS.md N4)."""
     buffer = notebook.buffer
     assert buffer is not None
-    index, cell, _ = _cell_here(notebook)
+    _, cell, _ = _cell_here(notebook)
     if cell.marker == 0:
         buffer.insert(0, cells.marker("code", notebook.new_cell("code")) + "\n")
-        index, cell, _ = _cell_here(notebook)
+    for at in range(len(notebook.cells())):
+        found = notebook.cells()[at]
+        if found.marker and found.handle in notebook.records and notebook.record(at) is None:
+            marker = cells.marker(found.kind, notebook.new_cell(found.kind))
+            buffer.replace(buffer.line_start(found.marker), buffer.line_end(found.marker), marker)
+    index, cell, _ = _cell_here(notebook)
     return index, cell
 
 
@@ -191,7 +201,13 @@ def delete_cell() -> None:
         else:  # the last cell: the line break before it goes with it
             end = len(buffer)
             start = max(0, start - 1)
-        text = buffer[buffer.line_start(cell.start) : buffer.line_end(cell.end)] + "\n"
+        # What is killed is whole lines, so that the cell can be yanked at
+        # the start of the line that another cell begins on.  The line
+        # break is the one between two cells.  The only cell has none: it
+        # is killed as the text that it is, and comes back as it was.
+        text = buffer[buffer.line_start(cell.start) : buffer.line_end(cell.end)]
+        if (start, end) != (0, len(buffer)):
+            text += "\n"
         ed.kill_ring.push([text], ed.frame, source="kill")
         buffer.delete(start, end)
     left = notebook.cells()

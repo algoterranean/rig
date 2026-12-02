@@ -534,6 +534,10 @@ class Notebook:
         so undo does not bring them back."""
         if record.kind != "code" or not (record.outputs or record.count is not None):
             return False
+        if self.buffer is not None:
+            # Before anything is changed: a notebook that is read-only keeps
+            # its outputs, which undo could not bring back.
+            self.buffer.check_writable()
         record.raw["outputs"] = []
         record.raw["execution_count"] = None
         self.changed(record)

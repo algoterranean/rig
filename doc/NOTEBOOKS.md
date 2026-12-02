@@ -525,15 +525,22 @@ Built as section 7 describes. These points add to it.
   outputs back.
 - **A deleted cell goes to the kill ring** with its marker line. A yank
   puts it back with its outputs, because the handle in the marker still has
-  its record.
+  its record. What is killed is whole lines, to be yanked at the start of
+  the line that another cell begins on. The only cell of a notebook is
+  killed as the text that it is, with no line break after it, so that a
+  yank into the empty buffer gives the cell as it was.
 - **A new cell has the kind of the cell that the cursor is in**, and an
   `id` of its own in a notebook of format 4.5 or later.
 - **A cell that changes kind keeps its record.** The outputs of a code cell
   that is made Markdown are not drawn and not written. They are drawn again
   if the cell is made code again before the buffer is killed.
-- **A cell command gives a marker to text that has none.** Text above the
-  first marker gets one, and a marker whose handle another cell has gets a
-  handle of its own.
+- **A cell command puts the markers in order first.** Text above the first
+  marker gets a marker. A cell whose marker has the handle of a cell before
+  it, which is what a cell copied as text has, gets a handle of its own.
+  Without this, a command that moved or deleted the first of the two gave
+  its outputs, its metadata and its `id` to the copy.
+- **Outputs are not cleared in a buffer that is read-only.** The check is
+  made before any record is changed.
 - **The mode of a notebook is made for its language** (`for_language`): one
   class for each language, with that language's syntax table and options. A
   new line in a code cell is indented as the language's mode indents it. In
@@ -548,12 +555,14 @@ Built as section 7 describes. These points add to it.
 
 Verified:
 
-- `tests/test_notebook_editing.py` (17), through `HeadlessUI`: each command
+- `tests/test_notebook_editing.py` (21), through `HeadlessUI`: each command
   by its effect on the text and on the saved file; undo and yank of a cell;
   the last and the only cell; the prompt for a kind; clearing; text with no
   marker; indentation in each kind of cell; an open string; the outline; a
   search that selects a word in three cells, typing at the three cursors,
-  and one undo.
+  and one undo. Four were added for the review of this stage: a read-only
+  notebook; a copy that is moved above its original, and one whose
+  original is deleted; the only cell deleted and yanked.
 - `tests/test_highlighting.py` (1 more): the barrier in the scanner.
 - The whole Python suite was run, and the benchmark of key latency, because
   the scanner is on that path.
@@ -561,6 +570,9 @@ Verified:
 Not built in stage 3:
 
 - **Undo does not bring back outputs that were cleared.**
+- **A cell that is yanked at the end of the buffer** needs a new line to be
+  yanked on, and its text then ends with a line break that it did not have.
+  The killed text is right for the start of a line, not for the end of one.
 - **A cell command acts on the cell of the primary cursor only**, whatever
   number of cursors there is.
 - **No command copies a cell** or moves one by more than one place. The
