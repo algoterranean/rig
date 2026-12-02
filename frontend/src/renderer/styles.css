@@ -1104,6 +1104,25 @@ body {
   text-overflow: ellipsis;
 }
 
+/* The list at a place in a view's text (doc/TYPING.md 4.3).  It floats over
+   the main area, and the page puts it under the line of its place. */
+.rig-popup.rig-popup-anchored {
+  position: absolute;
+  z-index: 25;
+  min-width: 12ch;
+  max-width: min(60ch, 80%);
+  max-height: 12.5em;
+  color: var(--rig-surface-fg);
+  background: var(--rig-surface);
+  border: 1px solid var(--rig-border);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--rig-shadow) 45%, transparent);
+}
+
+.rig-popup.rig-popup-anchored .rig-popup-item {
+  padding: 0.1em 0.6em;
+}
+
 /* On the highlighted row the annotation is in the row's own text colour,
    where the theme gives it one: the note's colour was chosen for the
    popup's ground, not for the highlight's. */

@@ -44,6 +44,7 @@ from rig.std import (
     terminal,
     undotree,
     windows,
+    words,
     workbench,
 )
 
@@ -87,6 +88,7 @@ __all__ = [
     "terminal",
     "undotree",
     "windows",
+    "words",
     "workbench",
 ]
 
@@ -136,6 +138,8 @@ _BINDINGS = {
     "C-g": "keyboard_quit",
     # snippets (std/snippets.py)
     "C-c s i": "snippet.insert", "C-c s e": "snippet.expand",
+    # completing a word from open text (std/words.py); a terminal sends C-/ as C-_
+    "C-M-/": "complete_word", "C-M-_": "complete_word",
     # structure
     "C-M-f": "forward_expression", "C-M-b": "backward_expression", "C-M-u": "up_expression",
     "M-]": "goto_matching_bracket", "C-M-=": "shrink_selection",
@@ -252,6 +256,7 @@ MENU = [
     ("Edit/Toggle Comment", "toggle_comment"),
     ("Edit/Expand Selection", "expand_selection"),
     ("Edit/Insert Snippet…", "snippet.insert"),
+    ("Edit/Complete Word", "complete_word"),
     ("Edit/Lines/Join Lines", "join_lines"),
     ("Edit/Lines/Move Line Up", "move_line_up"),
     ("Edit/Lines/Move Line Down", "move_line_down"),

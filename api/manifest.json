@@ -2508,6 +2508,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.window.Frame.hide_popup",
+   "kind": "method",
+   "signature": "(self, popup: 'Popup | None' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.window.Frame.place",
    "kind": "method",
    "signature": "(self, minibuffer: 'Minibuffer', name: 'str') -> 'None'",
@@ -2543,6 +2550,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.window.Frame.show_popup",
+   "kind": "method",
+   "signature": "(self, view: 'View', pos: 'int', items: 'Iterable[Any]', selected: 'int' = 0, *, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None) -> 'Popup'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.window.Frame.split",
    "kind": "method",
    "signature": "(self, window: 'Window', direction: 'str' = 'v', *, focus: 'bool' = True) -> 'Window'",
@@ -2567,6 +2581,13 @@
    "name": "rig.window.Frame.windows",
    "kind": "method",
    "signature": "(self) -> 'list[Window]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.window.Popup",
+   "kind": "class",
+   "signature": "(view: 'View', anchor: 'Marker', items: 'list[Any]', selected: 'int' = 0, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2651,6 +2672,13 @@
    "name": "rig.window.Window.tabs",
    "kind": "property",
    "signature": "(self) -> 'list[Buffer]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.words.candidates",
+   "kind": "function",
+   "signature": "(prefix: 'str', text: 'str', pos: 'int', others: 'Iterable[tuple[str, str]]' = (), *, word_chars: 'str' = '_') -> 'list[tuple[str, str]]'",
    "tier": "provisional",
    "since": "0.1"
   },

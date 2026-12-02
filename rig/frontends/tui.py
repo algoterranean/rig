@@ -285,15 +285,28 @@ class Tui:
                 start = max(0, min(selected - room + 1, len(popup["items"]) - room))
                 items = popup["items"][start : start + room]
                 first_row = main_rows - len(items) + 1
+                column, wide = 1, width
+                cell = session.popup_cell()
+                if cell is not None:
+                    # A list at a place in the text (doc/TYPING.md 4.3): under
+                    # that row, or over it when there is no room under it, and
+                    # as wide as its longest item.
+                    wide = min(width, max(len(f" {i[0]}  {i[1]} ") for i in items))
+                    under = cell[0] + 2
+                    first_row = (
+                        under if under + len(items) - 1 <= main_rows else cell[0] + 1 - len(items)
+                    )
+                    first_row = max(1, first_row)
+                    column = max(1, min(cell[1] + 1, width - wide + 1))
                 row_style = named("popup", "")
                 chosen_style = named("popup-selected", "\x1b[7m", over="popup")
                 for i, item in enumerate(items):
-                    text, note = f" {item[0]}  "[:width], str(item[1])
+                    text, note = f" {item[0]}  "[:wide], str(item[1])
                     is_chosen = start + i == selected
                     style = chosen_style if is_chosen else row_style
                     note_style = style if is_chosen else named("popup-note", "", over="popup")
-                    note = note[: width - len(text)].ljust(width - len(text))
-                    at = f"\x1b[{first_row + i};1H"
+                    note = note[: wide - len(text)].ljust(wide - len(text))
+                    at = f"\x1b[{first_row + i};{column}H"
                     out.append(at + style + text + "\x1b[0m" + note_style + note + "\x1b[0m")
 
             cursor = session.cursor_position()

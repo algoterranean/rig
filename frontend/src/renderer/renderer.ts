@@ -310,6 +310,19 @@ function syncViews(): void {
   chrome.setPopup(popup && promptModel && popup.view === promptModel.id ? popup.items : null, popup?.selected ?? 0);
 }
 
+/**
+ * Show the engine's list at its place in a view's text, when it is not the
+ * list of a prompt (doc/TYPING.md 4.3).  The view has been drawn by now, so
+ * the place can be measured.
+ */
+function placeAnchoredPopup(): void {
+  const popup = frame.popup;
+  const model = popup && !frame.minibuffers.has(popup.view) ? frame.views.get(popup.view) : undefined;
+  const element = model ? elements.get(model) : undefined;
+  const caret = popup && element?.root.isConnected ? element.geometry.caret(popup.line, popup.offset) : null;
+  chrome.setAnchoredPopup(caret && popup ? popup.items : null, popup?.selected ?? 0, caret);
+}
+
 function render(): void {
   const began = performance.now();
   const hadBatch = batchSinceRender;
@@ -332,6 +345,7 @@ function render(): void {
     }
   }
   workspace.placeFloating();
+  placeAnchoredPopup();
   if (frame.menu !== sentMenu) {
     // The application menu is the main process's to build (FRONTEND 8.4).
     sentMenu = frame.menu;

@@ -284,6 +284,10 @@ class Dispatcher:
         maps: list[Keymap] = []
         if frame.transient is not None:
             maps.append(frame.transient)
+        popup = frame.popup
+        if popup is not None and isinstance(popup.keymap, Keymap) and popup.live(view):
+            # A list at the cursor has the keys that move through it (TYPING 3.5).
+            maps.append(popup.keymap)
         if view.preview:
             # The text is not what is seen: the keys are the document's first.
             maps.append(preview_module.keymap)
