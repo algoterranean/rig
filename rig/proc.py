@@ -379,6 +379,8 @@ def spawn(
     owner: str = "",
     name: str | None = None,
 ) -> Process:
+    """Start ARGV as `Editor.spawn` describes.  NAME is what the list of
+    tasks calls it, in place of the name of the program."""
     args = _argv(argv)
     process = Process(editor, args, on_output=on_output, on_exit=on_exit, buffer=buffer)
     process.owner = owner

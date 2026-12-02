@@ -27,6 +27,7 @@ from rig.options import Option
 
 if TYPE_CHECKING:
     from rig.modes import Mode
+    from rig.notebook.kernel import Runner
     from rig.text.buffer import Buffer, Change
     from rig.text.spans import Span
 
@@ -60,19 +61,32 @@ class Record:
         self.kind: str = raw["cell_type"]
         self.source = format_module.text_of(raw.get("source", ""))
         self.version = 0  # goes up when the outputs or the count change
+        self.busy = False  # whether the cell runs, or waits to (section 8)
+        # Whether `give` was called.  The record of a cell that the file has
+        # as Markdown then has outputs: the text made the cell code.
+        self.given = False
         self._blocks: tuple[int, int, list[render.Block]] | None = None
+
+    # `kind` is the kind that the file gave the cell.  The text of the buffer
+    # says what the cell is now, and whether its outputs are drawn and saved.
 
     @property
     def outputs(self) -> list[Any]:
-        found = format_module.array(self.raw.get("outputs")) if self.kind == "code" else None
+        found = format_module.array(self.raw.get("outputs"))
         return found if found is not None else []
 
     @property
     def count(self) -> int | None:
-        found = self.raw.get("execution_count") if self.kind == "code" else None
+        found = self.raw.get("execution_count")
         return (
             int(found) if isinstance(found, int | float) and not isinstance(found, bool) else None
         )
+
+    def give(self, outputs: list[Any], count: int | None) -> None:
+        """Set the outputs and the count: a run made them, or took them away."""
+        self.raw["outputs"] = outputs
+        self.raw["execution_count"] = count
+        self.given = True
 
 
 class Shadow:
@@ -199,6 +213,7 @@ class Notebook:
         self._images: dict[bytes, int] = {}
         self._spans: list[Span] = []
         self._shown: tuple[int, int, int] | None = None
+        self.runner: Runner | None = None  # made by the first run (section 8)
 
     # -- the file -----------------------------------------------------------
 
@@ -284,12 +299,18 @@ class Notebook:
     def adopt(self, plan: Plan, *, new_only: bool = False) -> None:
         """Take the records of PLAN: the buffer's text has been made the
         plan's.  With NEW_ONLY, only those of cells that had none."""
+        replaced: dict[Record, Record] = {}
         for handle, raw in plan.pairs:
             old = self.records.get(handle)
             if old is None or not new_only:
                 record = Record(raw)
                 record.version = old.version + 1 if old is not None else 0
                 self.records[handle] = record
+                if old is not None:
+                    replaced[old] = record
+        if self.runner is not None:
+            # A cell that runs or waits goes on in the record that it has now.
+            self.runner.adopted(replaced)
         language = self.language
         if not new_only:
             self.document = plan.document
@@ -345,24 +366,30 @@ class Notebook:
                 # A cell with no record has no id that is kept: it is given
                 # one that is the same at every save while its text is.
                 raw["id"] = loose_id(self.tag, index, cell.source)
-        elif record.kind == cell.kind and record.source == cell.source:
+        elif (
+            record.kind == cell.kind
+            and record.source == cell.source
+            and not (record.given and cell.kind != "code")
+        ):
             return record.raw
         else:
             raw = dict(record.raw)
         format_module.put(
             raw, "source", format_module.in_form_of(raw.get("source", []), cell.source), style
         )
-        if raw.get("cell_type") != cell.kind or record is None:
-            raw["cell_type"] = cell.kind
-            if cell.kind == "code":
+        other = raw.get("cell_type") != cell.kind or record is None
+        raw["cell_type"] = cell.kind
+        if cell.kind == "code":
+            if other:
                 raw.pop("attachments", None)
-                if "execution_count" not in raw:
-                    format_module.put(raw, "execution_count", None, style)
-                if "outputs" not in raw:
-                    format_module.put(raw, "outputs", [], style)
-            else:
-                raw.pop("execution_count", None)
-                raw.pop("outputs", None)
+                # What a run gave the cell while the text said that it was
+                # code is kept, each key where the order of the keys puts it.
+                for key in ("execution_count", "outputs"):
+                    empty: Any = [] if key == "outputs" else None
+                    format_module.put(raw, key, raw.pop(key, empty), style)
+        elif other or (record is not None and record.given):
+            raw.pop("execution_count", None)
+            raw.pop("outputs", None)
         if record is None and style.sorted_keys:
             raw = dict(sorted(raw.items()))
         return raw
@@ -413,9 +440,14 @@ class Notebook:
 
     def detach(self) -> None:
         """Let go of what was made for the buffer: it has been killed."""
+        if self.runner is not None:
+            self.runner.close()
         for shadow in self._shadows.values():
             _close(shadow)
         self._shadows.clear()
+        for number in self._images.values():
+            _forget_image(number)
+        self._images.clear()
 
     def _parse(self) -> tuple[int, list[Cell], list[Record | None]]:
         buffer = self.buffer
@@ -452,6 +484,63 @@ class Notebook:
         if self.buffer is not None:
             self.buffer.touch()
 
+    def redraw(self) -> None:
+        """Say that what is drawn of the cells changed, though nothing that
+        a save would write did: a cell began to wait, or stopped."""
+        from rig.editor import ed
+
+        self.version += 1
+        ed.update_frames()
+
+    def set_kernelspec(self, name: str, display_name: str, language: str) -> None:
+        """Write which kernel runs the notebook to its metadata, as Jupyter does."""
+        wanted = {"display_name": display_name, "language": language, "name": name}
+        self._set_metadata("kernelspec", wanted)
+
+    def set_language_info(self, info: dict[str, Any]) -> None:
+        """Write what the kernel says of its language to the metadata, as
+        Jupyter does, and colour the cells in that language."""
+        before = self.language
+        self._set_metadata("language_info", info)
+        if self.language != before:
+            self._language_changed()
+
+    def _set_metadata(self, key: str, value: dict[str, Any]) -> None:
+        metadata = format_module.obj(self.top.get("metadata"))
+        if metadata is None:
+            metadata = {}
+            format_module.put(self.top, "metadata", metadata, self.document.style)
+        if metadata.get(key) == value:
+            return
+        if self.document.style.sorted_keys:
+            value = {name: value[name] for name in sorted(value)}
+        format_module.put(metadata, key, value, self.document.style)
+        if self.buffer is not None:
+            self.buffer.touch()
+
+    def sweep(self) -> None:
+        """Forget the images that no cell draws any more.  A cell that is
+        run again leaves the pictures of its last run behind."""
+        if self.buffer is None:
+            return
+        used: set[int] = set()
+        _, found, owners = self._parse()
+        shown = {
+            id(record)
+            for cell, record in zip(found, owners, strict=True)
+            if record is not None and cell.kind == "code"
+        }
+        for record in self.records.values():
+            if id(record) in shown:
+                found = self.blocks(record)
+                used.update(block["image"] for block in found if block.get("t") == "image")
+            else:
+                # A cell that is not in the text draws nothing.  If undo
+                # brings it back, its pictures are registered again.
+                record._blocks = None  # pyright: ignore[reportPrivateUsage]
+        for key in [key for key, number in self._images.items() if number not in used]:
+            _forget_image(self._images.pop(key))
+
     def new_cell(self, kind: str) -> str:
         """Make a record for a cell of KIND that a command is about to put
         in the text, and return its handle.  The cell has its `id` from now
@@ -472,14 +561,15 @@ class Notebook:
         """Remove RECORD's outputs and the count of its last run.  Returns
         whether there was anything to remove.  This is not a change of text,
         so undo does not bring them back."""
-        if record.kind != "code" or not (record.outputs or record.count is not None):
+        if not (record.outputs or record.count is not None):
             return False
         if self.buffer is not None:
             # Before anything is changed: a notebook that is read-only keeps
             # its outputs, which undo could not bring back.
             self.buffer.check_writable()
-        record.raw["outputs"] = []
-        record.raw["execution_count"] = None
+        record.give([], None)
+        if self.runner is not None:
+            self.runner.cleared(record)
         self.changed(record)
         return True
 
@@ -587,8 +677,10 @@ class Notebook:
 
     def note(self, record: Record | None) -> str:
         """What is shown after the marker of a cell: the count of its last run."""
-        if record is None or record.kind != "code":
+        if record is None:
             return ""
+        if record.busy:
+            return "[*]"
         return f"[{record.count}]" if record.count is not None else ""
 
     def _prepare(self) -> None:
@@ -645,6 +737,14 @@ class Notebook:
             kept.append(layer.add(start, end, tag=tag, **props))
         self._spans = kept
         self._shown = stamp
+
+
+def _forget_image(number: int) -> None:
+    from rig.editor import ed
+
+    ed.resources.forget(number)
+    for frame in ed.frames.values():
+        frame.forget_resource(number)
 
 
 def _close(shadow: Shadow) -> None:

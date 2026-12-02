@@ -444,3 +444,17 @@ def test_a_notebook_read_again_in_another_language_is_coloured_and_scanned_in_it
     # Comments, brackets and words in the buffer are that language's too.
     assert value(ui, "ed.buffer.syntax.table.line_comment") == "//"
     assert value(ui, "ed.buffer.syntax.kind_at(ed.buffer.position(2, 10))") == "comment"
+
+
+def test_a_picture_that_no_cell_draws_any_more_is_forgotten(ui: HeadlessUI) -> None:
+    ui.open(DATA / "jupyter.ipynb")
+    ui.idle()
+    ui.keys("M->")  # to the end, past the cells that have pictures
+    ui.idle()
+    before = {number for number, (kind, _) in ui.model.resources.items() if kind == "image"}
+    assert before and value(ui, "len(ed.resources)") >= len(before)
+    ui.call("notebook.clear_all_outputs")
+    ui.idle()
+    # The frontend was told to let go of each, and the engine keeps none.
+    assert not before & set(ui.model.resources)
+    assert value(ui, "len(ed.resources)") == 0

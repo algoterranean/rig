@@ -10,3 +10,14 @@
 
 Both must stay byte for byte as they are: the tests compare what is written
 back with these files.
+
+## The messages of a kernel
+
+- `kernel_messages.json` is what `rig/notebook/helper.py` wrote while it
+  drove a real kernel (`ipykernel` 7.4 through `jupyter_client` 8.10): the
+  start, a run with a stream and a result, a stream on both outputs, an
+  error, an interrupt, a request for input, a display that is cleared, a
+  restart, and a kernel that ends itself.  It is cut where the helper waited
+  for the engine, and the number of the kernel's process is taken out.
+- `fake_helper.py` answers the engine with those messages, so the tests of a
+  run need no kernel.

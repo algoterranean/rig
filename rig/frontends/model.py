@@ -196,6 +196,8 @@ class FrameModel:
                 self.faces[args[0]] = args[1]
             elif name == "resource_define":
                 self.resources[args[0]] = (args[1], args[2])
+            elif name == "resource_forget":
+                self.resources.pop(args[0], None)
             elif name == "ui_faces":
                 self.ui_faces = args[0]
             elif name == "layout":

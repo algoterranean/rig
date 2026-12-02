@@ -1,0 +1,364 @@
+{
+ "about": "What rig/notebook/helper.py wrote with a real kernel (ipykernel 7.4, jupyter_client 8.10), cut where it waited for the engine. README.md says how it was recorded.",
+ "start": [
+  {
+   "ev": "status",
+   "state": "starting"
+  },
+  {
+   "ev": "log",
+   "text": "[IPKernelApp] WARNING | Kernel is running over TCP without encryption. All communication (including code and outputs) is sent in plain text and is susceptible to eavesdropping. Use IPC transport or launch with kernel manager-provisioned CurveZMQ keys to enable transport encryption.\n"
+  },
+  {
+   "ev": "ready",
+   "info": {
+    "name": "python",
+    "version": "3.12.3",
+    "mimetype": "text/x-python",
+    "codemirror_mode": {
+     "name": "ipython",
+     "version": 3
+    },
+    "pygments_lexer": "ipython3",
+    "nbconvert_exporter": "python",
+    "file_extension": ".py"
+   },
+   "pid": null
+  },
+  {
+   "ev": "status",
+   "state": "idle"
+  },
+  {
+   "ev": "status",
+   "state": "busy"
+  },
+  {
+   "ev": "status",
+   "state": "idle"
+  }
+ ],
+ "restart": [
+  {
+   "ev": "status",
+   "state": "starting"
+  },
+  {
+   "ev": "log",
+   "text": "[IPKernelApp] WARNING | Kernel is running over TCP without encryption. All communication (including code and outputs) is sent in plain text and is susceptible to eavesdropping. Use IPC transport or launch with kernel manager-provisioned CurveZMQ keys to enable transport encryption.\n"
+  },
+  {
+   "ev": "ready",
+   "info": {
+    "name": "python",
+    "version": "3.12.3",
+    "mimetype": "text/x-python",
+    "codemirror_mode": {
+     "name": "ipython",
+     "version": 3
+    },
+    "pygments_lexer": "ipython3",
+    "nbconvert_exporter": "python",
+    "file_extension": ".py"
+   },
+   "pid": null
+  },
+  {
+   "ev": "status",
+   "state": "idle"
+  }
+ ],
+ "runs": {
+  "print('hello')\n1 + 1": [
+   [
+    {
+     "ev": "status",
+     "state": "busy"
+    },
+    {
+     "ev": "output",
+     "id": "r1",
+     "type": "stream",
+     "content": {
+      "name": "stdout",
+      "text": "hello\n"
+     }
+    },
+    {
+     "ev": "output",
+     "id": "r1",
+     "type": "execute_result",
+     "content": {
+      "data": {
+       "text/plain": "2"
+      },
+      "metadata": {},
+      "execution_count": 1
+     }
+    },
+    {
+     "ev": "done",
+     "id": "r1",
+     "status": "ok",
+     "count": 1
+    },
+    {
+     "ev": "status",
+     "state": "idle"
+    }
+   ]
+  ],
+  "import sys, time\nfor i in range(3):\n    print(i, flush=True); time.sleep(0.05)\nprint('warn', file=sys.stderr)": [
+   [
+    {
+     "ev": "status",
+     "state": "busy"
+    },
+    {
+     "ev": "output",
+     "id": "r2",
+     "type": "stream",
+     "content": {
+      "name": "stdout",
+      "text": "0\n"
+     }
+    },
+    {
+     "ev": "output",
+     "id": "r2",
+     "type": "stream",
+     "content": {
+      "name": "stdout",
+      "text": "1\n"
+     }
+    },
+    {
+     "ev": "output",
+     "id": "r2",
+     "type": "stream",
+     "content": {
+      "name": "stdout",
+      "text": "2\n"
+     }
+    },
+    {
+     "ev": "output",
+     "id": "r2",
+     "type": "stream",
+     "content": {
+      "name": "stderr",
+      "text": "warn\n"
+     }
+    },
+    {
+     "ev": "done",
+     "id": "r2",
+     "status": "ok",
+     "count": 2
+    },
+    {
+     "ev": "status",
+     "state": "idle"
+    }
+   ]
+  ],
+  "1 / 0": [
+   [
+    {
+     "ev": "status",
+     "state": "busy"
+    },
+    {
+     "ev": "output",
+     "id": "r3",
+     "type": "error",
+     "content": {
+      "traceback": [
+       "\u001b[31m---------------------------------------------------------------------------\u001b[39m",
+       "\u001b[31mZeroDivisionError\u001b[39m                         Traceback (most recent call last)",
+       "\u001b[36mCell\u001b[39m\u001b[36m \u001b[39m\u001b[32mIn[3]\u001b[39m\u001b[32m, line 1\u001b[39m\n\u001b[32m----> \u001b[39m\u001b[32m1\u001b[39m \u001b[32m1\u001b[39m / \u001b[32m0\u001b[39m\n",
+       "\u001b[31mZeroDivisionError\u001b[39m: division by zero"
+      ],
+      "ename": "ZeroDivisionError",
+      "evalue": "division by zero"
+     }
+    },
+    {
+     "ev": "done",
+     "id": "r3",
+     "status": "error",
+     "count": 3
+    },
+    {
+     "ev": "status",
+     "state": "idle"
+    }
+   ]
+  ],
+  "import time\ntime.sleep(30)": [
+   [
+    {
+     "ev": "status",
+     "state": "busy"
+    }
+   ],
+   [
+    {
+     "ev": "output",
+     "id": "r4",
+     "type": "error",
+     "content": {
+      "traceback": [
+       "\u001b[31m---------------------------------------------------------------------------\u001b[39m",
+       "\u001b[31mKeyboardInterrupt\u001b[39m                         Traceback (most recent call last)",
+       "\u001b[36mCell\u001b[39m\u001b[36m \u001b[39m\u001b[32mIn[4]\u001b[39m\u001b[32m, line 2\u001b[39m\n\u001b[32m      1\u001b[39m \u001b[38;5;28;01mimport\u001b[39;00m time\n\u001b[32m----> \u001b[39m\u001b[32m2\u001b[39m time.sleep(\u001b[32m30\u001b[39m)\n",
+       "\u001b[31mKeyboardInterrupt\u001b[39m: "
+      ],
+      "ename": "KeyboardInterrupt",
+      "evalue": ""
+     }
+    },
+    {
+     "ev": "done",
+     "id": "r4",
+     "status": "error",
+     "count": 4
+    },
+    {
+     "ev": "status",
+     "state": "idle"
+    }
+   ]
+  ],
+  "name = input('Name: ')\nprint('Hi', name)": [
+   [
+    {
+     "ev": "status",
+     "state": "busy"
+    },
+    {
+     "ev": "input_request",
+     "prompt": "Name: ",
+     "password": false
+    }
+   ],
+   [
+    {
+     "ev": "output",
+     "id": "r5",
+     "type": "stream",
+     "content": {
+      "name": "stdout",
+      "text": "Hi Ada\n"
+     }
+    },
+    {
+     "ev": "done",
+     "id": "r5",
+     "status": "ok",
+     "count": 5
+    },
+    {
+     "ev": "status",
+     "state": "idle"
+    }
+   ]
+  ],
+  "from IPython.display import display, clear_output\ndisplay({'text/plain': 'one', 'text/html': '<b>one</b>'}, raw=True)\nclear_output(wait=True)\nprint('after')": [
+   [
+    {
+     "ev": "status",
+     "state": "busy"
+    },
+    {
+     "ev": "output",
+     "id": "r6",
+     "type": "display_data",
+     "content": {
+      "data": {
+       "text/plain": "one",
+       "text/html": "<b>one</b>"
+      },
+      "metadata": {},
+      "transient": {}
+     }
+    },
+    {
+     "ev": "output",
+     "id": "r6",
+     "type": "clear_output",
+     "content": {
+      "wait": true
+     }
+    },
+    {
+     "ev": "output",
+     "id": "r6",
+     "type": "stream",
+     "content": {
+      "name": "stdout",
+      "text": "after\n"
+     }
+    },
+    {
+     "ev": "done",
+     "id": "r6",
+     "status": "ok",
+     "count": 6
+    },
+    {
+     "ev": "status",
+     "state": "idle"
+    }
+   ]
+  ],
+  "'name' in dir()": [
+   [
+    {
+     "ev": "status",
+     "state": "busy"
+    },
+    {
+     "ev": "output",
+     "id": "r7",
+     "type": "execute_result",
+     "content": {
+      "data": {
+       "text/plain": "False"
+      },
+      "metadata": {},
+      "execution_count": 1
+     }
+    },
+    {
+     "ev": "status",
+     "state": "idle"
+    },
+    {
+     "ev": "done",
+     "id": "r7",
+     "status": "ok",
+     "count": 1
+    }
+   ]
+  ],
+  "import os\nos._exit(1)": [
+   [
+    {
+     "ev": "done",
+     "id": "r8",
+     "status": "aborted",
+     "count": null
+    },
+    {
+     "ev": "status",
+     "state": "dead"
+    },
+    {
+     "ev": "died",
+     "reason": "the kernel stopped"
+    }
+   ]
+  ]
+ }
+}

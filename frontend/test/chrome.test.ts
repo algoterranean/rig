@@ -53,3 +53,15 @@ test("resources are kept by id and forgotten on reset", () => {
   frame.apply([["reset"]]);
   assert.equal(frame.resources.size, 0);
 });
+
+test("a resource that the engine forgets is let go of, and the page is told which", () => {
+  const frame = new FrameModel();
+  frame.apply([
+    ["resource_define", 4, "image", { mime: "image/png", data: "AAAA" }],
+    ["resource_define", 5, "image", { mime: "image/png", data: "BBBB" }],
+  ]);
+  frame.apply([["resource_forget", 4], ["resource_forget", 9]]);
+  assert.deepEqual([...frame.resources.keys()], [5]);
+  // The page revokes the address that it made for each of these.
+  assert.deepEqual(frame.forgotten, [4, 9]);
+});

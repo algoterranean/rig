@@ -69,6 +69,16 @@ class NotebookMode(ProgMode):
             return buffer.syntax.indentation(previous)
         return cls.language.indent_for(buffer, line)
 
+    def status(self, buffer: Buffer) -> list[dict[str, Any]]:
+        """The kernel of the notebook, and whether it is busy."""
+        from rig.notebook import notebook
+
+        found = notebook.of(buffer)
+        text = found.runner.status() if found is not None and found.runner is not None else ""
+        if not text:
+            return []
+        return [{"text": text, "command": "notebook.select_kernel", "title": "Kernel"}]
+
     def headings(self, buffer: Buffer) -> list[tuple[int, int, str]]:
         """The headings of the Markdown cells, which are the notebook's outline."""
         from rig.notebook import notebook
@@ -132,5 +142,12 @@ for _key, _command in {
     "C-c C-t": "notebook.set_kind",
     "C-c C-o": "notebook.clear_output",
     "C-c M-o": "notebook.clear_all_outputs",
+    "C-c C-c": "notebook.run_cell",
+    "C-<return>": "notebook.run_cell",
+    "S-<return>": "notebook.run_and_advance",
+    "C-c C-r": "notebook.run_all",
+    "C-c C-u": "notebook.run_above",
+    "C-c C-k": "notebook.interrupt",
+    "C-c C-z": "notebook.restart",
 }.items():
     NotebookMode.keymap.bind(_key, _command)

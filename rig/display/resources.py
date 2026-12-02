@@ -61,6 +61,15 @@ class Resources:
         self._by_path[resolved] = number
         return number
 
+    @provisional("0.1")
+    def forget(self, number: int) -> None:
+        """Let go of a resource that no line refers to any more.  Its id is
+        not given to another.  A frame that was sent it is told by
+        `Frame.forget_resource`."""
+        item = self._items.pop(number, None)
+        if item is not None and "path" in item[1]:
+            self._by_path.pop(item[1]["path"], None)
+
     def describe(self, number: int, *, local: bool = True) -> tuple[str, dict[str, Any]] | None:
         """(kind, source) as sent to a frontend.  One that cannot read the
         engine's files is sent the bytes instead of the path."""

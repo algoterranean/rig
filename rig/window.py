@@ -885,6 +885,7 @@ class Frame:
         self._new_faces: list[int] = []
         self._resources_sent: set[int] = set()
         self._new_resources: list[int] = []
+        self._gone_resources: list[int] = []
         self._faces_generation = -1
         self._seq = 0
         self._in_flight: set[int] = set()
@@ -1395,6 +1396,18 @@ class Frame:
             self._resources_sent.add(resource_id)
             self._new_resources.append(resource_id)
 
+    def forget_resource(self, resource_id: int) -> None:
+        """The resource is no longer defined (`Resources.forget`): a
+        frontend that was sent it is told to let go of it."""
+        if resource_id not in self._resources_sent:
+            return
+        self._resources_sent.discard(resource_id)
+        if resource_id in self._new_resources:
+            self._new_resources.remove(resource_id)  # it was never sent
+        else:
+            self._gone_resources.append(resource_id)
+            self.schedule_update()
+
     def use_face(self, face_id: int) -> None:
         if face_id not in self._faces_sent:
             self._faces_sent.add(face_id)
@@ -1447,6 +1460,9 @@ class Frame:
         if self.focus.id != self._sent_focus:
             body.append(["focus", self.focus.id])
             self._sent_focus = self.focus.id
+        for resource_id in self._gone_resources:
+            prefix.append(["resource_forget", resource_id])
+        self._gone_resources = []
         for resource_id in self._new_resources:
             described = self.editor.resources.describe(resource_id)
             if described is not None:

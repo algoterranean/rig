@@ -366,6 +366,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.display.resources.Resources.forget",
+   "kind": "method",
+   "signature": "(self, number: 'int') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.display.resources.Resources.image",
    "kind": "method",
    "signature": "(self, path: 'Path | str | None' = None, *, data: 'bytes | None' = None, mime: 'str | None' = None) -> 'int'",

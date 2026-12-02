@@ -48,6 +48,11 @@ target-version = "py314"
 # (doc/NOTEBOOKS.md): ruff would format the code in their cells.
 extend-exclude = ["tests/data/notebooks"]
 
+[tool.ruff.per-file-target-version]
+# The helper of a notebook's kernel runs in whatever Python has
+# jupyter_client, which may be years older than the engine's.
+"rig/notebook/helper.py" = "py39"
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
 

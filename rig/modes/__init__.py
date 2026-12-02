@@ -120,6 +120,12 @@ class Mode:
         are what can be folded, and they are the buffer's symbols (ENGINE 5.9)."""
         return []
 
+    def status(self, buffer: Buffer) -> list[dict[str, Any]]:
+        """What the status bar says of BUFFER, which is in this mode, after
+        the mode's name: each item `{"text": ...}`, with `command` for what
+        a click runs and `title` for what it is.  Most modes say nothing."""
+        return []
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         name = vars(cls).get("name")

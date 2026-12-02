@@ -523,7 +523,7 @@ One strip across the bottom of the frame.
 
 | Left | Middle | Right |
 |---|---|---|
-| project name; branch with ahead and behind; running tasks with their progress | the latest message; keys typed so far | line and column; selection count; mode; the tree-sitter icon, for code; encoding; line ending |
+| project name; branch with ahead and behind; running tasks with their progress | the latest message; keys typed so far | line and column; selection count; mode; what the mode adds (`Mode.status`: the kernel of a notebook); the tree-sitter icon, for code; encoding; line ending |
 
 - The right-hand part describes the focused window. The same facts stay in
   that window's modeline (W4): the modeline is what tells two windows apart

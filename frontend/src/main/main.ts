@@ -159,7 +159,7 @@ async function serveFile(file: string, mime: string | null, range: string | null
  * the engine said, never from anything the page says.
  */
 function noteResources(state: WindowState, line: string): void {
-  if (!line.includes('"resource_define"') && !line.includes('"reset"')) return;
+  if (!line.includes('"resource_define"') && !line.includes('"resource_forget"') && !line.includes('"reset"')) return;
   let message: { method?: string; params?: unknown[] };
   try {
     message = JSON.parse(line) as typeof message;
@@ -169,7 +169,9 @@ function noteResources(state: WindowState, line: string): void {
   if (message.method !== "redraw" || !Array.isArray(message.params?.[0])) return;
   for (const event of message.params[0] as unknown[][]) {
     if (event[0] === "reset") state.resources.clear();
-    else if (event[0] === "resource_define") {
+    else if (event[0] === "resource_forget") {
+      if (typeof event[1] === "number") state.resources.delete(event[1]);
+    } else if (event[0] === "resource_define") {
       const source = event[3] as { path?: unknown; mime?: unknown } | undefined;
       if (typeof event[1] === "number" && typeof source?.path === "string") {
         // The type is the engine's to say: what a file is shown as is not left to what is in it.
