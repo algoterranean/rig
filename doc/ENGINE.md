@@ -3012,7 +3012,10 @@ its end there: the buffer wraps and scrolls. A character that would not be
 seen, such as a tab or a zero-width space, is written as its escape. The
 answer is kept in `trusted-commands.json` in the data directory, by the
 root, the name and the line, so the question comes again only if the line
-changes. A name of
+changes. While the question waits, no other build of the project is
+started and no other line of it is asked about, because either would
+replace the text that the question is about. A `y` is refused if the buffer
+no longer shows that text. A name of
 the project hides the same name of the user. Nothing in the file is run by
 opening the project, and `build.again` runs only a line that `build.run`
 has run.
@@ -3035,12 +3038,14 @@ a file. It has 8 tests of the writer in a buffer of a running engine: the
 links, the last line, a line that is started again, the limit of
 `process_output_limit` with its links and colours, `output_place_limit`, a
 file that is made after it is first named, and a note that makes the
-buffer drop text. `tests/test_build.py` has 12 tests that run a real small
+buffer drop text. `tests/test_build.py` has 14 tests that run a real small
 program through a running engine: the directory, the links, going through
 the places, the task in the status bar, a build that is killed and one
 that is interrupted, the default line, each value of `build_save`, a named
 line of a project with each answer, a long line that is asked about, a
-build whose buffer is killed or whose project is renamed, `g` in the
+second window that asks while a question waits, a build whose buffer is
+killed or whose project is renamed, the builds that are let go once they
+have ended, `g` in the
 buffer of another project's build, a search and a build sharing the two
 commands, and `shell_command`. `npm run smoke` runs one build, checks
 that its output is in the bottom panel with the colours of the line and of

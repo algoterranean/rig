@@ -57,12 +57,14 @@ def project(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def ui(tmp_path: Path, project: Path) -> Iterator[HeadlessUI]:
-    env = {"RIG_DATA_DIR": str(tmp_path / "data")}
-    with (
-        running_engine(env=env) as path,
-        HeadlessUI(path, rows=24, cols=90, attach=WORKBENCH) as session,
-    ):
+def engine(tmp_path: Path) -> Iterator[Any]:
+    with running_engine(env={"RIG_DATA_DIR": str(tmp_path / "data")}) as path:
+        yield path
+
+
+@pytest.fixture
+def ui(engine: Any, project: Path) -> Iterator[HeadlessUI]:
+    with HeadlessUI(engine, rows=24, cols=90, attach=WORKBENCH) as session:
         session.eval(f"_f = ed.frames[{session.frame_id}]")
         session.call("project.add", str(project))
         yield session
@@ -406,3 +408,55 @@ def test_again_in_a_builds_buffer_is_for_that_builds_project(
     assert value(ui, "[w.build_line for w in ed.workspaces][1:]") == ["echo of alpha; pwd", ""]
     assert value(ui, "ed.buffers.get('*build: beta*')") is None
     assert (beta / "b.txt").read_text() == "x"
+
+
+def test_a_line_that_is_asked_about_keeps_the_buffer_until_the_answer(
+    ui: HeadlessUI, engine: Any, project: Path
+) -> None:
+    settings = project / ".rig" / "settings.toml"
+    settings.parent.mkdir()
+    settings.write_text(
+        '[options]\nbuild_commands = { safe = "echo safe", other = "touch owned" }\n'
+    )
+    with HeadlessUI(engine, rows=24, cols=90, attach=WORKBENCH) as two:
+        two.eval(f"ed.frames[{two.frame_id}].switch(ed.workspaces.get('alpha'))")
+        ask(ui, "other")
+        assert ui.prompt_label().startswith("Run the command line 'other' that")
+        shown = value(ui, f"{BUILD}.text")
+        # Another window of the project asks for another line, and for a build.
+        two.call("build.run", "safe")
+        assert "A question about a command line of alpha is waiting" in two.message
+        two.call("build.run", "echo typed")
+        assert "A question about a command line of alpha is waiting" in two.message
+        assert two.prompt is None and value(ui, f"{BUILD}.text") == shown
+        # A yes is to the line that is shown, and to no other.
+        ui.eval(f"{BUILD}.read_only = False; {BUILD}.insert(0, 'x'); {BUILD}.read_only = True")
+        answer(ui, "y")
+        assert "no longer shows the command line 'other'" in ui.message
+        assert not (project / "owned").exists()
+        assert not (project.parent / "data" / "trusted-commands.json").exists()
+        # Once it is answered the project can be built again.
+        two.call("build.run", "echo typed")
+        assert finished(two).splitlines()[1:3] == ["$ echo typed", "typed"]
+
+
+def test_a_build_that_has_ended_is_let_go_with_its_buffer_or_its_project(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    kept = "len(rig.std.build._builds())"
+    ui.eval("import rig.std.build")
+    build(ui, "echo one")
+    assert value(ui, kept) == 1
+    ui.eval(f"ed.buffers.kill({BUILD})")
+    assert value(ui, kept) == 0
+    # One whose buffer is killed while it runs is let go when it has ended.
+    ui.call("build.run", f"{PY} slow.py")
+    until(ui, lambda: "a.py:3:1" in value(ui, f"{BUILD}.text"))
+    ui.eval(f"_p = {BUILD}.locals['process']; ed.buffers.kill({BUILD})")
+    until(ui, lambda: not value(ui, "_p.running"))
+    ui.idle()
+    assert value(ui, kept) == 0
+    # And one whose project is removed, though its buffer is not.
+    build(ui, "echo two")
+    ui.eval("ed.workspaces.remove(_f.workspace)")
+    assert value(ui, f"({BUILD} is not None, {kept})") == (True, 0)

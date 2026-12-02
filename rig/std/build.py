@@ -28,8 +28,8 @@ from rig.output import Writer, forget_colours
 from rig.proc import Process, shell_argv
 from rig.std import files
 from rig.std.shell import ProcessMode
-from rig.text.buffer import Buffer
-from rig.workspace import Workspace
+from rig.text.buffer import Buffer, buffer_killed
+from rig.workspace import Workspace, workspaces_changed
 
 TRUSTED = "trusted-commands.json"  # in the data directory
 RULE = "-" * 40  # above and below a command line that is asked about
@@ -182,6 +182,12 @@ def _builds() -> dict[int, Build]:
     return keep("builds", dict[int, Build])
 
 
+def _asking() -> set[int]:
+    """The ids of the projects whose build buffer shows a command line that
+    the user is being asked about."""
+    return keep("builds asked about", set[int])
+
+
 def _state(buffer: Buffer | None) -> Build | None:
     found: Any = buffer.locals.get("build") if buffer is not None else None
     return found if isinstance(found, Build) else None
@@ -215,10 +221,41 @@ def _running(workspace: Workspace) -> Build | None:
     return None
 
 
-def _refuse_if_running(workspace: Workspace) -> None:
+def _refuse_if_busy(workspace: Workspace) -> None:
+    """A project has one buffer for its builds, so one build at a time, and
+    none while that buffer shows a command line that is being asked about:
+    a build would put its own text where the line is."""
     state = _running(workspace)
     if state is not None:
         raise RigError(f"A build is still running in {state.buffer.name}; build.stop kills it")
+    if workspace.id in _asking():
+        raise RigError(
+            f"A question about a command line of {workspace.name} is waiting; answer it first"
+        )
+
+
+def _forget_ended() -> None:
+    """Let go of the builds that nothing can ask for again: those that have
+    ended and whose buffer was killed or whose project was removed."""
+    builds = _builds()
+    for key, state in list(builds.items()):
+        if state.process is None or state.process.running:
+            continue
+        shown = _alive(state.buffer) and _state(state.buffer) is state
+        if not shown or not any(state.workspace is found for found in ed.workspaces):
+            del builds[key]
+
+
+def _killed(buffer: Buffer) -> None:
+    state = _state(buffer)
+    if state is not None and (state.process is None or not state.process.running):
+        builds = _builds()
+        if builds.get(state.workspace.id) is state:
+            del builds[state.workspace.id]
+
+
+buffer_killed.add(_killed)
+workspaces_changed.add(_forget_ended)
 
 
 def _empty_buffer(workspace: Workspace) -> Buffer:
@@ -248,22 +285,33 @@ async def _agreed(workspace: Workspace, root: Path, name: str, line: str, file: 
     if _trusted().get(str(root), {}).get(name) == line:
         return True
     buffer = _empty_buffer(workspace)
-    buffer.insert(
-        0,
+    shown = (
         f"{paths.abbreviate(file)} names this command line {name!r}.\n"
         f"It has not been run from here before. All of it is between the two rules.\n"
-        f"{RULE}\n{_visible(line)}\n{RULE}\n",
+        f"{RULE}\n{_visible(line)}\n{RULE}\n"
     )
+    buffer.insert(0, shown)
     live.finish_special(buffer)
     buffer.options.wrap = True
     view = ed.show(buffer, "output")
     view.selections.set([(0, 0)])
-    answer = await files.choice(
-        f"Run the command line {name!r} that {buffer.name} shows? (y yes, n no) ", {"y": "yes"}
-    )
+    # The question gives up the command lane.  Until it is answered no other
+    # build of the project may have the buffer, or the answer would be about
+    # a line that is no longer the one shown.
+    asking = _asking()
+    asking.add(workspace.id)
+    try:
+        answer = await files.choice(
+            f"Run the command line {name!r} that {buffer.name} shows? (y yes, n no) ",
+            {"y": "yes"},
+        )
+    finally:
+        asking.discard(workspace.id)
     if answer != "yes":
         ed.message("Not built")
         return False
+    if not _alive(buffer) or buffer.text != shown:
+        raise RigError(f"Not built: {buffer.name} no longer shows the command line {name!r}")
     _trust(root, name, line)
     return True
 
@@ -306,12 +354,12 @@ async def _start(
 ) -> None:
     """Run LINE in ROOT as the build of WORKSPACE.  NAME is the name it was
     chosen by, and FILE the project's settings file if the line is from it."""
-    _refuse_if_running(workspace)
+    _refuse_if_busy(workspace)
     if file is not None and not await _agreed(workspace, root, name, line, file):
         return
     if not await _save_first(workspace):
         return
-    _refuse_if_running(workspace)  # again: a question above gave up the command lane
+    _refuse_if_busy(workspace)  # again: a question above gave up the command lane
     buffer = _empty_buffer(workspace)
     buffer.insert(0, f"{paths.abbreviate(root)}\n$ {line}\n")
     live.finish_special(buffer)
@@ -351,6 +399,7 @@ async def _start(
         if shown:
             # Through the writer, which keeps count of the text that is dropped.
             writer.note(f"\nBuild {how} after {seconds:.1f} seconds: {found}.\n")
+        _forget_ended()
         ed.message(f"Build {how}: {found}.", kind="info" if status == 0 else "warning")
 
     state.process = ed.spawn(
@@ -380,7 +429,7 @@ async def build_run(line: str = "") -> None:
     was run for this project is run again.  A name from the option
     `build_commands` runs the line of that name."""
     workspace, root = _where()
-    _refuse_if_running(workspace)
+    _refuse_if_busy(workspace)
     named = named_lines(root)
     last = str(workspace.build_line)
     if not line:
