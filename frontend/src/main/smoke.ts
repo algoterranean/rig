@@ -4106,7 +4106,8 @@ export async function runSmoke(
       await mouseAt(box[0] as number, box[1] as number);
       const clicked = (await ui()).chrome.message;
       await control.call("engine.call", "debug.start", ["this file"]);
-      const state = () => pyText("(lambda s: (s.state, s.frames[0].line if s.frames else None) if s else None)(_dap.session())");
+      // A stop counts once what there is to show of it has been fetched.
+      const state = () => pyText("(lambda s: ('fetching' if s.fetching else s.state, s.frames[0].line if s.frames else None) if s else None)(_dap.session())");
       const untilState = async (want: string) => {
         let found = "";
         for (let i = 0; i < 200 && found !== want; i++) {

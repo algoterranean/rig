@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 START_TIMEOUT = 60.0  # seconds that an adapter is given to start the program
 STOP_TIMEOUT = 2.0
+OUTPUT_TIMEOUT = 2.0  # seconds that the debuggee's last output is waited for
 STACK_LEVELS = 200  # frames of a stack that are asked for
 
 # What a debugger command is called in the protocol.
@@ -77,8 +78,11 @@ class Hooks:
     def placed(self, session: Session, path: str) -> None:
         """The adapter has said what it did with the breakpoints of PATH."""
 
-    def terminal(self, session: Session, argv: list[str], cwd: str, env: Mapping[str, str]) -> None:
-        """Run ARGV, the debuggee, on a terminal of the editor."""
+    def terminal(
+        self, session: Session, argv: list[str], cwd: str, env: Mapping[str, str]
+    ) -> Callable[[], None]:
+        """Run ARGV, the debuggee, on a terminal of the editor.  What is
+        returned stops the program, and is called when the session ends."""
         raise DapError("There is no terminal to run the program in")
 
 
@@ -131,6 +135,9 @@ class Session:
         self.process: Process | None = None
         # What is stopped.
         self.reason = ""
+        # True from a stop until its threads, stack and variables have been
+        # asked for: the program is paused, and not all of it is shown yet.
+        self.fetching = False
         self.threads: list[Thread] = []
         self.thread: int | None = None
         self.frames: list[Frame] = []
@@ -148,6 +155,10 @@ class Session:
         self._breakpoints = asyncio.Lock()
         self._initialized = asyncio.Event()
         self._configured = False
+        # A breakpoint changed before the adapter had been configured.
+        self._changed_early = False
+        # Stops the debuggee's terminal, when the debuggee runs on one.
+        self._stop_terminal: Callable[[], None] | None = None
         self._ended = asyncio.Event()
         self._finished = asyncio.Event()
         # Goes up whenever the program stops or runs on, so that what was
@@ -227,69 +238,92 @@ class Session:
         client = self.client
         launching: asyncio.Task[Any] | None = None
         try:
-            client.start()
-            self.capabilities = await client.request(
-                "initialize",
-                {
-                    "clientID": "rig",
-                    "clientName": "Rig",
-                    "adapterID": self.adapter.name,
-                    "linesStartAt1": True,
-                    "columnsStartAt1": True,
-                    "pathFormat": "path",
-                    "supportsVariableType": True,
-                    "supportsRunInTerminalRequest": True,
-                },
-                timeout=START_TIMEOUT,
-            )
-            arguments = {**self.adapter.launch_arguments(self.launch), **self.launch.extra}
-            # Some adapters answer this only once they have been configured,
-            # so it is not waited for yet.
-            launching = asyncio.get_running_loop().create_task(
-                client.request(self.launch.request, arguments, timeout=START_TIMEOUT)
-            )
-            # Its failure is read below if the session gets that far, and here
-            # in any case, so that one that is never awaited is not reported.
-            launching.add_done_callback(lambda task: task.cancelled() or task.exception())
-            waits = [
-                asyncio.ensure_future(self._initialized.wait()),
-                asyncio.ensure_future(self._ended.wait()),
-            ]
             try:
-                await asyncio.wait([launching, *waits], return_when=asyncio.FIRST_COMPLETED)
-                if launching.done() and launching.exception() is None:
-                    # It was launched before it said that it can be configured.
-                    await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-            finally:
-                for wait in waits:
-                    wait.cancel()
-            if launching.done() and launching.exception() is not None:
-                await launching  # raises what the adapter said
-            if self._initialized.is_set() and not self._ended.is_set():
-                await self._configure()
-                await launching
-                if self.state == "starting":
-                    self._set_state("running")
-            await self._ended.wait()
-            if client.running:
-                with contextlib.suppress(DapError):
-                    await client.request("disconnect", self._disconnect(), timeout=STOP_TIMEOUT)
-        except DapError as exc:
-            if not self._ended.is_set():
-                self.failure = str(exc)
+                client.start()
+                self.capabilities = await client.request(
+                    "initialize",
+                    {
+                        "clientID": "rig",
+                        "clientName": "Rig",
+                        "adapterID": self.adapter.name,
+                        "linesStartAt1": True,
+                        "columnsStartAt1": True,
+                        "pathFormat": "path",
+                        "supportsVariableType": True,
+                        "supportsRunInTerminalRequest": True,
+                    },
+                    timeout=START_TIMEOUT,
+                )
+                arguments = {**self.adapter.launch_arguments(self.launch), **self.launch.extra}
+                # Some adapters answer this only once they have been configured,
+                # so it is not waited for yet.
+                launching = asyncio.get_running_loop().create_task(
+                    client.request(self.launch.request, arguments, timeout=START_TIMEOUT)
+                )
+                # Its failure is read below if the session gets that far, and here
+                # in any case, so that one that is never awaited is not reported.
+                launching.add_done_callback(lambda task: task.cancelled() or task.exception())
+                waits = [
+                    asyncio.ensure_future(self._initialized.wait()),
+                    asyncio.ensure_future(self._ended.wait()),
+                ]
+                try:
+                    await asyncio.wait([launching, *waits], return_when=asyncio.FIRST_COMPLETED)
+                    if launching.done() and launching.exception() is None:
+                        # It was launched before it said that it can be configured.
+                        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for wait in waits:
+                        wait.cancel()
+                if launching.done() and launching.exception() is not None:
+                    await launching  # raises what the adapter said
+                if self._initialized.is_set() and not self._ended.is_set():
+                    await self._configure()
+                    await launching
+                    if self.state == "starting":
+                        self._set_state("running")
+                await self._ended.wait()
+                if client.running:
+                    with contextlib.suppress(DapError):
+                        await client.request("disconnect", self._disconnect(), timeout=STOP_TIMEOUT)
+            except DapError as exc:
+                if not self._ended.is_set():
+                    self.failure = str(exc)
+            await self._last_output()
         finally:
             if launching is not None and not launching.done():
                 launching.cancel()
             self._ended.set()
             client.kill()
-            if self.process is not None:
-                self.process.kill()
+            self._end_debuggee()
             self.state = "ended"
             if self.task is not None:
                 self.task.progress = "ended"
             self._finished.set()
             self.editor.guard("ending a debugging session", self.hooks.ended, self)
             self.editor.update_frames()
+
+    async def _last_output(self) -> None:
+        """Wait for the debuggee on pipes to have been read to its end.  The
+        adapter and the debuggee speak on separate pipes, so the adapter can
+        say that the program has ended before the program's last output has
+        been read."""
+        process = self.process
+        if process is None or not process.running:
+            return
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(OUTPUT_TIMEOUT):
+                await process.wait()
+
+    def _end_debuggee(self) -> None:
+        """Stop the debuggee that the client itself runs.  The adapter stops
+        it when it is asked to, and this is for when it does not or cannot.
+        A program that the session was attached to is not the client's."""
+        if self.process is not None:
+            self.process.kill()
+        stop, self._stop_terminal = self._stop_terminal, None
+        if stop is not None:
+            self.editor.guard("stopping the terminal of a debugged program", stop)
 
     def _disconnect(self) -> dict[str, Any]:
         # A program that the session started ends with it.  One that it was
@@ -305,6 +339,12 @@ class Session:
         ]
         if "exceptionBreakpointFilters" in self.capabilities:
             await self.client.request("setExceptionBreakpoints", {"filters": filters})
+        # A breakpoint that was set or removed while the adapter was
+        # answering the above is not in what it was sent.  It is sent before
+        # the program is let run.  From here on a change is sent as it is made.
+        while self._changed_early:
+            self._changed_early = False
+            await self.send_breakpoints()
         self._configured = True
         if self.can("supportsConfigurationDoneRequest"):
             await self.client.request("configurationDone")
@@ -318,6 +358,7 @@ class Session:
                 await self.client.request("disconnect", self._disconnect(), timeout=STOP_TIMEOUT)
         self._ended.set()
         self.client.kill()
+        self._end_debuggee()  # it is not waited for: the user has ended it
         await self._finished.wait()
 
     async def wait(self) -> None:
@@ -381,7 +422,7 @@ class Session:
             if value is not None
         }
         if self.launch.console == "terminal":
-            self.hooks.terminal(self, argv, cwd, env)
+            self._stop_terminal = self.hooks.terminal(self, argv, cwd, env)
             return {}
         self.process = self.editor.spawn(
             argv,
@@ -413,30 +454,37 @@ class Session:
         text: Any = body.get("text")
         if isinstance(text, str) and text and text not in reason:
             reason += f": {text}"
+        # The program has stopped whatever can be found out about where.  It
+        # is paused from now, so that it can be stepped and let go on even
+        # if the adapter fails to say what its threads or variables are.
+        stopped: Any = body.get("threadId")
+        if isinstance(stopped, int):
+            self.thread = stopped
+        self.reason = reason
+        self.selected = 0
+        self.frames, self.scopes, self.children = [], [], {}
+        self.state = "paused"
+        self.fetching = True
+        if self.task is not None:
+            self.task.progress = "paused"
+        self.hooks.changed(self)
+        problem: DapError | None = None
         try:
             threads = model.threads(await self.client.request("threads"))
             if epoch != self._epoch:
                 return
-            stopped: Any = body.get("threadId")
-            known = {thread.id for thread in threads}
-            if not isinstance(stopped, int) or stopped not in known:
-                stopped = self.thread if self.thread in known else None
-            if stopped is None and threads:
-                stopped = threads[0].id
             self.threads = threads
-            self.thread = stopped
-            self.reason = reason
-            self.selected = 0
+            known = {thread.id for thread in threads}
+            if self.thread not in known and threads and not isinstance(stopped, int):
+                self.thread = threads[0].id
             await self._fetch_stack(epoch)
         except DapError as exc:
-            if epoch == self._epoch and not self._ended.is_set():
-                self.editor.message(str(exc), kind="error")
-            return
+            problem = exc
         if epoch != self._epoch or self._ended.is_set():
             return
-        self.state = "paused"
-        if self.task is not None:
-            self.task.progress = "paused"
+        self.fetching = False
+        if problem is not None:
+            self.editor.message(str(problem), kind="error")
         self.hooks.stopped(self)
         self.editor.update_frames()
 
@@ -469,12 +517,16 @@ class Session:
         children: dict[VariablePath, list[Variable]] = {}
         self.scopes = scopes
         unfolded = self._open()
-        for scope in scopes:
-            if (scope.name,) in unfolded:
-                await self._fetch_children((scope.name,), scope.reference, children, unfolded)
-            if epoch != self._epoch:
-                return
-        self.children = children
+        try:
+            for scope in scopes:
+                if (scope.name,) in unfolded:
+                    await self._fetch_children((scope.name,), scope.reference, children, unfolded)
+                if epoch != self._epoch:
+                    return
+        finally:
+            # What was fetched before a failure is still what there is to show.
+            if epoch == self._epoch:
+                self.children = children
 
     async def _fetch_children(
         self,
@@ -616,8 +668,12 @@ class Session:
             loop.call_soon_threadsafe(self._send_soon)
 
     def _send_soon(self) -> None:
-        if self._configured and not self._ended.is_set():
+        if self._ended.is_set():
+            return
+        if self._configured:
             self._background(self._send_guarded(), "breakpoints")
+        else:
+            self._changed_early = True  # `_configure` sends it
 
     async def _send_guarded(self) -> None:
         try:

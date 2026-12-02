@@ -13,7 +13,7 @@ import importlib.util
 import os
 import shutil
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -185,6 +185,11 @@ def _line_at_cursor() -> Line | None:
 class Interface(Hooks):
     """What a session tells the interface (rig/dap/session.py)."""
 
+    def __init__(self, started: Started) -> None:
+        # What the session was started with.  `debug.restart` runs this
+        # again, and not what another project last ran under the same name.
+        self.started = started
+
     def changed(self, session: Session) -> None:
         if _own_has_the_display():
             return
@@ -282,13 +287,17 @@ class Interface(Hooks):
                 )
         ed.update_frames()
 
-    def terminal(self, session: Session, argv: list[str], cwd: str, env: Mapping[str, str]) -> None:
+    def terminal(
+        self, session: Session, argv: list[str], cwd: str, env: Mapping[str, str]
+    ) -> Callable[[], None]:
         from rig.std import terminal
 
         frame = ed.frame
         if frame is None or not terminal.supported():
             raise RigError("There is no terminal here to run the program in")
-        terminal.open_terminal(frame, argv, cwd=Path(cwd), focus=False, env=env)
+        # The terminal has a process group of its own, so what ends the
+        # adapter does not end the program: the session ends it with this.
+        return terminal.open_terminal(frame, argv, cwd=Path(cwd), focus=False, env=env).kill
 
 
 def _breakpoints_changed() -> None:
@@ -543,11 +552,12 @@ async def start(workspace: Workspace, root: Path, offered: Offered) -> Session:
         f"{paths.abbreviate(Path(whole.cwd))}\n$ debug {launch.name}: {launches.summary(launch)}\n",
     )
     live.finish_special(buffer)
-    session = Session(ed, whole, adapter, argv, root, Interface())
+    started = Started(workspace, root, replace(launch))
+    session = Session(ed, whole, adapter, argv, root, Interface(started))
     _writers()[id(session)] = Writer(buffer, whole.cwd)
     results.use(buffer)
     ed.kept[dap.KEY] = session
-    _last()[workspace.id] = Started(workspace, root, replace(launch))
+    _last()[workspace.id] = started
     session.start()
     view = ed.show(buffer, "output")
     view.selections.set([(len(buffer), len(buffer))])
@@ -660,7 +670,8 @@ async def debug_restart() -> None:
     _refuse_while_the_editor_is_paused()
     session = dap.session()
     if session is not None:
-        started = next((s for s in _last().values() if s.launch.name == session.name), None)
+        hooks = session.hooks
+        started = hooks.started if isinstance(hooks, Interface) else None
         await session.stop()
     else:
         workspace, _ = _where()

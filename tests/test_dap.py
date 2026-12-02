@@ -371,7 +371,8 @@ def _state():
     s = _dap.session()
     if s is None:
         return None
-    return (s.state, s.frames[s.selected].line if s.frames else None)
+    # A stop counts once what there is to show of it has been fetched.
+    return ('fetching' if s.fetching else s.state, s.frames[s.selected].line if s.frames else None)
 def _marked():
     return [(b.name, b.line_of(sp.start)) for b in ed.buffers for sp in b.layer('debug-line')]
 def _signs(buffer):
@@ -972,8 +973,14 @@ def test_a_program_that_needs_a_terminal_runs_in_one(
     # It is not on pipes, so there is nothing to send a line to.
     ui.call("debug.input", "x")
     assert "this file takes no input here" not in ui.message and "takes no input" in ui.message
+    # The program is the session's, though no adapter of this test would end
+    # it: it has a process group of its own, and the session stops it.
+    pid = wait_value(ui, "[__import__('rig.std.terminal').std.terminal.terminal_of(b).pid "
+                         "for b in ed.buffers if b.name.startswith('*terminal')][0]")  # fmt: skip
+    assert alive(pid)
     ui.call("debug.stop")
     wait_value(ui, "_dap.session() is None")
+    wait(lambda: not alive(pid), what="the program on the terminal to be gone")
     ui.eval("[ed.buffers.kill(b) for b in list(ed.buffers) if b.name.startswith('*terminal')]")
 
 
@@ -1001,6 +1008,102 @@ def test_the_test_at_the_cursor_is_debugged(ui: HeadlessUI, project: Path, tmp_p
     ui.keys("<f5>")
     assert (ui.prompt or ui.message).startswith("Debug (default test TestThing::test_two):")
     ui.keys("C-g")
+
+
+def test_restart_runs_what_this_session_ran_and_not_another_projects(
+    ui: HeadlessUI, fake: FakeAdapter, project: Path, tmp_path: Path
+) -> None:
+    start(ui)  # "this file" of the first project
+    paused_at(ui, 2)
+    ui.call("debug.stop")
+    wait_value(ui, "_dap.session() is None")
+    other = (tmp_path / "beta").resolve()
+    other.mkdir()
+    (other / "main.txt").write_text(PROGRAM)
+    ui.call("project.add", str(other))
+    ui.open(other / "main.txt")
+    start(ui)  # and of the second, under the same name
+    paused_at(ui, 2)
+    assert fake.received("launch")[-1]["program"] == str(other / "main.txt")
+    ui.call("debug.restart")
+    launched = fake.wait_for("launch", 3)
+    assert launched[2]["program"] == str(other / "main.txt")
+    assert launched[2]["cwd"] == str(other)
+    ui.call("debug.stop")
+    wait_value(ui, "_dap.session() is None")
+
+
+def test_a_stop_whose_details_cannot_be_fetched_is_still_a_stop(
+    ui: HeadlessUI, fake: FakeAdapter
+) -> None:
+    # The program has stopped whether or not the adapter can say where.
+    fake.set(errors={"scopes": "the frame has gone"}, after={"next": [stopped("step")]})
+    start(ui)
+    paused_at(ui, 2)
+    assert "fake: the frame has gone" in value(ui, "_text('*messages*')")
+    assert "> inner  prog.txt:2" in debug_text(ui)  # the stack that was fetched is kept
+    # With no stack at all it can still be stepped and let go on.
+    fake.set(errors={"stackTrace": "no stack"})
+    ui.keys("<f10>")
+    assert fake.wait_for("next") == [{"threadId": 1}]
+    wait_value(ui, "_state() == ('paused', None)")
+    wait(lambda: "this file is paused (step) at nowhere that it names" in ui.message)
+    assert "[this file paused]" in status_bar(ui)
+    ui.keys("<f5>")
+    assert fake.wait_for("continue") == [{"threadId": 1}]
+    wait_value(ui, "_dap.session().state == 'running'")
+
+
+def test_a_breakpoint_set_while_the_adapter_is_being_configured_is_sent(
+    ui: HeadlessUI, fake: FakeAdapter, project: Path
+) -> None:
+    fake.set(delay={"setBreakpoints": 1.0})
+    ui.eval("_bp.toggle(ed.debugger, _f.window.buffer, 2)")
+    start(ui)
+    # The adapter has been sent line 2 and has not answered yet, and the
+    # user sets another.
+    fake.wait_for("setBreakpoints")
+    assert value(ui, "_dap.session()._configured") is False
+    ui.eval("_bp.toggle(ed.debugger, _f.window.buffer, 4)")
+    sent = fake.wait_for("setBreakpoints", 2)
+    assert [each["breakpoints"] for each in sent] == [[{"line": 2}], [{"line": 2}, {"line": 4}]]
+    # Both were sent before the program was let run.
+    fake.wait_for("configurationDone")
+    commands = fake.commands()
+    assert commands.count("setBreakpoints") == 2
+    assert commands.index("configurationDone") > max(
+        index for index, command in enumerate(commands) if command == "setBreakpoints"
+    )
+
+
+def test_the_last_output_is_read_before_the_session_is_over(
+    ui: HeadlessUI, fake: FakeAdapter, project: Path
+) -> None:
+    # The adapter and the program speak on separate pipes: the adapter can
+    # say that the program has ended before its last output has been read.
+    program = "import time; print('first', flush=True); time.sleep(0.8); print('the last line')"
+    asked = {
+        "request": "runInTerminal",
+        "arguments": {
+            "kind": "integrated",
+            "cwd": str(project),
+            "args": [sys.executable, "-c", program],
+        },
+    }
+    fake.set(
+        after={
+            "configurationDone": [
+                asked,
+                {"event": "exited", "body": {"exitCode": 0}},
+                {"event": "terminated"},
+            ]
+        }
+    )
+    start(ui)
+    wait_value(ui, "_dap.session() is None")
+    text = value(ui, "_text('*debug output*')")
+    assert "first\nthe last line\n" in text
+    assert text.endswith("this file ended: the program exited with status 0.\n")
 
 
 def settings(project: Path, text: str) -> None:

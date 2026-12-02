@@ -15,6 +15,7 @@ test can change it while the adapter runs.  Its keys, all optional:
     errors         command -> the message of the failure that it gets instead
     ignore         commands that are never answered
     hold           command -> the command whose answer its own answer waits for
+    delay          command -> seconds to wait before one of it is answered
     after          command -> messages to send once one of it has been answered
     die_on         a command whose arrival ends the process, with status 3
     stderr         text to write to standard error at the start
@@ -31,6 +32,7 @@ from __future__ import annotations
 import json
 import socket
 import sys
+import time
 from typing import Any
 
 
@@ -141,6 +143,8 @@ def main() -> None:
                         "arguments": extra.get("arguments", {}),
                     }
                 )
+        if command in script.get("delay", {}):
+            time.sleep(script["delay"][command])
         waits_for = script.get("hold", {}).get(command)
         if waits_for is not None:
             held.setdefault(waits_for, []).extend(sending)

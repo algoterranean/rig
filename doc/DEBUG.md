@@ -444,9 +444,28 @@ found something that the design had not said.
 - The tasks of an adapter and of a debuggee on pipes are not shown in the
   status bar. Only the session's task is.
 
+### What the review found
+
+- `debug.restart` found what to run by the configuration's name alone, so
+  after "this file" in two projects it ran the first project's file. The
+  session now keeps what it was started with.
+- A stop whose threads, scopes or variables could not be fetched left the
+  session counted as running, so the stopped program could not be stepped
+  or let go on. The stop is now recorded before its details are fetched,
+  and what was fetched before a failure is kept. `Session.fetching` is true
+  until the details have been asked for.
+- A program on a terminal has a process group of its own, so it outlived a
+  session whose adapter died or did not answer `disconnect`. The session
+  now stops the terminal's program when it ends.
+- A breakpoint that was set or removed while the adapter was answering the
+  first breakpoints was not sent. It is now sent before `configurationDone`.
+- The adapter can say that the program has ended before the program's last
+  output has been read from its pipe, and that output was dropped. The
+  session now waits up to two seconds for the pipe to be read to its end.
+
 ### Verified
 
-- `tests/test_dap.py` has 67 tests. The unit tests cover the messages, the
+- `tests/test_dap.py` has 71 tests. The unit tests cover the messages, the
   configurations, the table of adapters and their arguments, the test at the
   cursor, what is read from an adapter's messages, and the lines of
   `*debug*`.
@@ -460,7 +479,7 @@ found something that the design had not said.
   program on a terminal, the test at the cursor, the trust question, the
   user's own configurations, unsaved files, an adapter on a port, attaching
   to a program on its own port, the log, both debuggers one after the
-  other, and the engine stopping.
+  other, the engine stopping, and the five points of the review above.
 - A real `debugpy` 1.8.22 ran the small program of the last test on
   CPython 3.15 on macOS: a breakpoint from `<f9>`, the stack and the
   locals, evaluation, a step, a caller's frame, a dictionary unfolded,
