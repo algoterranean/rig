@@ -149,5 +149,7 @@ for _key, _command in {
     "C-c C-u": "notebook.run_above",
     "C-c C-k": "notebook.interrupt",
     "C-c C-z": "notebook.restart",
+    "C-M-i": "notebook.complete",
+    "C-c C-h": "notebook.help",
 }.items():
     NotebookMode.keymap.bind(_key, _command)

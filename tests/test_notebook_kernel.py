@@ -998,6 +998,155 @@ def test_a_kernel_that_has_not_answered_yet_is_stopped_when_the_engine_stops(
     gone(pid)
 
 
+# -- completion and help from the kernel -----------------------------------------------------------
+
+
+def end_of(ui: HeadlessUI, text: str) -> None:
+    """Put the cursor at the end of the line that is TEXT."""
+    line = value(ui, "ed.buffer.text").split("\n").index(text) + 1
+    ui.eval(f"_p = ed.buffer.line_end({line}); ed.view.selections.set([(_p, _p)])")
+
+
+def listed(ui: HeadlessUI) -> list[list[str]]:
+    popup = ui.model.popup
+    return popup["items"] if popup else []
+
+
+def line_here(ui: HeadlessUI) -> str:
+    return value(ui, "ed.buffer.line_text(ed.buffer.line_of(ed.view.cursor.pos))")
+
+
+def test_the_kernels_completions_are_listed_narrowed_and_taken(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    opened(ui, tmp_path, ["x = 1\nvalue_", "pass"])
+    start(ui, tmp_path)
+    end_of(ui, "value_")
+    ui.keys("C-M-i")
+    until(ui, "ed.frame.popup is not None")
+    # Each candidate has beside it what the kernel says that it is, where it says.
+    assert listed(ui) == [["value_one", "instance"], ["value_two", ""]]
+    assert ui.model.popup is not None and ui.model.popup["selected"] == 0
+    ui.type("t")
+    ui.idle()
+    assert listed(ui) == [["value_two", ""]]
+    ui.keys("<backspace>")
+    ui.idle()
+    assert [item[0] for item in listed(ui)] == ["value_one", "value_two"]
+    ui.keys("C-n")
+    ui.keys("<return>")
+    ui.idle()
+    assert line_here(ui) == "value_two" and ui.model.popup is None
+    assert value(
+        ui, "ed.view.cursor.pos == ed.buffer.line_end(ed.buffer.line_of(ed.view.cursor.pos))"
+    )
+    # Taking a candidate is one change.
+    ui.call("undo")
+    assert line_here(ui) == "value_"
+
+
+def test_a_completion_goes_in_place_of_the_part_of_the_name_that_the_kernel_says(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    opened(ui, tmp_path, ["os.pa"])
+    start(ui, tmp_path)
+    end_of(ui, "os.pa")
+    ui.keys("C-M-i")
+    until(ui, "ed.frame.popup is not None")
+    assert [item[0] for item in listed(ui)][:2] == ["pardir", "path"]
+    assert ["pathconf", "function"] in listed(ui)
+    ui.type("t")
+    ui.idle()
+    assert [item[0] for item in listed(ui)] == ["path", "pathconf", "pathconf_names", "pathsep"]
+    ui.keys("<tab>")
+    ui.idle()
+    assert line_here(ui) == "os.path"
+
+
+def test_the_list_closes_when_the_cursor_leaves_the_name_or_another_command_runs(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    opened(ui, tmp_path, ["x = 1\nvalue_"])
+    start(ui, tmp_path)
+    for keys in (("<escape>",), ("C-a",), ("<space>",)):
+        end_of(ui, "value_")
+        ui.keys("C-M-i")
+        until(ui, "ed.frame.popup is not None")
+        ui.keys(*keys)
+        ui.idle()
+        assert ui.model.popup is None, keys
+        if keys == ("<space>",):
+            ui.keys("<backspace>")
+    assert "value_" in value(ui, "ed.buffer.text")
+    # What nothing matches closes it too.
+    end_of(ui, "value_")
+    ui.keys("C-M-i")
+    until(ui, "ed.frame.popup is not None")
+    ui.type("z")
+    ui.idle()
+    assert ui.model.popup is None
+
+
+def test_what_the_kernel_knows_of_a_name_is_shown_and_any_command_closes_it(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    opened(ui, tmp_path, ["os.getcwd"])
+    start(ui, tmp_path)
+    ui.eval("_p = ed.buffer.line_start(2) + 7; ed.view.selections.set([(_p, _p)])")
+    ui.keys("C-c", "C-h")
+    until(ui, "ed.frame.popup is not None")
+    popup = ui.model.popup
+    assert popup is not None and popup["items"] == []
+    # The colours that the kernel sent are taken out: the popup draws text.
+    assert popup["doc"].split("\n")[0] == "Signature: os.getcwd()" and "\x1b" not in popup["doc"]
+    assert "Docstring: Return a unicode string" in popup["doc"]
+    ui.keys("C-f")
+    ui.idle()
+    assert ui.model.popup is None
+
+
+def test_a_kernel_that_cannot_answer_says_why(ui: HeadlessUI, tmp_path: Path) -> None:
+    opened(ui, tmp_path, [SLEEP, "x = 1\nvalue_", "# words"])
+    end_of(ui, "value_")
+    ui.keys("C-M-i")
+    ui.idle()
+    assert "This notebook has no kernel" in ui.message
+    start(ui, tmp_path)
+    # The marker of a cell is not its text.
+    ui.eval("_p = ed.buffer.line_start(4); ed.view.selections.set([(_p, _p)])")
+    ui.keys("C-M-i")
+    ui.idle()
+    assert "on the marker of the cell" in ui.message
+    # The fake kernel has no recording of this place, as a kernel has no answer for some.
+    end_of(ui, "# words")
+    ui.keys("C-c", "C-h")
+    ui.idle()
+    assert "had no answer" in ui.message and ui.model.popup is None
+    # A kernel that runs a cell is not asked: it would answer when the cell has run.
+    at(ui, "time.sleep(30)")
+    ui.keys("C-c", "C-c")
+    until(ui, f"{NB}.runner.kernel.state == 'busy'")
+    end_of(ui, "value_")
+    ui.keys("C-M-i")
+    ui.idle()
+    assert "is busy" in ui.message and ui.model.popup is None
+    ui.keys("C-c", "C-k")
+    until(ui, SETTLED)
+
+
+def test_a_question_that_is_not_answered_is_given_up(ui: HeadlessUI, tmp_path: Path) -> None:
+    opened(ui, tmp_path, ["x = 1\nvalue_"])
+    scripted(ui, tmp_path, [[]])  # the helper says nothing to the question
+    start(ui, tmp_path)
+    ui.eval("import rig.std.notebook as _sn; _sn.ASK_SECONDS = 0.3")
+    end_of(ui, "value_")
+    ui.keys("C-M-i")
+    until(ui, f"not {NB}.runner.kernel._asks")
+    ui.idle()
+    assert "did not answer in 0.3 seconds" in ui.message and ui.model.popup is None
+    assert line_here(ui) == "value_"
+
+
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -1058,5 +1207,19 @@ def test_a_real_kernel_runs_a_cell_is_interrupted_and_is_stopped(tmp_path: Path)
             until(ui, SETTLED, timeout=30)
             assert any("KeyboardInterrupt" in row for row in below(ui, "time.sleep(30)"))
             assert alive(kernel)
+            # The kernel completes a name of a module that a cell imported,
+            # and says what it knows of it.
+            ui.eval("ed.buffer.insert(len(ed.buffer), '\\n# %% [code]\\nos.getp')")
+            end_of(ui, "os.getp")
+            ui.keys("C-M-i")
+            until(ui, "ed.frame.popup is not None", timeout=30)
+            assert "getpid" in [item[0] for item in listed(ui)]
+            ui.type("i")
+            ui.keys("<return>")
+            ui.idle()
+            assert line_here(ui) == "os.getpid" and ui.model.popup is None
+            ui.keys("C-c", "C-h")
+            until(ui, "ed.frame.popup is not None", timeout=30)
+            assert ui.model.popup is not None and "getpid" in ui.model.popup["doc"]
             ui.call("buffers.kill")
             gone(kernel, timeout=30)

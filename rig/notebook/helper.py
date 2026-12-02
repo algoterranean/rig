@@ -86,6 +86,9 @@ class Helper:
         self.alive = False
         self.runs: dict[str, str] = {}  # the kernel's message id -> the engine's id
         self.pending: dict[str, dict[str, Any]] = {}  # the engine's id -> what has arrived
+        # The questions about a place in a cell that have no answer yet: the
+        # kernel's message id -> (the engine's id, the event that answers it).
+        self.asks: dict[str, tuple[str, str]] = {}
         # Readiness: the requests sent since the kernel was started, the
         # answer to one of them, and whether its outputs can be heard yet.
         self.knocks: set[str] = set()
@@ -213,6 +216,9 @@ class Helper:
             self.wire.send("done", id=run, status="aborted", count=None)
         self.pending.clear()
         self.runs.clear()
+        for ask, event in self.asks.values():
+            self.wire.send(event, id=ask, status="aborted")
+        self.asks.clear()
 
     # -- what the kernel says ---------------------------------------------------------------
 
@@ -243,6 +249,31 @@ class Helper:
             if not self.ready and _parent(message) in self.knocks:
                 self.info = content
                 self._maybe_ready()
+        elif kind == "complete_reply":
+            ask = self.asks.pop(_parent(message), None)
+            if ask is not None:
+                metadata: dict[str, Any] = content.get("metadata") or {}
+                self.wire.send(
+                    ask[1],
+                    id=ask[0],
+                    status=content.get("status", "ok"),
+                    matches=content.get("matches") or [],
+                    start=content.get("cursor_start"),
+                    end=content.get("cursor_end"),
+                    # What each match is (a function, a module), where the kernel says.
+                    types=metadata.get("_jupyter_types_experimental") or [],
+                )
+        elif kind == "inspect_reply":
+            ask = self.asks.pop(_parent(message), None)
+            if ask is not None:
+                data: dict[str, Any] = content.get("data") or {}
+                self.wire.send(
+                    ask[1],
+                    id=ask[0],
+                    status=content.get("status", "ok"),
+                    found=bool(content.get("found")),
+                    text=str(data.get("text/plain") or ""),
+                )
         elif kind == "execute_reply":
             run = self._run_of(message)
             if run is not None and run in self.pending:
@@ -296,6 +327,18 @@ class Helper:
             self.pending[run] = {}
             message = self.client.execute(str(request.get("code", "")), allow_stdin=True)
             self.runs[message] = run
+        elif op in ("complete", "inspect"):
+            ask = str(request.get("id", ""))
+            event = "completions" if op == "complete" else "inspection"
+            if not (self.alive and self.ready):
+                self.wire.send(event, id=ask, status="aborted")
+                return True
+            code, place = str(request.get("code", "")), int(request.get("pos") or 0)
+            if op == "complete":
+                message = self.client.complete(code, place)
+            else:
+                message = self.client.inspect(code, place)
+            self.asks[message] = (ask, event)
         elif op == "input":
             if self.alive:
                 self.client.input(str(request.get("value", "")))
