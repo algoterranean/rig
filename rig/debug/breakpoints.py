@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import gc
+import sys
 from types import CodeType, FunctionType
 from typing import TYPE_CHECKING
 
+from rig.hooks import Hook
 from rig.live import source
 
 if TYPE_CHECKING:
@@ -15,6 +17,20 @@ if TYPE_CHECKING:
     from rig.text.spans import Span
 
 LAYER = "debug"
+SET = "●"  # in the gutter: a breakpoint
+UNPLACED = "○"  # one that a debug adapter could not place (doc/DEBUG.md 7)
+
+# Called when a breakpoint has been set, removed or given another limit.  A
+# session sends its adapter what changed (rig/std/debugging.py).
+changed = Hook(
+    "debug_breakpoints_changed",
+    "A breakpoint was set, removed or given another limit.",
+    register=False,
+)
+
+
+def _changed() -> None:
+    changed.run()
 
 
 def _span_on(buffer: Buffer, line: int) -> Span | None:
@@ -39,10 +55,82 @@ def toggle(debugger: Debugger, buffer: Buffer, line: int, condition: str | None 
             buffer.line_end(line),
             breakpoint=True,
             condition=condition,
-            gutter={"column": "signs", "text": "●", "face": "breakpoint"},
+            hits=None,
+            gutter={"column": "signs", "text": SET, "face": "breakpoint"},
         )
     refresh(debugger)
+    _changed()
     return span is None
+
+
+def set_hits(debugger: Debugger, buffer: Buffer, line: int, hits: str | None) -> None:
+    """Give the breakpoint on LINE of BUFFER the hit count HITS, as a debug
+    adapter takes one, or none.  A line that has no breakpoint gets one."""
+    span = _span_on(buffer, line)
+    if span is None:
+        toggle(debugger, buffer, line)
+        span = _span_on(buffer, line)
+    if span is not None:
+        span.set(hits=hits)
+        _changed()
+
+
+def mark_placed(buffer: Buffer, line: int, placed: bool) -> None:
+    """Show whether a debug adapter could place the breakpoint on LINE."""
+    span = _span_on(buffer, line)
+    if span is not None:
+        text = SET if placed else UNPLACED
+        gutter = span.get("gutter")
+        if isinstance(gutter, dict) and gutter.get("text") != text:  # pyright: ignore[reportUnknownMemberType]
+            span.set(gutter={"column": "signs", "text": text, "face": "breakpoint"})
+
+
+def limits_in(buffer: Buffer) -> dict[int, tuple[str | None, str | None]]:
+    """The breakpoints of BUFFER: for each line, the condition and the hit count."""
+    found: dict[int, tuple[str | None, str | None]] = {}
+    for span in buffer.layer(LAYER):
+        if span.get("breakpoint"):
+            found[buffer.line_of(span.start)] = (span.get("condition"), span.get("hits"))
+    return found
+
+
+def _module_files() -> set[str]:
+    found: set[str] = set()
+    for module in list(sys.modules.values()):
+        file = getattr(module, "__file__", None)
+        if isinstance(file, str):
+            found.add(file)
+    return found
+
+
+def own_code(debugger: Debugger, buffer: Buffer, loaded: set[str] | None = None) -> bool:
+    """Whether BUFFER holds the editor's own code (doc/DEBUG.md 7): it
+    visits no file, or the engine has loaded a module from its file, or live
+    code in the engine was compiled from it.  LOADED is the files of the
+    modules, for a caller that asks about many buffers."""
+    if buffer.file is None:
+        return True
+    filename = source.filename_for(buffer)
+    if debugger.resolved.get(filename):
+        return True
+    return filename in (loaded if loaded is not None else _module_files())
+
+
+def for_adapter(
+    debugger: Debugger, own: bool = False
+) -> dict[str, dict[int, tuple[str | None, str | None]]]:
+    """The breakpoints that a debug adapter is sent, by the path of the
+    file: those of the files that are not the editor's own code, and with
+    OWN those too."""
+    found: dict[str, dict[int, tuple[str | None, str | None]]] = {}
+    loaded = _module_files()
+    for buffer in debugger.editor.buffers:
+        if buffer.file is None:
+            continue
+        lines = limits_in(buffer)
+        if lines and (own or not own_code(debugger, buffer, loaded)):
+            found[str(buffer.file)] = lines
+    return found
 
 
 def lines_in(buffer: Buffer) -> dict[int, str | None]:
@@ -139,6 +227,10 @@ def codes_with_breaks(debugger: Debugger) -> set[CodeType]:
 
 def describe(debugger: Debugger, buffer: Buffer, line: int) -> str:
     """What to tell the user about the breakpoint just set on LINE."""
+    if not own_code(debugger, buffer):
+        # A file of a program of the user's: a debug adapter says where it
+        # stops, when there is a session.
+        return f"Breakpoint at line {line}"
     filename = source.filename_for(buffer)
     actual = _statement_line(buffer.text, line)
     where = f"Breakpoint at line {line}"

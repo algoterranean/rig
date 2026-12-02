@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from rig import folding, sticky, vcs
+from rig.debug import status as debug_status
 from rig.display.faces import UI_FACES
 from rig.display.view import below_uses, build_line, piece_of, piece_start
 from rig.errors import FrontendGone, NoFrame, RigError, RpcError
@@ -843,8 +844,7 @@ class Window(View):
         names += [_noted(m, m.title()) for m in buf.minor_modes if m.name and m.name != "debug"]
         if names:
             text += f"  ({' '.join(names)}) "
-        status = self.frame.editor.debugger.status
-        if status:
+        for status in debug_status.statuses(self.frame.editor):
             text += f"  [{status}] "
         return [[None, text, self.frame.editor.faces.id_for("modeline")]]
 
@@ -873,8 +873,7 @@ class Window(View):
         names += [_noted(m, m.display()) for m in buf.minor_modes if m.name and m.name != "debug"]
         for name in names:
             items.append([None, name, faces.id_for("modeline-dim")])
-        status = self.frame.editor.debugger.status
-        if status:
+        for status in debug_status.statuses(self.frame.editor):
             items.append([None, f"[{status}]", faces.id_for("modeline-alert")])
         return items
 

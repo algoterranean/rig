@@ -16,6 +16,7 @@ from rig import keys as keys_module
 from rig import macros
 from rig import preview as preview_module
 from rig.commands import Ask, Command, KeyName, KeyText, Prefix, PrefixArg, RawPrefix
+from rig.debug import status as debug_status
 from rig.errors import NoFrame, Quit, ReadOnly, RigError, RpcError
 from rig.hooks import post_command, pre_command
 from rig.keymap import Keymap, global_map
@@ -299,7 +300,7 @@ class Dispatcher:
             if isinstance(mode, Mode):
                 maps.extend(type(mode).keymaps())
         debug_keys = self.editor.debugger.keymap
-        if debug_keys is not None and self.editor.debugger.status:
+        if debug_keys is not None and debug_status.stepping(self.editor):
             maps.append(debug_keys)  # stepping keys, in every buffer while paused
         if isinstance(buffer.keymap, Keymap):
             maps.append(buffer.keymap)

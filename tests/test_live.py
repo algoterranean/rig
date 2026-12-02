@@ -236,12 +236,12 @@ def test_redefine_a_builtin_command_and_rebind_a_key_from_scratch(ui: HeadlessUI
         ui,
         "@command\ndef forward_char(sel: Selection, n: Annotated[int, Prefix()] = 1) -> None:\n"
         "    'Move forward N characters, twice.'\n    sel.forward_char(2 * n)\n\n"
-        "from typing import Annotated\nglobal_map.bind('C-f', 'forward_word')\nglobal_map.bind('<f5>', 'forward_char')\n",
+        "from typing import Annotated\nglobal_map.bind('C-f', 'forward_word')\nglobal_map.bind('<f12>', 'forward_char')\n",
     )
     ui.call("eval_buffer")
     assert ui.message == "Evaluated"
     put(ui, "abcdef ghi")
-    ui.keys("C-a", "<f5>")  # the very next keystrokes
+    ui.keys("C-a", "<f12>")  # the very next keystrokes
     assert ui.cursors() == [(1, 2)]
     ui.keys("<right>")  # another key bound to the same command name
     assert ui.cursors() == [(1, 4)]
@@ -266,8 +266,8 @@ def test_redefine_a_builtin_command_and_rebind_a_key_from_scratch(ui: HeadlessUI
     put(ui, "abcdef ghi")
     ui.keys("C-a", "C-f")
     assert ui.cursors() == [(1, 1)]
-    assert value(ui, "global_map.lookup(['f5'])") is None  # the scratch binding is still there
-    ui.eval("global_map.unbind('<f5>')")
+    assert value(ui, "global_map.lookup(['f12'])") is None  # the scratch binding is still there
+    ui.eval("global_map.unbind('<f12>')")
 
 
 def test_eval_last_expression_definition_and_selection(ui: HeadlessUI) -> None:

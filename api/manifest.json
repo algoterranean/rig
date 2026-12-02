@@ -275,6 +275,48 @@
    "since": "0.1"
   },
   {
+   "name": "rig.dap.adapters.Adapter",
+   "kind": "class",
+   "signature": "(name: 'str', commands: 'Sequence[Sequence[str]]', modes: 'Sequence[str]', arguments: 'Callable[[Launch], dict[str, Any]] | None' = None, install: 'str' = '', module: 'str' = '', listens: 'bool' = False, attach_connects: 'bool' = False, runs_source: 'bool' = True) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.dap.adapters.for_mode",
+   "kind": "function",
+   "signature": "(mode: 'Any', chosen: 'Mapping[str, Any] | None' = None) -> 'Adapter | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.dap.adapters.register",
+   "kind": "function",
+   "signature": "(adapter: 'Adapter') -> 'Adapter'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.dap.client.DapError",
+   "kind": "class",
+   "signature": "",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.dap.session",
+   "kind": "function",
+   "signature": "(editor: 'Editor | None' = None) -> 'Session | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.dap.session.Session",
+   "kind": "class",
+   "signature": "(editor: 'Editor', launch: 'Launch', adapter: 'Adapter', argv: 'list[str] | None', root: 'Path', hooks: 'Hooks') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.disk.Disk",
    "kind": "class",
    "signature": "(editor: 'Editor') -> 'None'",

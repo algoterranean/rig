@@ -1,4 +1,6 @@
-"""A language server's process and its pipes (doc/LSP.md 3.1, L2).
+"""A language server's process and its pipes (doc/LSP.md 3.1, L2).  A debug
+adapter that speaks on its standard streams is run the same way
+(doc/DEBUG.md 5.1).
 
 `ed.spawn` is not used: it joins standard error to standard output and
 decodes both as text, and a frame is counted in bytes.
@@ -9,12 +11,17 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from rig.lsp import framing
-from rig.proc import _GROUP, _SIGKILL, _signal  # pyright: ignore[reportPrivateUsage]
+from rig.proc import (
+    _GROUP,  # pyright: ignore[reportPrivateUsage]
+    _SIGKILL,  # pyright: ignore[reportPrivateUsage]
+    _environment,  # pyright: ignore[reportPrivateUsage]
+    _signal,  # pyright: ignore[reportPrivateUsage]
+)
 
 if TYPE_CHECKING:
     from rig.editor import Editor
@@ -38,9 +45,14 @@ class Transport:
         on_message: Callable[[Any], None],
         on_log: Callable[[str], None],
         on_exit: Callable[[Transport], None],
+        kind: str = "language server",
+        env: Mapping[str, str] | None = None,
     ) -> None:
         self.editor = editor
         self.name = name
+        # What the program is, for the names of its tasks and for messages.
+        self.kind = kind
+        self.env = env
         self.argv = argv
         self.cwd = cwd
         self.on_message = on_message
@@ -61,7 +73,7 @@ class Transport:
 
     def start(self) -> None:
         self.editor.start_task(
-            self._serve(), name=f"language server {self.name}", owner="rig.lsp.transport"
+            self._serve(), name=f"{self.kind} {self.name}", owner="rig.lsp.transport"
         )
 
     def send(self, message: Any) -> None:
@@ -110,6 +122,7 @@ class Transport:
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     cwd=self.cwd,
+                    env=_environment(self.env),
                     **_GROUP,
                 )
             except (OSError, ValueError) as exc:
@@ -127,7 +140,7 @@ class Transport:
             self._unsent.clear()
             log = editor.start_task(
                 self._errors(process),
-                name=f"language server {self.name} log",
+                name=f"{self.kind} {self.name} log",
                 owner="rig.lsp.transport",
             )
             decoder = framing.Decoder()
@@ -160,13 +173,13 @@ class Transport:
             if self.returncode is None:
                 self.returncode = -1
             self._done.set()
-            editor.guard(f"when the language server {self.name} exited", self.on_exit, self)
+            editor.guard(f"when the {self.kind} {self.name} exited", self.on_exit, self)
             editor.update_frames()
 
     def _deliver(self, messages: list[Any]) -> None:
         for message in messages:
             self.editor.guard(
-                f"handling a message of the language server {self.name}", self.on_message, message
+                f"handling a message of the {self.kind} {self.name}", self.on_message, message
             )
 
     async def _errors(self, process: asyncio.subprocess.Process) -> None:

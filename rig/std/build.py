@@ -8,14 +8,12 @@ and `next_result` goes through them.
 from __future__ import annotations
 
 import contextlib
-import json
-import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from rig import paths, project, results
+from rig import paths, project, results, trust
 from rig.commands import command
 from rig.completion import Candidate, FunctionCompleter, rank
 from rig.editor import ed
@@ -31,9 +29,8 @@ from rig.std.shell import ProcessMode
 from rig.text.buffer import Buffer, buffer_killed
 from rig.workspace import Workspace, workspaces_changed
 
-TRUSTED = "trusted-commands.json"  # in the data directory
+TRUSTED = "trusted-commands.json"  # in the data directory (rig/trust.py)
 RULE = "-" * 40  # above and below a command line that is asked about
-FORMAT = 1
 
 
 def _named_lines(value: Any) -> bool:
@@ -57,7 +54,8 @@ Option(
     "build_save",
     str,
     "ask",
-    "What a build does first about the project's files with unsaved changes: "
+    "What a build or a debugging session does first about the project's files "
+    "with unsaved changes: "
     "`ask`, `save` them without asking, or `no` for nothing.",
     choices=("ask", "save", "no"),
     group="Build",
@@ -100,42 +98,6 @@ class Named:
 
 def _count(number: int, what: str) -> str:
     return f"{number} {what}" if number == 1 else f"{number} {what}s"
-
-
-# -- which lines a project's file may have run -------------------------------------
-
-
-def _trusted_file() -> Path:
-    return paths.data_dir() / TRUSTED
-
-
-def _trusted() -> dict[str, dict[str, str]]:
-    """Root, then name, to the line that the user agreed to."""
-    try:
-        data = json.loads(_trusted_file().read_text(encoding="utf-8"))
-        table: Any = data["commands"] if data.get("format") == FORMAT else {}
-    except OSError, ValueError, KeyError, AttributeError:
-        return {}
-    kept: dict[str, dict[str, str]] = {}
-    if isinstance(table, dict):
-        for root, lines in cast(dict[Any, Any], table).items():
-            if isinstance(lines, dict):
-                kept[str(root)] = {
-                    str(name): str(line) for name, line in cast(dict[Any, Any], lines).items()
-                }
-    return kept
-
-
-def _trust(root: Path, name: str, line: str) -> None:
-    table = _trusted()
-    table.setdefault(str(root), {})[name] = line
-    path = _trusted_file()
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        json.dump({"format": FORMAT, "commands": table}, out, indent=1)
-    os.replace(tmp, path)
 
 
 # -- what to run, and where ---------------------------------------------------------
@@ -282,7 +244,7 @@ async def _agreed(workspace: Workspace, root: Path, name: str, line: str, file: 
     only once the user has seen all of it (EXTENSIONS 8.1).  A prompt shows
     one line and cuts what does not fit, so the line is shown in the build's
     buffer, which wraps and scrolls, and the prompt only asks."""
-    if _trusted().get(str(root), {}).get(name) == line:
+    if trust.agreed(TRUSTED, "commands", root, name) == line:
         return True
     buffer = _empty_buffer(workspace)
     shown = (
@@ -312,13 +274,14 @@ async def _agreed(workspace: Workspace, root: Path, name: str, line: str, file: 
         return False
     if not _alive(buffer) or buffer.text != shown:
         raise RigError(f"Not built: {buffer.name} no longer shows the command line {name!r}")
-    _trust(root, name, line)
+    trust.agree(TRUSTED, "commands", root, name, line)
     return True
 
 
-async def _save_first(workspace: Workspace) -> bool:
-    """Do what `build_save` says about the unsaved files of WORKSPACE.
-    False if the user gave the build up."""
+async def save_first(workspace: Workspace, verb: str = "build", done: str = "built") -> bool:
+    """Do what `build_save` says about the unsaved files of WORKSPACE,
+    before a build or before whatever VERB names, of which DONE is the
+    participle.  False if the user gave it up."""
     how = str(ed.options.build_save)
     unsaved = [b for b in files.unsaved_files() if ed.workspaces.of(b) is workspace]
     if how == "no" or not unsaved:
@@ -330,20 +293,20 @@ async def _save_first(workspace: Workspace) -> bool:
         what = "1 file has" if len(unsaved) == 1 else f"{len(unsaved)} files have"
         answer = await files.choice(
             f"{what} changes that are not saved: {names}. "
-            "(s save and build, b build without saving, c cancel) ",
-            {"s": "save", "b": "build"},
+            f"(s save and {verb}, {verb[0]} {verb} without saving, c cancel) ",
+            {"s": "save", verb[0]: verb},
         )
-        if answer == "build":
+        if answer == verb:
             return True
         if answer != "save":
-            ed.message("Not built")
+            ed.message(f"Not {done}")
             return False
     for buffer in unsaved:
         if not buffer.modified or buffer.file is None:
             continue  # saved while the question waited
         if buffer.changed_on_disk():
             raise RigError(
-                f"Not built: {buffer.file.name} changed on disk since it was read. Save it first."
+                f"Not {done}: {buffer.file.name} changed on disk since it was read. Save it first."
             )
         buffer.save()
     return True
@@ -357,7 +320,7 @@ async def _start(
     _refuse_if_busy(workspace)
     if file is not None and not await _agreed(workspace, root, name, line, file):
         return
-    if not await _save_first(workspace):
+    if not await save_first(workspace):
         return
     _refuse_if_busy(workspace)  # again: a question above gave up the command lane
     buffer = _empty_buffer(workspace)
