@@ -379,9 +379,37 @@ class Runner:
         return None
 
     def _set(self, record: Record, outputs: list[dict[str, Any]], count: int | None) -> None:
-        record.raw["outputs"] = outputs
-        record.raw["execution_count"] = count
+        record.give(outputs, count)
         self.notebook.changed(record)
+
+    def cleared(self, record: Record) -> None:
+        """The outputs of RECORD were removed by the user.  A run of it that
+        goes on shows what the kernel sends from now on, and nothing older."""
+        self._forget_displays(record)
+        run = self.current
+        if run is not None and run.record is record:
+            run.collector.clear()
+            record.give(run.collector.outputs, None)
+            run.shown = True
+
+    def adopted(self, replaced: dict[Record, Record]) -> None:
+        """The file was read again, and each record that is a key of REPLACED
+        gave way to its value.  A run goes on in the new record of its cell,
+        and so does a cell that waits."""
+        for old, new in replaced.items():
+            new.busy = old.busy
+        self.waiting = deque(replaced.get(record, record) for record in self.waiting)
+        for name, entries in self._displays.items():
+            self._displays[name] = [
+                (replaced.get(record, record), output) for record, output in entries
+            ]
+        run = self.current
+        if run is not None and run.record in replaced:
+            run.record = replaced[run.record]
+            if run.shown:
+                # What the run has shown so far is shown still, not what the
+                # file has: the next message would put it there anyway.
+                run.record.give(run.collector.outputs, run.record.count)
 
     def _forget_waiting(self) -> None:
         for record in self.waiting:
@@ -481,7 +509,7 @@ class Runner:
             # The outputs of the last run stay until this one has something
             # to show in their place.
             run.shown = True
-            run.record.raw["outputs"] = run.collector.outputs
+            run.record.give(run.collector.outputs, run.record.count)
         self.notebook.changed(run.record)
 
     def _frame(self) -> Frame | None:

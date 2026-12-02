@@ -724,6 +724,112 @@ def test_a_display_of_the_kernel_before_is_not_changed_after_a_restart(
     assert below(ui, "show()") == ["first"]
 
 
+def step(ui: HeadlessUI) -> None:
+    """Have the scripted helper send its next answers.  It sends them for
+    any operation, and an answer to a request for input is one."""
+    ui.eval(f"{NB}.runner.answer('')")
+
+
+def said(text: str) -> dict[str, Any]:
+    return output("stream", name="stdout", text=text)
+
+
+def printed(*lines: str) -> list[dict[str, Any]]:
+    return [{"name": "stdout", "output_type": "stream", "text": list(lines)}]
+
+
+SHOWN = f"(lambda run: run is not None and run.shown)({NB}.runner.current)"
+
+
+def test_a_cell_that_was_made_code_shows_what_its_run_gave(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "work" / "n.ipynb"
+    file.parent.mkdir(exist_ok=True)
+    markdown = {
+        "attachments": {"a.png": {"image/png": "AAAA"}},
+        "cell_type": "markdown", "id": "m0", "metadata": {}, "source": "show()",
+    }  # fmt: skip
+    whole = {
+        "cells": [markdown, code("pass", "c1")],
+        "metadata": {},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    file.write_bytes((json.dumps(whole, indent=1, sort_keys=True) + "\n").encode())
+    ui.open(file)
+    ui.idle()
+    scripted(ui, tmp_path, [[said("ran\n"), DONE]])
+    start(ui, tmp_path)
+    at(ui, "show()")
+    ui.call("notebook.set_kind", "code")
+    ui.keys("C-c", "C-c")
+    until(ui, SETTLED)
+    assert below(ui, "show()") == ["ran"] and marker_of(ui, 0).endswith("[1]")
+    cell = saved(ui, file)["cells"][0]
+    assert cell == {
+        "cell_type": "code", "execution_count": 1, "id": "m0", "metadata": {},
+        "outputs": printed("ran\n"), "source": "show()",
+    }  # fmt: skip
+    assert list(cell) == sorted(cell)
+    # The change of kind is undone: the file has the Markdown cell that it had.
+    ui.call("undo")
+    ui.idle()
+    assert below(ui, "show()") == []
+    assert saved(ui, file)["cells"][0] == markdown
+    # It is made code again: what the run gave is there again.
+    ui.call("redo")
+    ui.idle()
+    assert below(ui, "show()") == ["ran"]
+    ui.call("notebook.clear_output")
+    ui.idle()
+    assert below(ui, "show()") == [] and saved(ui, file)["cells"][0]["outputs"] == []
+
+
+def test_a_run_goes_on_in_the_cells_of_a_file_that_is_read_again(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = opened(ui, tmp_path, ["first()", "second()"])
+    answers = [[said("one\n")], [said("two\n"), DONE], [said("next\n"), {**DONE, "count": 2}]]
+    scripted(ui, tmp_path, answers)
+    start(ui, tmp_path)
+    ui.keys("C-c", "C-r")
+    until(ui, SHOWN)
+    assert below(ui, "first()") == ["one"]
+    ui.call("files.revert")
+    ui.idle()
+    # The records are new ones, of the file.  The run is theirs from now on,
+    # and so is the cell that waits.
+    assert below(ui, "first()") == ["one"]
+    assert marker_of(ui, 0).endswith("[*]") and marker_of(ui, 1).endswith("[*]")
+    step(ui)
+    until(ui, SETTLED)
+    assert below(ui, "first()") == ["one", "two"] and below(ui, "second()") == ["next"]
+    assert marker_of(ui, 0).endswith("[1]") and marker_of(ui, 1).endswith("[2]")
+    cells = saved(ui, file)["cells"]
+    assert [cell["execution_count"] for cell in cells] == [1, 2]
+    assert cells[0]["outputs"] == printed("one\n", "two\n")
+    assert cells[1]["outputs"] == printed("next\n")
+
+
+def test_outputs_that_are_cleared_while_their_cell_runs_do_not_come_back(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = opened(ui, tmp_path, ["show()"])
+    scripted(ui, tmp_path, [[said("one\n")], [said("two\n"), DONE]])
+    start(ui, tmp_path)
+    at(ui, "show()")
+    ui.keys("C-c", "C-c")
+    until(ui, SHOWN)
+    assert below(ui, "show()") == ["one"]
+    ui.call("notebook.clear_output")
+    ui.idle()
+    assert below(ui, "show()") == []
+    step(ui)
+    until(ui, SETTLED)
+    # What the run printed after the clearing is shown, and nothing from before it.
+    assert below(ui, "show()") == ["two"]
+    assert saved(ui, file)["cells"][0]["outputs"] == printed("two\n")
+
+
 def test_each_notebook_that_asks_for_input_gets_its_own_prompt(
     ui: HeadlessUI, tmp_path: Path
 ) -> None:

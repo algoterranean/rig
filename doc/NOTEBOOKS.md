@@ -628,6 +628,18 @@ Built as section 8 describes. These points add to it or differ from it.
   of lines for streams and for `text/*`, SVG and JavaScript data, keys in
   order. A cell that was run here and saved has the JSON that Jupyter would
   have written for it.
+- **A cell that was made code is run as code.** Its record is the one that
+  the file's Markdown or raw cell had, and it is given the outputs and the
+  count of the run. They are drawn and written while the text says that the
+  cell is code. If the change of kind is undone, the file gets the cell
+  that it had, with its attachments and with no outputs.
+- **A file that is read again while cells run** gives every cell a new
+  record. A run goes on in the new record of its cell, with what it has
+  shown so far, and a cell that waits still runs. A cell that the file no
+  longer has is not run.
+- **Outputs that are removed while their cell runs stay removed.** What the
+  kernel sends after that is shown, and the run ends with those outputs
+  only.
 - **A display that is updated** (`update_display_data`) changes every output
   that was made with its name, in any cell. The names are forgotten when
   the kernel is started again, stops or is replaced: another kernel may use
@@ -660,7 +672,7 @@ Built as section 8 describes. These points add to it or differ from it.
 
 Verified:
 
-- `tests/test_notebook_kernel.py` (31). Unit tests of the outputs, from the
+- `tests/test_notebook_kernel.py` (34). Unit tests of the outputs, from the
   recorded messages of a real kernel and from messages written by hand: the
   form that Jupyter writes, streams, an error, a clear that waits, which
   data is split into lines, and the limit. A unit test of where kernels are

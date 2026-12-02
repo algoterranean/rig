@@ -109,6 +109,11 @@ class Collector:
         self.outputs.append(made)
         return made
 
+    def clear(self) -> None:
+        """Forget what the run produced so far: the user removed it."""
+        del self.outputs[:]
+        self._clear = False
+
     def _stream(self, name: str, text: str) -> dict[str, Any]:
         last = self.outputs[-1] if self.outputs else None
         if last is None or last.get("output_type") != "stream" or last.get("name") != name:
