@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated
 
 from rig.commands import Ask, command
 from rig.editor import ed
-from rig.errors import RigError
-from rig.notebook import cells, render
+from rig.errors import Quit, RigError
+from rig.notebook import cells, kernelspec, render
+from rig.notebook import format as format_module
+from rig.notebook import kernel as kernel_module
 from rig.notebook import notebook as notebooks
 from rig.notebook.cells import KINDS, Cell
+from rig.notebook.kernel import Runner
+from rig.notebook.kernelspec import Spec
 from rig.notebook.notebook import Notebook, Record
 from rig.std.media import reopen
 from rig.text.buffer import Buffer, after_save, buffer_killed
@@ -295,6 +300,7 @@ def clear_output() -> None:
     _, _, record = _cell_here(notebook)
     if record is None or not notebook.clear(record):
         raise RigError("This cell has no output")
+    notebook.sweep()
     ed.update_frames()
 
 
@@ -307,7 +313,211 @@ def clear_all_outputs() -> None:
     if not cleared:
         raise RigError("No cell has an output")
     ed.message(f"Cleared the outputs of {cleared} cell{'s' if cleared != 1 else ''}")
+    notebook.sweep()
     ed.update_frames()
+
+
+# -- running (doc/NOTEBOOKS.md section 8) ----------------------------------------------------
+
+
+def _roots(notebook: Notebook) -> list[Path]:
+    """Where the environments of a notebook are likely to be: its project
+    and its own directory."""
+    frame = ed.frame
+    root = frame.workspace.root if frame is not None else None
+    found = [root] if root is not None else []
+    if notebook.path.parent not in found:
+        found.append(notebook.path.parent)
+    return found
+
+
+def _kernels(notebook: Notebook) -> list[Spec]:
+    """The kernels that are installed, with the one that the notebook names first."""
+    named = (format_module.obj(notebook.metadata.get("kernelspec")) or {}).get("name")
+    found = kernelspec.find(_roots(notebook))
+    return kernelspec.choose(found, named if isinstance(named, str) else "")
+
+
+def _kernel_labels() -> list[str]:
+    return [spec.label() for spec in _kernels(_notebook())]
+
+
+def _runner(notebook: Notebook) -> Runner:
+    if notebook.runner is None:
+        notebook.runner = Runner(notebook)
+    return notebook.runner
+
+
+async def _with_kernel(notebook: Notebook) -> Runner:
+    """The runner of NOTEBOOK with a kernel that is started or starting.
+    The first time, the kernel is the one that was chosen for the file
+    before, or the one that the user now chooses."""
+    runner = _runner(notebook)
+    if runner.kernel is None:
+        spec = kernel_module.remembered(notebook.path)
+        if spec is not None:
+            runner.start(spec)
+        else:
+            await ed.dispatcher.call(ed.frame, "notebook.select_kernel", [])
+        if runner.kernel is None:
+            raise RigError("No kernel was chosen")
+    elif runner.kernel.state == "dead":
+        runner.restart()
+    return runner
+
+
+def _code_record(notebook: Notebook, index: int) -> Record | None:
+    """The record of the cell at INDEX if it is a code cell, after its
+    marker has been given a handle of its own if it had none (N4)."""
+    cell = notebook.cells()[index]
+    if cell.kind != "code":
+        return None
+    record = notebook.record(index)
+    if record is None:
+        buffer = notebook.buffer
+        assert buffer is not None
+        handle = notebook.new_cell("code")
+        marker = cells.marker("code", handle)
+        if cell.marker == 0:  # text above the first marker
+            buffer.insert(0, marker + "\n")
+        else:
+            buffer.replace(buffer.line_start(cell.marker), buffer.line_end(cell.marker), marker)
+        record = notebook.records[handle]
+    return record
+
+
+def _code_records(notebook: Notebook, stop: int | None = None) -> list[Record]:
+    """The records of the code cells, of those before the cell at STOP if it is given."""
+    count = len(notebook.cells()) if stop is None else stop
+    found = [_code_record(notebook, index) for index in range(count)]
+    return [record for record in found if record is not None]
+
+
+@command(name="notebook.select_kernel")
+def select_kernel(
+    kernel: Annotated[str, Ask.choice("Kernel for this notebook: ", _kernel_labels)],
+) -> None:
+    """Choose the kernel that runs this notebook, and start it.  The choice
+    is kept for the file, and written to the notebook as Jupyter writes it.
+    A kernel that was running for the notebook is stopped."""
+    notebook = _notebook()
+    spec = next((spec for spec in _kernels(notebook) if kernel in (spec.label(), spec.name)), None)
+    if spec is None and kernel:
+        spec = kernelspec.load(Path(kernel).expanduser())  # the directory of a specification
+    if spec is None:
+        raise RigError(f"No kernel is called {kernel}: install ipykernel to have one for Python")
+    notebook.set_kernelspec(spec.name, spec.display_name, spec.language)
+    kernel_module.remember(notebook.path, spec)
+    _runner(notebook).start(spec)
+    ed.message(f"Starting the kernel {spec.label()}")
+
+
+@command(name="notebook.run_cell")
+async def run_cell() -> None:
+    """Run this cell.  Its outputs are shown below it as they arrive.  The
+    first run asks which kernel to use."""
+    notebook = _notebook()
+    buffer = notebook.buffer
+    assert buffer is not None
+    with buffer.undo.group():
+        index, _ = _marked(notebook)
+        record = _code_record(notebook, index)
+    if record is None:
+        raise RigError("This is not a code cell")
+    (await _with_kernel(notebook)).run([record])
+
+
+@command(name="notebook.run_and_advance")
+async def run_and_advance() -> None:
+    """Run this cell and go to the next one.  After the last cell a new one is added."""
+    notebook = _notebook()
+    buffer = notebook.buffer
+    assert buffer is not None
+    with buffer.undo.group():
+        index, _ = _marked(notebook)
+        record = _code_record(notebook, index)
+    if index + 1 < len(notebook.cells()):
+        _go(buffer, _first_line(notebook.cells()[index + 1]))
+    else:
+        _add(below=True)
+    if record is not None:
+        (await _with_kernel(notebook)).run([record])
+
+
+@command(name="notebook.run_all")
+async def run_all() -> None:
+    """Run every code cell, from the first.  An error stops the cells after it."""
+    notebook = _notebook()
+    buffer = notebook.buffer
+    assert buffer is not None
+    with buffer.undo.group():
+        records = _code_records(notebook)
+    if not records:
+        raise RigError("This notebook has no code cell")
+    (await _with_kernel(notebook)).run(records)
+
+
+@command(name="notebook.run_above")
+async def run_above() -> None:
+    """Run every code cell above this one."""
+    notebook = _notebook()
+    buffer = notebook.buffer
+    assert buffer is not None
+    with buffer.undo.group():
+        index, _ = _marked(notebook)
+        records = _code_records(notebook, index)
+    if not records:
+        raise RigError("No code cell is above this one")
+    (await _with_kernel(notebook)).run(records)
+
+
+def _started(notebook: Notebook) -> Runner:
+    runner = notebook.runner
+    if runner is None or runner.kernel is None:
+        raise RigError("This notebook has no kernel: a run starts one")
+    return runner
+
+
+@command(name="notebook.interrupt")
+def interrupt() -> None:
+    """Interrupt the kernel: the cell that runs is stopped, and the cells
+    that wait are not run."""
+    _started(_notebook()).interrupt()
+
+
+@command(name="notebook.restart")
+def restart() -> None:
+    """Stop the kernel and start it again.  Everything that the cells
+    defined is gone; the outputs stay."""
+    runner = _started(_notebook())
+    runner.restart()
+    ed.message(f"Starting the kernel {runner.kernel.name if runner.kernel else ''} again")
+
+
+@command(name="notebook.answer_input")
+async def answer_input() -> None:
+    """Answer the kernel's request for a line of input.  The request opens
+    this prompt by itself; the command opens it again after it was closed."""
+    asking = [
+        found.runner
+        for found in (notebooks.of(buffer) for buffer in [ed.buffer, *ed.buffers])
+        if found is not None and found.runner is not None and found.runner.asking is not None
+    ]
+    if not asking:
+        raise RigError("No kernel is waiting for input")
+    runner = asking[0]
+    request = runner.asking
+    assert request is not None
+    try:
+        value = await ed.minibuffer.read(request["prompt"] or "Input: ", masked=request["password"])
+    except Quit:
+        ed.message(
+            "The kernel still waits for input: notebook.answer_input answers it, "
+            "and notebook.interrupt stops the cell"
+        )
+        raise
+    if runner.asking is request:
+        runner.answer(value)
 
 
 @buffer_killed.add

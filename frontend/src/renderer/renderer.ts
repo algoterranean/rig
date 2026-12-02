@@ -410,6 +410,11 @@ rpc.onNotification("redraw", (events) => {
     void rpc.call("ui.resync");
     return;
   }
+  for (const id of frame.forgotten.splice(0)) {
+    const url = blobUrls.get(id);
+    if (url) URL.revokeObjectURL(url);
+    blobUrls.delete(id);
+  }
   if (frame.resets !== before) {
     // The views were replaced: their elements go too.
     dropElements();

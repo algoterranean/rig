@@ -212,6 +212,7 @@ decides how it looks on screen.
 |---|---|
 | `["face_define", id, attrs]` | `attrs` may have `family`, `size` (a multiple of the base size, or points), `weight`, `slant`, `fg`, `bg`, `underline`, `strike`, `box`, `line_height`. Ids are small integers; 0 is the default face. |
 | `["resource_define", id, kind, source]` | An image or other binary resource. `source` is `{"path": ...}` when the UI can read the file itself, otherwise `{"mime": ..., "data": base64}`. Local frontends should always get a path. |
+| `["resource_forget", id]` | The resource is no longer defined: the UI lets go of what it kept for it. The id is not used again. A notebook sends this for the pictures of a cell that was run again (doc/NOTEBOOKS.md). |
 | `["layout", {"main": tree, "panels": panels}]` | `tree` is the window tree: `["split", id, "h" or "v", ratios, children]` and `["win", id]`. The UI turns ratios into pixels. `panels` is described below. |
 | `["win_info", win, info]` | Per-window facts the UI needs: `line_count` (for the scroll bar), `wrap` mode, buffer name, and the presentation settings described below: `gutter`, `margins`, `max_width`, `tab_width`. |
 | `["lines", win, first, removed, lines]` | Splice: replace `removed` lines starting at line `first` with `lines`, which is either a list of lines or, when the frontend is not to hold them, just a count. See "What a frontend holds" below. |

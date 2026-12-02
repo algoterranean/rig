@@ -361,14 +361,17 @@ def spawn(
     env: Mapping[str, str] | None = None,
     input: bool = False,
     owner: str = "",
+    name: str | None = None,
 ) -> Process:
+    """Start ARGV as `Editor.spawn` describes.  NAME is what the list of
+    tasks calls it, in place of the name of the program."""
     args = _argv(argv)
     process = Process(editor, args, on_output=on_output, on_exit=on_exit, buffer=buffer)
     process.owner = owner
     editor.processes.add(process)
     editor.start_task(
         process._serve(cwd, env, input),  # pyright: ignore[reportPrivateUsage]
-        name=f"process {args[0]}",
+        name=name or f"process {args[0]}",
         owner=owner,
     )
     return process

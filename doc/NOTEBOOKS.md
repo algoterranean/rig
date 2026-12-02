@@ -1,9 +1,9 @@
 # Jupyter notebooks: shown, edited and run
 
-Status: stages 1 to 3 are built (ALG-44): a notebook is shown as cells with
-their outputs, its cells can be changed and saved, and there are commands
-for cells. Running is not built. Section 13 says what was built and what was
-not.
+Status: stages 1 to 4 are built (ALG-44): a notebook is shown as cells with
+their outputs, its cells can be changed and saved, there are commands for
+cells, and a kernel runs them. Stage 5 waits for ALG-42. Section 13 says
+what was built and what was not.
 
 The ticket: a Jupyter notebook (`*.ipynb`) opens as cells with their
 outputs, the cells can be edited, and a kernel runs them. VS Code's notebook
@@ -206,7 +206,8 @@ counted in scrolling, and are never where a cursor is.
 - `rig/notebook/notebook.py`: `Notebook`, the format of a buffer. It holds
   the records, the style of the file, the language and the shadow buffers.
 - `rig/notebook/render.py` and `rig/notebook/ansi.py`: section 5.
-- `rig/notebook/kernel.py`, `kernelspec.py` and `helper.py`: section 8.
+- `rig/notebook/kernel.py`, `kernelspec.py`, `outputs.py` and `helper.py`:
+  section 8.
 - `rig/modes/notebook.py`: `NotebookMode`. A file gets it by its ending,
   which the JSON mode gives up. The mode takes its syntax table from the
   mode of the notebook's language, so brackets, comments and words are that
@@ -260,9 +261,9 @@ remembered for the file in the engine's data directory. `notebook.select_kernel`
 asks again.
 
 **The helper** (`rig/notebook/helper.py`) is one file with no import from
-`rig`. The engine starts it with `ed.spawn`, in the notebook's directory,
-with the path of the specification. It starts the kernel with
-`jupyter_client`, and then exchanges one JSON object for each line:
+`rig`. The engine starts it as a child process, in the notebook's directory,
+with the specification as JSON in its one argument. It starts the kernel
+with `jupyter_client`, and then exchanges one JSON object for each line:
 
 | To the helper | Meaning |
 |---|---|
@@ -272,12 +273,13 @@ with the path of the specification. It starts the kernel with
 
 | From the helper | Meaning |
 |---|---|
-| `{"ev": "ready", "info"}` | The kernel answered. `info` is its language and version. |
+| `{"ev": "ready", "info", "pid"}` | The kernel answered. `info` is its language and version, and `pid` is its process. |
 | `{"ev": "status", "state"}` | `busy`, `idle`, `starting` or `dead`. |
 | `{"ev": "output", "id", "type", "content"}` | A message of the kernel for the run `id`: `stream`, `execute_result`, `display_data`, `update_display_data`, `error` or `clear_output`. `content` is the kernel's own, which is nearly the form that the file keeps. |
 | `{"ev": "done", "id", "status", "count"}` | The run ended: `ok`, `error` or `aborted`, with its count. |
 | `{"ev": "input_request", "prompt", "password"}` | The kernel asks for a line of input. |
 | `{"ev": "died", "reason"}` | The kernel stopped by itself, or could not be started. |
+| `{"ev": "log", "text"}` | What the kernel wrote to its own standard output, which is not an output of a cell. |
 
 **A run.** The cell's outputs are cleared when its first output arrives, or
 when the run ends with none. Each message changes the record and the blocks
@@ -565,3 +567,110 @@ Not built in stage 3:
   text commands of a buffer do both.
 - **The Electron frontend was not changed**, so the smoke test was not run
   for this stage.
+
+### Stage 4: running
+
+Built as section 8 describes. These points add to it or differ from it.
+
+- **The helper is given the specification, not its path.** The engine reads
+  `kernel.json` and sends what it read. A specification in an environment
+  that names its program `python` is given that environment's Python,
+  because the engine's own path may lead to another.
+- **The kernel is ready when both of its channels answer.** The helper asks
+  the kernel who it is four times a second. It says `ready` when the answer
+  has come and a message about one of those requests has come on the
+  channel that carries outputs. That channel drops what is sent before it
+  is connected. A run started on the answer alone lost its outputs and was
+  never seen to end, which a first version did against a real kernel.
+- **Nothing but the helper writes to the engine's pipe.** The helper keeps
+  the pipe for itself and gives the kernel another, whose text arrives as
+  `log` events. A kernel that prints to its own output cannot break a line
+  of JSON. The last line of the log is the reason that is shown when a
+  kernel stops.
+- **Which Python runs the helper** (N15) is found by trying: the option
+  `notebook_python`, the Python that the specification names, the Python of
+  the extensions environment, and the engine's own. A Python that has no
+  `jupyter_client` ends with status 3, and the next one is tried.
+- **The choice of kernel** is kept in `notebook-kernels.json` in the data
+  directory, by the path of the notebook. `metadata.kernelspec` is written
+  when a kernel is chosen, and `metadata.language_info` when the kernel
+  answers, as Jupyter writes them. Both make the buffer modified.
+- **One cell runs at a time.** The engine sends the next cell when the one
+  before has ended, so an error or an interrupt empties the list of cells
+  that wait. A cell that waits or runs shows `[*]`. The source that is run
+  is the cell's text when its turn comes.
+- **The outputs of the last run stay until the new run has one**, or ends
+  with none. While a cell runs, the text of a stream is one string. When
+  the run ends the outputs are put in the form that Jupyter writes: lists
+  of lines for streams and for `text/*`, SVG and JavaScript data, keys in
+  order. A cell that was run here and saved has the JSON that Jupyter would
+  have written for it.
+- **A display that is updated** (`update_display_data`) changes every output
+  that was made with its name, in any cell.
+- **A stream over `notebook_output_limit`** loses its oldest text, and
+  begins with a line that says so. That line is saved with the output.
+- **A request for input** opens a prompt in a frame that shows the
+  notebook. A prompt that is closed leaves the kernel waiting, and
+  `notebook.answer_input` opens it again. The prompt is masked when the
+  kernel asks for a password.
+- **The end of a kernel.** A buffer that is killed asks the helper to shut
+  the kernel down, and kills the helper after ten seconds. When the helper
+  ends with any status but 0, the engine kills the kernel's process group
+  itself, by the number that `ready` gave. This covers an engine that
+  stops, which kills its child processes without asking. A kernel is in a
+  session of its own and would otherwise go on.
+- **The status bar** has an item for the kernel of the focused notebook:
+  its name and `starting`, `idle`, `busy` or `dead`. A click chooses another
+  kernel. `Mode.status(buffer)` is how a mode adds items; no list of sources
+  was needed. The helper is not listed with the running tasks.
+- **A picture that no cell draws any more is forgotten** when a run ends and
+  when outputs are cleared: `Resources.forget`, and `["resource_forget", id]`
+  to each frame that was sent it (ENGINE 4.3). Both frontends let go of
+  what they kept.
+- **`rig/notebook/helper.py` is written for Python 3.9**, and ruff is told
+  so, because the Python that has `jupyter_client` may be old.
+
+Verified:
+
+- `tests/test_notebook_kernel.py` (25). Unit tests of the outputs, from the
+  recorded messages of a real kernel and from messages written by hand: the
+  form that Jupyter writes, streams, an error, a clear that waits, which
+  data is split into lines, and the limit. A unit test of where kernels are
+  found. Engine tests with a fake helper that replays the recording: a run
+  drawn and saved; the prompt for a kernel and the choice kept; outputs as
+  they arrive and an interrupt; cells in order and an error; run and
+  advance; a cell that was typed, and text above the first marker; input,
+  and a prompt closed and opened again; a restart; a kernel that dies and
+  is started again; a Python without the client; the kernel stopped when
+  the buffer is killed and when
+  the engine stops, with a real process standing for the kernel. Two more
+  use a helper that answers from a script, for messages that the recording
+  lacks: a display that a later run changes, and a prompt for a password.
+- **One test with a real `ipykernel`**, skipped where there is none. It was
+  run here with `ipykernel` 7.4 and `jupyter_client` 8.10 on Python 3.12: a
+  cell ran in the notebook's directory, in a process that is not the
+  engine's; a sleeping cell was interrupted; the kernel ended when the
+  buffer was killed.
+- `tests/test_notebook.py` (1 more): pictures forgotten when outputs are
+  cleared.
+- `npm run smoke`: one check more under `notebook.`. A cell is run with
+  `C-<return>` against a stand-in for the helper, and its text, its picture,
+  its count and the status bar's item are looked for in the page.
+
+Not built in stage 4, and not verified:
+
+- **Windows was not tried.** The helper uses only what Windows has, and the
+  engine ends a kernel there by its process and not by its group.
+- **A kernel that is not Python was not tried.** Its helper runs in the
+  Python of `notebook_python`, of the extensions environment or of the
+  engine, and one of them needs `jupyter_client`.
+- **A kernel that interrupts by message** (`interrupt_mode`) is passed to
+  `jupyter_client` as the specification says, and was not tried.
+- **Outputs of a cell that arrive after its run has ended** (from a thread
+  that the cell started) are dropped.
+- **A prompt for input stays open when its cell is interrupted.** What is
+  then typed in it is not sent.
+- **No busy mark in the terminal frontend** beyond `[*]` and the status
+  bar's item, and no progress of a run.
+- **The smoke test does not start a real kernel**, because CI has none.
+- **Stage 5** (completion and help from the kernel) waits for ALG-42.

@@ -213,6 +213,8 @@ export class FrameModel {
   faces = new Map<number, FaceAttrs>();
   // Images and other resources by id.  Drawing them is stage F3.
   resources = new Map<number, { kind: string; source: Record<string, unknown> }>();
+  // Resources that the engine no longer defines, until the page has let go of what it kept for them.
+  forgotten: number[] = [];
   uiFaces: Record<string, number> = {};
   // `main` is ["win", id] or ["split", id, direction, ratios, children].
   layout: { main: unknown[]; panels: PanelInfo[] } | null = null;
@@ -387,6 +389,10 @@ export class FrameModel {
           break;
         case "resource_define":
           this.resources.set(a[0] as number, { kind: a[1] as string, source: a[2] as Record<string, unknown> });
+          break;
+        case "resource_forget":
+          this.resources.delete(a[0] as number);
+          this.forgotten.push(a[0] as number);
           break;
         default:
           throw new ProtocolError(`unknown redraw event: ${name}`);

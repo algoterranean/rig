@@ -27,6 +27,7 @@ from rig.options import Option
 
 if TYPE_CHECKING:
     from rig.modes import Mode
+    from rig.notebook.kernel import Runner
     from rig.text.buffer import Buffer, Change
     from rig.text.spans import Span
 
@@ -60,6 +61,7 @@ class Record:
         self.kind: str = raw["cell_type"]
         self.source = format_module.text_of(raw.get("source", ""))
         self.version = 0  # goes up when the outputs or the count change
+        self.busy = False  # whether the cell runs, or waits to (section 8)
         self._blocks: tuple[int, int, list[render.Block]] | None = None
 
     @property
@@ -199,6 +201,7 @@ class Notebook:
         self._images: dict[bytes, int] = {}
         self._spans: list[Span] = []
         self._shown: tuple[int, int, int] | None = None
+        self.runner: Runner | None = None  # made by the first run (section 8)
 
     # -- the file -----------------------------------------------------------
 
@@ -413,9 +416,14 @@ class Notebook:
 
     def detach(self) -> None:
         """Let go of what was made for the buffer: it has been killed."""
+        if self.runner is not None:
+            self.runner.close()
         for shadow in self._shadows.values():
             _close(shadow)
         self._shadows.clear()
+        for number in self._images.values():
+            _forget_image(number)
+        self._images.clear()
 
     def _parse(self) -> tuple[int, list[Cell], list[Record | None]]:
         buffer = self.buffer
@@ -451,6 +459,58 @@ class Notebook:
         self.version += 1
         if self.buffer is not None:
             self.buffer.touch()
+
+    def redraw(self) -> None:
+        """Say that what is drawn of the cells changed, though nothing that
+        a save would write did: a cell began to wait, or stopped."""
+        from rig.editor import ed
+
+        self.version += 1
+        ed.update_frames()
+
+    def set_kernelspec(self, name: str, display_name: str, language: str) -> None:
+        """Write which kernel runs the notebook to its metadata, as Jupyter does."""
+        wanted = {"display_name": display_name, "language": language, "name": name}
+        self._set_metadata("kernelspec", wanted)
+
+    def set_language_info(self, info: dict[str, Any]) -> None:
+        """Write what the kernel says of its language to the metadata, as
+        Jupyter does, and colour the cells in that language."""
+        before = self.language
+        self._set_metadata("language_info", info)
+        if self.language != before:
+            self._language_changed()
+
+    def _set_metadata(self, key: str, value: dict[str, Any]) -> None:
+        metadata = format_module.obj(self.top.get("metadata"))
+        if metadata is None:
+            metadata = {}
+            format_module.put(self.top, "metadata", metadata, self.document.style)
+        if metadata.get(key) == value:
+            return
+        if self.document.style.sorted_keys:
+            value = {name: value[name] for name in sorted(value)}
+        format_module.put(metadata, key, value, self.document.style)
+        if self.buffer is not None:
+            self.buffer.touch()
+
+    def sweep(self) -> None:
+        """Forget the images that no cell draws any more.  A cell that is
+        run again leaves the pictures of its last run behind."""
+        if self.buffer is None:
+            return
+        used: set[int] = set()
+        shown = {id(record) for record in self._parse()[2] if record is not None}
+        for record in self.records.values():
+            if id(record) in shown and record.kind == "code":
+                found = self.blocks(record)
+                used.update(block["image"] for block in found if block.get("t") == "image")
+            else:
+                # A cell that is not in the text draws nothing.  If undo
+                # brings it back, its pictures are registered again.
+                record._blocks = None  # pyright: ignore[reportPrivateUsage]
+        for key in [key for key, number in self._images.items() if number not in used]:
+            _forget_image(self._images.pop(key))
 
     def new_cell(self, kind: str) -> str:
         """Make a record for a cell of KIND that a command is about to put
@@ -585,6 +645,8 @@ class Notebook:
         """What is shown after the marker of a cell: the count of its last run."""
         if record is None or record.kind != "code":
             return ""
+        if record.busy:
+            return "[*]"
         return f"[{record.count}]" if record.count is not None else ""
 
     def _prepare(self) -> None:
@@ -641,6 +703,14 @@ class Notebook:
             kept.append(layer.add(start, end, tag=tag, **props))
         self._spans = kept
         self._shown = stamp
+
+
+def _forget_image(number: int) -> None:
+    from rig.editor import ed
+
+    ed.resources.forget(number)
+    for frame in ed.frames.values():
+        frame.forget_resource(number)
 
 
 def _close(shadow: Shadow) -> None:

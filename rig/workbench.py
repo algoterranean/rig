@@ -120,7 +120,7 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
 
 
 # Tasks that are the editor's own business.
-_QUIET = ("timer ", "clipboard", "exit of ", "git status")
+_QUIET = ("timer ", "clipboard", "exit of ", "git status", "kernel ")
 _NEWLINES = {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}
 TREE_TOGGLE = "syntax.toggle_tree_sitter"
 
@@ -239,6 +239,8 @@ def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, 
         # A window that shows the document and not the text says so.
         shown = f"{mode.display()} Preview" if window.preview else mode.display()
         right.append(_item(shown, title="Mode"))
+        # What the mode has to say of the buffer: a notebook's kernel.
+        right.extend(editor.guard("the status of a mode", mode.status, buffer) or [])
         tree = _tree_item(buffer)
         if tree is not None:
             right.append(tree)

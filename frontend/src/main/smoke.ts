@@ -3,7 +3,7 @@
 
 import { type BrowserWindow, clipboard, Menu, nativeTheme, net as electronNet } from "electron";
 import type { Shell } from "./main.ts";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -3571,6 +3571,68 @@ export async function runSmoke(
       if (rowPoint) await mouseAt(rowPoint.x, rowPoint.y);
       const pressed = await cursorAt();
       check("notebook.a_press_on_an_output_is_the_end_of_its_line", rowPoint !== null && pressed[0] === last && pressed[1] === "print('two')".length, { rowPoint, pressed });
+
+      // A cell is run with a real key.  The kernel is a stand-in that needs
+      // no Jupyter: a program that answers as the helper of a kernel does
+      // (doc/NOTEBOOKS.md section 8), with a line of text and a picture.
+      {
+        const helper = path.join(dir, "helper.py");
+        writeFileSync(
+          helper,
+          [
+            "import json, sys",
+            "def send(**event):",
+            "    sys.stdout.write(json.dumps(event) + '\\n')",
+            "    sys.stdout.flush()",
+            "send(ev='status', state='starting')",
+            "send(ev='ready', info={'name': 'python'}, pid=None)",
+            "send(ev='status', state='idle')",
+            "for line in sys.stdin:",
+            "    request = json.loads(line)",
+            "    if request['op'] == 'execute':",
+            "        send(ev='status', state='busy')",
+            "        send(ev='output', id=request['id'], type='stream', content={'name': 'stdout', 'text': 'ran: ' + request['code'] + '\\n'})",
+            `        send(ev='output', id=request['id'], type='display_data', content={'data': {'image/png': '${makePng(6, [40, 120, 200]).toString("base64")}'}, 'metadata': {}})`,
+            "        send(ev='done', id=request['id'], status='ok', count=5)",
+            "        send(ev='status', state='idle')",
+            "    elif request['op'] == 'shutdown':",
+            "        break",
+            "",
+          ].join("\n"),
+        );
+        const specDir = path.join(dir, "kernels", "smoke");
+        mkdirSync(specDir, { recursive: true });
+        writeFileSync(path.join(specDir, "kernel.json"), JSON.stringify({ argv: ["python"], display_name: "Smoke kernel", language: "python" }));
+        await control.eval(
+          `from rig.notebook import kernel as _nk, kernelspec as _nks, notebook as _nn\n` +
+            `_nkhelper = _nk.HELPER\n_nk.HELPER = __import__('pathlib').Path(${JSON.stringify(helper)})\n` +
+            `ed.options.notebook_python = __import__('sys').executable\n` +
+            `_nbk = _nn.of(_nb)\n_nbk.runner = _nk.Runner(_nbk)\n_nbk.runner.start(_nks.load(__import__('pathlib').Path(${JSON.stringify(specDir)})))`,
+        );
+        const target = await lineOfText("after = True");
+        await control.eval(`_p = ${win}.buffer.position(${target}, 0)\n${win}.selections.primary.select(_p, _p)\n${win}.reveal(_p, 'center')\ned.update_frames()`);
+        await settle();
+        press("Return", ["control"]);
+        await settle();
+        let ran = await drawn();
+        for (let i = 0; i < 200 && !ran.rows.includes("ran: after = True"); i++) {
+          await frames(3);
+          ran = await drawn();
+        }
+        await frames(6);
+        ran = await drawn();
+        const marker = await js<string>(
+          `(() => { const l = document.querySelector('.rig-line[data-line="${target - 1}"]'); return l ? l.textContent : ''; })()`,
+        );
+        await shot("notebook-run");
+        check(
+          "notebook.a_cell_is_run_and_its_outputs_appear",
+          ran.rows.includes("ran: after = True") && ran.images.length === 2 && ran.images.every((i) => i.natural > 0) &&
+            ran.lines === 4 && marker.includes("[5]") && ran.mode.includes("Smoke kernel: idle"),
+          { rows: ran.rows, images: ran.images, lines: ran.lines, marker, status: ran.mode },
+        );
+        await control.eval(`_nk.HELPER = _nkhelper\ned.options.notebook_python = ''`);
+      }
 
       // A jump to a line whose output is taller than the window, from far
       // enough away that the line has no element: its text is brought into
