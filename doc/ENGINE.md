@@ -1088,7 +1088,7 @@ class Symbol:
 
 | Source | The symbols |
 |---|---|
-| A parse tree with a `textobjects.scm` | Each match that captures both a unit and a `@name`. The unit's capture is the kind, the unit's node is the range, and the text of `@name` is the name. A unit that is matched twice with one name (a decorated definition and the definition inside it) is one symbol with the wider range. A `@function` whose parent is a `@class` is a `method`. |
+| A parse tree with a `textobjects.scm` | Each match that captures both a unit and a `@name`. The unit's capture is the kind, the unit's node is the range, and the text of `@name` is the name. A unit that is matched twice with one name (a decorated definition and the definition inside it) is one symbol with the wider range. A `@function` whose parent is a `@class` is a `method`. A unit that its match also captures as `@clause` is one clause of a function that may have several: clauses of one name that follow one another are one symbol (Haskell, Erlang, Elixir). |
 | No tree | A line of code that has one of the mode's `definers` followed by a name. The range is the fold that starts on that line, or the line alone. The kind comes from the face that the definer gives the name: `function`, or `type` for anything else. |
 | A mode with headings | Each heading, with the kind `heading` and the range of its fold. |
 
@@ -1231,10 +1231,43 @@ the indentation (F8).
   `tests/test_tree_languages.py` has one test of Python's two queries.
   `frontend/test/folds.test.ts` (7 tests): heights and counting with hidden
   lines. The smoke test has five checks of folding in a real window.
-- *Stage 6 is not done.* Only Python has a `folds.scm` and names in its
-  `textobjects.scm`. Every other language folds by indentation and
-  brackets, and lists the symbols that its mode's `definers` find, whether
-  or not its grammar is built.
+- *Stage 6: the other grammars.* Every grammar that a mode names has a
+  `folds.scm`, and all but HTML and XML have a `textobjects.scm` with
+  names: the 42 pinned grammars that are not a document's (Markdown,
+  reStructuredText and LaTeX take their headings from the mode), and
+  JavaScript, shell, Go and C from their packages. HTML and XML have
+  nothing that an outline would name, and fold at their elements. Each
+  query was written against the grammar built from its pin, with a sample
+  that parses without an error, and `tests/test_tree_languages.py` has one
+  test for each: the sample, and every fold and symbol that the two
+  queries give for it (47 tests with Python's and one of Elixir's clauses).
+- *What the queries capture.* In a language with braces, the brace-delimited
+  nodes fold, and the rule for a closing token leaves the `}` line on show.
+  In a language that ends a block with a word, the statements fold, with
+  `@fold.end` where an `else` or a `rescue` follows. In a data language the
+  named sections are symbols of the kind `section`: a TOML table, a
+  Makefile rule, a CSS rule set, a JSON or YAML key whose value is a
+  mapping or a sequence. The Lisps and Elixir tell a definition by the
+  word at its head, with `#any-of?` or `#match?`, because there a
+  definition is a call like any other.
+- *Limits of the queries*, each from its grammar:
+  - A shell or fish `if` has no node for its body. Its query lists the
+    kinds of statement that can end a body, so an `if` that ends with a
+    kind of statement that is not listed does not fold.
+  - Assembly has no node for a routine: a routine is its label's line, and
+    only block comments fold. A Dockerfile stage is its `FROM` line.
+  - An HTML `<script>` or `<style>`, and an XML element that holds only
+    text, hide their end tags when folded. So do a multi-line TOML string
+    and an SQL `CASE`, whose closing words are named nodes.
+  - A class in Objective-C is listed twice, for its `@interface` and its
+    `@implementation`. A Go method is listed beside its type, not under it.
+  - A function of a Zig `struct` is a `function` under a `type`, and not a
+    `method`: a method is a function whose parent is a `class`.
+  - Every JSON key that holds an object or an array is a section, so the
+    outline of a large JSON file is long.
+  - `textobjects.scm` also answers `start_of_definition`, `end_of_definition`
+    and `select_definition`, which now go by the tree's functions and
+    classes in these languages where they went by unindented lines.
 
 ## 6. Options
 

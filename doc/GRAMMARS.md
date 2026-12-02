@@ -201,6 +201,12 @@ Limits found in the grammars themselves:
   ALG-7 and the 12 for those of ALG-8 each hold one sample and everything the editor makes of it: the
   faces of every line, and which characters of a line or two are in a
   string or a comment. They are skipped where the grammar is not built.
+- **Folds and symbols (ALG-38).** The same file has a test for each grammar
+  that has a `folds.scm`: a sample, and every range that can be folded and
+  every symbol that the grammar's two queries give for it (`doc/ENGINE.md`
+  5.9). By hand, 2026-12-01, macOS arm64, Apple clang: all 46 pinned
+  grammars built into a directory named by `RIG_GRAMMARS_DIR`, and each
+  sample's parse tree and result read before its test was written.
 - **CI builds every pinned grammar** in a job of its own, on Linux with
   gcc, and runs these tests there with `RIG_REQUIRE_GRAMMARS` set, which
   makes a pinned grammar that does not load a failure and not a test passed

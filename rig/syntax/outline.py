@@ -31,7 +31,9 @@ KINDS = (
     "section", "heading",
 )  # fmt: skip
 # The captures of `textobjects.scm` that are a symbol when their match also
-# captures a `@name`.  A `@function` inside a `@class` is a method.
+# captures a `@name`.  A `@function` inside a `@class` is a method.  A unit
+# that its match also captures as `@clause` is joined to the clauses of the
+# same name next to it.
 UNITS = frozenset(
     {"function", "class", "type", "module", "constant", "variable", "field", "section"}
 )
@@ -322,10 +324,13 @@ def tree_symbols(buffer: Buffer, tree: BufferTree) -> list[Symbol] | None:
     # One symbol for each name: a definition and the same definition with
     # its decorators both capture it, and the wider one is the whole of it.
     widest: dict[int, tuple[str, str, int, int, int]] = {}
+    clauses: set[int] = set()  # the names, by where they are, of units that are a clause
     for captured in matches:
         named = captured.get("name")
         if not named:
             continue
+        if "clause" in captured:
+            clauses.add(tree.pos(named[0].start_byte))
         at, name_end = tree.span(named[0])
         name = " ".join(buffer.store.slice(at, name_end).split())
         if not name:
@@ -338,7 +343,26 @@ def tree_symbols(buffer: Buffer, tree: BufferTree) -> list[Symbol] | None:
                 held = widest.get(at)
                 if held is None or end - start > held[3] - held[2]:
                     widest[at] = (name, kind, start, end, at)
-    return with_parents(widest.values())
+    # A unit that is also captured as `@clause` is one clause of a function
+    # that may have several (Haskell, Erlang, Elixir).  Clauses of one name
+    # that follow one another, with no other symbol between them, are one symbol.
+    joined: list[tuple[str, str, int, int, int]] = []
+    last_was_clause = False
+    for symbol in sorted(widest.values(), key=lambda s: (s[2], -s[3])):
+        is_clause = symbol[4] in clauses
+        before = joined[-1] if joined else None
+        if (
+            is_clause
+            and last_was_clause
+            and before is not None
+            and before[:2] == symbol[:2]
+            and before[3] <= symbol[2]
+        ):
+            joined[-1] = (before[0], before[1], before[2], symbol[3], before[4])
+        else:
+            joined.append(symbol)
+        last_was_clause = is_clause
+    return with_parents(joined)
 
 
 def heading_symbols(
