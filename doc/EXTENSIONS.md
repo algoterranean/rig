@@ -314,6 +314,12 @@ fill_column = 88
   it is run only when the user chooses its name in `build.run`, and the
   first time the user is shown the whole line in a buffer and must agree. A line that
   is changed later is asked about again (`doc/ENGINE.md` 11.4, B8).
+- **A second exception, which asks too.** `debug_configurations` holds what
+  `debug.start` can run, by name, and a project may set it. A configuration
+  from the file is run only when the user chooses it, and the first time the
+  whole of it is shown in a buffer and must be agreed to. One that is changed
+  later is asked about again (`doc/DEBUG.md` 6.2). The options that name the
+  adapter's own program and the debuggee's Python cannot be set by a project.
 - **Everything else is ignored**, with one message per file naming the keys
   that were skipped. The file cannot bind keys, name commands, add hooks or
   load extensions.

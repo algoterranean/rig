@@ -82,6 +82,12 @@ shown again.
 | `debug.stop`, `debug.restart` | Refused. | End the session, or end it and start it again. |
 | `eval_expression` | Evaluates in the selected frame. | Sends `evaluate` for the chosen frame, when the editor's own debugger has no frame. |
 
+While the editor's own code is paused, the commands that only a session has
+are refused, and so is `debug.start`. Each needs an answer from the adapter,
+which is read on the loop that is paused. They work again when the editor
+resumes. While the editor's own debugger is only inspecting an error,
+nothing is frozen and they work.
+
 The other evaluation commands (`eval_buffer`, `eval_last_expression` and the
 rest) always evaluate in the editor's Python. They are how the editor's own
 code is changed, and a session does not redirect them.
@@ -127,6 +133,12 @@ listens on a port (`dlv dap`) is run by `rig/dap/connection.py`: the client
 picks a free port, starts the program with the port in its command line, and
 connects to it. Both have the same interface.
 
+To attach to a program that waits on a port, the client starts nothing when
+the program has its adapter with it. `python -m debugpy --listen PORT` and a
+headless `dlv` speak the protocol on that port themselves, so the client
+connects to it. The connection is tried for three seconds. `lldb-dap` is
+different: it is started as usual and is given the port in `attach`.
+
 ### 5.2 Messages
 
 `rig/dap/client.py` is one adapter. A request has a number (`seq`), and the
@@ -153,10 +165,11 @@ option `debug_log_messages` it holds every message in both directions.
 5. `output` is added to the output buffer. `terminated` or the adapter's exit
    ends the session.
 
-`debug.stop` sends `terminate` if the adapter has it and `disconnect`
-otherwise, and kills the adapter if it has not exited two seconds later.
-`debug.restart` sends `restart` if the adapter has it, and otherwise stops
-the session and starts the same configuration again. When the engine stops,
+`debug.stop` sends `disconnect`, which ends a program that the session
+launched and leaves running one that it was attached to. The adapter is
+killed if it has not answered two seconds later. `debug.restart` stops the
+session and starts the same configuration again, so a project's
+configuration that has changed is asked about again. When the engine stops,
 its tasks are cancelled, and the session's task kills the adapter, its
 process group and the debuggee.
 
@@ -164,14 +177,14 @@ process group and the debuggee.
 
 `rig/dap/adapters.py` holds the table. An adapter has a name, its command
 lines, the modes whose files it debugs, a function that turns a
-configuration into the arguments of `launch` or `attach`, and the text that
-says how to install it.
+configuration into the arguments of `launch` or `attach`, whether it runs a
+source file as it is, and the text that says how to install it.
 
-| Adapter | Modes | Command | Transport |
-|---|---|---|---|
-| `debugpy` | python | `PYTHON -m debugpy.adapter` | standard streams |
-| `lldb-dap` | c, cpp, rust | `lldb-dap`, or `xcrun lldb-dap` on macOS | standard streams |
-| `dlv` | go | `dlv dap --listen=127.0.0.1:PORT` | a port |
+| Adapter | Modes | Command | Transport | Attach to a port |
+|---|---|---|---|---|
+| `debugpy` | python | `PYTHON -m debugpy.adapter` | standard streams | connects to it |
+| `lldb-dap` | c, cpp, rust | `lldb-dap`, or `xcrun lldb-dap` on macOS | standard streams | through the adapter |
+| `dlv` | go | `dlv dap --listen=127.0.0.1:PORT` | a port | connects to it |
 
 `rig.dap.register(Adapter(...))` adds one from an extension. The option
 `debug_adapters` names the adapter for a mode, and `debug_adapter_commands`
@@ -235,14 +248,19 @@ user's own choices and are not asked about.
 
 ### 6.3 `debug.start` and `debug.start_test`
 
-`debug.start` offers the configurations by name, and "this file" when the
-buffer's mode has an adapter. "This file" runs the buffer's file in the
-project's directory. Before a session starts, the unsaved files of the
-project are handled as the option `build_save` says.
+`debug.start` (`<f5>` while nothing is paused) offers the configurations by
+name, and "this file" when the buffer's mode has an adapter that runs a
+source file as it is: `debugpy` and `dlv` do, and `lldb-dap` needs a program
+that has been built. "This file" runs the buffer's file in the project's
+directory. With nothing typed, what was last debugged in the project is
+debugged again. Before a session starts, the unsaved files of the project
+are handled as the option `build_save` says.
 
 `debug.start_test` is for Python. It runs `pytest` under `debugpy` on the
 test that the cursor is in: the function, or the class when the cursor is in
-a class and not in a test, or the whole file otherwise.
+a class and not in a test, or the whole file otherwise. pytest is given
+`-s`, so that what the test prints is shown as it is printed and the test
+can be given input.
 
 The Python that runs the debuggee is the configuration's `python`, then the
 option `debug_python`, then `.venv/bin/python` in the project's directory,
@@ -279,8 +297,8 @@ it supports it; otherwise the breakpoint is sent without it and a message
 says so. The editor's own debugger ignores hit counts.
 
 The adapter answers with what it did with each breakpoint. One that it
-could not place keeps its mark, in the face `breakpoint-unverified`, and
-the adapter's reason is the message.
+could not place has a hollow mark (`○`) in the gutter while the session
+lasts, and a message gives the adapter's reason.
 
 A breakpoint set while the editor's own debugger is paused is sent to the
 adapter when the editor resumes.
@@ -324,21 +342,38 @@ Stack of MainThread, innermost first:
 > area  shapes.py:12
   main  shapes.py:30
 
-Locals:
+▾ Locals
   ▸ self = <Shape object at 0x1031>
     width = 3
-Globals:
-  ▸ (not fetched)
+▸ Globals
 ```
 
 - A line of a thread or a frame is a link that selects it.
 - A variable with children has `▸`, and following its line fetches and shows
   them under it, with `▾`. Following it again folds it. What is unfolded
   stays unfolded from one stop to the next, by the names on the way to it.
-- A scope that the adapter calls expensive is fetched only when its line is
+- A scope is unfolded and folded in the same way. One that the adapter
+  calls expensive starts folded, and is fetched only when its line is
   followed.
 - `debug.set_variable` (`s` on a variable's line) asks for a value and sends
   `setVariable`, where the adapter supports it.
+- A rewrite of the buffer keeps the cursor of each view on its line.
+
+The commands that only a session has are these.
+
+| Command | Key | What it does |
+|---|---|---|
+| `debug.start` | `<f5>` | Starts a session (section 6.3). |
+| `debug.start_test` | | Debugs the test at the cursor. |
+| `debug.stop` | `S-<f5>`; `C-c C-k` in the output | Ends the session. |
+| `debug.restart` | `C-S-<f5>`; `g` in the output | Ends it and starts it again. |
+| `debug.pause` | | Stops the running program where it is. |
+| `debug.input`, `debug.close_input` | `i`, `C-c C-d` in the output | Send a line to the program, or end its input. |
+| `debug.set_variable` | `s` in `*debug*` | Gives a variable another value. |
+| `debug.breakpoint_hits` | | Sets the hit count of a breakpoint. |
+| `debug.log` | | Shows the adapter's log. |
+
+The application menu has them under **Tools/Debug**.
 
 `rig/dap/lines.py` makes the lines from the data, with no editor and no
 adapter, so unit tests cover it.
@@ -354,8 +389,9 @@ adapter, so unit tests cover it.
 | `rig/dap/lines.py` | The lines of `*debug*` for a session. |
 | `rig/dap/launch.py` | Configurations, the arguments for each adapter, the test at the cursor. |
 | `rig/dap/session.py` | A session: its life, its breakpoints, what is stopped, the debuggee. |
-| `rig/debug/sessions.py` | What a session shows, and the commands that only a session has. |
+| `rig/std/debugging.py` | What a session shows, and the commands that only a session has. |
 | `rig/debug/ui.py` | The commands that both debuggers share, and the choice of target. |
+| `rig/debug/status.py` | What the modeline and the status bar say is paused. |
 | `rig/trust.py` | What the user agreed to run from a project's file. |
 
 ## 11. Verification
@@ -375,4 +411,94 @@ adapter, so unit tests cover it.
 
 ## 12. As built
 
-To be written when the work is done.
+All of sections 4 to 9 is built as written. These points are where the work
+found something that the design had not said.
+
+- A stop can arrive in the same read as the answer to the step that caused
+  it. The session therefore counts the program as running from before the
+  request is sent. If the request fails, the stop that was shown is put
+  back.
+- Some adapters answer `launch` only after `configurationDone` (`debugpy`),
+  and others send `initialized` only after they have answered `launch`. The
+  session waits for whichever comes first and does not order them.
+- `follow_link` awaits a link whose action is a coroutine. Selecting a
+  thread or a frame and unfolding a variable ask the adapter, so they cannot
+  be done in one synchronous call.
+- The trust store of builds moved to `rig/trust.py`. Builds keep their file,
+  `trusted-commands.json`, and launches have `trusted-launches.json`.
+- `open_terminal` takes the variables of the program's environment, which
+  `runInTerminal` gives.
+- The prompt of `debug.start` chooses the selected candidate, because the
+  names are all that can be chosen. The default is listed first.
+- "This file" is offered only for an adapter that runs a source file as it
+  is. `lldb-dap` needs a program that has been built, so a C, C++ or Rust
+  program is debugged from a configuration that names it.
+- `debug.log` shows the log of the session that ended last when no session
+  is running, because the reason for a failed start is there.
+- Attaching to a port connects to the program's own adapter for `debugpy`
+  and `dlv` (section 5.1). The first version started an adapter and sent it
+  the port, and a real `debugpy` then waited for a program that never came.
+- `rig.lsp.transport.Transport` takes the kind of program and its
+  environment as parameters. Its behaviour for a language server is
+  unchanged.
+- The tasks of an adapter and of a debuggee on pipes are not shown in the
+  status bar. Only the session's task is.
+
+### Verified
+
+- `tests/test_dap.py` has 67 tests. The unit tests cover the messages, the
+  configurations, the table of adapters and their arguments, the test at the
+  cursor, what is read from an adapter's messages, and the lines of
+  `*debug*`.
+- The tests against a running engine use the fake adapter. They cover a
+  breakpoint hit, each step, continuing and pausing, a variable unfolded and
+  folded, the choice of frame and thread, evaluation, setting a variable,
+  conditions and hit counts, breakpoints that change during a session, a
+  breakpoint that cannot be placed, the editor's own files, a session that
+  dies, a refused launch, an adapter that is not installed, stopping and
+  restarting, a program that ends by itself, input and output on pipes, a
+  program on a terminal, the test at the cursor, the trust question, the
+  user's own configurations, unsaved files, an adapter on a port, attaching
+  to a program on its own port, the log, both debuggers one after the
+  other, and the engine stopping.
+- A real `debugpy` 1.8.22 ran the small program of the last test on
+  CPython 3.15 on macOS: a breakpoint from `<f9>`, the stack and the
+  locals, evaluation, a step, a caller's frame, a dictionary unfolded,
+  continuing, a line of input, and the exit status. The test is skipped
+  where `debugpy` is not installed.
+- Two more runs of a real `debugpy` were made by hand and are not tests.
+  With `console = "terminal"` the program ran in a terminal of the editor,
+  stopped at its breakpoint, and read a line typed into the terminal.
+  Attaching to `python -m debugpy --listen PORT` stopped the program at a
+  breakpoint, and `debug.stop` left it running.
+- `tests/test_debug.py`, `tests/test_build.py`, `tests/test_terminal.py`,
+  `tests/test_workbench.py`, `tests/test_settings.py` and
+  `tests/test_manifest.py` pass.
+- The smoke test covers one session in a real window: a breakpoint set by a
+  click in the gutter, the stop, a step and a continue with the debugger's
+  keys, and `debug.stop`.
+
+### Not verified
+
+- `lldb-dap` could not debug anything on the machine of this work, where
+  the developer mode of macOS is off and `lldb` itself cannot start a
+  process. A real `lldb-dap` got as far as it can there: it answered
+  `initialize`, took `launch`, and sent `runInTerminal`, which the client
+  answered. Stops, steps and variables under it were not seen.
+- `dlv` was not run. Its launch arguments are written from its
+  documentation, and the transport for an adapter on a port is tested with
+  the fake adapter only.
+- Attaching to a process by its `pid` was not run against a real adapter.
+- Nothing was run on Windows or Linux.
+
+### Not done
+
+- VS Code's launch files are not read (section 6.4).
+- The source of a frame that has no file (`sourceReference`) is not fetched.
+  The message says that the source is not available.
+- The exception filters cannot be chosen. The adapter's defaults are used.
+- A variable that the adapter removes from the environment in
+  `runInTerminal` is left as it is.
+- The editor's own debugger does not have hit counts or `debug.set_variable`.
+- Watch expressions, data breakpoints, disassembly, several sessions at
+  once and a test explorer are outside the ticket.

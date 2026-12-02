@@ -277,7 +277,7 @@
   {
    "name": "rig.dap.adapters.Adapter",
    "kind": "class",
-   "signature": "(name: 'str', commands: 'Sequence[Sequence[str]]', modes: 'Sequence[str]', arguments: 'Callable[[Launch], dict[str, Any]] | None' = None, install: 'str' = '', module: 'str' = '', listens: 'bool' = False) -> None",
+   "signature": "(name: 'str', commands: 'Sequence[Sequence[str]]', modes: 'Sequence[str]', arguments: 'Callable[[Launch], dict[str, Any]] | None' = None, install: 'str' = '', module: 'str' = '', listens: 'bool' = False, attach_connects: 'bool' = False, runs_source: 'bool' = True) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -312,7 +312,7 @@
   {
    "name": "rig.dap.session.Session",
    "kind": "class",
-   "signature": "(editor: 'Editor', launch: 'Launch', adapter: 'Adapter', argv: 'list[str]', root: 'Path', hooks: 'Hooks') -> 'None'",
+   "signature": "(editor: 'Editor', launch: 'Launch', adapter: 'Adapter', argv: 'list[str] | None', root: 'Path', hooks: 'Hooks') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

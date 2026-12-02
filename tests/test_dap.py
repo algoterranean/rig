@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import replace
@@ -16,6 +17,7 @@ from dapkit import FakeAdapter, stack, stopped, value, variables, wait, wait_val
 
 from rig.dap import adapters, launch, lines, model
 from rig.dap.client import error_text, request_message, response_message
+from rig.dap.connection import free_port
 from rig.dap.launch import Launch, LaunchError
 from rig.dap.lines import Shown
 from rig.dap.model import Frame, Scope, Thread, Variable
@@ -236,6 +238,13 @@ def test_the_arguments_that_each_adapter_is_launched_with() -> None:
     go = table["dlv"].launch_arguments(run)
     assert go["mode"] == "debug" and go["env"] == {"A": "b"}
     assert table["dlv"].listens and "{port}" in "".join(table["dlv"].commands[0])
+    # A program that waits on a port for debugpy or dlv has its adapter with it.
+    assert table["debugpy"].connects(attach) and table["dlv"].connects(attach)
+    assert not table["debugpy"].connects(replace(attach, port=0, pid=9))
+    assert not table["debugpy"].connects(run) and not table["lldb-dap"].connects(attach)
+    # "This file" is for an adapter that runs a source file as it is.
+    assert table["debugpy"].runs_source and table["dlv"].runs_source
+    assert not table["lldb-dap"].runs_source
 
 
 # -- what an adapter says -----------------------------------------------------------------
@@ -790,6 +799,9 @@ def test_a_session_that_dies_says_so_and_leaves_nothing_paused(
     assert debug_text(ui) == "this file (fake) is ended\n"
     assert "this file failed" in value(ui, "_text('*debug output*')")
     assert value(ui, "[t.name for t in ed.tasks if t.name.startswith('debug')]") == []
+    # Why it went is still in its log.
+    ui.call("debug.log")
+    assert "the fake adapter was told to die" in value(ui, "_text('*debug log*')")
     ui.keys("<f10>")  # the key is no longer the debugger's
     ui.call("debug.next")
     assert ui.message == "Nothing is paused"
@@ -1132,6 +1144,44 @@ def test_an_adapter_that_listens_on_a_port(ui: HeadlessUI, project: Path, tmp_pa
     wait(lambda: not alive(pid))
 
 
+def test_attaching_to_a_program_that_speaks_on_its_own_port(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    # As `python -m debugpy --listen` is: the program has its adapter with it.
+    adapter = FakeAdapter(tmp_path, name="own", **script(project))
+    ui.eval(
+        "_dap.register(_dap.Adapter('own', commands=[['no-such-adapter-anywhere']], "
+        "modes=[], attach_connects=True))"
+    )
+    port = free_port()
+    program = subprocess.Popen([*adapter.argv, "--listen", str(port)], stdout=subprocess.PIPE)
+    try:
+        assert program.stdout is not None and program.stdout.readline().startswith(b"listening")
+        ui.eval(
+            "ed.options.debug_configurations = {'att': {'request': 'attach', 'adapter': 'own', "
+            f"'port': {port}}}}}"
+        )
+        start(ui, "att")
+        paused_at(ui, 2)
+        assert adapter.commands()[:2] == ["initialize", "attach"]
+        assert adapter.received("attach") == [{"host": "127.0.0.1", "port": port}]
+        assert value(ui, "_dap.session().client.transport.pid") is None  # nothing was started
+        ui.call("debug.stop")
+        wait_value(ui, "_dap.session() is None")
+        # The program is not the session's: it is told to go on, and not to end.
+        assert adapter.received("disconnect") == [{"restart": False, "terminateDebuggee": False}]
+        assert ui.message == "att ended"
+    finally:
+        program.kill()
+        program.wait()
+        if program.stdout is not None:
+            program.stdout.close()
+    # With nothing listening there, it says so and does not wait long.
+    start(ui, "att")
+    wait_value(ui, "_dap.session() is None")
+    assert f"att failed: own stopped: nothing answers at 127.0.0.1:{port}" in ui.message
+
+
 def test_the_log_of_the_adapter(ui: HeadlessUI, fake: FakeAdapter) -> None:
     fake.set(stderr="the adapter is warming up\n")
     ui.eval("ed.options.debug_log_messages = True")
@@ -1179,6 +1229,13 @@ def test_both_debuggers_one_after_the_other(ui: HeadlessUI, fake: FakeAdapter) -
     ui.type("first + 41")
     ui.keys("<return>")
     assert ui.message == "42" and fake.received("evaluate") == []
+    # What needs the adapter's answer waits until the editor's own code runs on.
+    for command in ("debug.stop", "debug.restart", "debug.pause", "debug.start"):
+        ui.call(command)
+        assert ui.message.startswith("The editor's own code is paused: continue or abort it"), (
+            command
+        )
+    assert fake.received("disconnect") == [] and value(ui, "_dap.session().state") == "paused"
     # A breakpoint set now is sent when the editor's own code runs on.
     ui.eval("_bp.toggle(ed.debugger, _prog, 4)")
     assert fake.received("setBreakpoints") == []

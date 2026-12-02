@@ -59,6 +59,18 @@ class Adapter:
     module: str = ""
     # Whether it listens on `{port}` and does not speak on its standard streams.
     listens: bool = False
+    # Whether a program that waits on a port for a debugger speaks the
+    # protocol there itself.  To attach to one, the client then connects to
+    # the port, and starts no adapter.
+    attach_connects: bool = False
+    # Whether it runs a source file as it is.  "This file" is offered for a
+    # file of one that does; one that does not needs a program that was built.
+    runs_source: bool = True
+
+    def connects(self, launch: Launch) -> bool:
+        """Whether LAUNCH is served by a connection to a port of the
+        program's, with no adapter started here."""
+        return self.attach_connects and launch.request == "attach" and launch.port > 0
 
     def launch_arguments(self, launch: Launch) -> dict[str, Any]:
         """What `launch` or `attach` is sent for LAUNCH."""
@@ -265,6 +277,8 @@ register(
         arguments=_debugpy,
         install="pip install debugpy, in the project's environment or the editor's",
         module="debugpy",
+        # `python -m debugpy --listen PORT` runs the program with its adapter.
+        attach_connects=True,
     )
 )
 register(
@@ -274,6 +288,7 @@ register(
         modes=["c", "cpp", "rust"],
         arguments=_lldb,
         install="it comes with LLVM (brew install llvm, apt install lldb)",
+        runs_source=False,
     )
 )
 register(
@@ -284,5 +299,6 @@ register(
         arguments=_dlv,
         install="go install github.com/go-delve/delve/cmd/dlv@latest",
         listens=True,
+        attach_connects=True,  # a headless `dlv` speaks the protocol on its port
     )
 )

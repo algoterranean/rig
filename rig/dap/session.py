@@ -91,10 +91,12 @@ class Session:
         editor: Editor,
         launch: Launch,
         adapter: Adapter,
-        argv: list[str],
+        argv: list[str] | None,
         root: Path,
         hooks: Hooks,
     ) -> None:
+        """ARGV is the adapter's command line.  It is None when the program
+        to attach to speaks the protocol on its own port (`Adapter.connects`)."""
         self.editor = editor
         self.launch = launch  # with whole paths
         self.adapter = adapter
@@ -102,7 +104,10 @@ class Session:
         self.hooks = hooks
         self.name = launch.name
         port = 0
-        if adapter.listens:
+        host = "127.0.0.1"
+        if argv is None:
+            port, host = launch.port, launch.host or host
+        elif adapter.listens:
             port = free_port()
             argv = [arg.replace("{port}", str(port)) for arg in argv]
         self.client = Client(
@@ -111,6 +116,7 @@ class Session:
             argv,
             root,
             port=port,
+            host=host,
             on_event=self._on_event,
             on_request=self._on_request,
             on_exit=self._on_exit,
@@ -242,6 +248,9 @@ class Session:
             launching = asyncio.get_running_loop().create_task(
                 client.request(self.launch.request, arguments, timeout=START_TIMEOUT)
             )
+            # Its failure is read below if the session gets that far, and here
+            # in any case, so that one that is never awaited is not reported.
+            launching.add_done_callback(lambda task: task.cancelled() or task.exception())
             waits = [
                 asyncio.ensure_future(self._initialized.wait()),
                 asyncio.ensure_future(self._ended.wait()),

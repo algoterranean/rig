@@ -2659,6 +2659,26 @@ Not done, or known to be wrong:
   debug loop re-entering it.
 - Frame timers started during a pause do not fire after it.
 
+### 10.8 The user's programs
+
+This section's debugger pauses the editor's own Python. A program of the
+user's is debugged through the Debug Adapter Protocol, which
+`doc/DEBUG.md` describes. The two share the commands and the keys of 10.4,
+the breakpoints of 10.3 and the `*debug*` buffer.
+
+- A command acts on the editor's own debugger while it is paused or
+  inspecting, and otherwise on the session that debugs the user's program.
+  While the editor's own code is paused the main loop is frozen (10.2), and
+  the adapter is read and written there, so the session cannot be operated
+  until the editor resumes.
+- The modeline shows `[paused]` or `[inspecting]` for the editor's own
+  debugger and `[NAME paused]` for a session. A session pauses another
+  process and never stops the editor.
+- A breakpoint is sent to the adapter when its file is not the editor's own
+  code (`doc/DEBUG.md` section 7).
+- `debug.abort` is for the editor's own debugger only. `debug.start`,
+  `debug.stop`, `debug.restart` and `debug.pause` are for a session only.
+
 ## 11. Asynchronous work
 
 - **Timers:** `ed.after(seconds, fn)`, `ed.every(seconds, fn)`,
@@ -3107,7 +3127,9 @@ rig/
   rpc/transport.py  rpc/protocol.py  rpc/api.py  rpc/ui.py
   live/evaluate.py  live/patch.py  live/source.py
   debug/pause.py         monitoring callbacks, ownership hand-over, debug loop
-  debug/breakpoints.py  debug/ui.py
+  debug/breakpoints.py  debug/ui.py  debug/status.py
+  dap/                   the client of debug adapters: a user's program under a debugger (DEBUG.md)
+  trust.py               what the user agreed to run from a project's file
   clipboard.py           kill ring, clipboard requests
   macros.py              steps, recording and replaying a macro, Python for one (7.6)
   registers.py           registers: text and positions (7.6)

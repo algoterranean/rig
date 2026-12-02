@@ -43,6 +43,7 @@ OUTPUT = "*debug output*"
 STACK = "*debug*"
 TRUSTED = "trusted-launches.json"  # in the data directory (rig/trust.py)
 RULE = "-" * 40  # above and below a configuration that is asked about
+LAST_LOG = "debug last log"  # in `ed.kept`: the log of the session that ended last
 
 
 class DebugOutputMode(live.SpecialMode):
@@ -230,6 +231,8 @@ class Interface(Hooks):
     def ended(self, session: Session) -> None:
         if ed.kept.get(dap.KEY) is session:
             del ed.kept[dap.KEY]
+        # Why it ended is in its log, which `debug.log` shows afterwards too.
+        ed.kept[LAST_LOG] = [f"[{session.client.name}] {line}\n" for line in session.client.log]
         writer = _writers().pop(id(session), None)
         if session.failure:
             how = f"failed: {session.failure}"
@@ -303,6 +306,8 @@ def _saved(buffer: Buffer) -> None:
 def _killed(buffer: Buffer) -> None:
     """A program does not go on with no buffer to stop it from: killing the
     output buffer of a session ends the session."""
+    if buffer.name != OUTPUT:
+        return
     session = dap.session()
     writer = _writers().get(id(session)) if session is not None else None
     if session is not None and writer is not None and writer.buffer is buffer:
@@ -369,7 +374,7 @@ def _this_file(buffer: Buffer) -> Launch | None:
     if buffer.file is None:
         return None
     adapter = dap.for_mode(buffer.mode, ed.options.debug_adapters)
-    if adapter is None:
+    if adapter is None or not adapter.runs_source:
         return None
     return Launch(THIS_FILE, adapter=adapter.name, program=str(buffer.file))
 
@@ -488,7 +493,19 @@ async def _agreed(root: Path, offered: Offered) -> bool:
     return True
 
 
+def _refuse_while_the_editor_is_paused() -> None:
+    """A session's adapter is read and written on the main loop, which is
+    frozen while the editor's own code is paused (doc/DEBUG.md 4.1): what
+    needs an answer from the adapter would wait for one that cannot come."""
+    if ed.debugger.paused:
+        raise RigError(
+            "The editor's own code is paused: continue or abort it first, "
+            "and then the program's debugger can be asked"
+        )
+
+
 def _refuse_if_busy() -> None:
+    _refuse_while_the_editor_is_paused()
     session = dap.session()
     if session is not None:
         raise RigError(f"{session.name} is being debugged; debug.stop ends it")
@@ -510,12 +527,15 @@ async def start(workspace: Workspace, root: Path, offered: Offered) -> Session:
         raise RigError(f"There is no file {paths.abbreviate(Path(whole.program))} to debug")
     if not Path(whole.cwd).is_dir():
         raise RigError(f"There is no directory {paths.abbreviate(Path(whole.cwd))} to debug in")
-    python = await _python_with(adapter.module, whole.python) if adapter.module else ""
-    argv = None
-    if python or not adapter.module or ed.options.debug_adapter_commands.get(adapter.name):
-        argv = dap.adapters.command_line(adapter, ed.options.debug_adapter_commands, python)
-    if argv is None:
-        raise RigError(f"{adapter.name} is not installed: {adapter.install}")
+    argv: list[str] | None = None
+    if not adapter.connects(launch):
+        # Otherwise the program to attach to speaks the protocol itself, on
+        # its port, and no adapter is started.
+        python = await _python_with(adapter.module, whole.python) if adapter.module else ""
+        if python or not adapter.module or ed.options.debug_adapter_commands.get(adapter.name):
+            argv = dap.adapters.command_line(adapter, ed.options.debug_adapter_commands, python)
+        if argv is None:
+            raise RigError(f"{adapter.name} is not installed: {adapter.install}")
     _refuse_if_busy()  # again: a question above gave up the command lane
     buffer = _output_buffer()
     buffer.insert(
@@ -552,6 +572,7 @@ def _candidates(offered: dict[str, Offered], default: str) -> FunctionCompleter:
 
 
 def _need_session() -> Session:
+    _refuse_while_the_editor_is_paused()
     session = dap.session()
     if session is None:
         raise RigError("No program is being debugged; debug.start starts one")
@@ -582,8 +603,8 @@ async def debug_start(name: str = "") -> None:
     if not name:
         if not offered:
             raise RigError(
-                "There is nothing to debug here: the project has no "
-                "`debug_configurations`, and this file's language has no debug adapter"
+                "There is nothing to debug here: the project has no `debug_configurations`, "
+                "and this file's language has no debug adapter that runs a source file"
             )
         label = f"Debug (default {default}): " if default else "Debug: "
         name = await ed.minibuffer.read(
@@ -636,6 +657,7 @@ async def debug_stop() -> None:
 async def debug_restart() -> None:
     """End the program that is being debugged and start it again; with none
     running, start what was last debugged in this project."""
+    _refuse_while_the_editor_is_paused()
     session = dap.session()
     if session is not None:
         started = next((s for s in _last().values() if s.launch.name == session.name), None)
@@ -689,7 +711,7 @@ async def debug_set_variable(value: str = "") -> None:
     value, as the program's language."""
     if _own_has_the_display():
         raise RigError(
-            "The editor's own code is paused: assign to its variables with eval_expression"
+            "The editor's own code is what is shown: assign to its variables with eval_expression"
         )
     session = _need_session()
     line = _line_at_cursor()
@@ -711,9 +733,11 @@ def debug_log() -> None:
     if buffer is None:
         buffer = live.special_buffer(LOG_BUFFER, live.SpecialMode)
         session = dap.session()
+        lines: Any = ed.kept.get(LAST_LOG, [])  # of the session that ended last
         if session is not None:
             name = session.client.name
-            buffer.insert(0, "".join(f"[{name}] {line}\n" for line in session.client.log))
+            lines = [f"[{name}] {line}\n" for line in session.client.log]
+        buffer.insert(0, "".join(lines))
         live.finish_special(buffer)
     view = ed.show(buffer, "output", focus=True)
     view.selections.set([(len(buffer), len(buffer))])

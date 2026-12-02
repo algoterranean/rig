@@ -66,6 +66,10 @@ log. Both are listed in `ed.tasks` under a name that the status bar does not
 show. Writes are queued by asyncio and sent in order. A server that leaves
 64 MB unread has stopped reading, and is killed.
 
+A debug adapter has the same frames, so the client of `doc/DEBUG.md` uses
+the framing and this transport. The transport takes the kind of program as
+a parameter, for the names of its tasks and for its messages.
+
 ### 3.2 The life of a server
 
 `rig.lsp.Client` is one running server. Its states are `starting`, `running`,

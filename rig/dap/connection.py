@@ -1,4 +1,6 @@
-"""A debug adapter that listens on a port (doc/DEBUG.md 5.1).
+"""A debug adapter that is spoken to on a port (doc/DEBUG.md 5.1): one that
+is started here and then listens, or one that is listening already because
+the program to attach to started it.
 
 It has the interface of `rig.lsp.transport.Transport`, which runs an adapter
 that speaks on its standard streams.
@@ -26,7 +28,8 @@ if TYPE_CHECKING:
     from rig.editor import Editor
 
 CHUNK = 65536
-CONNECT_TIMEOUT = 10.0  # seconds that the adapter is given to listen
+CONNECT_TIMEOUT = 10.0  # seconds that an adapter that was started is given to listen
+ATTACH_TIMEOUT = 3.0  # seconds that one that should be listening already is tried for
 CONNECT_EVERY = 0.05
 HOST = "127.0.0.1"
 
@@ -39,16 +42,19 @@ def free_port() -> int:
 
 
 class SocketTransport:
-    """One program that is started and then spoken to in frames over a port."""
+    """One program that is spoken to in frames over a port.  With an ARGV
+    it is started first, and it ends with the connection.  With none it is
+    running already, at HOST, and it is left running."""
 
     def __init__(
         self,
         editor: Editor,
         name: str,
-        argv: list[str],
+        argv: list[str] | None,
         cwd: Path,
         *,
         port: int,
+        host: str = HOST,
         on_message: Callable[[Any], None],
         on_log: Callable[[str], None],
         on_exit: Callable[[Any], None],
@@ -60,6 +66,7 @@ class SocketTransport:
         self.argv = argv
         self.cwd = cwd
         self.port = port
+        self.host = host
         self.on_message = on_message
         self.on_log = on_log
         self.on_exit = on_exit
@@ -100,10 +107,11 @@ class SocketTransport:
                 self._writer.close()
 
     def kill(self) -> None:
-        if self._process is None:
-            self._kill = True
-        elif self.running:
+        self._kill = True
+        if self._process is not None and self.running:
             _signal(self._process, _SIGKILL, group=True)
+        # With no process of its own, closing the connection is all that ends it.
+        self.close_input()
 
     async def wait(self) -> int:
         await self._done.wait()
@@ -112,80 +120,93 @@ class SocketTransport:
     # -- the tasks that look after it ---------------------------------------------------
 
     async def _connect(
-        self, process: asyncio.subprocess.Process
+        self, process: asyncio.subprocess.Process | None
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + CONNECT_TIMEOUT
-        while process.returncode is None and not self._kill:
+        deadline = loop.time() + (CONNECT_TIMEOUT if process is not None else ATTACH_TIMEOUT)
+        while (process is None or process.returncode is None) and not self._kill:
             try:
-                return await asyncio.open_connection(HOST, self.port)
-            except OSError:
+                return await asyncio.open_connection(self.host, self.port)
+            except OSError as exc:
                 if loop.time() > deadline:
+                    if process is None:
+                        self.error = f"nothing answers at {self.host}:{self.port} ({exc})"
                     break
                 await asyncio.sleep(CONNECT_EVERY)
         return None
 
+    async def _converse(self, reader: asyncio.StreamReader) -> None:
+        """Read messages until the other end has no more to say."""
+        decoder = framing.Decoder()
+        while True:
+            try:
+                data = await reader.read(CHUNK)
+            except OSError:
+                break
+            if not data:
+                break
+            try:
+                messages = decoder.feed(data)
+            except framing.FramingError as exc:
+                self._deliver(exc.messages)
+                self.error = f"it sent what is not a message ({exc})"
+                break
+            self._deliver(messages)
+
     async def _serve(self) -> None:
         editor = self.editor
+        process: asyncio.subprocess.Process | None = None
+        log: Any = None
         try:
-            try:
-                process = await asyncio.create_subprocess_exec(
-                    *self.argv,
-                    stdin=asyncio.subprocess.DEVNULL,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.STDOUT,
-                    cwd=self.cwd,
-                    env=_environment(self.env),
-                    **_GROUP,
+            if self.argv is not None:
+                try:
+                    process = await asyncio.create_subprocess_exec(
+                        *self.argv,
+                        stdin=asyncio.subprocess.DEVNULL,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.STDOUT,
+                        cwd=self.cwd,
+                        env=_environment(self.env),
+                        **_GROUP,
+                    )
+                except (OSError, ValueError) as exc:
+                    self.error = f"could not run {self.argv[0]}: {exc}"
+                    self.returncode = 127
+                    return
+                self._process = process
+                self.pid = process.pid
+                log = editor.start_task(
+                    self._log(process),
+                    name=f"{self.kind} {self.name} log",
+                    owner="rig.dap.connection",
                 )
-            except (OSError, ValueError) as exc:
-                self.error = f"could not run {self.argv[0]}: {exc}"
-                self.returncode = 127
-                return
-            self._process = process
-            self.pid = process.pid
-            log = editor.start_task(
-                self._log(process),
-                name=f"{self.kind} {self.name} log",
-                owner="rig.dap.connection",
-            )
             try:
                 found = await self._connect(process)
                 if found is None:
-                    if process.returncode is None and not self._kill:
+                    if process is not None and process.returncode is None and not self._kill:
                         self.error = f"it did not listen on port {self.port}"
-                    _signal(process, _SIGKILL, group=True)
                 else:
                     reader, self._writer = found
                     for data in self._unsent:
                         self._writer.write(data)
                     self._unsent.clear()
-                    decoder = framing.Decoder()
-                    while True:
-                        try:
-                            data = await reader.read(CHUNK)
-                        except OSError:
-                            break
-                        if not data:
-                            break
-                        try:
-                            messages = decoder.feed(data)
-                        except framing.FramingError as exc:
-                            self._deliver(exc.messages)
-                            self.error = f"it sent what is not a message ({exc})"
-                            break
-                        self._deliver(messages)
-                    # It has nothing more to say, so it has nothing more to do.
+                    await self._converse(reader)
                     self.close_input()
+                if process is None:
+                    self.returncode = 0 if self.error is None else 1
+                else:
+                    # It has nothing more to say, so it has nothing more to do.
                     _signal(process, _SIGKILL, group=True)
-                self.returncode = await process.wait()
-                with contextlib.suppress(TimeoutError):
-                    async with asyncio.timeout(0.5):
-                        await asyncio.shield(log.task)
+                    self.returncode = await process.wait()
+                    with contextlib.suppress(TimeoutError):
+                        async with asyncio.timeout(0.5):
+                            await asyncio.shield(log.task)
             except BaseException:
-                _signal(process, _SIGKILL, group=True)
-                with contextlib.suppress(BaseException):
-                    self.returncode = await asyncio.shield(process.wait())
+                self.close_input()
+                if process is not None:
+                    _signal(process, _SIGKILL, group=True)
+                    with contextlib.suppress(BaseException):
+                        self.returncode = await asyncio.shield(process.wait())
                 raise
         finally:
             if self.returncode is None:

@@ -3010,9 +3010,9 @@ export async function runSmoke(
       await shot("22-settings-project");
       check(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
-        // The thirteen of how text is shown and typed, the names of its builds (ENGINE 11.4),
-        // and whether it is formatted when it is saved (LSP.md 9.3).
-        s.on === "Project (sproj)" && s.rows.length === 15 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        // The thirteen of how text is shown and typed, the names of its builds (ENGINE 11.4)
+        // and of what it debugs (DEBUG.md 6), and whether it is formatted when it is saved (LSP.md 9.3).
+        s.on === "Project (sproj)" && s.rows.length === 16 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },
@@ -4061,6 +4061,107 @@ export async function runSmoke(
       await control.eval(
         `${win}.show(_b42)\n${win}.selections.set(_sel42)\n_lb.saved_tick = _lb.tick\ned.buffers.kill(_lb)\n` +
           `_lsp.manager().stop_all()\ned.options.lsp_enabled = False\ned.options.lsp_servers = {}`,
+      );
+      await settle();
+    }
+
+    // -- a program under a debug adapter: a breakpoint set by a click in the gutter (doc/DEBUG.md) --
+    {
+      // The adapter is the fake one of the engine's tests: a real child
+      // process that answers what its script says.  It stops the "program"
+      // at line 2 as soon as it is configured, and at line 3 after a step.
+      const frameAt = (line: number) => ({
+        stackFrames: [{ id: 100, name: "inner", line, column: 1, source: { name: "prog.txt", path: "$prog" } }],
+      });
+      const stop = { event: "stopped", body: { reason: "breakpoint", threadId: 1, allThreadsStopped: true } };
+      const script = {
+        capabilities: { supportsConfigurationDoneRequest: true },
+        answers: {
+          threads: { threads: [{ id: 1, name: "MainThread" }] },
+          stackTrace: [frameAt(2), frameAt(3)],
+          scopes: { scopes: [{ name: "Locals", variablesReference: 1, expensive: false }] },
+          variables: { variables: [{ name: "count", value: "3", variablesReference: 0 }] },
+        },
+        after: { initialize: [{ event: "initialized" }], configurationDone: [stop], next: [stop] },
+      };
+      await control.eval(
+        `import json, pathlib, sys, tempfile, rig\nfrom rig import dap as _dap\n` +
+          `_sel43 = ${win}.selections.ranges()\n_b43 = ${win}.buffer\n` +
+          `_dd = pathlib.Path(tempfile.mkdtemp()).resolve()\n` +
+          `(_dd / 'prog.txt').write_text('one\\ntwo\\nthree\\nfour\\n')\n` +
+          `_script43 = json.loads(${JSON.stringify(JSON.stringify(script))}.replace('$prog', str(_dd / 'prog.txt')))\n` +
+          `_script43['record'] = str(_dd / 'record.jsonl')\n(_dd / 'script.json').write_text(json.dumps(_script43))\n` +
+          `_fake43 = pathlib.Path(rig.__file__).parent.parent / 'tests' / 'data' / 'dap' / 'fake_adapter.py'\n` +
+          `_dap.register(_dap.Adapter('smoke', commands=[[sys.executable, str(_fake43), str(_dd / 'script.json')]], modes=['text']))\n` +
+          // The buffers of the checks above have unsaved changes, which are not this check's to ask about.
+          `_save43 = ed.options.build_save\ned.options.build_save = 'no'\n` +
+          `_db = ed.buffers.visit(_dd / 'prog.txt')\n${win}.show(_db)\n${win}.selections.set([(0, 0)])\n` +
+          `def _sent43():\n    return [json.loads(l) for l in (_dd / 'record.jsonl').read_text().splitlines()] if (_dd / 'record.jsonl').exists() else []`,
+      );
+      await settle();
+      await frames(3);
+      const box = await js<number[]>(
+        "(() => { const r = document.querySelector('.rig-window .rig-line[data-line=\"2\"] .rig-gutter-col').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()",
+      );
+      await mouseAt(box[0] as number, box[1] as number);
+      const clicked = (await ui()).chrome.message;
+      await control.call("engine.call", "debug.start", ["this file"]);
+      const state = () => pyText("(lambda s: (s.state, s.frames[0].line if s.frames else None) if s else None)(_dap.session())");
+      const untilState = async (want: string) => {
+        let found = "";
+        for (let i = 0; i < 200 && found !== want; i++) {
+          await settle();
+          found = await state();
+        }
+        await settle();
+        await frames(3);
+        return found;
+      };
+      const signs = () =>
+        js<Record<string, string>>(
+          "Object.fromEntries([...document.querySelectorAll('.rig-window .rig-gutter-col[data-column=\"signs\"]')].filter((c) => c.textContent).map((c) => [c.closest('.rig-line')?.getAttribute('data-line') ?? '', c.textContent]))",
+        );
+      const pausedState = await untilState("('paused', 2)");
+      const sent = await pyText("[m['arguments']['breakpoints'] for m in _sent43() if m.get('command') == 'setBreakpoints']");
+      let shown = await arrangement();
+      let page = await js<string>("document.body.innerText");
+      const stack = shown.views.find((v) => v.name === "*debug*");
+      const pausedSigns = await signs();
+      await shot("43-debug-adapter");
+      check(
+        "dap.gutter_click_breakpoint_stops_the_program",
+        clicked === "Breakpoint at line 2" && pausedState === "('paused', 2)" && sent === "[[{'line': 2}]]" && pausedSigns["2"] === "▶" &&
+          page.includes("[this file paused]") && stack !== undefined && stack.inPanel === "bottom" &&
+          stack.text.includes("this file (smoke) is paused: breakpoint") && stack.text.includes("> inner  prog.txt:2") && stack.text.includes("count = 3"),
+        { clicked, pausedState, sent, pausedSigns, named: page.includes("[this file paused]"), stack: stack?.text.slice(0, 200) },
+      );
+      // The same keys as for the editor's own debugger: a step, then on.
+      press("F10");
+      const stepped = await untilState("('paused', 3)");
+      const steppedSigns = await signs();
+      press("F5");
+      const running = await untilState("('running', None)");
+      page = await js<string>("document.body.innerText");
+      const runningSigns = await signs();
+      check(
+        "dap.step_and_continue_with_the_debuggers_keys",
+        stepped === "('paused', 3)" && steppedSigns["3"] === "▶" && steppedSigns["2"] === "●" && running === "('running', None)" &&
+          !page.includes("[this file paused]") && runningSigns["2"] === "●" && !Object.values(runningSigns).includes("▶"),
+        { stepped, steppedSigns, running, runningSigns, named: page.includes("[this file paused]") },
+      );
+      await control.call("engine.call", "debug.stop", []);
+      let ended = "";
+      for (let i = 0; i < 200 && ended !== "True"; i++) {
+        await settle();
+        ended = await pyText("_dap.session() is None");
+      }
+      shown = await arrangement();
+      const output = shown.views.find((v) => v.name === "*debug output*")?.text ?? (await pyText("ed.buffers.get('*debug output*').text"));
+      check("dap.stop_ends_the_session", ended === "True" && output.includes("this file ended"), { ended, output: output.slice(-120) });
+      await control.eval(
+        `from rig.debug import breakpoints as _bp43\n_bp43.toggle(ed.debugger, _db, 2)\n${win}.show(_b43)\n${win}.selections.set(_sel43)\n` +
+          `[ed.buffers.kill(b) for b in (_db, ed.buffers.get('*debug*'), ed.buffers.get('*debug output*')) if b is not None]\n` +
+          `${fr}.panels.pop('bottom', None)\n_dap.adapters.adapters.pop('smoke', None)\ned.options.build_save = _save43`,
       );
       await settle();
     }

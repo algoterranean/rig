@@ -75,11 +75,12 @@ class Client:
         self,
         editor: Editor,
         name: str,
-        argv: list[str],
+        argv: list[str] | None,
         cwd: Path,
         *,
         env: Mapping[str, str] | None = None,
         port: int = 0,
+        host: str = "127.0.0.1",
         on_event: Callable[[str, dict[str, Any]], None],
         on_request: Callable[[str, dict[str, Any]], Any],
         on_exit: Callable[[Client], None],
@@ -90,17 +91,22 @@ class Client:
         self.on_request = on_request
         self.on_exit = on_exit
         self.log: collections.deque[str] = collections.deque(maxlen=LOG_LINES)
-        self._partial_log = ""
+        self._partial_log: str = ""
+        self._last_words: str = ""  # the last line that it wrote to standard error
         self._seq = 0
         self._waiting: dict[int, asyncio.Future[Any]] = {}
         self.transport: Transport | SocketTransport
-        if port:
+        # With a port the adapter is spoken to there: one that is started
+        # with ARGV and then listens, or with no ARGV one that is listening
+        # already.  With no port it is ARGV, and speaks on its standard streams.
+        if port or argv is None:
             self.transport = SocketTransport(
                 editor,
                 name,
                 argv,
                 cwd,
                 port=port,
+                host=host,
                 on_message=self._on_message,
                 on_log=self._on_stderr,
                 on_exit=self._on_exit,
@@ -125,7 +131,12 @@ class Client:
         return self.transport.running
 
     def start(self) -> None:
-        self.note(f"starting: {' '.join(self.transport.argv)}")
+        argv = self.transport.argv
+        if argv is None:
+            assert isinstance(self.transport, SocketTransport)
+            self.note(f"connecting to {self.transport.host}:{self.transport.port}")
+        else:
+            self.note(f"starting: {' '.join(argv)}")
         self.transport.start()
 
     def kill(self) -> None:
@@ -140,10 +151,12 @@ class Client:
         transport = self.transport
         if transport.error:
             return transport.error
-        last = next((line for line in reversed(self.log) if "<-- " not in line), "")
+        if transport.argv is None:
+            return "the connection was closed"
+        last = self._last_words
         status = transport.returncode
         text = f"it exited with status {status}" if status is not None else "it is not running"
-        return f"{text}: {last.split(' ', 1)[-1]}" if last else text
+        return f"{text}: {last}" if last else text
 
     # -- messages -----------------------------------------------------------------------
 
@@ -238,4 +251,5 @@ class Client:
         text = self._partial_log + text.replace("\r\n", "\n")
         whole, newline, self._partial_log = text.rpartition("\n")
         if newline:
+            self._last_words = whole.rstrip("\n").rsplit("\n", 1)[-1].strip() or self._last_words
             self.note(whole)

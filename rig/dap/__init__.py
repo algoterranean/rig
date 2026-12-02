@@ -39,8 +39,11 @@ KEY = "debug session"  # in `ed.kept`: the session, while there is one
 def session(editor: Editor | None = None) -> Session | None:
     """The session of the editor, if it has one that has not ended."""
     if editor is None:
-        from rig.editor import current
+        from rig.editor import _current  # pyright: ignore[reportPrivateUsage]
 
-        editor = current()
+        # A hook may ask where no editor runs: a buffer of a test's own.
+        editor = _current.get(None)
+        if editor is None:
+            return None
     found = editor.kept.get(KEY)
     return found if isinstance(found, Session) and not found.ended else None
