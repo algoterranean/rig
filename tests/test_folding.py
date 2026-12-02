@@ -12,6 +12,7 @@ import pytest
 
 from rig import folding, modes
 from rig.display.faces import FaceTable
+from rig.syntax.buffer import BufferSyntax
 from rig.syntax.outline import Fold
 from rig.testing import running_engine
 from rig.testing.headless import HeadlessUI
@@ -172,6 +173,26 @@ def test_the_twists_keep_their_lines_until_they_are_worked_out_again() -> None:
     assert [n for n in range(1, 20) if folds.starts(n)] == [4, 5, 6, 10, 14]
     buffer.insert(0, "x = 1\n")
     assert [n for n in range(1, 20) if folds.starts(n)] == [5, 6, 7, 11, 15]
+
+
+def test_the_twists_wait_for_a_first_parse_that_is_still_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buffer = python()
+    folds = folding.of(buffer)
+    read: list[int] = []
+    indentation = BufferSyntax.indentation
+    monkeypatch.setattr(
+        BufferSyntax, "indentation", lambda self, n: read.append(n) or indentation(self, n)
+    )
+    monkeypatch.setattr(BufferSyntax, "parsing", property(lambda self: True))
+    folds.watch()
+    # No line has a twist yet, and no line's indentation was read to find one.
+    assert [n for n in range(1, 20) if folds.starts(n)] == [] and read == []
+    # The tree arrives: everything is drawn again, and the twists are worked out.
+    monkeypatch.setattr(BufferSyntax, "parsing", property(lambda self: False))
+    buffer.invalidate(0, len(buffer))
+    assert [n for n in range(1, 20) if folds.starts(n)] == [4, 5, 6, 10, 14]
 
 
 # -- against a running engine ------------------------------------------------------------------

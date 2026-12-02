@@ -314,7 +314,11 @@ class Folds:
             self._timer = None
         self._stale = False
         buffer = self.buffer
-        if buffer.line_count > MAX_LINES:
+        if buffer.line_count > MAX_LINES or buffer.syntax.parsing:
+            # A large file's first parse is still running: reading the
+            # indentation of every line meanwhile would hold up the thread
+            # that the parse was taken off.  The twists are worked out when
+            # the tree arrives, which has everything drawn again.
             new: set[int] = set()
         else:
             new = {fold.first for fold in buffer.syntax.folds()}

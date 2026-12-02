@@ -294,6 +294,11 @@ class BufferTree:
             self.ensure()
         self.buffer.invalidate(0, len(self.buffer))  # everything can be shown properly now
 
+    @property
+    def parsing(self) -> bool:
+        """Whether the first parse is still running, on another thread."""
+        return self._background is not None
+
     def ensure(self) -> Any:
         """The tree, reparsed if the text has changed.  None while the first parse is running."""
         if self._background is not None:

@@ -85,7 +85,9 @@ class _Outlined:
             self._timer = None
         self.stale = False
         buffer = self.buffer
-        symbols = symbols_of(buffer)[:MAX_ROWS]
+        # Nothing is listed while a large file's first parse is running: the
+        # symbols are read when the tree arrives, which changes every line.
+        symbols = [] if buffer.syntax.parsing else symbols_of(buffer)[:MAX_ROWS]
         rows = [
             [
                 symbol.name,

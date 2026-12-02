@@ -1200,6 +1200,13 @@ last edit. In between, they keep their lines by counting the lines that
 edits add and remove above them. A buffer of more than 50,000 lines gets
 twists only on its closed folds.
 
+A large file's first parse runs on another thread (5.9), and until it ends
+the tree gives no ranges. The twists and the outline wait for it, because
+reading the indentation of every line meanwhile would hold up the thread
+that the parse was taken off. Both are worked out when the tree arrives. A
+command that is given in that time, such as `fold.toggle` or
+`symbol.search`, does not wait, and goes by indentation and brackets.
+
 **Motion.** `layout.move` and `layout.scroll` step over hidden lines in the
 frontend (4.4). Where no frontend answers, the engine's own step by logical
 lines skips them. Before a view is brought up to date, a closed fold with

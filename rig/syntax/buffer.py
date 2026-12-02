@@ -123,6 +123,17 @@ class BufferSyntax:
                     )
         return self._tree
 
+    @property
+    @provisional("0.1")
+    def parsing(self) -> bool:
+        """Whether the first parse of a large buffer is still running on
+        another thread.  Until it ends the tree answers nothing, and what is
+        asked is answered from the syntax table, which for the whole of a
+        large buffer is slow: what can wait for the tree should.  Everything
+        is drawn again when the tree arrives."""
+        tree = self.tree
+        return tree is not None and tree.parsing
+
     @provisional("0.1")
     def tree_state(self) -> tuple[str, str]:
         """Whether the buffer is read from a parse tree, and a word about it.

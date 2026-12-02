@@ -72,7 +72,7 @@ def test_selecting_a_theme_recolours_everything_and_sends_no_text_again(ui: Head
     assert value(ui.client, "(ed.options.theme, ed.faces.theme)") == ("light", "light")
     # The same lines are held, with the same face ids: only the faces were sent.
     assert value(ui.client, "_w._held == _lines_before") is True
-    assert ui.text_rows_shown()[0] == " 1 def f():"
+    assert ui.text_rows_shown()[0] == " 1 ▾ def f():"
 
 
 def test_a_second_frame_changes_too_and_a_new_one_starts_in_the_theme(

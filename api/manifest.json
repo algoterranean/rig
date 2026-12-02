@@ -1850,6 +1850,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.syntax.buffer.BufferSyntax.parsing",
+   "kind": "property",
+   "signature": "(self) -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.syntax.buffer.BufferSyntax.prev_word_start",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int'",

@@ -170,7 +170,7 @@ def test_each_project_keeps_its_own_windows_cursors_and_panels(
     assert ui.model.layout == {"main": ["win", ui.view.id], "panels": []}
     ui.open(beta / "b.py")
     ui.type("x = 1")
-    assert ui.text_rows_shown()[0] == " 1 x = 1b.py"
+    assert ui.text_rows_shown()[0] == " 1   x = 1b.py"  # with the column of the folds
 
     ui.keys("C-c", "p", "p")
     assert ui.prompt == "Switch to project: "
