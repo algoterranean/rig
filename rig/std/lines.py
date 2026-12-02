@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
+from rig import autosave
 from rig.commands import Prefix, RawPrefix, command
 from rig.editor import ed
 from rig.errors import RigError
@@ -413,6 +414,10 @@ def delete_trailing_whitespace() -> None:
 
 @before_save.add
 def trim_on_save(buffer: Buffer) -> None:
-    """Clean the buffer as it is saved, if `trim_trailing_whitespace` is set."""
+    """Clean the buffer as it is saved, if `trim_trailing_whitespace` is set.
+    A save that nobody asked for (`auto_save`) cleans nothing: it would take
+    away the space that the user has just typed."""
+    if buffer.locals.get(autosave.SAVING):
+        return
     if buffer.options.get("trim_trailing_whitespace", False):
         trim(buffer)

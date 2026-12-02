@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from rig import folding, vcs
 from rig.display.faces import UI_FACES
-from rig.display.view import build_line
+from rig.display.view import build_line, piece_of, piece_start
 from rig.errors import FrontendGone, NoFrame, RigError, RpcError
 from rig.selection import JumpList, SelectionSet
 from rig.stability import provisional
@@ -34,6 +34,7 @@ _frame_ids = itertools.count(1)
 # An edit that would send more lines than this at once is sent as a count,
 # and the lines the frontend then asks to see are filled in afterwards.
 SPLICE_LIMIT = 500
+_LONG_SAID = "_long_lines_said"  # in a buffer's locals: the user was told that it has long lines
 STALL_SECONDS = 2.0
 GEOMETRY_TIMEOUT = 2.0
 
@@ -104,6 +105,9 @@ class View:
         # Changed line ranges not yet sent: (first line now, lines before, lines now),
         # sorted and disjoint.
         self._dirty: list[tuple[int, int, int]] = []
+        # Of the lines too long to send whole: where the piece that was sent
+        # starts, by line number (ENGINE 8.3).
+        self._pieces: dict[int, int] = {}
         self._drop_held = False
         self._sent_info: dict[str, Any] | None = None
         self._sent_selections: Any = None
@@ -150,6 +154,7 @@ class View:
             self.viewport = (1, page, page)
         self.goal_x = None
         self._dirty = []
+        self._pieces.clear()
         self._drop_held = self._held is not None
         self._held = None
         self._place_preview = True
@@ -313,6 +318,10 @@ class View:
         self._preview_actions = []
 
     def _on_change(self, change: Change) -> None:
+        if self._pieces and change.lines[1] != change.lines[2]:
+            # Lines came or went, so the long lines have other numbers.  The
+            # cursor's is sent again; another starts from its beginning.
+            self._pieces.clear()
         self._dirty = merge_dirty(self._dirty, *change.lines)
         self.frame.schedule_update()
 
@@ -465,6 +474,7 @@ class View:
         top = self.viewport[0] if self.viewport else 1
         self._held = None
         self._dirty = []
+        self._pieces.clear()
         self._drop_held = False
         self._sent_info = None
         self._sent_selections = None
@@ -479,16 +489,56 @@ class View:
             if line > 1:
                 self._reveal = (line, offset, "center")
 
+    def _piece(self, number: int, limit: int) -> tuple[int, int] | None:
+        """The part of line NUMBER to send, if the line is longer than LIMIT:
+        the piece that holds the primary cursor, or else the one that was
+        last sent (ENGINE 8.3).  None for a line that is sent whole."""
+        buf = self.buffer
+        start = buf.line_start(number)
+        length = buf.line_end(number) - start
+        if length <= limit:
+            self._pieces.pop(number, None)
+            return None
+        cursor = self.cursor.pos
+        at = cursor - start if start <= cursor <= start + length else None
+        begin = piece_start(length, limit, at, self._pieces.get(number, 0))
+        self._pieces[number] = begin
+        if not buf.locals.get(_LONG_SAID):
+            buf.locals[_LONG_SAID] = True
+            self.frame.editor.message(
+                f"{buf.name} has lines longer than {limit:,} characters (long_line_limit): "
+                "each is shown as the piece around the cursor, and is highlighted "
+                "only up to that length",
+                frame=self.frame,
+            )
+        return piece_of(buf, number, limit, begin)
+
+    def _follow(self, limit: int) -> None:
+        """Have the cursor's line sent again if it is a long one and the
+        piece that holds the cursor is not the piece that was sent."""
+        buf = self.buffer
+        line = buf.line_of(self.cursor.pos)
+        start = buf.line_start(line)
+        length = buf.line_end(line) - start
+        if length <= limit:
+            return
+        wanted = piece_start(length, limit, self.cursor.pos - start)
+        held = self._held
+        if self._pieces.get(line) != wanted and held is not None and held[0] <= line <= held[1]:
+            self._dirty = merge_dirty(self._dirty, line, 1, 1)
+
     def _lines(self, first: int, last: int) -> list[Any]:
         faces = self.frame.editor.faces
         providers = self.buffer.providers
         folds = folding.existing(self.buffer)
+        limit = int(self.buffer.options.get("long_line_limit", 0))
         built: list[Any] = []
         for number in range(first, last + 1):
             if folds is not None and folds.hidden(number):
                 built.append(folding.hidden_line())  # it has its number, and nothing to show
                 continue
-            line = build_line(self.buffer, number, faces, providers)
+            piece = self._piece(number, limit) if limit > 0 else None
+            line = build_line(self.buffer, number, faces, providers, part=piece, limit=limit)
             if folds is not None:
                 folds.decorate(number, line, faces)
             for run in line[1]:
@@ -517,6 +567,9 @@ class View:
             events.append(["held", self.id, 1, 0])
             self._drop_held = False
 
+        limit = int(self.buffer.options.get("long_line_limit", 0))
+        if limit > 0:
+            self._follow(limit)
         # Send the changed ranges from the bottom up, so the line numbers of
         # those still to come are the ones the frontend has.
         ranges, self._dirty = self._dirty, []

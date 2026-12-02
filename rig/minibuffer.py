@@ -207,10 +207,14 @@ class Minibuffer:
                     return
                 text = chosen.text
                 self.chosen = chosen
-        if self.history is not None and text:
-            entries = self.frame.editor.histories.setdefault(self.history, [])
+        # What a prompt hides as it is typed is not kept: the histories are
+        # written to a file (rig/history.py).
+        if self.history is not None and text and not self.masked:
+            editor = self.frame.editor
+            entries = editor.histories.setdefault(self.history, [])
             if not entries or entries[-1] != text:
                 entries.append(text)
+                del entries[: -int(editor.options.history_limit)]
         self._history_index = None
         self.on_submit.run(text)
         waiters, self._waiters = self._waiters, []

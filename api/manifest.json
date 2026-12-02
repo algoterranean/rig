@@ -30,6 +30,69 @@
    "since": "0.1"
   },
   {
+   "name": "rig.autosave.AutoSave",
+   "kind": "class",
+   "signature": "(editor: 'Editor') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.autosave.AutoSave.save_all",
+   "kind": "method",
+   "signature": "(self) -> 'list[Buffer]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.backup.Backups",
+   "kind": "class",
+   "signature": "(editor: 'Editor', root: 'Path') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.backup.Copy",
+   "kind": "class",
+   "signature": "(path: 'Path', file: 'Path', time: 'float', size: 'int') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.backup.Store",
+   "kind": "class",
+   "signature": "(root: 'Path') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.backup.Store.copies",
+   "kind": "method",
+   "signature": "(self, file: 'Path') -> 'list[Copy]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.backup.Store.everything",
+   "kind": "method",
+   "signature": "(self) -> 'list[Copy]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.backup.Store.keep",
+   "kind": "method",
+   "signature": "(self, file: 'Path', *, now: 'float | None' = None) -> 'Copy'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.backup.Store.prune",
+   "kind": "method",
+   "signature": "(self, days: 'float', megabytes: 'float', *, now: 'float | None' = None) -> 'list[Copy]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.bookmarks.Bookmark",
    "kind": "class",
    "signature": "(name: 'str', file: 'str', pos: 'int', line: 'int', before: 'str', after: 'str') -> None",
@@ -747,6 +810,27 @@
    "name": "rig.folding.of",
    "kind": "function",
    "signature": "(buffer: 'Buffer') -> 'Folds'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.history.Histories",
+   "kind": "class",
+   "signature": "(editor: 'Editor', path: 'Path') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.history.Histories.restore",
+   "kind": "method",
+   "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.history.Histories.take",
+   "kind": "method",
+   "signature": "(self) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1703,6 +1787,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.syntax.buffer.BufferSyntax.beyond_limit",
+   "kind": "method",
+   "signature": "(self, pos: 'int') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.syntax.buffer.BufferSyntax.enclosing",
    "kind": "method",
    "signature": "(self, start: 'int', end: 'int') -> 'tuple[int, int] | None'",
@@ -1857,6 +1948,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.text.buffer.Buffer.changed_on_disk",
+   "kind": "method",
+   "signature": "(self) -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.text.buffer.Buffer.changed_since",
    "kind": "method",
    "signature": "(self, tick: 'int') -> 'bool'",
@@ -1909,6 +2007,13 @@
    "name": "rig.text.buffer.Buffer.enable_minor",
    "kind": "method",
    "signature": "(self, mode: 'Any') -> 'Any'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.text.buffer.Buffer.encoded",
+   "kind": "method",
+   "signature": "(self) -> 'bytes'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2361,9 +2466,30 @@
    "since": "0.1"
   },
   {
+   "name": "rig.text.undo.UndoLog.go",
+   "kind": "method",
+   "signature": "(self, target: 'UndoGroup') -> 'tuple[UndoGroup | None, bool]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.text.undo.UndoLog.group",
    "kind": "method",
    "signature": "(self) -> 'Generator[None]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.text.undo.UndoLog.nodes",
+   "kind": "method",
+   "signature": "(self) -> 'Iterator[UndoGroup]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.text.undo.UndoLog.path",
+   "kind": "method",
+   "signature": "(self, target: 'UndoGroup') -> 'tuple[int, list[UndoGroup]]'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2392,6 +2518,13 @@
    "name": "rig.timers.Timer.cancel",
    "kind": "method",
    "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.undostore.UndoStore",
+   "kind": "class",
+   "signature": "(editor: 'Editor', root: 'Path') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

@@ -122,5 +122,19 @@ async def engine_about(conn: Connection) -> dict[str, Any]:
 
 @method("engine.exit")
 def engine_exit(conn: Connection) -> None:
-    """Ask the engine to exit."""
+    """Ask the engine to exit.  It stops at once; the `engine.exit` command
+    is what asks about unsaved files first."""
     conn.editor.stop()
+
+
+@method("engine.unsaved")
+def engine_unsaved(conn: Connection) -> list[str]:
+    """The names of the buffers that the `engine.exit` command would ask
+    about: those that visit a file and have changes that are not saved.
+    Empty when the `confirm_exit` option is off.  A frontend asks this
+    before it closes its last window (ENGINE 11.1)."""
+    from rig.std.files import unsaved_files
+
+    if not conn.editor.options.confirm_exit:
+        return []
+    return [buffer.name for buffer in unsaved_files()]

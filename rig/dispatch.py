@@ -653,6 +653,9 @@ class Dispatcher:
         focused = frame.focus
         if focused.id in frame.views:
             focused.reveal()
+        store = self.editor.undo_store
+        if store is not None:
+            store.settle()  # the selections of what the command changed are recorded now
 
     async def _arguments(
         self,
