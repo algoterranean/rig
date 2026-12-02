@@ -199,11 +199,26 @@ class Notebook:
                 record = Record(raw)
                 record.version = old.version + 1 if old is not None else 0
                 self.records[handle] = record
+        language = self.language
         if not new_only:
             self.document = plan.document
         self._next = max(self._next, plan.next)
         self.version += 1
         self._parsed = None
+        if self.language != language:
+            self._language_changed()
+
+    def _language_changed(self) -> None:
+        """The file that was read again names another language: the cells
+        are coloured in it, and the buffer's brackets, comments and words
+        are its."""
+        buffer = self.buffer
+        if buffer is None:
+            return
+        retake = getattr(buffer.mode, "take_table", None)
+        if retake is not None:
+            retake(buffer)
+        buffer.invalidate(0, len(buffer))
 
     def encode(self, text: str) -> bytes:
         """The bytes of the file for TEXT, the text of a buffer.  A cell that

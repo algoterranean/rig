@@ -374,6 +374,15 @@ to them.
 - **An image is drawn at the size that the kernel gave** in the output's
   metadata, which is how a figure for a dense screen has the right size.
   Without one it is drawn at its own size, and never wider than the window.
+- **The height of a line's text is kept with the line** in the Electron
+  frontend, apart from the height of the whole line. A jump to a line that
+  has scrolled out of the page then shows its text, and not the end of an
+  output that is taller than the window.
+- **Every view of the file changes** between cells and JSON: the windows and
+  the tabs of panels. A file that is looked at (`doc/MEDIA.md`) changes in
+  the same way, by the same function.
+- **A file that is read again and names another language** is coloured in
+  that language, and the buffer's syntax table is that language's.
 - **`ruff` leaves `tests/data/notebooks` alone.** It formats the code in the
   cells of any notebook that it finds, which changed the files that the
   tests compare byte for byte.
@@ -389,7 +398,7 @@ Verified:
   (15): text to cells and back; ANSI colour, other escapes left out, a
   carriage return, the limits; each kind of output; the outputs of the
   notebook that Jupyter wrote.
-- `tests/test_notebook.py` (15), through `HeadlessUI`: what a frame is sent
+- `tests/test_notebook.py` (18), through `HeadlessUI`: what a frame is sent
   for a notebook; the colour of each kind of cell, and that an open string
   does not reach the next cell; outputs, an error's colours, an image as a
   resource; the limit of rows and `notebook.show_output`; the cursor
@@ -399,10 +408,11 @@ Verified:
   the rows of a block in the terminal layout, motion and scrolling over
   them, and what `build_line` sends.
 - `frontend/test/below.test.ts` (4): the blocks read from a line's `attrs`.
-- `npm run smoke`, four checks under `notebook.`: outputs drawn below their
+- `npm run smoke`, five checks under `notebook.`: outputs drawn below their
   cells and under the text; an image output, and hostile output that stays
   text; the cursor stepping over an output with real keys; a press on an
-  output. A picture was saved and looked at.
+  output; a jump to a line whose output is taller than the window. A picture
+  was saved and looked at.
 - The whole Python suite was run, because the change reaches the buffer,
   the window and the line builder.
 

@@ -50,18 +50,26 @@ def play_pause() -> None:
     _act("play_pause", "audio", "video")
 
 
-def _reopen(buffer: Buffer, *, as_text: bool) -> None:
-    """Show BUFFER's file the other way, in every window that shows it."""
+def reopen(buffer: Buffer, *, as_text: bool) -> Buffer:
+    """Show BUFFER's file the other way, in every view that shows it: the
+    windows, and the tabs of panels.  The focus stays where it is.  Returns
+    the buffer that the file now has."""
     file = buffer.file
     assert file is not None
-    windows = [w for frame in ed.frames.values() for w in frame.windows() if w.buffer is buffer]
+    views = [
+        view
+        for frame in ed.frames.values()
+        for view in list(frame.views.values())
+        if view.buffer is buffer
+    ]
     ed.buffers.kill(buffer)
     again = ed.buffers.visit(file, as_text=as_text)
-    for window in windows:
-        window.show(again)
-    if not windows:
+    for view in views:
+        view.show(again)
+    if not views:
         ed.show(again, focus=True)
     ed.update_frames()
+    return again
 
 
 @command(name="media.as_text")
@@ -70,7 +78,7 @@ def as_text() -> None:
     buffer = ed.buffer
     if buffer.media is None:
         raise RigError("This buffer is text already")
-    _reopen(buffer, as_text=True)
+    reopen(buffer, as_text=True)
 
 
 @command(name="media.view")
@@ -84,4 +92,4 @@ def view() -> None:
         raise RigError("This is not a file that can be shown: an image, a PDF, audio or video")
     if buffer.modified:
         raise RigError("Save the buffer first: what is shown is the file")
-    _reopen(buffer, as_text=False)
+    reopen(buffer, as_text=False)

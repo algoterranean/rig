@@ -284,6 +284,31 @@ def test_a_notebook_is_shown_as_json_when_asked_and_as_cells_again(
     assert "as cells already" in ui.message
 
 
+def test_every_view_of_a_notebook_changes_between_cells_and_json(
+    ui: HeadlessUI, jupyter: Path
+) -> None:
+    # The notebook is in the window and in a tab of a panel.
+    ui.eval("_side = ed.show(ed.buffer, 'help')")
+    ui.idle()
+    shown = "sorted((type(v).__name__, v.buffer.mode.name) for f in ed.frames.values() for v in f.views.values() if v.buffer.file is not None)"
+    assert value(ui, shown) == [("PanelView", "notebook"), ("Window", "notebook")]
+    focus = value(ui, "ed.frame.focus.id")
+    ui.call("notebook.as_json")
+    ui.idle()
+    assert value(ui, shown) == [("PanelView", "json"), ("Window", "json")]
+    assert value(ui, "ed.frame.focus.id") == focus  # the keyboard is where it was
+    ui.call("notebook.view")
+    ui.idle()
+    assert value(ui, shown) == [("PanelView", "notebook"), ("Window", "notebook")]
+    assert (
+        value(
+            ui,
+            "len({id(v.buffer) for f in ed.frames.values() for v in f.views.values() if v.buffer.file is not None})",
+        )
+        == 1
+    )
+
+
 def test_the_undo_history_of_the_json_is_not_given_to_the_cells(
     ui: HeadlessUI, jupyter: Path
 ) -> None:
@@ -391,3 +416,35 @@ def test_a_notebook_that_changes_on_disk_is_read_again_as_cells(
         True,
     )
     assert value(ui, "ed.buffer.encoded()") == file.read_bytes()
+
+
+def test_a_notebook_read_again_in_another_language_is_coloured_and_scanned_in_it(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    cells = [code("x = 1  // one", "a")]
+    file = notebook(tmp_path, cells, metadata={"language_info": {"name": "python"}})
+    ui.open(file)
+    ui.idle()
+    assert value(ui, "(ed.buffer.format.language, ed.buffer.syntax.table.line_comment)") == (
+        "python",
+        "#",
+    )
+    assert ("// one", "comment") not in runs_of(ui, 2)
+    ui.eval("ed.options.auto_revert_interval = 0.1\ned.disk._timer.cancel()\ned.disk._arm()")
+    whole = {
+        "cells": cells,
+        "metadata": {"language_info": {"name": "javascript"}},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    write(file, (json.dumps(whole, indent=1, sort_keys=True) + "\n").encode())
+    wait_for(
+        lambda: value(ui, "ed.buffer.format.language") == "javascript",
+        "the notebook to be read again",
+    )
+    ui.idle()
+    # The text is the same, and it is drawn again in the other language.
+    assert ("// one", "comment") in runs_of(ui, 2)
+    # Comments, brackets and words in the buffer are that language's too.
+    assert value(ui, "ed.buffer.syntax.table.line_comment") == "//"
+    assert value(ui, "ed.buffer.syntax.kind_at(ed.buffer.position(2, 10))") == "comment"

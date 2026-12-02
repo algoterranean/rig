@@ -9,6 +9,7 @@ from rig.notebook import notebook as notebooks
 from rig.notebook import render
 from rig.notebook.cells import Cell
 from rig.notebook.notebook import Notebook, Record
+from rig.std.media import reopen
 from rig.text.buffer import Buffer, buffer_killed
 
 OUTPUT_BUFFER = "*notebook output*"
@@ -32,20 +33,6 @@ def _cell_here(notebook: Notebook) -> tuple[int, Cell, Record | None]:
     return index, notebook.cells()[index], notebook.record(index)
 
 
-def _reopen(buffer: Buffer, *, as_text: bool) -> None:
-    """Show BUFFER's file the other way, in every window that shows it."""
-    file = buffer.file
-    assert file is not None
-    windows = [w for frame in ed.frames.values() for w in frame.windows() if w.buffer is buffer]
-    ed.buffers.kill(buffer)
-    again = ed.buffers.visit(file, as_text=as_text)
-    for window in windows:
-        window.show(again)
-    if not windows:
-        ed.show(again, focus=True)
-    ed.update_frames()
-
-
 @command(name="notebook.as_json")
 def as_json() -> None:
     """Show this notebook's file as the JSON that it is, in place of its
@@ -54,7 +41,7 @@ def as_json() -> None:
     _notebook(buffer)
     if buffer.modified:
         raise RigError("Save the buffer first: the JSON that is shown is the file")
-    _reopen(buffer, as_text=True)
+    reopen(buffer, as_text=True)
 
 
 @command(name="notebook.view")
@@ -68,8 +55,7 @@ def view() -> None:
         raise RigError("This is not the file of a notebook: its name does not end in .ipynb")
     if buffer.modified:
         raise RigError("Save the buffer first: what is shown is the file")
-    _reopen(buffer, as_text=False)
-    if notebooks.of(ed.buffer) is None:
+    if notebooks.of(reopen(buffer, as_text=False)) is None:
         raise RigError("This file cannot be shown as cells: *messages* says why")
 
 

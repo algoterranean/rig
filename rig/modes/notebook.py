@@ -26,17 +26,22 @@ class NotebookMode(Mode):
     keymap = Keymap("notebook")
 
     def enable(self, buffer: Buffer) -> None:
-        self._take_table(buffer)
+        self.take_table(buffer)
 
-    def _take_table(self, buffer: Buffer) -> None:
-        """Brackets, comments and words are those of the notebook's language."""
+    def take_table(self, buffer: Buffer) -> None:
+        """Brackets, comments and words are those of the notebook's language.
+        The notebook calls this again when a file that is read again names
+        another language."""
         from rig.notebook import notebook
 
         found = notebook.of(buffer)
         mode = found.mode_of("code") if found is not None else None
+        # On the instance: the table is this notebook's, not every notebook's.
+        # The scanner is made again for a table that is another (`BufferSyntax.scanner`).
         if mode is not None:
-            # On the instance: the table is this notebook's, not every notebook's.
             vars(self)["syntax"] = mode.syntax
+        else:
+            vars(self).pop("syntax", None)
 
 
 assert NotebookMode.keymap is not None

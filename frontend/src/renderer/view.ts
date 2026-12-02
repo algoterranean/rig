@@ -1,7 +1,7 @@
 // One view in the DOM (FRONTEND 5.1, 5.4): only the lines near the viewport
 // exist as elements; the rest is a spacer of estimated height.
 
-import { type BelowBlock, belowOf } from "./below.ts";
+import { type BelowBlock, belowOf, hasBelow } from "./below.ts";
 import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
@@ -135,6 +135,8 @@ export class ViewElement {
   private glided = false; // whether any cursor glided the last time that one moved
   private blinkTurn = 0; // which of the two blink animations the cursors have
   private elements = new Map<Line, HTMLDivElement>();
+  /** For a line with blocks below it, the height of its rows of text when it was last measured. */
+  private textHeights = new WeakMap<Line, number>();
   private domFirst = 1;
   private domLast = 0;
   private reported: string | null = null;
@@ -459,15 +461,17 @@ export class ViewElement {
 
   /**
    * The height of the rows of text of `line`.  This is less than the height
-   * of the line when blocks are drawn below it.
+   * of the line when blocks are drawn below it.  It is what was measured
+   * when the line was last laid out, kept with the line, because a line
+   * that is gone to may have no element: one that scrolled out of the page.
+   * For a line with blocks that was never laid out it is one row, as the
+   * height of the whole line is then a guess too.
    */
   private textHeight(line: number): number {
     const whole = this.heights.height(line);
-    const el = this.lineElement(line);
-    if (!el || !el.classList.contains("rig-has-below")) return whole;
-    const below = el.querySelector<HTMLElement>(":scope > .rig-below");
-    const taken = below ? below.getBoundingClientRect().height : 0;
-    return taken > 0 && taken < whole ? whole - taken : whole;
+    const held = this.model.line(line);
+    if (!held || !hasBelow(held[0])) return whole;
+    return Math.min(whole, this.textHeights.get(held) ?? this.lineHeight);
   }
 
   /** Margins and the maximum width of the text column, in ems of the default face (FRONTEND 5.3). */
@@ -1045,9 +1049,16 @@ export class ViewElement {
   /** Record the heights of the lines in the DOM.  Returns true if any changed. */
   private measure(): boolean {
     let changed = false;
-    for (const el of this.elements.values()) {
+    for (const [held, el] of this.elements) {
       const line = Number(el.dataset["line"]);
-      if (this.heights.measure(line, el.getBoundingClientRect().height)) changed = true;
+      const height = el.getBoundingClientRect().height;
+      if (this.heights.measure(line, height)) changed = true;
+      if (el.classList.contains("rig-has-below")) {
+        // The rows of text alone: what `reveal` brings into view (`textHeight`).
+        const below = el.querySelector<HTMLElement>(":scope > .rig-below");
+        const taken = below ? below.getBoundingClientRect().height : 0;
+        if (height > 0) this.textHeights.set(held, Math.max(0, height - taken));
+      }
     }
     return changed;
   }

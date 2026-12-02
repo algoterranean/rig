@@ -3572,6 +3572,47 @@ export async function runSmoke(
       const pressed = await cursorAt();
       check("notebook.a_press_on_an_output_is_the_end_of_its_line", rowPoint !== null && pressed[0] === last && pressed[1] === "print('two')".length, { rowPoint, pressed });
 
+      // A jump to a line whose output is taller than the window, from far
+      // enough away that the line has no element: its text is brought into
+      // view, not the end of its output.
+      const tall = {
+        ...notebook,
+        cells: [
+          { cell_type: "markdown", id: "t1", metadata: {}, source: Array.from({ length: 600 }, (_, n) => `words ${n + 1}`).join("\n") },
+          cell("big()", "t2", [{ name: "stdout", output_type: "stream", text: Array.from({ length: 60 }, (_, n) => `row ${n + 1}\n`).join("") }], 1),
+          cell("end = True", "t3", [], null),
+        ],
+      };
+      const tallFile = path.join(dir, "tall.ipynb");
+      writeFileSync(tallFile, `${JSON.stringify(tall, null, 1)}\n`);
+      await control.eval(`_nt = ed.buffers.visit(${JSON.stringify(tallFile)})\n${win}.show(_nt)\ned.update_frames()`);
+      await settle();
+      const bigLine = await lineOfText("big()");
+      const goTo = async (line: number, align: string) => {
+        await control.eval(`_p = ${win}.buffer.position(${line}, 0)\n${win}.selections.primary.select(_p, _p)\n${win}.reveal(_p, '${align}')\ned.update_frames()`);
+        await settle();
+        await frames(4);
+      };
+      await goTo(bigLine, "center"); // laid out once, so its heights are known
+      // Far enough that the line has no element, and near enough that the
+      // page still holds the line with the height that was measured.
+      await goTo(bigLine - 80, "top");
+      const heldNow = (await view()).held;
+      const gone =
+        (await js<number | null>(`window.rigDebug.lineY(${bigLine})`)) === null &&
+        heldNow !== null && heldNow[0] <= bigLine && bigLine <= heldNow[1];
+      await goTo(bigLine, "nearest");
+      const jumped = await js<{ y: number | null; page: number; row: number; below: number }>(`(() => {
+        const m = window.rigDebug.metrics();
+        const el = document.querySelector('.rig-line[data-line="${bigLine}"] > .rig-below');
+        return { y: window.rigDebug.lineY(${bigLine}), page: m.rows * m.lineHeight, row: m.lineHeight, below: el ? el.getBoundingClientRect().height : 0 };
+      })()`);
+      check(
+        "notebook.a_jump_to_a_line_with_a_tall_output_shows_its_text",
+        gone && jumped.y !== null && jumped.y >= -1 && jumped.y + jumped.row <= jumped.page + jumped.row && jumped.below > jumped.page,
+        { gone, jumped },
+      );
+
       await control.eval(
         `${win}.show(_nbprev)\nfor _b in list(ed.buffers):\n    if _b.file is not None and str(_b.file).startswith(${JSON.stringify(dir)}): ed.buffers.kill(_b)\ned.update_frames()`,
       );
