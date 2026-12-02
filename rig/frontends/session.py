@@ -238,6 +238,7 @@ class Session:
                 layout = self.layout(view)
                 gutter_face = self.model.ui_faces.get("gutter", 0)
                 selection_face = self.model.ui_faces.get("selection", 0)
+                sticky_face = self.model.ui_faces.get("sticky", 0)
                 # What is selected, as ((line, offset), (line, offset)) pairs.
                 selected = [
                     tuple(sorted(((sel[0], sel[1]), (sel[2], sel[3]))))
@@ -245,14 +246,18 @@ class Session:
                     if len(sel) >= 4 and (sel[0], sel[1]) != (sel[2], sel[3])
                 ]
                 right = min(cols, rect.x + rect.w)
-                for dy, row in enumerate(layout.visible()[: rect.h]):
+                # The rows that sticky scroll pins are drawn over the first rows (FRONTEND 5.7).
+                for dy, row in enumerate(layout.shown()[: rect.h]):
                     y = rect.y + dy
                     # A face for the whole row (a row of a diff) is under its text.
-                    line = view.line(row.line) if row is not None else None
+                    pinned = row is not None and row.pinned
+                    line = view.line(row.line) if row is not None and not pinned else None
                     under = line[0].get("face", 0) if line is not None else 0
                     under = under if isinstance(under, int) else 0
                     if row is not None and row.below:
                         under = row.face  # a row of a block has the block's face
+                    if pinned:
+                        under = sticky_face  # the ground that tells a pinned row from the text
                     for x in range(rect.x, right):
                         if 0 <= y < rows:
                             grid[y][x] = (" ", 0)
@@ -267,8 +272,10 @@ class Session:
                             break
                         if cell.width > 0 and x < cols:
                             at = (row.line, cell.offset if cell.offset is not None else -1)
-                            chosen = cell.offset is not None and any(
-                                low <= at < high for low, high in selected
+                            chosen = (
+                                cell.offset is not None
+                                and not pinned
+                                and any(low <= at < high for low, high in selected)
                             )
                             face = self.combine(under, cell.face, selection_face if chosen else 0)
                             grid[y][x] = (cell.text, face)
@@ -282,6 +289,7 @@ class Session:
                     # an empty line that is selected would otherwise show nothing.
                     if (
                         row.last
+                        and not pinned
                         and x < right
                         and any(low <= (row.line, row.end) < high for low, high in selected)
                     ):

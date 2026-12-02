@@ -189,6 +189,148 @@ def test_layout_scroll_brings_a_position_that_left_the_view_to_the_nearest_row()
     assert mono.viewport() == (1, 5, 5)
 
 
+# Sticky scroll (FRONTEND 5.7).  A class from line 1 to line 30 that holds `f`,
+# lines 2 to 20, and `g`, lines 21 to 30, with ten lines after it.
+STICKY = [
+    "class A:",
+    "    def f(self):",
+    *(f"        x{n}" for n in range(3, 21)),
+    "    def g(self):",
+    *(f"        y{n}" for n in range(22, 31)),
+    *(f"after {n}" for n in range(31, 41)),
+]
+
+
+def sticky_view(height: int = 12, rows: int = 5, **info: object) -> MonoView:
+    model = view_of(STICKY, sticky=rows, **info)
+    model.scopes = [[first, last, depth, model.line(first)] for first, last, depth in
+                    ((1, 30, 1), (2, 20, 2), (21, 30, 2))]  # fmt: skip
+    return MonoView(model, width=30, height=height)
+
+
+def test_nothing_is_pinned_while_the_first_lines_of_the_scopes_are_in_view() -> None:
+    mono = sticky_view()
+    assert mono.pinned() == []
+    assert mono.render()[:3] == ["class A:", "    def f(self):", "        x3"]
+    assert mono.viewport() == (1, 12, 12)
+
+
+def test_the_first_line_of_each_enclosing_scope_is_pinned() -> None:
+    mono = sticky_view()
+    mono.scroll_rows(1)
+    # `class A:` has left the view, and `def f` is under the row that it is pinned in.
+    assert mono.render()[:3] == ["class A:", "    def f(self):", "        x4"]
+    assert [row.line for row in mono.pinned()] == [1, 2]
+    mono.scroll_rows(8)
+    assert mono.render()[:3] == ["class A:", "    def f(self):", "        x12"]
+    # The first line that can be seen is the one below the pinned rows.
+    assert mono.viewport() == (12, 21, 12)
+
+
+def test_a_pinned_row_shows_its_own_number_in_the_gutter_and_is_not_wrapped() -> None:
+    gutter = [{"id": "numbers", "kind": "numbers", "side": "left"}]
+    mono = sticky_view(gutter=gutter)
+    mono.resize(12, 12)
+    mono.scroll_rows(20)
+    assert mono.render()[:2] == [" 1 class A:", " 2     def f"]
+
+
+def test_no_more_rows_are_pinned_than_the_limit_or_a_quarter_of_the_view() -> None:
+    mono = sticky_view(rows=1)
+    mono.scroll_rows(9)
+    assert [row.line for row in mono.pinned()] == [1]
+    small = sticky_view(height=7)  # a quarter of seven rows is one
+    small.scroll_rows(9)
+    assert [row.line for row in small.pinned()] == [1]
+    off = sticky_view(rows=0)
+    off.scroll_rows(9)
+    assert off.pinned() == [] and off.viewport()[0] == 10
+
+
+def test_the_text_below_a_scope_pushes_its_row_out() -> None:
+    mono = sticky_view()
+    mono.scroll_rows(18)  # line 19 at the top: the last line of `f` is under its row
+    assert mono.render()[:3] == ["class A:", "    def f(self):", "    def g(self):"]
+    mono.scroll_rows(1)  # `def g` arrives where the row of `f` was
+    assert mono.render()[:3] == ["class A:", "    def g(self):", "        y22"]
+    assert [row.line for row in mono.pinned()] == [1]
+    mono.scroll_rows(1)  # and is pinned there as its line goes on up
+    assert mono.render()[:3] == ["class A:", "    def g(self):", "        y23"]
+    assert [row.line for row in mono.pinned()] == [1, 21]
+
+
+def test_a_scope_that_ends_at_the_top_of_the_view_is_pinned_until_its_last_line_leaves() -> None:
+    mono = sticky_view()
+    mono.scroll_rows(29)  # line 30, the last of `A` and of `g`, at the top
+    assert mono.render()[:2] == ["class A:", "after 31"]
+    mono.scroll_rows(1)
+    assert mono.pinned() == []
+    assert mono.render()[0] == "after 31"
+
+
+def test_a_closed_scope_pins_nothing_of_its_own() -> None:
+    mono = sticky_view()
+    mono.model.splice(3, 18, [[{"hidden": True}, []] for _ in range(18)])  # `f` is folded
+    mono.scroll_rows(1)
+    # `def f` is at the top, and its scope ends on the screen where that line ends.
+    assert [row.line for row in mono.pinned()] == [1]
+    assert mono.render()[:2] == ["class A:", "    def g(self):"]
+
+
+def test_a_closed_scope_at_the_end_of_the_text_pins_nothing_either() -> None:
+    model = view_of(STICKY[:30], sticky=5)  # the text ends with `g`
+    model.scopes = [[first, last, depth, model.line(first)] for first, last, depth in
+                    ((1, 30, 1), (2, 20, 2), (21, 30, 2))]  # fmt: skip
+    model.splice(22, 9, [[{"hidden": True}, []] for _ in range(9)])  # `g` is folded
+    mono = MonoView(model, width=30, height=12)
+    mono.scroll_rows(20)  # `def g` at the top, and no line on screen after it
+    assert [row.line for row in mono.pinned()] == [1]
+    assert mono.render()[:2] == ["class A:", ""]
+
+
+def test_reveal_does_not_leave_a_line_under_the_pinned_rows() -> None:
+    mono = sticky_view()
+    mono.scroll_rows(9)  # lines 10 and 11 are under the rows of `A` and `f`
+    assert mono.cursor_cell(11, 0) is None
+    mono.reveal(11, 0, "nearest")
+    assert mono.cursor_cell(11, 0) == (2, 0)
+    assert mono.viewport()[0] == 11
+    mono.reveal(12, 0, "nearest")  # in view already: nothing moves
+    assert mono.viewport()[0] == 11
+    mono.reveal(25, 0, "top")  # `top` is directly below the pinned rows
+    assert mono.render()[:3] == ["class A:", "    def g(self):", "        y25"]
+
+
+def test_reveal_of_the_first_line_of_a_scope_shows_it_as_text() -> None:
+    mono = sticky_view()
+    mono.scroll_rows(9)
+    mono.reveal(2, 0, "nearest")
+    # Nothing is above `class A:` to pin, so the view goes to the top.
+    assert mono.pinned() == []
+    assert mono.render()[:2] == ["class A:", "    def f(self):"]
+    mono.scroll_rows(22)
+    mono.reveal(21, 0, "nearest")  # `def g`, with the last line of `f` under the row of `f`
+    assert mono.render()[:3] == ["class A:", "    def f(self):", "    def g(self):"]
+    assert mono.cursor_cell(21, 0) == (2, 0)
+
+
+def test_a_page_is_shorter_by_the_pinned_rows() -> None:
+    mono = sticky_view()
+    assert mono.move([[1, 0, None]], "page", 1) == [[12, 0, 0]]  # nothing pinned: eleven rows
+    assert mono.model.top_line == 12
+    assert len(mono.pinned()) == 2
+    assert mono.move([[14, 0, None]], "page", 1) == [[23, 0, 0]]  # two pinned: nine rows
+    assert mono.model.top_line == 21
+
+
+def test_layout_scroll_puts_no_cursor_under_the_pinned_rows() -> None:
+    mono = sticky_view()
+    mono.scroll_rows(4)
+    # Line 7 is the first below the two pinned rows.  One row on, it is under them.
+    assert mono.scroll([7, 3, None], 0) == [7, 3, None]
+    assert mono.scroll([7, 3, None], 1) == [8, 3, 3]
+
+
 def test_layout_scroll_counts_the_rows_of_a_wrapped_line() -> None:
     mono = MonoView(view_of(["abcdefghij", "xy", "0123456789", "z"]), width=4, height=3)
     # Line 1 is three rows.  One row down, its second row is the first on screen.

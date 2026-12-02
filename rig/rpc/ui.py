@@ -203,7 +203,8 @@ def mouse(
     offset: int = 0,
 ) -> None:
     """A mouse event, already hit-tested by the frontend.  It becomes a key such as
-    `<mouse-1>`, `M-<drag-mouse-1>` or `<gutter-mouse-1>` (ENGINE 4.2)."""
+    `<mouse-1>`, `M-<drag-mouse-1>`, `<gutter-mouse-1>` or `<sticky-mouse-1>`
+    (ENGINE 4.2)."""
     name = f"mouse-{int(button)}"
     if action == "drag":
         name = "drag-" + name
@@ -217,6 +218,10 @@ def mouse(
         name = "gutter-" + name
     elif area == "modeline":
         name = "modeline-" + name
+    elif area == "sticky":
+        # A press on a row that sticky scroll has pinned (FRONTEND 5.7).  Its
+        # line is the one that the row shows, not the text underneath.
+        name = "sticky-" + name
     elif area == "preview":
         # A press in a buffer drawn as a document (doc/PREVIEW.md).  Its line
         # and offset are those of the text that the place was made from.
