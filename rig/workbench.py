@@ -234,6 +234,15 @@ def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, 
     if conflicts:
         text = f"{conflicts} conflict{'s' if conflicts != 1 else ''}"
         right.append(_item(text, "conflict.next", "Merge conflicts left: go to the next"))
+    from rig.lsp import diagnostics
+
+    errors, warnings = diagnostics.counts(editor, workspace)
+    if errors or warnings:
+        # What the project's language servers say is wrong (doc/LSP.md 4).
+        text = " ".join(
+            f"{sign} {count}" for sign, count in (("✕", errors), ("⚠", warnings)) if count
+        )
+        right.append(_item(text, "lsp.diagnostics", "Errors and warnings: list them"))
     mode = buffer.mode
     if mode is not None:
         # A window that shows the document and not the text says so.

@@ -571,3 +571,287 @@ def test_stopping_and_the_option(ui: HeadlessUI, tmp_path: Path) -> None:
     # And on again: the buffer on show has its server again.
     ui.eval("ed.options.lsp_enabled = True")
     wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+
+
+# -- diagnostics (doc/LSP.md 4) -----------------------------------------------------------
+
+from rig.lsp import diagnostics  # noqa: E402
+
+
+def diagnostic(
+    line: int, start: int, end: int, message: str, severity: int | None = 1, **more: Any
+) -> dict[str, Any]:
+    found: dict[str, Any] = {
+        "range": {
+            "start": {"line": line, "character": start},
+            "end": {"line": line, "character": end},
+        },
+        "message": message,
+        **more,
+    }
+    if severity is not None:
+        found["severity"] = severity
+    return found
+
+
+def test_a_diagnostic_as_it_is_sent() -> None:
+    found = diagnostics.parse(
+        diagnostic(2, 0, 3, "first line\nsecond line", 2, code=401, source="checker"), "fake"
+    )
+    assert (found.severity, found.line, found.source, found.code) == (2, 3, "checker", "401")
+    assert found.summary == "first line  (checker 401)"
+    assert found.help == "first line\nsecond line\n(checker 401)"
+    # With no severity it is an error, and with no source it has the server's name.
+    bare = diagnostics.parse(diagnostic(0, 0, 1, "bad", None), "fake")
+    assert (bare.severity, bare.source, bare.summary) == (1, "fake", "bad  (fake)")
+    assert diagnostics.parse("nonsense").message == ""
+
+
+def test_an_empty_range_is_widened_so_that_it_can_be_seen() -> None:
+    assert diagnostics.widen("x = value + 1", 4) == (4, 9)  # the word there
+    assert diagnostics.widen("x = value + 1", 6) == (4, 9)  # from inside it
+    assert diagnostics.widen("x = value + 1", 9) == (9, 10)  # after it: one character
+    assert diagnostics.widen("x = value", 9) == (8, 9)  # the end of the line: the last
+    assert diagnostics.widen("x = (", 4) == (4, 5)
+    assert diagnostics.widen("", 0) == (0, 0)
+    assert diagnostics.widen("ab", 99) == (1, 2)
+
+
+def test_diagnostics_are_placed_in_the_buffers_own_positions() -> None:
+    text = Text("a = 😀😀 + bad\nnext\n")
+    found = [
+        diagnostics.parse(diagnostic(0, 11, 14, "after the pairs", 2)),
+        diagnostics.parse(diagnostic(1, 0, 0, "empty", 1)),
+        diagnostics.parse(diagnostic(7, 0, 4, "past the end", 3)),
+    ]
+    placed = diagnostics.spans(text, found, positions.UTF16)
+    # The most severe first.  Units of UTF-16 are converted: `bad` is at 9 in code points.
+    assert [(start, end, item.message) for start, end, item in placed] == [
+        (13, 17, "empty"),
+        (9, 12, "after the pairs"),
+        (len(text), len(text), "past the end"),
+    ]
+    assert text.text[9:12] == "bad" and text.text[13:17] == "next"
+    in_utf32 = diagnostics.spans(text, found[:1], positions.UTF32)
+    assert [(start, end) for start, end, _ in in_utf32] == [(11, 12)]
+
+
+def marked(ui: HeadlessUI) -> list[tuple[str, str, str]]:
+    """The diagnostics marked in the buffer: the text, the face and the server of each."""
+    return value(
+        ui,
+        "[(_b[s.start:s.end], s.get('face'), s.get('server')) for s in _b.layer('diagnostics')]",
+    )
+
+
+def publish(uri: str, *found: dict[str, Any], **more: Any) -> dict[str, Any]:
+    return {
+        "method": "textDocument/publishDiagnostics",
+        "params": {"uri": uri, "diagnostics": list(found), **more},
+    }
+
+
+def test_diagnostics_are_marked_in_the_buffer(ui: HeadlessUI, tmp_path: Path) -> None:
+    source = "import os\nvalue = 😀 + undefined\nprint(value)\n"
+    fake = FakeServer(
+        tmp_path,
+        after={
+            "textDocument/didOpen": [
+                publish(
+                    "$uri",
+                    diagnostic(0, 7, 9, "os is not used", 2, source="fake", code="W1"),
+                    diagnostic(1, 13, 22, "undefined is not defined", 1),
+                    diagnostic(1, 0, 5, "a hint", 4),
+                    diagnostic(2, 5, 5, "an empty one", 3),
+                )
+            ]
+        },
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", source)
+    wait_value(ui, "len(_b.layer('diagnostics')) == 4")
+    assert marked(ui) == [
+        ("os", "diagnostic-warning", "fake"),
+        ("value", "diagnostic-hint", "fake"),
+        ("undefined", "diagnostic-error", "fake"),
+        ("(", "diagnostic-info", "fake"),
+    ]
+    assert value(ui, "[s.get('help') for s in _b.layer('diagnostics')][:1]") == [
+        "os is not used\n(fake W1)"
+    ]
+    # The faces underline, and the lines sent to a frontend carry them.
+    assert value(ui, "ed.faces.attrs(ed.faces.id_for('diagnostic-error'))").get("underline")
+    ui.idle()
+    names = value(ui, "['+'.join(n) for n in ed.faces._names]")
+
+    def faces_of(number: int) -> list[str]:
+        runs = (ui.view.line(number) or [{}, []])[1]
+        return [names[run[2]] for run in runs if len(run) == 3 and run[2]]
+
+    assert any("diagnostic-warning" in face for face in faces_of(1))
+    assert any("diagnostic-error" in face for face in faces_of(2))
+
+    # A mark in the gutter for each line, in the face of the most severe there; none for a hint.
+    def mark_of(number: int) -> tuple[str, str] | None:
+        mark = ((ui.view.line(number) or [{}, []])[0].get("gutter") or {}).get("diagnostics")
+        return (mark[0], names[mark[1]]) if mark else None
+
+    assert [mark_of(n) for n in (1, 2, 3)] == [("●", "warning"), ("●", "error"), ("●", "info")]
+    assert "diagnostics" in [c["id"] for c in ui.view.info["gutter"]]
+    # The status bar counts the project's errors and warnings.
+    assert "✕ 1 ⚠ 1" in status_right(ui)
+    # Typing before a mark moves it with the text.
+    ui.eval("_b.insert(0, '# a comment\\n')")
+    assert marked(ui)[2] == ("undefined", "diagnostic-error", "fake")
+    # What the server says next takes the place of what it said.
+    uri = (tmp_path / "a.py").resolve().as_uri()
+    fake.set(after={"textDocument/didSave": [publish(uri, diagnostic(0, 2, 3, "only this", 1))]})
+    ui.keys("C-x", "C-s")
+    wait_value(ui, "len(_b.layer('diagnostics')) == 1")
+    assert marked(ui) == [("a", "diagnostic-error", "fake")]
+    assert "✕ 1" in status_right(ui) and "⚠" not in status_right(ui)
+    # And nothing, when it says that nothing is wrong.
+    fake.set(after={"textDocument/didSave": [publish(uri)]})
+    ui.eval("_b.insert(0, ' ')")
+    ui.keys("C-x", "C-s")
+    wait_value(ui, "len(_b.layer('diagnostics')) == 0")
+    assert "✕" not in status_right(ui)
+
+
+def where(ui: HeadlessUI) -> tuple[int, int]:
+    """The line and the offset in it of the cursor of the window with the keyboard."""
+    return value(ui, "_f.window.buffer.line_offset(_f.window.cursor.pos)")
+
+
+def status_right(ui: HeadlessUI) -> str:
+    ui.idle()
+    return value(
+        ui,
+        "' | '.join(i['text'] for i in __import__('rig.workbench').workbench.describe_status(_f)[1])",
+    )
+
+
+def test_the_message_at_the_cursor_and_stepping(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        after={
+            "textDocument/didOpen": [
+                publish(
+                    "$uri",
+                    diagnostic(1, 0, 3, "the second line", 2, source="fake"),
+                    diagnostic(3, 4, 8, "the fourth line\nwith more to say", 1),
+                )
+            ]
+        },
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "one\ntwo\nthree\nfour four\n")
+    wait_value(ui, "len(_b.layer('diagnostics')) == 2")
+    ui.keys("C-c", "l", "n")
+    assert where(ui) == (2, 0) and ui.message == "warning: the second line  (fake)"
+    ui.keys("C-c", "l", "n")
+    assert where(ui) == (4, 4) and ui.message == "error: the fourth line  (fake)"
+    ui.keys("C-c", "l", "n")
+    assert ui.message == "No more diagnostics" and where(ui) == (4, 4)
+    ui.keys("C-c", "l", "p")
+    assert where(ui) == (2, 0)
+    ui.keys("C-c", "l", "p")
+    assert ui.message == "No earlier diagnostics"
+    # Moving onto one by any command shows its message, and it is not said twice.
+    ui.keys("C-n", "C-n", "C-f", "C-f", "C-f", "C-f")
+    assert ui.message == "error: the fourth line  (fake)"
+    count = value(ui, "len(_f._messages)")
+    ui.keys("C-b")
+    assert value(ui, "len(_f._messages)") == count
+
+
+def test_the_list_of_a_projects_diagnostics(ui: HeadlessUI, tmp_path: Path) -> None:
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    other = (root / "pkg" / "closed.py").resolve().as_uri()
+    (root / "pkg" / "closed.py").write_text("a\nb\nc = 1\n")
+    fake = FakeServer(
+        tmp_path,
+        after={
+            "textDocument/didOpen": [
+                publish("$uri", diagnostic(1, 0, 3, "wrong here", 1), diagnostic(0, 0, 1, "and odd", 2)),
+                # A file that is not open has diagnostics too.
+                publish(other, diagnostic(2, 0, 1, "in a closed file", 1, source="fake", code=7)),
+            ]
+        },
+    )  # fmt: skip
+    fake.install(ui)
+    ui.eval(f"_p = ed.workspaces.add({str(root)!r})")
+    open_file(ui, root / "a.py", "x\nyyy\n")
+    wait_value(ui, "len(_b.layer('diagnostics')) == 2")
+    assert "✕ 2 ⚠ 1" in status_right(ui)
+    ui.keys("C-c", "l", "d")
+    listed = value(ui, "ed.buffers.get('*diagnostics*').text")
+    assert listed == (
+        "3 diagnostics, of which 2 are errors in proj\n"
+        "\n"
+        "a.py\n"
+        "    1: warning: and odd  (fake)\n"
+        "    2: error: wrong here  (fake)\n"
+        "\n"
+        "pkg/closed.py\n"
+        "    3: error: in a closed file  (fake 7)\n"
+    )
+    # `next_result` goes through them from any window, and opens the file that is closed.
+    ui.eval("_w.frame.focus_view(_w)")
+    ui.keys("M-g", "n")
+    assert (value(ui, "ed.window.buffer.name"), where(ui)) == ("a.py", (1, 0))
+    ui.keys("M-g", "n", "M-g", "n")
+    assert (value(ui, "ed.window.buffer.name"), where(ui)) == ("closed.py", (3, 0))
+    # The file that was opened has its mark, though it was sent before the file was open.
+    wait_value(ui, "len(ed.window.buffer.layer('diagnostics')) == 1")
+    ui.keys("M-g", "p")
+    assert (value(ui, "ed.window.buffer.name"), where(ui)) == ("a.py", (2, 0))
+    # The list is written again when what it lists changes, and keeps its place.
+    uri = (root / "a.py").resolve().as_uri()
+    fake.set(after={"textDocument/didSave": [publish(uri, diagnostic(1, 0, 3, "wrong here", 1))]})
+    ui.eval("_b.insert(len(_b), '#')")
+    ui.keys("C-x", "C-s")
+    wait_value(ui, "'and odd' not in ed.buffers.get('*diagnostics*').text")
+    assert value(ui, "ed.buffers.get('*diagnostics*').text.split(chr(10))[0]") == (
+        "2 diagnostics, of which 2 are errors in proj"
+    )
+    ui.keys("M-g", "n")
+    assert (value(ui, "ed.window.buffer.name"), where(ui)) == ("closed.py", (3, 0))
+    # When the server stops, what it said is gone from the buffers and from the count.
+    ui.eval("_w.show(_b)")
+    ui.call("lsp.stop")
+    assert marked(ui) == [] and "✕" not in status_right(ui)
+    ui.eval("ed.workspaces.remove(_p)") if not value(
+        ui, "bool(ed.workspaces.unsaved(_p))"
+    ) else None
+
+
+def test_diagnostics_of_text_that_has_changed_are_not_shown(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(tmp_path)
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "abc\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    uri = (tmp_path / "a.py").resolve().as_uri()
+    ui.eval("_b.insert(0, 'x')")
+    fake.wait_for("textDocument/didChange")
+    # The document is at version 2.  What is said of version 1 is passed over.
+    fake.set(
+        after={
+            "textDocument/hover": [
+                publish(uri, diagnostic(0, 0, 3, "of the old text", 1), version=1),
+            ]
+        }
+    )
+    ui.eval("_t = ed.start_task(_lsp.clients(_b)[0].request('textDocument/hover', {}))")
+    fake.wait_for("textDocument/hover")
+    ui.idle()
+    assert marked(ui) == []
+    fake.set(
+        after={
+            "textDocument/hover": [publish(uri, diagnostic(0, 1, 4, "of this text", 1), version=2)]
+        }
+    )
+    ui.eval("_t = ed.start_task(_lsp.clients(_b)[0].request('textDocument/hover', {}))")
+    wait_value(ui, "len(_b.layer('diagnostics')) == 1")
+    assert marked(ui) == [("abc", "diagnostic-error", "fake")]

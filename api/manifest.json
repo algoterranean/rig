@@ -1080,6 +1080,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.lsp.diagnostics.Diagnostic",
+   "kind": "class",
+   "signature": "(range: 'dict[str, Any]', severity: 'int', message: 'str', source: 'str' = '', code: 'str' = '') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.lsp.manager",
    "kind": "function",
    "signature": "(editor: 'Editor | None' = None) -> 'Manager'",

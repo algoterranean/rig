@@ -81,7 +81,11 @@ request_handlers: dict[str, Callable[[Client, Any], Any]] = {}
 notification_handlers: dict[str, Callable[[Client, Any], None]] = {}
 # Called with a client when it has stopped, for whatever reason.
 stopped_handlers: list[Callable[[Client], None]] = []
-# Called with a client and the capabilities that it is about to send, to add to them.
+# Called with a client and a document when the client has taken the document
+# on, and when it has let it go.
+attached_handlers: list[Callable[[Client, Document], None]] = []
+detached_handlers: list[Callable[[Client, Document], None]] = []
+# Called with the capabilities that a client is about to send, to add to them.
 capability_makers: list[Callable[[dict[str, Any]], None]] = []
 
 
@@ -160,6 +164,8 @@ class Client:
         self.registered: dict[str, dict[str, Any]] = {}  # by the id of the registration
         self.encoding = positions.UTF16
         self.documents: dict[Buffer, Document] = {}
+        # What the server last said is wrong with each file, by its URI (doc/LSP.md 4).
+        self.diagnostics: dict[str, list[Any]] = {}
         self.log: collections.deque[str] = collections.deque(maxlen=LOG_LINES)
         self.log_buffer: Buffer | None = None
         self.started = 0.0  # `time.monotonic()` when it was started
@@ -198,8 +204,9 @@ class Client:
         sync: Any = self.capabilities.get("textDocumentSync")
         if isinstance(sync, dict):
             return as_dict(sync).get(name)
-        # A number says how changes are taken, and that opening and closing are told of.
-        return bool(sync) if name == "openClose" else None
+        # A number says how changes are taken.  One that is not 0 also means
+        # that opening, closing and saving are told of, as other clients take it.
+        return bool(sync) if name in ("openClose", "save") else None
 
     # -- its life -----------------------------------------------------------------------
 
@@ -440,6 +447,10 @@ class Client:
             buffer.add_listener(document.changed)
             if self.state == "running":
                 self._open(document)
+            for handler in list(attached_handlers):
+                self.editor.guard(
+                    "attaching a buffer to a language server", handler, self, document
+                )
         return document
 
     def detach(self, buffer: Buffer) -> None:
@@ -450,6 +461,8 @@ class Client:
         if document.opened and self.state == "running":
             self.notify("textDocument/didClose", {"textDocument": {"uri": document.uri}})
         document.opened = False
+        for handler in list(detached_handlers):
+            self.editor.guard("detaching a buffer from a language server", handler, self, document)
 
     def document(self, buffer: Buffer) -> Document | None:
         return self.documents.get(buffer)

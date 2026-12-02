@@ -43,6 +43,7 @@ __all__ = [
     "Server",
     "client_for",
     "clients",
+    "diagnostics",
     "manager",
     "on_notification",
     "on_request",
@@ -74,6 +75,12 @@ class Manager:
         # True while the manager itself turns the mode on or off in a buffer,
         # which the mode must tell from the user doing so.
         self.setting_mode = False
+        # A number that goes up whenever a server's diagnostics change, and
+        # the counts of each project as they were when it had a given value.
+        self.diagnostics_generation = 0
+        self.counts: dict[int, tuple[int, tuple[int, int]]] = {}
+        # The timer that will write the list of diagnostics again, if one is set.
+        self.list_timer: Any = None
 
     # -- which servers a buffer has ----------------------------------------------------
 
@@ -357,3 +364,5 @@ def _enabled_changed(_value: Any, _buffer: Any) -> None:
 
 
 options["lsp_enabled"].on_change.add(_enabled_changed)
+
+from rig.lsp import diagnostics  # noqa: E402 - it registers what it does with a client
