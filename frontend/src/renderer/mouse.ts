@@ -142,6 +142,16 @@ export class Mouse {
     const modifiers = mods(event);
     // The operating system's double-click interval is known here, so the count is too.
     const pressed = view.hit(event.target instanceof Element ? event.target : null, event.clientX, event.clientY);
+    if (pressed?.area === "sticky") {
+      // A row that sticky scroll has pinned (FRONTEND 5.7).  The engine goes
+      // to its line, which moves the text under the pointer: the press and
+      // the release are sent together, and no drag is started.
+      if (button !== 1) return;
+      this.sent += 1;
+      this.rpc.notify("input.mouse", 1, "press", 1, modifiers, view.model.id, "sticky", pressed.line, 0);
+      this.rpc.notify("input.mouse", 1, "release", 1, modifiers, view.model.id, "sticky", pressed.line, 0);
+      return;
+    }
     if (!this.send(view, event, "press", button, Math.max(1, Math.min(3, event.detail)), modifiers)) return;
     // A drag that ends where it began is a click: nothing more to say.
     this.lastDrag = pressed ? `${view.model.id}:${pressed.line}:${pressed.offset}` : "";

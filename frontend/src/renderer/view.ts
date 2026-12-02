@@ -11,6 +11,7 @@ import type { FrameModel, Line, Run, ViewModel } from "./model.ts";
 import { cpLength } from "./positions.ts";
 import { MediaView } from "./media.ts";
 import { PreviewView } from "./previewview.ts";
+import { type PinnedRow, type Places, pinnedHeight, pinnedRows, rowLimit, topBelowPinned } from "./sticky.ts";
 
 export type Viewport = [first: number, last: number, pageLines: number];
 
@@ -34,7 +35,7 @@ export interface ViewHost {
 
 /** What is under a point in a view: where in the text, or which part of the view. */
 export interface Hit {
-  area: string; // "text", "gutter:<column>" or "modeline"
+  area: string; // "text", "gutter:<column>", "modeline" or "sticky"
   line: number;
   offset: number;
 }
@@ -121,6 +122,10 @@ export class ViewElement {
   private preeditEl: HTMLSpanElement;
   private cursorEls: HTMLDivElement[] = [];
   private modelineEl: HTMLDivElement;
+  /** The rows that sticky scroll pins (FRONTEND 5.7): at the top of the scroller, over the text. */
+  private stickyEl: HTMLDivElement;
+  private stickyEls = new Map<Line, HTMLDivElement>();
+  private pinnedLines: number[] = [];
   private frame: FrameModel;
   private heights: HeightIndex;
   private charWidth = 8;
@@ -185,8 +190,11 @@ export class ViewElement {
     this.preeditEl.className = "rig-preedit";
     this.preeditEl.hidden = true;
     this.cursorLayer.append(this.preeditEl);
-    // Selections are drawn under the text and cursors over it.
-    this.scroller.append(this.spacer, this.selectionLayer, this.linesEl, this.cursorLayer);
+    this.stickyEl = document.createElement("div");
+    this.stickyEl.className = "rig-sticky";
+    // Selections are drawn under the text and cursors over it.  The pinned
+    // rows are first and have no height, so they take no room from the text.
+    this.scroller.append(this.stickyEl, this.spacer, this.selectionLayer, this.linesEl, this.cursorLayer);
     this.root.append(this.scroller);
     if (!mini) this.root.append(this.modelineEl);
     this.geometry = new Geometry(this);
@@ -306,6 +314,79 @@ export class ViewElement {
     return { line: at.line, offset: Math.max(0, scrollTop - this.heights.top(at.line)) };
   }
 
+  // -- sticky scroll (FRONTEND 5.7) -------------------------------------------
+
+  /** Where the lines are, for the choice of the pinned rows. */
+  private places: Places = {
+    top: (line) => this.heights.top(Math.max(1, Math.min(line, this.model.lineCount))),
+    bottom: (line) => {
+      const at = Math.max(1, Math.min(line, this.model.lineCount));
+      return this.heights.top(at) + this.heights.height(at);
+    },
+  };
+
+  /** The most rows that are pinned in this view now: none where something is drawn over the text. */
+  private stickyLimit(): number {
+    const model = this.model;
+    if (this.mini || model.scopes.length === 0 || model.info.grid || model.info.media || model.preview) return 0;
+    return rowLimit(model.info.sticky, this.scroller.clientHeight, this.lineHeight);
+  }
+
+  /** The rows that are pinned when the view is scrolled to `scrollTop`. */
+  private pinnedAt(scrollTop: number): PinnedRow[] {
+    const limit = this.stickyLimit();
+    return limit > 0 ? pinnedRows(this.model.scopes, limit, this.lineHeight, scrollTop, this.places) : [];
+  }
+
+  /** How far below the top of the view the pinned rows reach at `scrollTop`: text above that is covered. */
+  private coveredAt(scrollTop: number): number {
+    return pinnedHeight(this.pinnedAt(scrollTop), this.lineHeight);
+  }
+
+  /** Draw the pinned rows for a scroll offset: each is its line as the engine built it, one row high. */
+  private drawSticky(scrollTop: number): void {
+    const rows = this.pinnedAt(scrollTop);
+    const wanted = new Set<Line>();
+    const ordered: HTMLDivElement[] = [];
+    rows.forEach((row, index) => {
+      const line = row.scope.line;
+      wanted.add(line);
+      let el = this.stickyEls.get(line);
+      if (!el) {
+        el = this.buildLine(line);
+        // Not a line of the text: nothing that looks for those is to find it.
+        el.classList.replace("rig-line", "rig-sticky-row");
+        el.setAttribute("aria-hidden", "true"); // the line itself is in the text
+        this.stickyEls.set(line, el);
+      }
+      el.dataset["stickyLine"] = String(row.scope.first);
+      const number = el.querySelector<HTMLElement>('[data-kind="numbers"]');
+      if (number && number.textContent !== String(row.scope.first)) number.textContent = String(row.scope.first);
+      el.style.height = `${this.lineHeight}px`;
+      el.style.transform = `translateY(${row.top}px)`;
+      // A row that is pushed out slides under the rows above it.
+      el.style.zIndex = String(rows.length - index);
+      // The margins of the text (FRONTEND 5.3) are those of the rows over it.
+      el.style.paddingLeft = this.linesEl.style.paddingLeft;
+      el.style.paddingRight = this.linesEl.style.paddingRight;
+      el.classList.toggle("rig-sticky-last", index === rows.length - 1);
+      ordered.push(el);
+    });
+    for (const [line, el] of this.stickyEls) {
+      if (!wanted.has(line)) {
+        el.remove();
+        this.stickyEls.delete(line);
+      }
+    }
+    let cursor = this.stickyEl.firstElementChild;
+    for (const el of ordered) {
+      if (el === cursor) cursor = cursor.nextElementSibling;
+      else this.stickyEl.insertBefore(el, cursor);
+    }
+    this.stickyEl.style.tabSize = this.linesEl.style.tabSize;
+    this.pinnedLines = rows.map((row) => row.scope.first);
+  }
+
   private reveal(line: number, align: string): void {
     const h = this.heights;
     const page = this.scroller.clientHeight;
@@ -325,9 +406,16 @@ export class ViewElement {
       const y = this.pressedInPreview;
       target = y === null ? top - (page - height) / 2 : top - Math.max(0, Math.min(page - height, y - height / 2));
     }
-    else if (top < current) target = top;
+    // A line under the pinned rows is out of sight, as one above the view is.
+    else if (top < current + this.coveredAt(current) - 0.5) target = top;
     else if (bottom > current + page) target = bottom - page;
     else return;
+    // The line is not left under the pinned rows, wherever it was asked
+    // for: `top` is directly below them.
+    target = Math.max(0, target);
+    if (align !== "bottom" && top < target + this.coveredAt(target) - 0.5) {
+      target = topBelowPinned(line, this.model.scopes, this.stickyLimit(), this.lineHeight, this.places);
+    }
     const at = h.lineAt(Math.max(0, target));
     this.model.topLine = at.line;
     this.model.topOffset = at.offset;
@@ -487,6 +575,8 @@ export class ViewElement {
       // Columns or widths changed: every line is laid out differently.
       for (const el of this.elements.values()) el.remove();
       this.elements.clear();
+      for (const el of this.stickyEls.values()) el.remove();
+      this.stickyEls.clear();
       this.heights.invalidate();
     }
     this.root.dataset["presentation"] = key;
@@ -655,6 +745,7 @@ export class ViewElement {
     this.knownScrollTop = this.scroller.scrollTop;
     this.atEnd = this.knownScrollTop >= maxScroll - 1;
 
+    this.drawSticky(scrollTop);
     this.drawSelections();
     if (!this.mini) this.renderModeline();
     this.report(scrollTop, page);
@@ -821,6 +912,12 @@ export class ViewElement {
   hit(target: Element | null, x: number, y: number): Hit | null {
     const primary = this.model.selections[this.model.primary];
     if (target && this.modelineEl.contains(target)) return { area: "modeline", line: primary?.[2] ?? 1, offset: 0 };
+    // A pinned row is over the text: a point on it is on the row, not on what is under it.
+    const pinned = target?.closest<HTMLElement>(".rig-sticky-row");
+    if (pinned && this.stickyEl.contains(pinned)) {
+      const shown = Number(pinned.dataset["stickyLine"]);
+      return Number.isInteger(shown) && shown >= 1 ? { area: "sticky", line: shown, offset: 0 } : null;
+    }
     let lineEl = target?.closest<HTMLElement>(".rig-line") ?? null;
     if (lineEl && !this.linesEl.contains(lineEl)) lineEl = null;
     if (lineEl && lineEl.parentElement !== this.linesEl) {
@@ -873,9 +970,15 @@ export class ViewElement {
     return el && el.isConnected ? el : null;
   }
 
-  /** Whole rows that fit in the view, less one: what a page motion moves by. */
+  /**
+   * Whole rows that fit in the view, less one: what a page motion moves by.
+   * The rows that are pinned cover text, and are taken off as well.
+   */
   pageRows(): number {
-    return Math.max(1, Math.floor(this.scroller.clientHeight / this.lineHeight) - 1);
+    const h = this.heights;
+    const covered = this.coveredAt(h.top(this.model.topLine) + this.model.topOffset);
+    const pinned = Math.ceil(covered / this.lineHeight - 0.01);
+    return Math.max(1, Math.floor(this.scroller.clientHeight / this.lineHeight) - 1 - pinned);
   }
 
   /** Scroll by a number of rows of the default height. */
@@ -972,7 +1075,8 @@ export class ViewElement {
     const scrollTop = this.scroller.scrollTop;
     const page = Math.max(1, this.scroller.clientHeight);
     return {
-      first: this.lineAtScroll(scrollTop).line,
+      // The first line that can be seen: one under the pinned rows cannot.
+      first: this.lineAtScroll(scrollTop + this.coveredAt(scrollTop)).line,
       last: this.heights.lineAt(scrollTop + page - 1).line,
       page_lines: Math.max(1, Math.floor(page / this.lineHeight)),
     };
@@ -990,8 +1094,10 @@ export class ViewElement {
     const page = Math.max(1, this.scroller.clientHeight);
     const top = this.model.topLine;
     const current = h.top(top) + this.model.topOffset;
-    let first = top;
-    if (h.top(first) < current - 1 && first < this.model.lineCount) first += 1;
+    // A line that is partly under the pinned rows is not wholly in view.
+    const clear = current + this.coveredAt(current);
+    let first = h.lineAt(clear + 0.5).line;
+    if (h.top(first) < clear - 1 && first < this.model.lineCount) first += 1;
     let last = h.lineAt(current + page - 1).line;
     // A line is all there when its text is: blocks below it may be cut off.
     if (h.top(last) + this.textHeight(last) > current + page + 1 && last > 1) last -= 1;
@@ -1085,7 +1191,8 @@ export class ViewElement {
 
   private report(scrollTop: number, page: number): void {
     if (this.askedFor > 0) return; // a geometry request is waiting for other lines
-    const first = this.heights.lineAt(scrollTop).line;
+    // The first line that can be seen: one under the pinned rows cannot.
+    const first = this.heights.lineAt(scrollTop + this.coveredAt(scrollTop)).line;
     const last = this.heights.lineAt(scrollTop + page - 1).line;
     const pageLines = Math.max(1, Math.round(page / this.heights.estimate));
     const key = `${first},${last},${pageLines}`;
@@ -1157,6 +1264,8 @@ export class ViewElement {
       firstVisibleY: firstEl ? firstEl.getBoundingClientRect().top - scrollerTop : null,
       modeline: this.modelineEl.querySelector(".rig-modeline-left")?.textContent ?? "",
       modelineRight: this.modelineEl.querySelector(".rig-modeline-right")?.textContent ?? "",
+      sticky: this.pinnedLines,
+      stickyText: [...this.stickyEl.children].map((el) => el.querySelector(".rig-content")?.textContent ?? ""),
       cursors: this.cursorEls.length,
       selections: this.selectionLayer.childElementCount,
       cursorAnimated: this.glided,

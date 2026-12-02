@@ -290,9 +290,10 @@ method. VS Code is the model. The decisions are these.
   shows a media file, and each side of a comparison. The two sides of a
   comparison are kept on matching lines by their first lines (`rig/diff.py`),
   and rows that are pinned on one side only would put them a few rows apart.
-- **A closed fold needs no rule of its own.** A scope that starts on a hidden
-  line is not sent. A scope that is closed ends, on the screen, where its
-  first line ends, so the next line pushes its row out at once.
+- **A closed fold pins nothing.** A scope that starts on a hidden line is
+  not sent. A scope that is closed ends, on the screen, where its first line
+  ends. Its row would never be anywhere but over its own line, so it gets
+  none.
 - **The terminal frontend draws it too.** The reference layout must count the
   pinned rows to answer `reveal` and a page, and drawing them is then a few
   lines of `rig/frontends/session.py`.

@@ -7,6 +7,7 @@ import type { OutlineInfo } from "./outlinerows.ts";
 import type { SettingsDescription } from "./settings.ts";
 import type { MediaAction, MediaInfo } from "./media.ts";
 import type { PreviewAction, PreviewDoc } from "./preview.ts";
+import { type Scope, scopesOf } from "./sticky.ts";
 
 export type Run = [offset: number | null, text: string, face: number];
 export type ObjectRun = [offset: number | null, object: Record<string, unknown>];
@@ -34,6 +35,8 @@ export interface ViewInfo {
    * program's and not for scrolling.  Absent for any other view.
    */
   grid?: { rows: number; wheel?: boolean };
+  /** The most rows that sticky scroll pins (FRONTEND 5.7): absent when it is off for the view. */
+  sticky?: number;
 }
 
 export interface TabInfo {
@@ -71,6 +74,8 @@ export class ViewModel {
   topLine = 1;
   topOffset = 0;
   pendingReveal: [line: number, offset: number, align: string] | null = null;
+  /** The scopes that sticky scroll pins rows for, as the engine last sent them (ENGINE 4.3). */
+  scopes: Scope[] = [];
   /** The document drawn in place of this view's text, while the engine says to draw one (doc/PREVIEW.md). */
   preview: PreviewDoc | null = null;
   /** Things the engine asked be done to that document, not yet done. */
@@ -382,6 +387,9 @@ export class FrameModel {
         }
         case "menu":
           this.menu = a[0] as unknown[];
+          break;
+        case "scopes":
+          this.view(a[0] as number).scopes = scopesOf(a[1]);
           break;
         case "reveal":
           this.view(a[0] as number).pendingReveal = [a[1] as number, a[2] as number, a[3] as string];
