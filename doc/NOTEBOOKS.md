@@ -251,8 +251,9 @@ cursor. Each cell command is one change for undo.
 `kernel.json` files in the directories that Jupyter uses: those of
 `JUPYTER_PATH`, the user's (`~/Library/Jupyter` or `~/.local/share/jupyter`),
 and `share/jupyter` under each environment that it can find. The
-environments are `.venv` and `venv` in the project, `VIRTUAL_ENV`,
-`CONDA_PREFIX` and the system's. It needs no package to do this.
+environments are `.venv` and `venv` in the project and in the notebook's
+directory, `VIRTUAL_ENV`, `CONDA_PREFIX`, the environment of the Python that
+runs the editor, and the system's. It needs no package to do this.
 
 **The choice.** The first run asks which kernel, with the one that the
 notebook's `metadata.kernelspec` names offered first. The answer is written
@@ -273,6 +274,7 @@ with `jupyter_client`, and then exchanges one JSON object for each line:
 
 | From the helper | Meaning |
 |---|---|
+| `{"ev": "started", "pid"}` | The kernel's process was started, or started again. It has not answered yet. |
 | `{"ev": "ready", "info", "pid"}` | The kernel answered. `info` is its language and version, and `pid` is its process. |
 | `{"ev": "status", "state"}` | `busy`, `idle`, `starting` or `dead`. |
 | `{"ev": "output", "id", "type", "content"}` | A message of the kernel for the run `id`: `stream`, `execute_result`, `display_data`, `update_display_data`, `error` or `clear_output`. `content` is the kernel's own, which is nearly the form that the file keeps. |
@@ -594,6 +596,13 @@ Built as section 8 describes. These points add to it or differ from it.
   channel that carries outputs. That channel drops what is sent before it
   is connected. A run started on the answer alone lost its outputs and was
   never seen to end, which a first version did against a real kernel.
+- **A wait for a message of the kernel has a limit**, a tenth of a second,
+  and is then begun again. `jupyter_client` sends a request through another
+  handle on the channel's socket, and a send can take the wake-up for a
+  reply that has just arrived. A wait with no limit then never ended: about
+  one time in four, under load, a run that was started the moment the
+  kernel was ready was not seen to end. A trace of the helper's messages
+  showed the outputs arriving and the reply missing.
 - **Nothing but the helper writes to the engine's pipe.** The helper keeps
   the pipe for itself and gives the kernel another, whose text arrives as
   `log` events. A kernel that prints to its own output cannot break a line
@@ -620,19 +629,24 @@ Built as section 8 describes. These points add to it or differ from it.
   order. A cell that was run here and saved has the JSON that Jupyter would
   have written for it.
 - **A display that is updated** (`update_display_data`) changes every output
-  that was made with its name, in any cell.
+  that was made with its name, in any cell. The names are forgotten when
+  the kernel is started again, stops or is replaced: another kernel may use
+  a name again, and must not change what the old one drew.
 - **A stream over `notebook_output_limit`** loses its oldest text, and
   begins with a line that says so. That line is saved with the output.
 - **A request for input** opens a prompt in a frame that shows the
   notebook. A prompt that is closed leaves the kernel waiting, and
   `notebook.answer_input` opens it again. The prompt is masked when the
-  kernel asks for a password.
+  kernel asks for a password. The prompt that a request opens is told
+  which notebook asks, so two notebooks that ask at once each get a prompt.
 - **The end of a kernel.** A buffer that is killed asks the helper to shut
   the kernel down, and kills the helper after ten seconds. When the helper
   ends with any status but 0, the engine kills the kernel's process group
-  itself, by the number that `ready` gave. This covers an engine that
+  itself, by the number that the helper gave. This covers an engine that
   stops, which kills its child processes without asking. A kernel is in a
-  session of its own and would otherwise go on.
+  session of its own and would otherwise go on. The helper says the number
+  in `started`, as soon as the kernel's process is there and again after a
+  restart, because the engine may stop before the kernel has answered.
 - **The status bar** has an item for the kernel of the focused notebook:
   its name and `starting`, `idle`, `busy` or `dead`. A click chooses another
   kernel. `Mode.status(buffer)` is how a mode adds items; no list of sources
@@ -646,7 +660,7 @@ Built as section 8 describes. These points add to it or differ from it.
 
 Verified:
 
-- `tests/test_notebook_kernel.py` (26). Unit tests of the outputs, from the
+- `tests/test_notebook_kernel.py` (31). Unit tests of the outputs, from the
   recorded messages of a real kernel and from messages written by hand: the
   form that Jupyter writes, streams, an error, a clear that waits, which
   data is split into lines, and the limit. A unit test of where kernels are
@@ -661,6 +675,13 @@ Verified:
   the engine stops, with a real process standing for the kernel. Two more
   use a helper that answers from a script, for messages that the recording
   lacks: a display that a later run changes, and a prompt for a password.
+  Five were added for the review of this stage: the environment of the
+  editor's own Python; a run that the helper forgets; a display that is not
+  changed after a restart; two notebooks that ask for input at once; and a
+  kernel that has not answered yet when the engine stops.
+- The tests of this file were run 24 times in a row with the real kernel
+  after the wait was given its limit, with no failure. Before it, the test
+  with the real kernel failed in 4 of 14 such runs.
 - **One test with a real `ipykernel`**, skipped where there is none. It was
   run here with `ipykernel` 7.4 and `jupyter_client` 8.10 on Python 3.12: a
   cell ran in the notebook's directory, in a process that is not the
@@ -682,7 +703,8 @@ Not built in stage 4, and not verified:
 - **A kernel that interrupts by message** (`interrupt_mode`) is passed to
   `jupyter_client` as the specification says, and was not tried.
 - **Outputs of a cell that arrive after its run has ended** (from a thread
-  that the cell started) are dropped.
+  that the cell started) are dropped. The helper forgets a run when it has
+  ended.
 - **A prompt for input stays open when its cell is interrupted.** What is
   then typed in it is not sent.
 - **No busy mark in the terminal frontend** beyond `[*]` and the status

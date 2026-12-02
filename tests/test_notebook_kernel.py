@@ -47,6 +47,10 @@ def value(ui: HeadlessUI, expr: str) -> Any:
     return eval(ui.client.eval(expr))
 
 
+# The notebook of the engine, whatever has the focus: a prompt may.
+NB = "next(filter(None, map(__import__('rig.notebook.notebook').notebook.notebook.of, ed.buffers)))"
+
+
 def until(ui: HeadlessUI, expr: str, timeout: float = 30.0) -> None:
     """Wait for EXPR to be true in the engine."""
     end = time.monotonic() + timeout
@@ -55,11 +59,23 @@ def until(ui: HeadlessUI, expr: str, timeout: float = 30.0) -> None:
             ui.idle()
             return
         time.sleep(0.03)
-    raise AssertionError(f"never true: {expr}; the message is {ui.message!r}")
+    raise AssertionError(
+        f"never true: {expr}; the message is {ui.message!r}; the kernel: {state_of(ui)}"
+    )
 
 
-# The notebook of the engine, whatever has the focus: a prompt may.
-NB = "next(filter(None, map(__import__('rig.notebook.notebook').notebook.notebook.of, ed.buffers)))"
+def state_of(ui: HeadlessUI) -> str:
+    """What the engine has of the notebook's kernel, for a test that failed."""
+    try:
+        return ui.client.eval(
+            "(lambda r: None if r is None or r.kernel is None else "
+            "(r.kernel.state, r.kernel.ready, r.kernel.running, r.current and r.current.id, "
+            f"len(r.waiting), r.kernel.log[-300:]))({NB}.runner)"
+        )
+    except Exception as error:
+        return f"not known: {error}"
+
+
 SETTLED = f"(lambda r: r.current is None and not r.waiting and r.kernel.ready)({NB}.runner)"
 
 
@@ -307,6 +323,51 @@ def test_kernels_are_found_where_jupyter_keeps_them(tmp_path: Path) -> None:
     # The kernel that a notebook names is offered first.
     assert [spec.name for spec in kernelspec.choose(ours, "ir")] == ["ir", "python3"]
     assert [spec.name for spec in kernelspec.choose(ours, "")] == ["python3", "ir"]
+
+
+def test_the_python_that_runs_the_editor_is_one_of_the_environments(tmp_path: Path) -> None:
+    # An editor that was started from an environment, with nothing in its
+    # variables to say so, finds the kernels that are installed there.
+    own = tmp_path / "env"
+    spec = own / "share" / "jupyter" / "kernels" / "python3"
+    spec.mkdir(parents=True)
+    (spec / "kernel.json").write_text(json.dumps({"argv": ["python"], "display_name": "Own"}))
+    python = kernelspec.python_of(own)
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    environ = {"JUPYTER_DATA_DIR": str(tmp_path / "no")}
+    found = kernelspec.find([], environ=environ, home=tmp_path, own=own)
+    ours = [spec for spec in found if tmp_path in spec.directory.parents]
+    assert [(spec.display_name, spec.prefix, spec.argv[0]) for spec in ours] == [
+        ("Own", own, str(python))
+    ]
+    assert (Path(sys.prefix) / "share" / "jupyter" / "kernels", Path(sys.prefix)) in (
+        kernelspec.places([], environ=environ, home=tmp_path)
+    )
+
+
+class _Wire:
+    """What a helper would send, kept."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.log = ""
+
+    def send(self, event: str, **fields: Any) -> None:
+        self.sent.append({"ev": event, **fields})
+
+
+def test_the_helper_forgets_a_run_when_it_has_ended() -> None:
+    from rig.notebook import helper as helper_module
+
+    wire: Any = _Wire()
+    helper = helper_module.Helper({}, wire)
+    helper.runs = {"message-1": "r1", "message-2": "r2"}
+    helper.pending = {"r1": {"reply": True, "idle": True, "status": "ok", "count": 3}, "r2": {}}
+    helper._maybe_done("r1")  # pyright: ignore[reportPrivateUsage]
+    assert wire.sent == [{"ev": "done", "id": "r1", "status": "ok", "count": 3}]
+    # A notebook that is open for days runs thousands of cells.
+    assert helper.runs == {"message-2": "r2"} and helper.pending == {"r2": {}}
 
 
 def test_the_helper_is_a_program_that_an_older_python_can_run() -> None:
@@ -628,6 +689,80 @@ def test_a_request_for_a_password_is_asked_for_masked(ui: HeadlessUI, tmp_path: 
     assert "hunter2" not in value(ui, "ed.buffers.get('*messages*').text")
 
 
+READY = [
+    {"ev": "status", "state": "starting"},
+    {"ev": "ready", "info": {"name": "python"}, "pid": None},
+    {"ev": "status", "state": "idle"},
+]
+
+
+def test_a_display_of_the_kernel_before_is_not_changed_after_a_restart(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    opened(ui, tmp_path, ["show()", "change()"])
+    shown = output(
+        "display_data", data={"text/plain": "first"}, metadata={}, transient={"display_id": "d1"}
+    )
+    # The kernel that was started again uses the name that the old one used.
+    changed = output(
+        "update_display_data",
+        data={"text/plain": "second"},
+        metadata={},
+        transient={"display_id": "d1"},
+    )
+    scripted(ui, tmp_path, [[shown, DONE], READY, [changed, DONE]])
+    start(ui, tmp_path)
+    at(ui, "show()")
+    ui.keys("C-c", "C-c")
+    until(ui, SETTLED)
+    assert below(ui, "show()") == ["first"]
+    ui.keys("C-c", "C-z")
+    until(ui, SETTLED)
+    at(ui, "change()")
+    ui.keys("C-c", "C-c")
+    until(ui, SETTLED)
+    assert below(ui, "show()") == ["first"]
+
+
+def test_each_notebook_that_asks_for_input_gets_its_own_prompt(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    opened(ui, tmp_path, [INPUT])
+    start(ui, tmp_path)
+    other = tmp_path / "work" / "other.ipynb"
+    write(other, ["ask()"])
+    at(ui, "print('Hi', name)")
+    ui.keys("C-c", "C-c")
+    until(ui, f"{NB}.runner.asking is not None")
+    ui.idle()
+    assert ui.prompt is not None and ui.prompt.startswith("Name: ")
+    # While that prompt is open, a second notebook's kernel asks too.
+    asks = {"ev": "input_request", "prompt": "Second: ", "password": False}
+    said = output("stream", name="stdout", text="second answered\n")
+    scripted(ui, tmp_path, [[asks], [said, DONE]])
+    directory = str(tmp_path / "jupyter" / "kernels" / "testkernel")
+    ui.eval(
+        "from rig.notebook import kernel as _nk, kernelspec as _nks, notebook as _nn; "
+        f"_ob = ed.buffers.visit({str(other)!r}); _on = _nn.of(_ob); _on.runner = _nk.Runner(_on); "
+        f"_on.runner.start(_nks.load(__import__('pathlib').Path({directory!r}))); "
+        "_on.runner.run([_on.record(0)])"
+    )
+    until(ui, "_on.runner.asking is not None")
+    ui.idle()
+    assert value(ui, "[m.label for m in ed.frame.prompts]") == ["Name: ", "Second: "]
+    ui.type("two")
+    ui.keys("<return>")
+    until(ui, "_on.runner.current is None")
+    assert value(ui, "_on.record(0).outputs[0]['text']") == ["second answered\n"]
+    # The first notebook still waits, with its own prompt, and gets its own answer.
+    assert value(ui, f"{NB}.runner.asking is not None")
+    assert ui.prompt is not None and ui.prompt.startswith("Name: ")
+    ui.type("Ada")
+    ui.keys("<return>")
+    until(ui, f"{NB}.runner.current is None")
+    assert value(ui, f"{NB}.record(0).outputs[0]['text']") == ["Hi Ada\n"]
+
+
 def test_a_restart_ends_the_run_and_the_kernel_answers_again(
     ui: HeadlessUI, tmp_path: Path
 ) -> None:
@@ -719,6 +854,41 @@ def test_the_kernel_is_stopped_when_the_engine_stops(env: dict[str, str], tmp_pa
             helper = value(ui, f"{NB}.runner.kernel.process.pid")
             assert alive(pid) and alive(helper)
     gone(helper)
+    gone(pid)
+
+
+STARTING = """
+import json, subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+sys.stdout.write(json.dumps({"ev": "status", "state": "starting"}) + "\\n")
+sys.stdout.write(json.dumps({"ev": "started", "pid": child.pid}) + "\\n")
+sys.stdout.flush()
+for line in sys.stdin:  # the kernel never answers
+    pass
+"""
+
+
+def test_a_kernel_that_has_not_answered_yet_is_stopped_when_the_engine_stops(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    file = tmp_path / "work" / "n.ipynb"
+    file.parent.mkdir()
+    write(file, [RUN])
+    stub = tmp_path / "starting.py"
+    stub.write_text(STARTING)
+    with running_engine(env=env) as path:
+        with HeadlessUI(path, rows=30, cols=90, attach=WORKBENCH) as ui:
+            fake(ui)
+            ui.eval(
+                f"import rig.notebook.kernel as _k; _k.HELPER = __import__('pathlib').Path({str(stub)!r})"
+            )
+            ui.open(file)
+            ui.call("notebook.select_kernel", str(tmp_path / "jupyter" / "kernels" / "testkernel"))
+            # The kernel's process is known as soon as there is one.
+            until(ui, f"{NB}.runner.kernel.pid is not None")
+            assert value(ui, f"{NB}.runner.kernel.ready") is False
+            pid = value(ui, f"{NB}.runner.kernel.pid")
+            assert alive(pid)
     gone(pid)
 
 

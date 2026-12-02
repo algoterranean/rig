@@ -125,12 +125,15 @@ def places(
     *,
     environ: Mapping[str, str] | None = None,
     home: Path | None = None,
+    own: Path | None = None,
 ) -> list[tuple[Path, Path | None]]:
     """Where specifications are looked for, each (a directory of kernels,
     the environment that it is in), the first to be believed first.
 
     ROOTS are the directory of the project and that of the notebook, whose
-    `.venv` and `venv` are environments that the notebook is likely to want."""
+    `.venv` and `venv` are environments that the notebook is likely to want.
+    OWN is the environment of the Python that runs the editor.  An editor
+    that was started from an environment has no variable that says so."""
     environ = os.environ if environ is None else environ
     home = Path.home() if home is None else home
     found: list[tuple[Path, Path | None]] = []
@@ -140,6 +143,7 @@ def places(
     prefixes += [
         Path(environ[name]) for name in ("VIRTUAL_ENV", "CONDA_PREFIX") if environ.get(name)
     ]
+    prefixes.append(Path(sys.prefix) if own is None else own)
     for prefix in prefixes:
         found.append((prefix / "share" / "jupyter" / "kernels", prefix))
     for part in (environ.get("JUPYTER_PATH") or "").split(os.pathsep):
@@ -166,11 +170,12 @@ def find(
     *,
     environ: Mapping[str, str] | None = None,
     home: Path | None = None,
+    own: Path | None = None,
 ) -> list[Spec]:
     """Every kernel that is installed, in the order of `places`.  Two
     environments may each have a kernel of one name: both are listed."""
     found: list[Spec] = []
-    for directory, prefix in places(roots, environ=environ, home=home):
+    for directory, prefix in places(roots, environ=environ, home=home, own=own):
         try:
             entries = sorted(entry for entry in directory.iterdir() if entry.is_dir())
         except OSError:

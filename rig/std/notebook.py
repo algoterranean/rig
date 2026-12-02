@@ -524,14 +524,18 @@ def restart() -> None:
 
 
 @command(name="notebook.answer_input")
-async def answer_input() -> None:
+async def answer_input(notebook: str = "") -> None:
     """Answer the kernel's request for a line of input.  The request opens
-    this prompt by itself; the command opens it again after it was closed."""
+    this prompt by itself; the command opens it again after it was closed.
+    NOTEBOOK is the file of the notebook whose kernel asks.  Without it the
+    notebook is this buffer's, or else the first that waits."""
     asking = [
         found.runner
         for found in (notebooks.of(buffer) for buffer in [ed.buffer, *ed.buffers])
         if found is not None and found.runner is not None and found.runner.asking is not None
     ]
+    if notebook:
+        asking = [runner for runner in asking if str(runner.notebook.path) == notebook]
     if not asking:
         raise RigError("No kernel is waiting for input")
     runner = asking[0]

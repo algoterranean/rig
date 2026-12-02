@@ -17,6 +17,7 @@ import contextlib
 import importlib
 import json
 import os
+import queue
 import sys
 import threading
 from typing import Any, cast
@@ -25,6 +26,8 @@ from typing import Any, cast
 READY_SECONDS = 60.0
 # How long it waits before it asks a kernel again whether it is there.
 KNOCK_SECONDS = 0.25
+# How long one wait for a message of the kernel lasts before it is begun again.
+POLL_SECONDS = 0.1
 # The exit status when `jupyter_client` cannot be imported: the engine then
 # tries the next Python that it knows.
 NO_CLIENT = 3
@@ -121,6 +124,7 @@ class Helper:
         try:
             self.manager = self._manager()
             await self.manager.start_kernel(cwd=os.getcwd())
+            self._started()
             self.client = self.manager.client()
             self.client.start_channels()
         except Exception as error:
@@ -134,6 +138,15 @@ class Helper:
             asyncio.ensure_future(self._watch()),
         ]
         self._knock()
+
+    def _pid(self) -> Any:
+        return getattr(getattr(self.manager, "provisioner", None), "pid", None)
+
+    def _started(self) -> None:
+        """Say which process the kernel is, as soon as there is one.  The
+        engine ends that process if this helper is killed, and it may be
+        killed before the kernel has answered."""
+        self.wire.send("started", pid=self._pid())
 
     def _knock(self) -> None:
         """Ask the kernel who it is until it is ready.  It is ready when it
@@ -157,11 +170,22 @@ class Helper:
             await asyncio.sleep(KNOCK_SECONDS)
 
     async def _pump(self, get: Any, handle: Any) -> None:
+        """Pass each message of one channel to HANDLE.
+
+        The wait for a message has a limit, and is then begun again.  A
+        request is sent through another handle on the channel's socket, and
+        a send can take the wake-up for a message that has just arrived.  A
+        wait with no limit then never ends, though the message is there: a
+        run that was started the moment the kernel was ready was not seen
+        to end, about one time in four.  Beginning the wait again looks at
+        the socket itself."""
         while True:
             try:
-                message = await get(timeout=None)
+                message = await get(timeout=POLL_SECONDS)
             except asyncio.CancelledError:
                 raise
+            except queue.Empty:
+                continue
             except Exception:
                 await asyncio.sleep(0.1)
                 continue
@@ -235,12 +259,7 @@ class Helper:
         self.ready = True
         # What it wrote while it started says nothing of why it stops later.
         self.wire.log = ""
-        provisioner = getattr(self.manager, "provisioner", None)
-        self.wire.send(
-            "ready",
-            info=self.info.get("language_info") or {},
-            pid=getattr(provisioner, "pid", None),
-        )
+        self.wire.send("ready", info=self.info.get("language_info") or {}, pid=self._pid())
         self.wire.send("status", state="idle")
 
     def _maybe_done(self, run: str) -> None:
@@ -249,6 +268,10 @@ class Helper:
         state = self.pending[run]
         if state.get("reply") and state.get("idle"):
             del self.pending[run]
+            # The engine drops what comes for a run that has ended, so the
+            # kernel's name for the run is not needed any more.
+            for message in [message for message, ended in self.runs.items() if ended == run]:
+                del self.runs[message]
             self.wire.send("done", id=run, status=state["status"], count=state["count"])
 
     def _stdin(self, message: dict[str, Any]) -> None:
@@ -298,6 +321,7 @@ class Helper:
         except Exception as error:
             self._died(f"the kernel could not be started again: {error}")
             return
+        self._started()
         self.alive = True
         self._knock()
 

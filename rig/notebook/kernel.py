@@ -148,11 +148,16 @@ class Kernel:
             if kind == "log":
                 self._log(str(found.get("text", "")))
                 continue
+            if kind == "started":
+                # Known before the kernel answers: the engine may stop first.
+                pid = found.get("pid")
+                self.pid = pid if isinstance(pid, int) else None
+                continue
             if kind == "ready":
                 self.ready = True
                 self.info = format_module.obj(found.get("info")) or {}
                 pid = found.get("pid")
-                self.pid = pid if isinstance(pid, int) else None
+                self.pid = pid if isinstance(pid, int) else self.pid
             elif kind == "status":
                 state = found.get("state")
                 if state in ("starting", "idle", "busy", "dead"):
@@ -391,6 +396,9 @@ class Runner:
             self._finish(run, None)
         self.asking = None
         self._forget_waiting()
+        # The names of the displays were the old kernel's.  One that is
+        # started again may use a name again, for another display.
+        self._displays.clear()
 
     def _finish(self, run: _Run, count: int | None) -> None:
         record = run.record
@@ -436,7 +444,7 @@ class Runner:
             }
             frame = self._frame()
             if frame is not None:
-                ed.start_task(_ask(frame), name="kernel input")
+                ed.start_task(_ask(frame, self.notebook.path), name="kernel input")
         elif kind == "died":
             self._abandon()
             ed.message(f"The kernel {self._name()} stopped: {event.get('reason', '')}", "error")
@@ -495,7 +503,9 @@ def _nothing(event: dict[str, Any]) -> None:
     pass
 
 
-async def _ask(frame: Frame) -> None:
+async def _ask(frame: Frame, path: Path) -> None:
+    """Open the prompt for the request of the notebook at PATH.  The command
+    is told which notebook asks: another may be waiting for an answer too."""
     from rig.editor import ed
 
-    await ed.dispatcher.call(frame, "notebook.answer_input", [])
+    await ed.dispatcher.call(frame, "notebook.answer_input", [str(path)])
