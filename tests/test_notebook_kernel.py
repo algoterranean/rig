@@ -1134,6 +1134,61 @@ def test_a_kernel_that_cannot_answer_says_why(ui: HeadlessUI, tmp_path: Path) ->
     until(ui, SETTLED)
 
 
+def test_a_completion_replaces_the_part_of_the_name_after_the_cursor_too(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    opened(ui, tmp_path, ["pa = 1"])
+    # The kernel says that the name is from 0 to 2: the cursor is at 1.
+    answer = {
+        "ev": "completions", "status": "ok", "matches": ["path", "pathlib"],
+        "start": 0, "end": 2, "types": [],
+    }  # fmt: skip
+    scripted(ui, tmp_path, [[{**answer, "id": "q1"}], [{**answer, "id": "q2"}]])
+    start(ui, tmp_path)
+    end_of(ui, "pa = 1")
+    ui.eval("_p = ed.view.cursor.pos - 5; ed.view.selections.set([(_p, _p)])")
+    ui.keys("C-M-i")
+    until(ui, "ed.frame.popup is not None")
+    assert [item[0] for item in listed(ui)] == ["path", "pathlib"]
+    ui.keys("<return>")
+    ui.idle()
+    assert line_here(ui) == "path = 1"
+    ui.call("undo")
+    assert line_here(ui) == "pa = 1"
+    # What is typed before the end of the name is part of the name.
+    ui.eval("_p = ed.buffer.line_start(2) + 1; ed.view.selections.set([(_p, _p)])")
+    ui.keys("C-M-i")
+    until(ui, "ed.frame.popup is not None")
+    ui.type("a")
+    ui.idle()
+    assert line_here(ui) == "paa = 1"
+    ui.keys("C-n")
+    ui.keys("<return>")
+    ui.idle()
+    assert line_here(ui) == "pathlib = 1"
+
+
+def test_a_cell_that_was_sent_to_run_makes_the_kernel_busy_before_the_kernel_says_so(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    opened(ui, tmp_path, ["run()", "x = 1\nvalue_"])
+    # The kernel never says that it is busy, as one has not said yet for a
+    # moment after it was sent a cell.
+    scripted(ui, tmp_path, [[], [DONE]])
+    start(ui, tmp_path)
+    at(ui, "run()")
+    ui.keys("C-c", "C-c")
+    until(ui, f"{NB}.runner.current is not None")
+    assert value(ui, f"{NB}.runner.kernel.state") == "idle"
+    end_of(ui, "value_")
+    for keys in (("C-M-i",), ("C-c", "C-h")):
+        ui.keys(*keys)
+        ui.idle()
+        assert "is busy" in ui.message and ui.model.popup is None
+    step(ui)
+    until(ui, SETTLED)
+
+
 def test_a_question_that_is_not_answered_is_given_up(ui: HeadlessUI, tmp_path: Path) -> None:
     opened(ui, tmp_path, ["x = 1\nvalue_"])
     scripted(ui, tmp_path, [[]])  # the helper says nothing to the question

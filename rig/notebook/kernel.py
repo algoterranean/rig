@@ -133,7 +133,7 @@ class Kernel:
         if not self.ready or not self.running:
             raise NoAnswer(f"The kernel {self.name} is not running")
         if self.state == "busy":
-            raise NoAnswer(f"The kernel {self.name} is busy: it answers when the cell has run")
+            raise self.busy()
         self._asked += 1
         ident = f"q{self._asked}"
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
@@ -151,6 +151,10 @@ class Kernel:
         if answer.get("status") != "ok":
             raise NoAnswer(f"The kernel {self.name} had no answer")
         return answer
+
+    def busy(self) -> NoAnswer:
+        """What a question is answered with while a cell runs."""
+        return NoAnswer(f"The kernel {self.name} is busy: it answers when the cell has run")
 
     def _unasked(self) -> None:
         """No question will be answered now: the kernel or its helper stopped."""
@@ -382,6 +386,18 @@ class Runner:
         else:
             kernel.closing = False
             kernel.start()  # the helper is gone too: start it again
+
+    async def ask(self, op: str, code: str, pos: int, *, timeout: float) -> dict[str, Any]:
+        """Ask the kernel about the place POS of CODE, as `Kernel.ask` does.
+        A cell that was sent to run makes the kernel busy at once: the
+        kernel says so a moment later, and a question in between would wait
+        for the cell."""
+        kernel = self.kernel
+        if kernel is None:
+            raise NoAnswer("This notebook has no kernel: a run starts one")
+        if self.current is not None:
+            raise kernel.busy()
+        return await kernel.ask(op, code, pos, timeout=timeout)
 
     def answer(self, value: str) -> None:
         self.asking = None

@@ -17,7 +17,7 @@ from rig.notebook import format as format_module
 from rig.notebook import kernel as kernel_module
 from rig.notebook import notebook as notebooks
 from rig.notebook.cells import KINDS, Cell
-from rig.notebook.kernel import Kernel, Runner
+from rig.notebook.kernel import Runner
 from rig.notebook.kernelspec import Spec
 from rig.notebook.notebook import Notebook, Record
 from rig.std.media import reopen
@@ -596,12 +596,15 @@ LIST_COMMANDS = (
 class _Completing:
     """The list of the kernel's candidates, while it is shown in a view."""
 
-    def __init__(self, view: Any, anchor: int, matches: list[tuple[str, str]]) -> None:
+    def __init__(self, view: Any, anchor: int, end: int, matches: list[tuple[str, str]]) -> None:
         buffer: Buffer = view.buffer
         self.view = view
         self.buffer = buffer
         # Where what is being completed starts.  Text typed there stays after it.
         self.anchor = buffer.marker(anchor)
+        # Where it ends.  The kernel may say that the name goes on after the
+        # cursor: a candidate that is taken replaces that part too.
+        self.end = buffer.marker(end)
         self.matches = matches  # each (the text, what the kernel says that it is)
         self.shown: list[tuple[str, str]] = []
         self.popup: Any = None
@@ -621,6 +624,7 @@ def _close_completion(view: Any) -> None:
     if popup is not None:
         view.frame.hide_popup(popup)
     session.anchor.detach()
+    session.end.detach()
 
 
 def _show_candidates(session: _Completing) -> None:
@@ -644,12 +648,11 @@ def _show_candidates(session: _Completing) -> None:
         view.frame.popup_changed()
 
 
-def _asked_about(notebook: Notebook) -> tuple[Kernel, str, int, int]:
-    """What a question to the kernel is about: the kernel, the text of the
-    cell that the cursor is in, the place of the cursor in that text, and
-    where that text starts in the buffer."""
-    kernel = _started(notebook).kernel
-    assert kernel is not None
+def _asked_about(notebook: Notebook) -> tuple[Runner, str, int, int]:
+    """What a question to the kernel is about: the runner that asks it, the
+    text of the cell that the cursor is in, the place of the cursor in that
+    text, and where that text starts in the buffer."""
+    runner = _started(notebook)
     buffer = notebook.buffer
     assert buffer is not None
     _, cell, _ = _cell_here(notebook)
@@ -659,7 +662,7 @@ def _asked_about(notebook: Notebook) -> tuple[Kernel, str, int, int]:
     if buffer.line_of(cursor) < cell.first:
         raise RigError("The cursor is on the marker of the cell, not in its text")
     base = buffer.line_start(cell.first)
-    return kernel, cell.source, cursor - base, base
+    return runner, cell.source, cursor - base, base
 
 
 @command(name="notebook.complete")
@@ -671,10 +674,10 @@ async def complete() -> None:
     notebook = _notebook()
     buffer = notebook.buffer
     assert buffer is not None
-    kernel, code, place, base = _asked_about(notebook)
+    runner, code, place, base = _asked_about(notebook)
     _close_completion(view)
     tick, cursor = buffer.tick, view.cursor.pos
-    answer = await kernel.ask("complete", code, place, timeout=ASK_SECONDS)
+    answer = await runner.ask("complete", code, place, timeout=ASK_SECONDS)
     if buffer.changed_since(tick) or view.buffer is not buffer or view.cursor.pos != cursor:
         return  # the answer is about text that is no longer there
     kinds: dict[str, str] = {}
@@ -691,9 +694,14 @@ async def complete() -> None:
     start = answer.get("start")
     if not isinstance(start, int) or not 0 <= start <= place:
         start = place
+    # The name may go on after the cursor, to the end of the line at most.
+    end = answer.get("end")
+    if not isinstance(end, int) or end < place:
+        end = place
+    end = min(base + end, buffer.line_end(buffer.line_of(cursor)))
     if not matches:
         raise RigError("The kernel has no completion here")
-    session = _completing[view] = _Completing(view, base + start, matches)
+    session = _completing[view] = _Completing(view, base + start, end, matches)
     _show_candidates(session)
     if view not in _completing:
         ed.message("The kernel has no other completion here")
@@ -734,11 +742,12 @@ def complete_accept() -> None:
     at = int(session.popup.selected)
     text = session.shown[at][0] if 0 <= at < len(session.shown) else ""
     start = session.anchor.pos
+    end = max(view.cursor.pos, session.end.pos)
     _close_completion(view)
     if not text:
         return
     buffer: Buffer = view.buffer
-    buffer.replace(start, view.cursor.pos, text)
+    buffer.replace(start, end, text)
     view.selections.set([(start + len(text), start + len(text))])
 
 
@@ -776,9 +785,9 @@ async def kernel_help() -> None:
     notebook = _notebook()
     buffer = notebook.buffer
     assert buffer is not None
-    kernel, code, place, _ = _asked_about(notebook)
+    runner, code, place, _ = _asked_about(notebook)
     tick, cursor = buffer.tick, view.cursor.pos
-    answer = await kernel.ask("inspect", code, place, timeout=ASK_SECONDS)
+    answer = await runner.ask("inspect", code, place, timeout=ASK_SECONDS)
     if buffer.changed_since(tick) or view.buffer is not buffer or view.cursor.pos != cursor:
         return
     said = ansi.strip(str(answer.get("text") or "")).strip("\n")

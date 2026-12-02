@@ -739,13 +739,17 @@ Built in the popup of ALG-42 (doc/LSP.md 7), which that ticket merged first.
   is, where it says. Typing narrows the list to the candidates that begin
   with what is typed. `<down>`, `<up>`, `C-n` and `C-p` choose, `<return>`
   and `<tab>` take the chosen one, and `<escape>`, `C-g` and any other
-  command close the list. Taking a candidate is one change for undo.
+  command close the list. Taking a candidate is one change for undo. The
+  candidate replaces the whole part that the kernel named, which may go on
+  after the cursor, to the end of the line at most.
 - **`notebook.help`** asks the kernel what it knows of the name at the
   cursor and shows its text in a popup there, without the colours. Any
   other command closes it. At most 40 lines are shown.
 - **A kernel that runs a cell is not asked.** It answers such a question
-  when the cell has run, so the command says that the kernel is busy. A
-  question that is not answered in five seconds is given up.
+  when the cell has run, so the command says that the kernel is busy. The
+  kernel counts as busy from the moment that a cell is sent to it, which is
+  a moment before it reports that it is. A question that is not answered
+  in five seconds is given up.
 - **No kernel is started by these commands.** A notebook that has none is
   told that a run starts one.
 - **The answer is dropped if the text or the cursor changed** while the
@@ -755,13 +759,14 @@ Built in the popup of ALG-42 (doc/LSP.md 7), which that ticket merged first.
 
 Verified:
 
-- `tests/test_notebook_kernel.py` (6 more, 40 in all), with the fake helper
+- `tests/test_notebook_kernel.py` (8 more, 42 in all), with the fake helper
   and answers recorded from a real kernel: a list narrowed and taken; a
-  completion that replaces part of a name; the list closed by leaving the
+  completion that replaces part of a name, and the part after the cursor
+  too; the list closed by leaving the
   name, by another command and by text that nothing matches; the help
   text; a notebook with no kernel, the marker of a cell, a place that the
-  kernel has no answer for, and a busy kernel; a question that is not
-  answered.
+  kernel has no answer for, and a busy kernel; a kernel that was sent a
+  cell and has not reported it yet; a question that is not answered.
 - The test with a real `ipykernel` also completes `os.getp` to `os.getpid`
   and asks for its help. It was run here.
 
