@@ -212,6 +212,41 @@ def signature(result: Any, encoding: str = "utf-16") -> str:
     return "\n".join(lines)
 
 
+# -- code actions (doc/LSP.md 9.3) ----------------------------------------------------------
+
+ACTION_KINDS = [
+    "", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite",
+    "source", "source.organizeImports", "source.fixAll",
+]  # fmt: skip
+
+
+def actions(result: Any) -> list[tuple[str, str, dict[str, Any]]]:
+    """The actions of an answer that can be taken: the title of each, its
+    kind, and the action as it was sent.  The one that the server prefers is
+    first.  An action that the server has disabled is left out."""
+    found: list[tuple[int, str, str, dict[str, Any]]] = []
+    for number, item in enumerate(map(as_dict, as_list(result))):
+        title = item.get("title")
+        if not isinstance(title, str) or not title or item.get("disabled"):
+            continue
+        preferred = 0 if item.get("isPreferred") else 1
+        found.append((preferred * 1000 + number, title, str(item.get("kind") or ""), item))
+    found.sort(key=lambda entry: entry[0])
+    return [(title, kind, item) for _, title, kind, item in found]
+
+
+def command_of(action: dict[str, Any]) -> tuple[str, list[Any]] | None:
+    """The command that ACTION has the server run, with its arguments.  An
+    action may be a command itself, or may carry one."""
+    found = action.get("command")
+    if isinstance(found, dict):
+        action = as_dict(found)
+        found = action.get("command")
+    if not isinstance(found, str) or not found:
+        return None
+    return found, as_list(action.get("arguments"))
+
+
 # -- what the client says it can do (doc/LSP.md 3.6) -------------------------------------
 
 
@@ -231,6 +266,19 @@ def _capabilities(capabilities: dict[str, Any]) -> None:
         },
         "completionItemKind": {"valueSet": list(KINDS)},
     }
+    document["rename"] = {"prepareSupport": True}
+    document["formatting"] = {}
+    document["rangeFormatting"] = {}
+    document["codeAction"] = {
+        "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ACTION_KINDS}},
+        "resolveSupport": {"properties": ["edit"]},
+        "disabledSupport": True,
+        "isPreferredSupport": True,
+    }
+    workspace: dict[str, Any] = capabilities["workspace"]
+    workspace["applyEdit"] = True
+    workspace["workspaceEdit"] = {"documentChanges": True}
+    workspace["executeCommand"] = {}
     document["signatureHelp"] = {
         "contextSupport": True,
         "signatureInformation": {

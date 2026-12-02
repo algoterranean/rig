@@ -17,13 +17,13 @@ from rig.hooks import mouse_hover, post_command
 from rig.keymap import Keymap
 from rig.live import run as live
 from rig.lsp import answers, diagnostics, edits, positions
-from rig.lsp.client import Client, LspError, path_of
+from rig.lsp.client import Client, LspError, on_request, path_of
 from rig.lsp.servers import GROUP
 from rig.lsp.shape import as_dict, as_list
 from rig.modes import Mode
 from rig.options import Option
 from rig.snippets import Snippet
-from rig.text.buffer import Buffer
+from rig.text.buffer import Buffer, about_to_save
 
 LOG = "*lsp-log*"
 DIAGNOSTICS = "*diagnostics*"
@@ -1144,4 +1144,382 @@ def _watch_signature(command: Any) -> None:
 
 
 for _key, _name in (("C-M-i", "lsp.complete"), ("C-c l s", "lsp.signature")):
+    LspMode.keymap.bind(_key, _name)
+
+
+# -- edits to several files (doc/LSP.md 9.2) -----------------------------------------------
+
+
+def _buffer_of(path: Path) -> Buffer | None:
+    return next((b for b in ed.buffers if b.file is not None and b.file == path), None)
+
+
+def _apply_workspace_edit(client: Client, edit: Any) -> tuple[int, int, int]:
+    """Make the changes of a `WorkspaceEdit` from CLIENT's server.  Returns
+    how many places changed, in how many buffers, and how many of those
+    buffers were opened for it and are left unsaved (L10).
+
+    Everything is checked before anything is changed: if one document
+    cannot be edited, none is.
+    """
+    client.flush()
+    plan: list[tuple[Buffer, list[Any]]] = []
+    opened: list[Buffer] = []
+    try:
+        for uri, version, changes in edits.documents(edit):
+            path = path_of(uri)
+            if path is None:
+                raise edits.EditError(
+                    f"The language server asked to change {uri}, which is no file"
+                )
+            buffer = _buffer_of(path)
+            if buffer is None:
+                if not path.is_file():
+                    raise edits.EditError(
+                        f"The language server asked to change {path}, which is not there"
+                    )
+                buffer = ed.buffers.visit(path)
+                opened.append(buffer)
+            document = client.documents.get(buffer)
+            if version is not None and document is not None and document.opened:
+                if version != document.version:
+                    raise edits.EditError(
+                        f"{buffer.name} has changed since the language server looked at it"
+                    )
+            buffer.check_writable()
+            edits.ordered(edits.spans(buffer, changes, client.encoding))  # refused if they overlap
+            plan.append((buffer, changes))
+    except Exception:
+        for buffer in opened:
+            ed.buffers.kill(buffer)
+        raise
+    places = touched = 0
+    for buffer, changes in plan:
+        with buffer.undo.group():
+            made = edits.apply(buffer, changes, client.encoding)
+        places += made
+        touched += made > 0
+    unsaved = sum(1 for buffer in opened if buffer.modified)
+    for buffer in opened:
+        if not buffer.modified:
+            ed.buffers.kill(buffer)  # nothing in it changed after all
+    ed.update_frames()
+    return places, touched, unsaved
+
+
+def _changed(places: int, touched: int, unsaved: int) -> str:
+    said = f"{_count(places, 'place')} in {_count(touched, 'buffer')}"
+    if unsaved:
+        opened = (
+            "1 was opened for it and is"
+            if unsaved == 1
+            else f"{unsaved} were opened for it and are"
+        )
+        said += f"; {opened} not saved"
+    return said
+
+
+@on_request("workspace/applyEdit")
+def _apply_edit_asked(client: Client, params: Any) -> Any:
+    """The server asks for an edit to be made: what a command of its does."""
+    sent = as_dict(params)
+    try:
+        places, touched, unsaved = _apply_workspace_edit(client, sent.get("edit"))
+    except RigError as exc:
+        ed.message(str(exc), kind="error")
+        return {"applied": False, "failureReason": str(exc)}
+    label = str(sent.get("label") or client.name)
+    ed.message(f"{label}: {_changed(places, touched, unsaved)}")
+    return {"applied": True}
+
+
+# -- rename (doc/LSP.md 9.3) -----------------------------------------------------------
+
+
+@command(name="lsp.rename")
+async def lsp_rename() -> None:
+    """Rename what the cursor is on, wherever the language server finds it.
+    The new name is asked for.  A file that is changed and was not open is
+    opened, and is left unsaved."""
+    view = ed.view
+    buffer: Buffer = view.buffer
+    client = await _client_for(buffer, "textDocument/rename", "rename")
+    here = buffer.marker(view.cursor.pos)
+    try:
+        name = _name_at(buffer, here.pos)
+        if as_dict(client.capabilities.get("renameProvider")).get("prepareProvider"):
+            prepared = await client.request(
+                "textDocument/prepareRename", _at(client, buffer, here.pos)
+            )
+            if prepared is None:
+                raise RigError("What the cursor is on cannot be renamed")
+            found = as_dict(prepared)
+            where = as_dict(found.get("range")) or (found if "start" in found else {})
+            if found.get("placeholder"):
+                name = str(found["placeholder"])
+            elif where:
+                start, end = positions.span(buffer, where, client.encoding)
+                name = buffer[start:end]
+        if not name:
+            raise RigError("There is no name at the cursor to rename")
+        new = await ed.minibuffer.read(f"Rename {name} to: ", history="lsp-rename", initial=name)
+        if not new.strip() or new == name:
+            ed.message("Not renamed")
+            return
+        tick = buffer.tick
+        params = {**_at(client, buffer, here.pos), "newName": new}
+        answer = await client.request("textDocument/rename", params)
+        if buffer.changed_since(tick):
+            raise RigError(
+                "The text changed while the language server was asked; nothing was renamed"
+            )
+        if not answer:
+            raise RigError(f"The language server found nothing to rename for {name}")
+        places, touched, unsaved = _apply_workspace_edit(client, answer)
+        if not places:
+            raise RigError(f"The language server found nothing to rename for {name}")
+        ed.message(f"Renamed {name} to {new}: {_changed(places, touched, unsaved)}")
+    finally:
+        here.detach()
+
+
+# -- formatting ------------------------------------------------------------------------
+
+Option(
+    "lsp_format_on_save",
+    bool,
+    False,
+    "Whether a buffer is formatted by its language server before `files.save` writes it.",
+    project=True,
+    group=GROUP,
+)
+SAVE_TIMEOUT = 2.0  # seconds that a save waits for a formatter
+
+
+async def _format(
+    buffer: Buffer, region: tuple[int, int] | None = None, *, limit: float | None = None
+) -> int | None:
+    """Have a language server format BUFFER, or only REGION of it if a
+    server can do that.  Returns how many places changed, or None if no
+    server of the buffer formats."""
+    client = lsp.client_for(buffer, "textDocument/rangeFormatting") if region else None
+    method = "textDocument/rangeFormatting"
+    if client is None:
+        client = lsp.client_for(buffer, "textDocument/formatting")
+        method = "textDocument/formatting"
+        region = None
+    if client is None:
+        return None
+    params: dict[str, Any] = {
+        "textDocument": {"uri": client.documents[buffer].uri},
+        "options": {
+            "tabSize": int(buffer.options.tab_width),
+            "insertSpaces": not buffer.options.indent_with_tabs,
+        },
+    }
+    if region is not None:
+        params["range"] = positions.range_of(buffer, region[0], region[1], client.encoding)
+    tick = buffer.tick
+    answer = await client.request(method, params, timeout=limit)
+    if buffer.changed_since(tick):
+        raise RigError("The text changed while it was being formatted; nothing was changed")
+    with buffer.undo.group():
+        return edits.apply(buffer, as_list(answer), client.encoding)
+
+
+@command(name="lsp.format")
+async def lsp_format() -> None:
+    """Have the language server format the selection, if there is one and
+    the server can format a part, and the whole buffer otherwise."""
+    view = ed.view
+    buffer: Buffer = view.buffer
+    for client in lsp.clients(buffer):
+        if client.state == "starting":
+            await client.ready()
+    primary = view.selections.primary
+    region = None if primary.empty else (primary.start, primary.end)
+    made = await _format(buffer, region)
+    if made is None:
+        if not lsp.clients(buffer):
+            raise RigError(_why_none(buffer))
+        raise RigError("No language server of this buffer can format")
+    ed.message(f"Formatted: {_count(made, 'place')} changed" if made else "Already formatted")
+
+
+@about_to_save.add
+async def _format_before_save(buffer: Buffer) -> None:
+    """`files.save` is about to write BUFFER: format it first, if the option
+    says to.  A server that is slow is not waited for."""
+    if not buffer.options.get("lsp_format_on_save", False) or not lsp.clients(buffer):
+        return
+    try:
+        await _format(buffer, limit=SAVE_TIMEOUT)
+    except RigError as exc:
+        ed.message(f"Saved without formatting: {exc}")
+
+
+# -- code actions ------------------------------------------------------------------------
+
+ACTIONS = "actions"  # the owner of the popup of actions
+
+actions_keymap = Keymap("lsp-actions")
+for _key, _name in (
+    ("<down>", "lsp.code_action.next"),
+    ("C-n", "lsp.code_action.next"),
+    ("<up>", "lsp.code_action.previous"),
+    ("C-p", "lsp.code_action.previous"),
+    ("<return>", "lsp.code_action.accept"),
+    ("<escape>", "lsp.code_action.cancel"),
+    ("C-g", "lsp.code_action.cancel"),
+):
+    actions_keymap.bind(_key, _name)
+
+ACTION_COMMANDS = (
+    "lsp.code_action",
+    "lsp.code_action.next",
+    "lsp.code_action.previous",
+    "lsp.code_action.accept",
+    "lsp.code_action.cancel",
+)
+
+# The actions that are listed in each view that lists some: the popup, and
+# for each line of it the server and the action.
+_acting: weakref.WeakKeyDictionary[Any, tuple[Any, list[tuple[Client, dict[str, Any]]]]] = (
+    globals().get("_acting") or weakref.WeakKeyDictionary()
+)
+
+
+def _close_actions(view: Any) -> None:
+    found = _acting.pop(view, None)
+    if found is not None:
+        view.frame.hide_popup(found[0])
+
+
+@command(name="lsp.code_action")
+async def lsp_code_action() -> None:
+    """List what the language servers offer to do about the selection, or
+    about the place of the cursor and what is wrong there.  `<return>` does
+    the chosen one."""
+    view = ed.view
+    buffer: Buffer = view.buffer
+    primary = view.selections.primary
+    start, end = primary.start, primary.end
+    asked = [c for c in lsp.clients(buffer) if c.can("textDocument/codeAction")]
+    if not asked:
+        await _client_for(buffer, "textDocument/codeAction", "offer actions")
+    tick = buffer.tick
+    offered: list[tuple[Client, str, str, dict[str, Any]]] = []
+    for client in asked:
+        wrong = [
+            span.get("sent")
+            for span in buffer.layer(diagnostics.LAYER).overlapping(start, max(end, start + 1))
+            if span.get("server") == client.name and span.get("sent")
+        ]
+        params = {
+            "textDocument": {"uri": client.documents[buffer].uri},
+            "range": positions.range_of(buffer, start, end, client.encoding),
+            "context": {"diagnostics": wrong, "triggerKind": 1},
+        }
+        try:
+            answer = await client.request("textDocument/codeAction", params)
+        except LspError as exc:
+            ed.message(str(exc), kind="log")
+            continue
+        offered.extend((client, *found) for found in answers.actions(answer))
+    if buffer.changed_since(tick) or view.buffer is not buffer:
+        return
+    if not offered:
+        raise RigError("No actions are offered here")
+    several = len(asked) > 1
+    items = [
+        Candidate(title, f"{kind}  {client.name}".strip() if several else kind)
+        for client, title, kind, _ in offered
+    ]
+    popup = view.frame.show_popup(
+        view, view.cursor.pos, items, 0, keymap=actions_keymap, owner=ACTIONS
+    )
+    _acting[view] = (popup, [(client, action) for client, _, _, action in offered])
+
+
+def _move_action(delta: int) -> None:
+    found = _acting.get(ed.view)
+    if found is not None:
+        found[0].selected = (found[0].selected + delta) % len(found[1])
+        ed.view.frame.popup_changed()
+
+
+@command(name="lsp.code_action.next")
+def lsp_code_action_next() -> None:
+    """Choose the next action of the list."""
+    _move_action(1)
+
+
+@command(name="lsp.code_action.previous")
+def lsp_code_action_previous() -> None:
+    """Choose the action before this one."""
+    _move_action(-1)
+
+
+@command(name="lsp.code_action.cancel")
+def lsp_code_action_cancel() -> None:
+    """Close the list of actions, and do none of them."""
+    _close_actions(ed.view)
+
+
+@command(name="lsp.code_action.accept")
+async def lsp_code_action_accept() -> None:
+    """Do the chosen action: make its edit, and then have the server run its command."""
+    view = ed.view
+    found = _acting.get(view)
+    if found is None:
+        return
+    popup: Any = found[0]
+    client, action = found[1][int(popup.selected)]
+    buffer: Buffer = view.buffer
+    _close_actions(view)
+    tick = buffer.tick
+    provider = as_dict(client.capabilities.get("codeActionProvider"))
+    if (
+        "edit" not in action
+        and answers.command_of(action) is None
+        and provider.get("resolveProvider")
+    ):
+        action = as_dict(await client.request("codeAction/resolve", action))
+    if buffer.changed_since(tick):
+        raise RigError("The text changed while the language server was asked; nothing was done")
+    title = str(action.get("title") or "The action")
+    said = ""
+    if action.get("edit"):
+        said = ": " + _changed(*_apply_workspace_edit(client, action["edit"]))
+    run = answers.command_of(action)
+    if run is not None:
+        await client.request("workspace/executeCommand", {"command": run[0], "arguments": run[1]})
+    if not said and run is None:
+        raise RigError(f"{title} has nothing to do")
+    ed.message(f"{title}{said}")
+
+
+@post_command.add
+def _watch_actions(command: Any) -> None:
+    """Any command but those of the list of actions closes it."""
+    if not _acting:
+        return
+    name = getattr(command, "name", "")
+    for view, (popup, _) in list(_acting.items()):
+        frame = view.frame
+        if (
+            name not in ACTION_COMMANDS
+            or ed.frame is not frame
+            or frame.popup is not popup
+            or frame.focus is not view
+        ):
+            _close_actions(view)
+
+
+for _key, _name in (
+    ("C-c l r", "lsp.rename"),
+    ("<f2>", "lsp.rename"),
+    ("C-c l f", "lsp.format"),
+    ("C-c l a", "lsp.code_action"),
+):
     LspMode.keymap.bind(_key, _name)

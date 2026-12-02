@@ -3,7 +3,7 @@ file, as spans in the file's buffer and as counts for the status bar."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from rig.hooks import Hook
@@ -49,6 +49,9 @@ class Diagnostic:
     message: str
     source: str = ""
     code: str = ""
+    # As it was sent, which is what a server is given back when it is asked
+    # what can be done about it.
+    sent: dict[str, Any] = field(default_factory=dict[str, Any], compare=False)
 
     @property
     def line(self) -> int:
@@ -80,6 +83,7 @@ def parse(found: Any, server: str = "") -> Diagnostic:
         str(item.get("message", "")),
         str(item.get("source") or server),
         "" if code is None else str(code),
+        item,
     )
 
 
@@ -151,6 +155,7 @@ def show(client: Client, document: Document) -> None:
             "help": item.help,
             "server": client.name,
             "diagnostic": item,
+            "sent": item.sent,
         }
         face = MARK_FACES.get(item.severity)
         if face is not None:

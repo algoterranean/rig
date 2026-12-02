@@ -1082,7 +1082,7 @@
   {
    "name": "rig.lsp.diagnostics.Diagnostic",
    "kind": "class",
-   "signature": "(range: 'dict[str, Any]', severity: 'int', message: 'str', source: 'str' = '', code: 'str' = '') -> None",
+   "signature": "(range: 'dict[str, Any]', severity: 'int', message: 'str', source: 'str' = '', code: 'str' = '', sent: 'dict[str, Any]' = <factory>) -> None",
    "tier": "provisional",
    "since": "0.1"
   },

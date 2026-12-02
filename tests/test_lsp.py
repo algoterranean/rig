@@ -1529,3 +1529,316 @@ def test_signature_help_while_a_call_is_typed(ui: HeadlessUI, tmp_path: Path) ->
     ui.keys("C-c", "l", "s")
     assert ui.message == "No call is being written here"
     ui.eval("ed.options.unset('auto_pair')")
+
+
+# -- rename, formatting and code actions (doc/LSP.md 9) -----------------------------------
+
+
+def test_the_documents_of_a_workspace_edit() -> None:
+    one = [{"range": at(0, 0, 1), "newText": "x"}]
+    two = [{"range": at(1, 0, 1), "newText": "y"}]
+    assert edits.documents({"changes": {"file:///a": one, "file:///b": []}}) == [
+        ("file:///a", None, one)
+    ]
+    sent = {
+        "documentChanges": [
+            {"textDocument": {"uri": "file:///a", "version": 4}, "edits": one},
+            {"textDocument": {"uri": "file:///b", "version": None}, "edits": two},
+            {"textDocument": {"uri": "file:///a", "version": 4}, "edits": two},
+        ],
+        "changes": {"file:///ignored": one},  # `documentChanges` is the one that counts
+    }
+    assert edits.documents(sent) == [("file:///a", 4, one + two), ("file:///b", None, two)]
+    assert edits.documents(None) == [] and edits.documents({}) == []
+    with pytest.raises(edits.EditError, match="asked to rename a file"):
+        edits.documents(
+            {"documentChanges": [{"kind": "rename", "oldUri": "file:///a", "newUri": "file:///b"}]}
+        )
+
+
+def test_the_actions_of_an_answer() -> None:
+    found = answers.actions(
+        [
+            {"title": "Organize imports", "kind": "source.organizeImports"},
+            {"title": "Cannot", "disabled": {"reason": "not here"}},
+            {"title": "Fix it", "kind": "quickfix", "isPreferred": True},
+            {"title": "Run", "command": "server.run", "arguments": [1]},
+            {"kind": "quickfix"},
+        ]
+    )
+    # The one that the server prefers is first; the disabled and the nameless are left out.
+    assert [(title, kind) for title, kind, _ in found] == [
+        ("Fix it", "quickfix"),
+        ("Organize imports", "source.organizeImports"),
+        ("Run", ""),
+    ]
+    assert answers.command_of(found[2][2]) == ("server.run", [1])
+    assert answers.command_of({"title": "t", "command": {"title": "c", "command": "x"}}) == (
+        "x",
+        [],
+    )
+    assert answers.command_of({"title": "t", "edit": {}}) is None
+    assert answers.actions(None) == []
+
+
+EDITING = {
+    "textDocumentSync": 2,
+    "renameProvider": {"prepareProvider": True},
+    "documentFormattingProvider": True,
+    "codeActionProvider": {"resolveProvider": True},
+    "executeCommandProvider": {"commands": ["fake.fix"]},
+}
+
+
+def answer_prompt(ui: HeadlessUI, text: str) -> None:
+    """Put TEXT in place of what the prompt holds, and accept it."""
+    assert ui.prompt is not None
+    ui.keys("C-a", "C-k")
+    ui.type(text)
+    ui.keys("<return>")
+
+
+def test_rename_changes_open_buffers_and_files(ui: HeadlessUI, tmp_path: Path) -> None:
+    (tmp_path / "other.py").write_text("from a import helper\nhelper()\n")
+    here = (tmp_path / "a.py").resolve().as_uri()
+    other = (tmp_path / "other.py").resolve().as_uri()
+    fake = FakeServer(
+        tmp_path,
+        capabilities=EDITING,
+        answers={
+            "textDocument/prepareRename": {"range": at(0, 4, 10), "placeholder": "helper"},
+            "textDocument/rename": {
+                "documentChanges": [
+                    {
+                        "textDocument": {"uri": here, "version": 1},
+                        "edits": [
+                            {"range": at(0, 4, 10), "newText": "assist"},
+                            {"range": at(2, 0, 6), "newText": "assist"},
+                        ],
+                    },
+                    {
+                        "textDocument": {"uri": other, "version": None},
+                        "edits": [
+                            {"range": at(0, 14, 20), "newText": "assist"},
+                            {"range": at(1, 0, 6), "newText": "assist"},
+                        ],
+                    },
+                ]
+            },
+        },
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "def helper():\n    pass\nhelper()\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(6, 6)])")
+    ui.keys("<f2>")
+    # The present name is offered.
+    assert ui.prompt is not None and "Rename helper to:" in ui.prompt and "helper" in ui.prompt
+    answer_prompt(ui, "assist")
+    asked = fake.wait_for("textDocument/rename")[0]
+    assert asked["newName"] == "assist" and asked["position"] == {"line": 0, "character": 6}
+    assert value(ui, "_b.text") == "def assist():\n    pass\nassist()\n"
+    # The file that was not open is open now, changed, and not saved.
+    assert value(ui, "(ed.buffers.get('other.py').text, ed.buffers.get('other.py').modified)") == (
+        "from a import assist\nassist()\n",
+        True,
+    )
+    assert (tmp_path / "other.py").read_text() == "from a import helper\nhelper()\n"
+    assert ui.message == (
+        "Renamed helper to assist: 4 places in 2 buffers; 1 was opened for it and is not saved"
+    )
+    # One step undoes all of it in a buffer.
+    ui.keys("C-/")
+    assert value(ui, "_b.text") == "def helper():\n    pass\nhelper()\n"
+    # The same name, or none, renames nothing.
+    ui.keys("C-c", "l", "r")
+    ui.keys("<return>")
+    assert ui.message == "Not renamed" and len(fake.received("textDocument/rename")) == 1
+
+
+def test_a_rename_that_cannot_be_made_changes_nothing(ui: HeadlessUI, tmp_path: Path) -> None:
+    here = (tmp_path / "a.py").resolve().as_uri()
+    gone = (tmp_path / "gone.py").resolve().as_uri()
+    change = [{"range": at(0, 0, 1), "newText": "y"}]
+    fake = FakeServer(
+        tmp_path,
+        capabilities={**EDITING, "renameProvider": True},
+        answers={
+            "textDocument/rename": {
+                "documentChanges": [
+                    {"textDocument": {"uri": here, "version": 1}, "edits": change},
+                    {"textDocument": {"uri": gone, "version": None}, "edits": change},
+                ]
+            }
+        },
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = 1\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+
+    def rename() -> str:
+        ui.eval("_f.focus_view(_f.window); _f.window.selections.set([(0, 0)])")
+        ui.keys("<f2>")
+        answer_prompt(ui, "y")
+        return ui.message
+
+    # One of the files is not there: the buffer that could be changed is not changed either.
+    assert "gone.py, which is not there" in rename()
+    assert value(ui, "_b.text") == "x = 1\n"
+    # Edits of a version that the buffer is no longer at.
+    fake.set(answers={"textDocument/rename": {"documentChanges": [
+        {"textDocument": {"uri": here, "version": 7}, "edits": change}]}})  # fmt: skip
+    assert rename() == "a.py has changed since the language server looked at it"
+    # Edits that overlap, and an edit that would rename a file.
+    both = [*change, {"range": at(0, 0, 3), "newText": "z"}]
+    fake.set(answers={"textDocument/rename": {"changes": {here: both}}})
+    assert rename() == "The language server sent edits that overlap"
+    fake.set(
+        answers={"textDocument/rename": {"documentChanges": [{"kind": "delete", "uri": here}]}}
+    )
+    assert rename() == "The language server asked to delete a file, which Rig does not do"
+    fake.set(answers={"textDocument/rename": None})
+    assert rename() == "The language server found nothing to rename for x"
+    assert value(ui, "_b.text") == "x = 1\n"
+    # A place that the server says cannot be renamed is refused before the name is asked for.
+    fake.set(capabilities=EDITING, answers={"textDocument/prepareRename": None})
+    ui.call("lsp.restart")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.keys("<f2>")
+    assert ui.message == "What the cursor is on cannot be renamed" and ui.prompt is None
+
+
+def test_formatting_the_buffer_and_the_selection(ui: HeadlessUI, tmp_path: Path) -> None:
+    source = "import os\ndef f( a,b ):\n    return a+b\n\nprint( f(1,2) )\n"
+    formatted = "import os\n\n\ndef f(a, b):\n    return a + b\n\n\nprint(f(1, 2))\n"
+    fake = FakeServer(
+        tmp_path,
+        capabilities=EDITING,
+        # As many formatters answer: one edit that replaces the whole text.
+        answers={"textDocument/formatting": [{"range": at(0, 0, 0) | {"end": {"line": 5, "character": 0}}, "newText": formatted}]},
+    )  # fmt: skip
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", source)
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    # The cursor is in `return`, in a line that is changed only after it.
+    ui.eval("_p = _b.text.index('turn'); _f.window.selections.set([(_p, _p)])")
+    ui.keys("C-c", "l", "f")
+    assert value(ui, "_b.text") == formatted
+    asked = fake.received("textDocument/formatting")[0]
+    assert asked["options"] == {"tabSize": 4, "insertSpaces": True}  # Python mode's
+    # The cursor is where it was in the text, though the whole text was replaced.
+    assert value(ui, "_b[_f.window.cursor.pos:][:4]") == "turn"
+    assert ui.message.startswith("Formatted: ")
+    ui.keys("C-/")
+    assert value(ui, "_b.text") == source  # one step
+    ui.keys("M-/")  # redo
+    fake.set(answers={"textDocument/formatting": []})
+    ui.keys("C-c", "l", "f")
+    assert ui.message == "Already formatted"
+    # A server that formats a part is given the selection.
+    fake.set(
+        capabilities={**EDITING, "documentRangeFormattingProvider": True},
+        answers={"textDocument/rangeFormatting": [{"range": at(0, 0, 6), "newText": "IMPORT"}]},
+    )
+    ui.call("lsp.restart")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(0, 9)])")
+    ui.keys("C-c", "l", "f")
+    assert fake.wait_for("textDocument/rangeFormatting")[0]["range"] == at(0, 0, 9)
+    assert value(ui, "_b.text").startswith("IMPORT os\n")
+
+
+def test_formatting_on_save(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=EDITING,
+        answers={"textDocument/formatting": [{"range": at(0, 1, 4), "newText": " = "}]},
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x   1\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    # With the option off, saving formats nothing.
+    ui.eval("_b.insert(len(_b), '#\\n')")
+    ui.keys("C-x", "C-s")
+    assert (tmp_path / "a.py").read_text() == "x   1\n#\n"
+    assert fake.received("textDocument/formatting") == []
+    ui.eval("ed.options.lsp_format_on_save = True; _b.insert(len(_b), '#\\n')")
+    ui.keys("C-x", "C-s")
+    assert (tmp_path / "a.py").read_text() == "x = 1\n#\n#\n"
+    # The server was told of the text as it was written.
+    fake.wait_for("textDocument/didSave", 2)
+    assert fake.text() == "x = 1\n#\n#\n"
+    # A server that does not answer is not waited for: the file is saved as it is.
+    fake.set(ignore=["textDocument/formatting"])
+    ui.eval("import rig.std.lsp as _std; _std.SAVE_TIMEOUT = 0.2; _b.insert(len(_b), 'y=2\\n')")
+    ui.keys("C-x", "C-s")
+    assert (tmp_path / "a.py").read_text() == "x = 1\n#\n#\ny=2\n"
+    assert value(ui, "any('Saved without formatting' in m for m in ed.messages)")
+    ui.eval("_std.SAVE_TIMEOUT = 2.0; ed.options.lsp_format_on_save = False")
+
+
+def test_code_actions_are_listed_and_done(ui: HeadlessUI, tmp_path: Path) -> None:
+    here = (tmp_path / "a.py").resolve().as_uri()
+    wrong = diagnostic(0, 7, 9, "os is not used", 2, code="F401")
+    fake = FakeServer(
+        tmp_path,
+        capabilities=EDITING,
+        after={
+            "textDocument/didOpen": [publish("$uri", wrong)],
+            # The command of the second action has the server ask for an edit.
+            "workspace/executeCommand": [
+                {"id": "$next", "method": "workspace/applyEdit", "params": {
+                    "label": "Sorted", "edit": {"changes": {here: [{"range": at(0, 0, 0), "newText": "# sorted\n"}]}}}},
+            ],
+        },
+        answers={
+            "textDocument/codeAction": [
+                {"title": "Sort imports", "kind": "source.organizeImports", "command": {"title": "Sort", "command": "fake.fix", "arguments": [here]}},
+                {"title": "Not now", "disabled": {"reason": "no"}},
+                {"title": "Remove the import", "kind": "quickfix", "isPreferred": True, "data": 7},
+            ],
+            "codeAction/resolve": {
+                "title": "Remove the import", "kind": "quickfix",
+                "edit": {"changes": {here: [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 0}}, "newText": ""}]}},
+            },
+        },
+    )  # fmt: skip
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "import os\nx = 1\n")
+    wait_value(ui, "len(_b.layer('diagnostics')) == 1")
+    ui.eval("_f.window.selections.set([(8, 8)])")
+    ui.keys("C-c", "l", "a")
+    asked = fake.wait_for("textDocument/codeAction")[0]
+    # The server is given back what it said is wrong at the place.
+    assert asked["context"]["diagnostics"] == [wrong] and asked["range"] == at(0, 8, 8)
+    assert shown_items(ui) == [
+        ["Remove the import", "quickfix"],
+        ["Sort imports", "source.organizeImports"],
+    ]
+    assert (ui.model.popup["line"], ui.model.popup["offset"]) == (1, 8)  # type: ignore[index]
+    # The first has no edit yet: it is asked for, and made.
+    ui.keys("<return>")
+    assert fake.wait_for("codeAction/resolve")[0]["data"] == 7
+    assert value(ui, "_b.text") == "x = 1\n" and ui.model.popup is None
+    assert ui.message == "Remove the import: 1 place in 1 buffer"
+    # The second is a command, which the server runs, and for which it asks for an edit.
+    ui.keys("C-c", "l", "a", "<down>", "<return>")
+    assert fake.wait_for("workspace/executeCommand")[0] == {
+        "command": "fake.fix",
+        "arguments": [here],
+    }
+    wait_value(ui, "_b.text == '# sorted\\nx = 1\\n'")
+    answered = wait(
+        lambda: [e for e in fake.entries() if "method" not in e and e.get("id", 0) > 1000],
+        what="the answer to applyEdit",
+    )
+    assert answered[0]["result"] == {"applied": True}
+    assert value(ui, "'Sorted: 1 place in 1 buffer' in ed.messages")
+    # Another command closes the list, and nothing is done.
+    ui.keys("C-c", "l", "a", "C-f")
+    assert ui.model.popup is None and value(ui, "_b.text") == "# sorted\nx = 1\n"
+    ui.keys("C-c", "l", "a", "<escape>")
+    assert ui.model.popup is None
+    fake.set(answers={"textDocument/codeAction": []})
+    ui.keys("C-c", "l", "a")
+    assert ui.message == "No actions are offered here"
