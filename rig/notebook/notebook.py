@@ -58,9 +58,6 @@ class Record:
         self.raw = raw  # the JSON object of the cell
         self.kind: str = raw["cell_type"]
         self.source = format_module.text_of(raw.get("source", ""))
-        # The kind and the text that the file has for the cell: what it was
-        # read with, and after a save what was written (`Notebook.saved`).
-        self.on_disk: tuple[str, str] = (self.kind, self.source)
         self.version = 0  # goes up when the outputs or the count change
         self._blocks: tuple[int, int, list[render.Block]] | None = None
 
@@ -114,10 +111,12 @@ def _plan(
     loose: Sequence[tuple[int, str, str, str]] = (),
 ) -> Plan:
     """Give each cell of DOCUMENT a handle.  KNOWN is the records that there
-    are, each (handle, id, kind, source), with the kind and the source that
-    the file last had for the cell.  A cell that has an `id` gets the handle
-    of the record with that id.  A cell without one gets the handle of a
-    record with the same kind and source.  Any other cell gets a new handle.
+    are, each (handle, id, kind, source).  Those of the cells that the file
+    last had come first, in the file's order, with the kind and the source
+    that it had for them.  A cell that has an `id` gets the handle of the
+    record with that id.  A cell without one gets the handle of the first
+    record with the same kind and source that no cell before it took.  Any
+    other cell gets a new handle.
 
     A cell without an `id` is not matched by the text that the buffer has
     now.  Two cells whose texts were exchanged in the buffer would each be
@@ -188,6 +187,9 @@ class Notebook:
         self.document = document
         self.tag = tag_of(path)
         self.records: dict[str, Record] = {}
+        # The cells that the file has, in its order, each (handle, kind,
+        # source): as it was read, and after a save as it was written.
+        self._disk: list[tuple[str, str, str]] = []
         self.buffer: Buffer | None = None
         self.version = 0  # goes up when any record's outputs change
         self._next = 1
@@ -220,7 +222,19 @@ class Notebook:
         as it is, where the file has that cell as a save wrote it.  That is
         for a comparison.  Without it every cell of the file gets a handle
         and a record, which is for text that the buffer is to hold."""
-        known = [(h, record.raw.get("id"), *record.on_disk) for h, record in self.records.items()]
+        # The cells that the file has come first, in the file's order.  The
+        # records that are kept for cells that it has no more (a cell that
+        # was deleted may come back by undo) never take the place of one.
+        known: list[tuple[str, Any, str, str]] = []
+        listed: set[str] = set()
+        for handle, kind, source in self._disk:
+            record = self.records.get(handle)
+            if record is not None and handle not in listed:
+                listed.add(handle)
+                known.append((handle, record.raw.get("id"), kind, source))
+        for handle, record in self.records.items():
+            if handle not in listed:
+                known.append((handle, record.raw.get("id"), record.kind, record.source))
         free: list[tuple[int, str, str, str]] = []
         if loose and self.buffer is not None:
             _, found, owners = self._parse()
@@ -278,6 +292,10 @@ class Notebook:
         language = self.language
         if not new_only:
             self.document = plan.document
+            self._disk = [
+                (handle, raw["cell_type"], format_module.text_of(raw.get("source", "")))
+                for handle, raw in plan.pairs
+            ]
         self._next = max(self._next, plan.next)
         self.version += 1
         self._parsed = None
@@ -297,13 +315,15 @@ class Notebook:
         buffer.invalidate(0, len(buffer))
 
     def saved(self) -> None:
-        """The buffer has just been written to its file.  Remember the kind
-        and the text that the file now has for each cell.  A cell without
-        an `id` is found by them when the file is read again."""
+        """The buffer has just been written to its file.  Remember which
+        cells the file now has, in order, each with its kind and its text.
+        A cell without an `id` is found by them when the file is read again."""
         _, found, owners = self._parse()
-        for cell, record in zip(found, owners, strict=True):
-            if record is not None:
-                record.on_disk = (cell.kind, cell.source)
+        self._disk = [
+            (cell.handle, cell.kind, cell.source)
+            for cell, record in zip(found, owners, strict=True)
+            if record is not None
+        ]
 
     def encode(self, text: str) -> bytes:
         """The bytes of the file for TEXT, the text of a buffer.  A cell that

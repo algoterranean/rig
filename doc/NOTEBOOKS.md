@@ -465,11 +465,14 @@ Built as section 4 describes. These points add to it.
   for a comparison, a cell with that `id` gets the marker that the buffer
   has. A file that is read to be put in the buffer (a revert,
   `git.discard`) gives every cell a handle and a record, as before.
-- **A cell without an `id` is matched by what the file last had for it**:
-  the kind and the text that it was read with, and after a save those that
-  were written (`Record.on_disk`). It is not matched by the text that the
-  buffer has now. Two cells whose texts were exchanged in the buffer would
-  each be given the other's outputs.
+- **A cell without an `id` is matched by what the file last had.** The
+  notebook keeps the cells of the file in the file's order, each with its
+  kind and its text: as they were read, and after a save as they were
+  written (`Notebook.saved`, from an `after_save` hook). A cell of a file
+  is matched to these first. The text that the buffer has now is not
+  used, because two cells whose texts were exchanged would each be given
+  the other's outputs. A record that is kept for a deleted cell is used
+  only when no cell of the file matches.
 - **A file that is not faithful** gives a warning when it is opened: the
   first save writes the whole file in the layout that was found.
 - **The recovery journal needed no change**, as designed. A test kills the
@@ -478,7 +481,7 @@ Built as section 4 describes. These points add to it.
 
 Verified:
 
-- `tests/test_notebook_saving.py` (19), through `HeadlessUI`: a change to a
+- `tests/test_notebook_saving.py` (21), through `HeadlessUI`: a change to a
   cell saved, with only that line of the file changed; a save with no change
   leaving the same bytes; cells typed in and deleted as text, and undo
   bringing a cell back with its record; trailing spaces kept; a file that is
@@ -489,7 +492,9 @@ Verified:
   that only the file has, and one that only git has, taken from a
   comparison with its outputs; a typed cell and a changed cell of a
   notebook without ids that are no difference once saved. Two more are of
-  cells without ids whose texts were exchanged, before and after a save.
+  cells without ids whose texts were exchanged, before and after a save,
+  and two of cells with the same text: one deleted, and two that changed
+  places.
 - `tests/test_notebook_format.py` (1 more): records kept from a backup.
 - The whole Python suite was run.
 
@@ -504,3 +509,8 @@ Not built in stage 2:
   because neither side is the buffer.
 - **Saving a notebook under another name** writes a notebook, whatever the
   name ends with.
+- **A typed cell has an `id` that depends on its place.** A cell that has
+  no record is saved with an `id` made from its place and its text. When
+  a cell is put in above it, its `id` is another at the next save, and
+  until then a comparison with the file shows its marker as changed. A
+  cell command or a run gives such a cell a record and an `id` that stays.

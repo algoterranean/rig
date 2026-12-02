@@ -573,3 +573,44 @@ def test_the_same_holds_after_a_cell_was_changed_and_saved(ui: HeadlessUI, tmp_p
     assert old.split("\n") == [markers[0], "a = 10", markers[1], "b = 2"]
     ui.eval(f"_n = _f.diff.new_buffer; _n.replace(0, len(_n), {old!r})")
     assert value(ui, "_f.diff.new_buffer.encoded()") == saved
+
+
+def test_a_deleted_cell_does_not_take_the_place_of_the_cell_that_was_saved(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "n.ipynb"
+    # Two cells with the same text and different outputs, and no ids.
+    file.write_bytes(
+        without_ids([code("x = 1", "", [stream("A\n")], 1), code("x = 1", "", [stream("B\n")], 2)])
+    )
+    ui.open(file)
+    ui.eval("_b = ed.buffer; _b.delete(0, _b.line_start(3))")  # the first cell goes
+    ui.call("files.save")
+    saved = file.read_bytes()
+    assert [cell["outputs"][0]["text"] for cell in json.loads(saved)["cells"]] == ["B\n"]
+    # The cell of the file is the cell that the buffer has, not the one that was deleted.
+    assert value(ui, "ed.buffer.text_of(ed.buffer.file.read_bytes()) == ed.buffer.text") is True
+    ui.call("diff.with_file")
+    ui.idle()
+    assert "The two are the same" in ui.message
+    old = value(ui, "_f.diff.old_buffer.text")
+    ui.eval(f"_n = _f.diff.new_buffer; _n.replace(0, len(_n), {old!r})")
+    assert value(ui, "_f.diff.new_buffer.encoded()") == saved
+
+
+def test_cells_with_the_same_text_are_matched_in_the_order_that_was_saved(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "n.ipynb"
+    file.write_bytes(
+        without_ids([code("x = 1", "", [stream("A\n")], 1), code("x = 1", "", [stream("B\n")], 2)])
+    )
+    ui.open(file)
+    # The two cells change places, markers and all, and the notebook is saved.
+    ui.eval(
+        "_b = ed.buffer; _l = _b.text.split(chr(10)); _b.replace(0, len(_b), chr(10).join(_l[2:] + _l[:2]))"
+    )
+    ui.call("files.save")
+    saved = file.read_bytes()
+    assert [cell["outputs"][0]["text"] for cell in json.loads(saved)["cells"]] == ["B\n", "A\n"]
+    assert value(ui, "ed.buffer.text_of(ed.buffer.file.read_bytes()) == ed.buffer.text") is True
