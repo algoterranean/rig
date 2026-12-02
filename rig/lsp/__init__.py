@@ -273,15 +273,23 @@ class Manager:
             self.disarm(buffer)
             self.arm(buffer)
 
-    def saved(self, buffer: Buffer) -> None:
+    def moved(self, buffer: Buffer) -> bool:
+        """BUFFER's file may have another name than its servers were told:
+        if it has, the document is closed under the old name and opened
+        under the new one.  True if it was."""
         attached = self.clients(buffer)
-        if buffer.file is not None and any(
-            client.documents[buffer].uri != uri_of(buffer.file) for client in attached
+        if buffer.file is None or all(
+            client.documents[buffer].uri == uri_of(buffer.file) for client in attached
         ):
-            # Saved under another name: it is another document.
-            self.detach(buffer)
-            self.attach(buffer)
-            return
+            return False
+        self.detach(buffer)
+        self.attach(buffer)
+        return True
+
+    def saved(self, buffer: Buffer) -> None:
+        if self.moved(buffer):
+            return  # saved under another name: it is another document
+        attached = self.clients(buffer)
         for client in attached:
             client.saved(buffer)
         if not attached and not buffer.locals.get(OFF):

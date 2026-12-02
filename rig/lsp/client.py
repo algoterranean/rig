@@ -188,7 +188,8 @@ class Client:
         if self.state != "running":
             return False
         provider = PROVIDERS.get(method)
-        if provider is not None and self.capabilities.get(provider):
+        # An empty object says that it does, with nothing more to say about it.
+        if provider is not None and self.capabilities.get(provider) not in (None, False):
             return True
         return any(found.get("method") == method for found in self.registered.values())
 

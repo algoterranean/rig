@@ -1,8 +1,8 @@
 # Language servers
 
-Status: design, 2026-12-02 (ALG-42). Section 2 holds the decisions taken.
-Section 12 will say how what was built differs from what is described before
-it, and what has and has not been verified.
+Status: built, 2026-12-02 (ALG-42), all five stages. Section 2 holds the
+decisions taken. Section 13 says how what was built differs from what is
+described before it, and what has and has not been verified.
 
 Rig is a client of the Language Server Protocol. A *language server* is a
 program that understands one language. The client starts it, keeps it told of
@@ -152,12 +152,14 @@ server is sent `$/cancelRequest`.
 
 The capabilities sent are those that are built, and no others. They are added
 stage by stage. At the end they are: incremental synchronisation and
-`didSave`; `publishDiagnostics` with related information and tags; hover and
-completion documentation as plain text then Markdown; completion with
-snippets, `resolve` of documentation and of additional edits, and
-`insertReplaceSupport`; signature help; definition and references; rename
-with `prepareSupport`; formatting and range formatting; code actions with
-literals and `resolve`; `workspace/applyEdit`, `workspaceEdit` with
+`didSave`; `publishDiagnostics` with versions; hover and completion
+documentation as plain text then Markdown; completion with snippets, label
+details, and `resolve` of documentation and of additional edits; signature
+help with the offsets of parameters; definition, declaration, type
+definition and implementation with links; references; rename with
+`prepareSupport`; formatting and range formatting; code actions with
+literals, `resolve` and disabled actions; `workspace/applyEdit`,
+`workspace/executeCommand`, `workspaceEdit` with
 `documentChanges` and no resource operations; `workspace/configuration`;
 `workspaceFolders`; work-done progress; and the position encodings of L5.
 
@@ -166,12 +168,14 @@ literals and `resolve`; `workspace/applyEdit`, `workspaceEdit` with
 ```python
 from rig import lsp
 
-lsp.register(lsp.Server(
-    "gopls",
-    commands=[["gopls"]],
-    modes={"go": "go"},
-    install="go install golang.org/x/tools/gopls@latest",
-))
+lsp.register(
+    lsp.Server(
+        "gopls",
+        commands=[["gopls"]],
+        modes={"go": "go"},
+        install="go install golang.org/x/tools/gopls@latest",
+    )
+)
 ```
 
 A `Server` has a name, one or more command lines of which the first whose
@@ -264,11 +268,17 @@ is read from the open buffer, or else from the file.
 and shows it in a popup of text there (L11). Any command closes it.
 
 A frontend with a mouse sends `input.hover(view, line, offset)` when the
-pointer has rested on text for `hover_delay` milliseconds, and
-`input.hover(view, 0, 0)` when it then moves away. The engine answers the
-first with the same popup at that place, as a background task (L8), and the
-second by hiding that popup if it is still the one shown. A popup that a
-command opened is not hidden by the mouse.
+pointer has rested on text for 600 milliseconds, and `input.hover(view, 0,
+0)` when it then moves away, a button or a key is pressed, or the wheel
+turns. The engine runs the hook `mouse_hover` for both. The client answers
+the first with the same popup at that place, as a background task (L8), and
+the second by hiding that popup if it is still the one shown. A popup that a
+command opened is neither replaced nor hidden by the mouse. Nothing is asked
+about a place that has no name and no diagnostic, and the pointer is answered
+only in the view that has the keyboard.
+
+The popup starts with what a server says is wrong at the place, if anything
+is, so a diagnostic can be read without moving the cursor to it.
 
 ## 7. The popup
 
@@ -279,9 +289,10 @@ popup.doc = "..."; frame.popup_changed()
 
 `doc` is sent as `{"doc": text}` in the last argument of `popup_show` (L11).
 
-- **Electron.** The documentation is a block beside the list, on the side
-  with more room, at most 60 columns wide and as tall as the list allows,
-  with the rest cut. With no items it is the whole popup.
+- **Electron.** The documentation is a block beside the list: to its right
+  if it fits there or there is more room there, and otherwise to its left. It
+  is at most 62 columns wide and 18 lines tall, and the rest is cut. With no
+  items it is the whole popup, placed as a list is.
 - **Terminal.** The documentation is drawn to the right of the list where
   there are 30 columns for it, and is left out otherwise. With no items it is
   drawn in the list's place, wrapped to the width, at most 12 rows.
@@ -351,9 +362,17 @@ check fails, nothing is changed anywhere.
 | `lsp.format` | `C-c l f` | Formats the selection if there is one and the server can, and the buffer otherwise. It uses the buffer's `tab_width` and `indent_tabs`. |
 | `lsp.code_action` | `C-c l a` | Lists the server's actions for the selection, or for the cursor and the diagnostics there, in a popup at the cursor. `<return>` applies the chosen one: its edit, then its command. |
 
-With `lsp_format_on_save`, which is off, `files.save` formats the buffer
-before it writes. A server that does not answer within two seconds is not
-waited for, and the file is saved as it is.
+With `lsp_format_on_save`, which is off and which a project may set,
+`files.save` formats the buffer before it writes. `files.save` runs the hook
+`about_to_save` for this, whose functions may be coroutines. A server that
+does not answer within two seconds is not waited for, and the file is saved
+as it is.
+
+A formatter often answers with one edit that replaces the whole text.
+`edits.narrowed` turns a replacement into edits of only the characters that
+differ: first by the lines that are the same, and then within the lines that
+are not. A cursor or a mark in a line that was formatted then stays in its
+word.
 
 ## 10. Where things are
 
@@ -399,4 +418,125 @@ a server attached.
 | A project's settings file could name a program to run | `lsp_commands` and `lsp_servers` are not accepted from a project's `.rig/settings.toml`. |
 
 Open: whether a server's document symbols should replace the outline (ENGINE
-F8). It is not part of this ticket's stages.
+F8). It is not part of this ticket's stages, and it is not built.
+
+## 13. As built
+
+All five stages were built as described, with the differences below.
+
+### The client
+
+- **Servers of a file that is in no project.** They run in the file's own
+  directory, and are stopped when the last buffer of that directory is
+  killed. The servers of a project are stopped only when the project is
+  closed.
+- **A number for `textDocumentSync`.** A server that describes how it takes
+  changes with a number, and not with an object, is told of saves as well as
+  of opening and closing. Other clients read the number in the same way.
+- **`rig/lsp/shape.py`** is one more file than section 10 lists. It gives an
+  empty object or list in place of what a server sent in another shape.
+  **`rig/lsp/answers.py`** is another: it holds the pure functions that turn
+  an answer into what a command shows.
+- **`lsp.status`** and **`lsp.stop`** are two more commands than the ticket
+  asks for.
+- **The log is one buffer**, `*lsp-log*`, for the servers of the buffer that
+  `lsp.log` was run in. Each line has the name of its server.
+- **A file that is renamed in the file tree** is closed under its old name
+  and opened under its new one, as one that is saved under another name is.
+
+### Diagnostics
+
+- **Tags and related information are not asked for.** A diagnostic that is
+  marked as unnecessary or deprecated is drawn like any other of its
+  severity.
+- **At most 2 000 diagnostics** of one server are marked in one buffer, the
+  most severe first.
+- **The list is written again** 0.2 seconds after diagnostics arrive, and
+  only while a window shows it.
+
+### Definitions, references and hover
+
+- **`lsp.declaration`, `lsp.type_definition` and `lsp.implementation`** are
+  on `C-c l D`, `C-c l t` and `C-c l i`.
+- **Markdown loses its fences.** Documentation that a server sends as
+  Markdown is shown as its source, without the lines that fence code and
+  without the backslashes that escape punctuation (L14).
+- **Hover by the mouse is in the Electron frontend only.** The terminal
+  frontend does not follow the pointer.
+
+### Completion and signature help
+
+- **`insertReplaceSupport` is not declared.** A server that sends both
+  ranges all the same has its candidate inserted, and not put in place of
+  the text after the cursor.
+- **Typing chooses the best candidate again.** The chosen candidate is kept
+  only when the server sends a new list for one that was incomplete.
+- **A list of one candidate that is typed already is not shown.**
+- **At most 100 candidates are listed** at once. Typing brings the others.
+- **Accepting waits at most a second** for `completionItem/resolve`. After
+  that the candidate is put in without its additional edits.
+- **A candidate's `command` is not run.** Most of them are commands of the
+  client that sent the server its name, such as one that opens the list
+  again.
+- **The signature popup is under its line**, as every popup is, and not
+  above it.
+
+### Rename, formatting and code actions
+
+- **A file that is opened for an edit and is not changed by it is closed
+  again.**
+- **Code actions are asked of every server** of the buffer that offers them,
+  and the list says which server offers each when there are several.
+
+### What the first run in a window found
+
+- **A capability that is an empty object was read as absent.** A server
+  says `"completionProvider": {}` when it completes and has no more to say.
+  The smoke test's server did, and no completion was offered. `Client.can`
+  now takes anything but nothing and `false` as yes, and a test has it.
+
+### Verified
+
+- `tests/test_lsp.py` passes: 64 tests, most of which run an engine with
+  the fake server as a real child process. The fake server works out positions
+  with code of its own, and the tests compare the text that it holds with
+  the buffer's after typing, undo and edits around characters outside the
+  Basic Multilingual Plane.
+- With `pyright` 1.1.414 and `ruff` 0.17.6 on the path, the two tests that
+  use real servers pass: diagnostics, definition, hover, references,
+  completion and rename with `pyright`, and diagnostics, formatting and a
+  code action with `ruff`. They are skipped where the servers are not
+  installed.
+- By hand, Apple `clangd` 21 was started for a C file. It chose UTF-32, and
+  its diagnostic, definition and hover were right after a character outside
+  the plane.
+- The whole suite passes with `-n auto`: 1 629 passed and 111 skipped.
+  `test_commands.py::test_c_g_cancels_a_waiting_command_and_discards_typed_ahead`
+  fails when it is run alone, on `main` as well as here.
+- The frontend's unit tests and `npm run typecheck` pass, with new tests for
+  the place of the text beside a list and for the popup's new argument.
+- The smoke test passes, with three new checks: `lsp.diagnostic_mark`,
+  `lsp.hover_by_the_mouse` and `lsp.completion_popup`.
+- The latency benchmark has a new option, `--server`, which attaches a
+  language server to the file that is typed in. A key takes 0.4 to 0.5 ms at
+  the median with no server, with the fake server and with `pyright`, and
+  the 99th percentile stays under 3 ms. A burst of 2 000 keys takes 0.30 ms
+  a key with no server and 0.35 ms with one.
+- Gate D evaluates all 58 modules twice with no fallback to rebinding. Its
+  run of the suite on every core failed in
+  `test_debug.py::test_an_engine_that_is_paused_still_exits_when_told`,
+  which passes when it is run alone against re-evaluated engines.
+- `ruff check`, `ruff format` and `pyright` are clean, and the manifest is
+  current.
+
+### Not verified
+
+- `typescript-language-server`, `rust-analyzer` and `gopls` have not been
+  run. They are not installed on the machine that this was built on.
+- The popup of text in the terminal frontend has not been looked at in a
+  real terminal. A test covers the rows that it is cut into.
+- A server that is started again after it has run for half a minute is
+  tested by changing the time that it is taken to have started at.
+- A pause in the debugger while a server waits has not been tried.
+- The engine's tests are not run by CI at present (ALG-27), so the tests
+  above ran on one machine, under macOS.

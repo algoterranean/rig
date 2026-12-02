@@ -1236,7 +1236,8 @@ first line's text. A fold is closed again at startup only if its first line
 still has that text and its last line is still in the file. Folds are not
 kept for a buffer without a file.
 
-**A language server.** When ALG-42 lands, a running server's
+**A language server.** The client of ALG-42 (LSP.md) does not ask for
+symbols yet. When it does, a running server's
 `textDocument/documentSymbol` replaces the answer of `symbols()` for its
 buffer, through `buffer.locals["symbols"]`, which `rig/outline.py` asks
 first. The kinds are mapped onto the ten above. Folds stay with the tree and
@@ -2900,6 +2901,7 @@ rig/
   snippets/              snippets: the body's parser, the registry, the files (TYPING.md 3)
   words.py               the words of open text that complete a word (TYPING.md 4)
   spell/                 words to check, dictionaries, the Hunspell reader (TYPING.md 5)
+  lsp/                   the client of language servers: frames, positions, edits, a server's life (LSP.md)
   window.py              views, the window tree, panels, placement by role
   display/view.py        builds lines of runs from text, spans and providers
   display/faces.py

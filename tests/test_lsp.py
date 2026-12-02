@@ -358,6 +358,30 @@ def test_saving_closing_and_changing_mode(ui: HeadlessUI, tmp_path: Path) -> Non
     assert value(ui, "len(_m.running)") == 0
 
 
+def test_a_file_that_is_renamed_is_another_document(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(tmp_path)
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = 1\n")
+    fake.wait_for("textDocument/didOpen")
+    # Renamed in the file tree: closed under the old name, opened under the new.
+    ui.keys("M-x")
+    ui.type("files.rename")
+    ui.keys("<return>")
+    ui.keys("C-a", "C-k")
+    ui.type("b.py")
+    ui.keys("<return>")
+    closed = fake.wait_for("textDocument/didClose")[0]
+    assert closed == {"textDocument": {"uri": (tmp_path / "a.py").resolve().as_uri()}}
+    opened = fake.wait_for("textDocument/didOpen", 2)[1]["textDocument"]
+    assert opened["uri"] == (tmp_path / "b.py").resolve().as_uri() and opened["text"] == "x = 1\n"
+    # Saved under another name: the same.
+    ui.call("files.save_as", str(tmp_path / "c.py"))
+    assert fake.wait_for("textDocument/didOpen", 3)[2]["textDocument"]["uri"] == (
+        (tmp_path / "c.py").resolve().as_uri()
+    )
+    assert len(fake.wait_for("textDocument/didClose", 2)) == 2
+
+
 def test_a_server_that_is_not_installed_is_reported_once(ui: HeadlessUI, tmp_path: Path) -> None:
     ui.eval(
         "_lsp.register(_lsp.Server('absent', commands=[['no-such-language-server', '--stdio']], "
@@ -437,7 +461,8 @@ def test_a_server_that_ran_for_a_while_is_started_again_once(
 def test_questions_answers_errors_and_silence(ui: HeadlessUI, tmp_path: Path) -> None:
     fake = FakeServer(
         tmp_path,
-        capabilities={"textDocumentSync": 2, "hoverProvider": True},
+        # An empty object says that the server answers, as `true` does.
+        capabilities={"textDocumentSync": 2, "hoverProvider": {}, "renameProvider": False},
         answers={"textDocument/hover": {"contents": "about $uri", "uri": "$uri"}},
         errors={"textDocument/definition": {"code": -32000, "message": "no such thing"}},
         ignore=["textDocument/references"],
@@ -1842,3 +1867,99 @@ def test_code_actions_are_listed_and_done(ui: HeadlessUI, tmp_path: Path) -> Non
     fake.set(answers={"textDocument/codeAction": []})
     ui.keys("C-c", "l", "a")
     assert ui.message == "No actions are offered here"
+
+
+# -- real servers, where they are installed -----------------------------------------------
+
+import shutil  # noqa: E402
+
+PYRIGHT = shutil.which("basedpyright-langserver") or shutil.which("pyright-langserver")
+RUFF = shutil.which("ruff")
+
+SOURCE = (
+    "import os\n"
+    "\n"
+    "\n"
+    "def helper(count: int) -> str:\n"
+    '    """Gives a string of crosses."""\n'
+    "    return 'x' * count\n"
+    "\n"
+    "\n"
+    "value: int = helper(2)\n"
+    "hel\n"
+)
+
+
+@pytest.mark.skipif(PYRIGHT is None, reason="pyright is not installed")
+def test_with_a_real_pyright(ui: HeadlessUI, tmp_path: Path) -> None:
+    ui.eval("ed.options.lsp_servers = {'python': ['pyright']}; ed.options.lsp_enabled = True")
+    open_file(ui, tmp_path / "a.py", SOURCE)
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']", timeout=90)
+    # A string is given to a name that is declared a number: pyright says so, at `helper(2)`.
+    wait_value(
+        ui,
+        "[_b[s.start:s.end] for s in _b.layer('diagnostics') if s.get('face') == 'diagnostic-error']",
+        timeout=90,
+    )
+    assert "helper(2)" in value(ui, "[_b[s.start:s.end] for s in _b.layer('diagnostics')]")
+    assert "✕" in status_right(ui)  # that one, and the name on the last line that is not defined
+    # The definition of the name in the call.
+    ui.eval("_p = _b.text.index('helper(2)') + 2; _f.window.selections.set([(_p, _p)])")
+    ui.keys("M-.")
+    assert where(ui) == (4, 4)
+    ui.keys("M-,")
+    assert value(ui, "_f.window.cursor.pos == _p")
+    # What is known of it.
+    ui.keys("C-c", "l", "h")
+    shown = ui.model.popup
+    assert (
+        shown is not None
+        and "helper" in shown["doc"]
+        and "Gives a string of crosses." in shown["doc"]
+    )
+    # Its uses: the definition and the call.
+    ui.keys("M-?")
+    listed = value(ui, "ed.buffers.get('*references*').text")
+    assert listed.startswith("2 references to helper in 1 file\n")
+    # Completion of what is typed on the last line.
+    ui.eval(
+        "_f.focus_view(_f.window); _f.window.show(_b); _e = len(_b) - 1; _f.window.selections.set([(_e, _e)])"
+    )
+    ui.keys("C-M-i")
+    assert ["helper", "function"] in [
+        [item[0], item[1].split("  ")[0]] for item in shown_items(ui) or []
+    ]
+    ui.keys("<escape>")
+    # Rename, in the buffer.
+    ui.eval("_f.window.selections.set([(_p, _p)])")
+    ui.keys("<f2>")
+    answer_prompt(ui, "crosses")
+    assert "def crosses(count: int)" in value(ui, "_b.text") and "= crosses(2)" in value(
+        ui, "_b.text"
+    )
+    # The server has the text as the buffer has it: what it says next is about the new name.
+    ui.eval("_b.saved_tick = _b.tick")
+
+
+@pytest.mark.skipif(RUFF is None, reason="ruff is not installed")
+def test_with_a_real_ruff(ui: HeadlessUI, tmp_path: Path) -> None:
+    ui.eval("ed.options.lsp_servers = {'python': ['ruff']}; ed.options.lsp_enabled = True")
+    open_file(ui, tmp_path / "a.py", "import os\ndef f( a,b ):\n    return a+b\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']", timeout=60)
+    # The import that is not used.
+    wait_value(ui, "len(_b.layer('diagnostics')) >= 1", timeout=60)
+    assert "os" in value(ui, "[_b[s.start:s.end] for s in _b.layer('diagnostics')]")
+    # Formatting, with the cursor in `return`.
+    ui.eval("_p = _b.text.index('turn'); _f.window.selections.set([(_p, _p)])")
+    ui.keys("C-c", "l", "f")
+    assert value(ui, "_b.text") == "import os\n\n\ndef f(a, b):\n    return a + b\n"
+    assert value(ui, "_b[_f.window.cursor.pos:][:4]") == "turn"
+    # What it offers to do about the import, and doing it.
+    ui.eval("_f.window.selections.set([(8, 8)])")
+    wait_value(ui, "len(_b.layer('diagnostics')) >= 1", timeout=60)
+    ui.keys("C-c", "l", "a")
+    offered = [item[0] for item in shown_items(ui) or []]
+    removal = next(i for i, title in enumerate(offered) if "Remove unused import" in title)
+    ui.keys(*["<down>"] * removal, "<return>")
+    wait_value(ui, "'import os' not in _b.text")
+    ui.eval("_b.saved_tick = _b.tick")

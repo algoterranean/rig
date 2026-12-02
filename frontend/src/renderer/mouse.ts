@@ -43,7 +43,7 @@ export class Mouse {
     window.addEventListener("mousemove", (event) => this.move(event));
     window.addEventListener("mouseup", (event) => this.up(event));
     // The pointer leaving the window, a key and the wheel each end a rest.
-    document.addEventListener("mouseleave", () => this.unrest());
+    document.documentElement.addEventListener("mouseleave", () => this.unrest());
     window.addEventListener("keydown", () => this.unrest(), true);
     window.addEventListener("wheel", () => this.unrest(), { capture: true, passive: true });
     root.addEventListener("contextmenu", (event) => event.preventDefault());
