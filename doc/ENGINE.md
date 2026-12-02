@@ -192,6 +192,7 @@ timestamp, to a file for debugging.
 | `input.paste(text, which)` | notification | A paste the frontend started itself: a menu item, a drop, a middle click. Handled by the `paste` command as one undo step. |
 | `input.mouse(button, action, clicks, mods, win, area, line, offset)` | notification | Mouse event. `action` is `press`, `release` or `drag`. `clicks` is 1, 2 or 3, counted by the UI, which knows the system's double-click interval; it becomes `<double-mouse-1>` and `<triple-mouse-1>`. The UI does the hit test and reports where it landed, not pixels: `area` is `"text"`, `"modeline"`, or `"gutter:<column>"`, with the buffer line and, in text, the offset. The engine turns it into a key such as `<mouse-1>`, `M-<drag-mouse-1>` or `<gutter-mouse-1>` and looks it up in the keymaps like any other, so click, drag, add-cursor-on-click and toggling a breakpoint in the gutter are ordinary commands. |
 | `input.drop(paths, win, line, offset)` | notification | Files were dropped on a view. Handled by the `drop` command. |
+| `input.hover(win, line, offset)` | notification | The pointer has rested on the text of a view for a while, at that line and offset. With `line` 0, it has moved away again. This is not input: no command runs. The engine runs the hook `mouse_hover`, and a language server's documentation for the place is shown in a popup (LSP.md 6). A UI without a pointer does not send it. |
 | `input.focus(gained)` | notification | Focus change. |
 | `input.interrupt()` | notification | Out-of-band cancel, handled on the reader thread. |
 | `ui.appearance(which)` | notification | The system the frontend is on is set to `"dark"` or `"light"`. Sent after attaching and when it changes, for a theme that follows the system (`doc/THEMES.md` T15). A frontend that cannot tell sends nothing. |
@@ -219,7 +220,7 @@ decides how it looks on screen.
 | `["selections", win, primary, ranges, shape]` | Every selection in the window as `[anchor_line, anchor_offset, head_line, head_offset]`, in buffer order. The UI draws a cursor of the given shape (`block`, `bar`, `hollow`, `hidden`) at each head and highlights from anchor to head. `primary` is the index of the primary selection. Sent separately from `lines`, so moving or selecting does not re-send text. |
 | `["reveal", win, line, offset, align]` | Scroll so the position, normally the primary cursor, is visible. `align` is `nearest`, `center`, `top` or `bottom`, or `end` for the end of the text whatever line that is by then (`doc/TERMINAL.md` 6). |
 | `["modeline", win, runs, right]` | The window's status line. `right`, which may be left out, is runs drawn at its right-hand end; where the two do not both fit, `runs` is cut short. |
-| `["popup_show", items, selected, win, line, offset]`, `["popup_hide"]` | A completion or menu popup anchored to a buffer position. The UI draws and places it. It is sent for the candidates of a prompt, with the prompt's view, and for a list that a command shows at a place in a view's text (`Frame.show_popup`, TYPING.md 4.3). `selected` is -1 when no item is highlighted. |
+| `["popup_show", items, selected, win, line, offset, more?]`, `["popup_hide"]` | A completion or menu popup anchored to a buffer position. The UI draws and places it. It is sent for the candidates of a prompt, with the prompt's view, and for a list that a command shows at a place in a view's text (`Frame.show_popup`, TYPING.md 4.3). `selected` is -1 when no item is highlighted. `more`, when it is sent, is a dict. Its `doc` is text to draw beside the list, such as the documentation of the highlighted item. With no items, `doc` is drawn alone at the place (LSP.md 7). |
 | `["minibuffer_show", view, host, options]`, `["minibuffer_hide", view]` | Display or remove a minibuffer that is not inline. `host` is `{"kind": "prompt"}` for the frame's prompt area, or `{"kind": "place", "name": ...}` for a named part of the UI. `options` has `label` (runs), `multiline`, `min_lines`, `max_lines`, `placeholder`, `masked`, and optionally `preview`: the id of a view to draw beside the minibuffer's candidates, showing the whole of the highlighted one (the place `chooser`; KILLRING.md 7.2). Its text arrives through `lines` like any view's. Optionally also `switches`: a list of what is on or off in this minibuffer, each with `name`, `text` (a few characters to show it by), `title`, `command` (the command that changes it) and `on`. A frontend draws them as it likes (SEARCH.md 10.3). |
 | `["menu", items]` | The application menu (8.6): a tree of `{"label", "command", "key", "enabled", "children"}`. Choosing an item sends `engine.call` with its command. Sent on attach and whenever it changes. |
 | `["focus", view]` | Which view has keyboard focus. |
@@ -1253,7 +1254,8 @@ first line's text. A fold is closed again at startup only if its first line
 still has that text and its last line is still in the file. Folds are not
 kept for a buffer without a file.
 
-**A language server.** When ALG-42 lands, a running server's
+**A language server.** The client of ALG-42 (LSP.md) does not ask for
+symbols yet. When it does, a running server's
 `textDocument/documentSymbol` replaces the answer of `symbols()` for its
 buffer, through `buffer.locals["symbols"]`, which `rig/outline.py` asks
 first. The kinds are mapped onto the ten above. Folds stay with the tree and
@@ -3097,6 +3099,7 @@ rig/
   snippets/              snippets: the body's parser, the registry, the files (TYPING.md 3)
   words.py               the words of open text that complete a word (TYPING.md 4)
   spell/                 words to check, dictionaries, the Hunspell reader (TYPING.md 5)
+  lsp/                   the client of language servers: frames, positions, edits, a server's life (LSP.md)
   window.py              views, the window tree, panels, placement by role
   display/view.py        builds lines of runs from text, spans and providers
   display/faces.py

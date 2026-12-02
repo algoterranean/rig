@@ -38,6 +38,11 @@ looked_at: contextvars.ContextVar[tuple[Buffer, str] | None] = contextvars.Conte
 after_change = Hook(
     "after_change", "Run after a buffer changes, with (buffer, start, old_end, new_end)."
 )
+about_to_save = Hook(
+    "about_to_save",
+    "Run by the command that saves a buffer, before it writes, with (buffer).  A function "
+    "may be a coroutine, which is waited for: formatting on save is one.",
+)
 before_save = Hook("before_save", "Run before a buffer is written to its file, with (buffer).")
 after_save = Hook("after_save", "Run after a buffer is written to its file, with (buffer).")
 buffer_created = Hook("buffer_created", "Run when a buffer is created, with (buffer).")

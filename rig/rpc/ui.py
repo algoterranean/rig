@@ -158,6 +158,26 @@ def key(conn: Connection, key: str) -> None:
     _input(conn, "key", key)
 
 
+@method("input.hover")
+def hover(conn: Connection, view: int, line: int = 0, offset: int = 0) -> None:
+    """The pointer has rested on the text of a view, at LINE and OFFSET; or,
+    with LINE 0, it has moved away again.  This is not input: no command
+    runs, and nothing that waits for a key is told of it.  Whatever shows
+    something for a place under the pointer is told, through the hook
+    `mouse_hover` (doc/LSP.md 6)."""
+    from rig.hooks import mouse_hover
+
+    frame = _frame(conn)
+    found = frame.views.get(int(view))
+    if found is None:
+        return
+    pos: int | None = None
+    if 1 <= int(line) <= found.buffer.line_count:
+        pos = found.buffer.position(int(line), max(0, int(offset)))
+    mouse_hover.run(found, pos)
+    conn.editor.update_frames()
+
+
 @method("input.text")
 def text(conn: Connection, text: str) -> None:
     """Committed text from an input method."""

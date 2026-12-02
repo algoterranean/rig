@@ -193,7 +193,8 @@ that:
 
 - **Disable.** Call the extension's `deactivate()` if it has one; cancel its
   timers and tasks; remove its commands, options, hook functions, modes, key
-  bindings, faces and placement entries; switch buffers in one of its modes
+  bindings, faces, placement entries and the language servers that it
+  registered (`rig.lsp.register`, LSP.md 3.7); switch buffers in one of its modes
   to the fundamental mode. Values the user set for its options are kept, in
   case it comes back.
 - **Reload.** Evaluate the extension's modules again through the live

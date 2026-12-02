@@ -107,3 +107,14 @@ test("observers hear about every change to the held lines", () => {
 test("unknown events are refused", () => {
   assert.throws(() => new FrameModel().apply([["mystery", 1]]), ProtocolError);
 });
+
+test("a popup may carry text for beside its list, or text alone (doc/LSP.md 7)", () => {
+  const model = new FrameModel();
+  model.apply([["popup_show", [["name", "function"]], 0, 3, 4, 2, { doc: "what it does" }]] as unknown as RedrawEvent[]);
+  assert.deepEqual(model.popup, { items: [["name", "function"]], selected: 0, view: 3, line: 4, offset: 2, doc: "what it does" });
+  // With no such argument, as an engine without it sends, there is none.
+  model.apply([["popup_show", [["name", ""]], 0, 3, 4, 2]] as unknown as RedrawEvent[]);
+  assert.equal(model.popup?.doc, "");
+  model.apply([["popup_show", [], -1, 3, 4, 2, { doc: "alone" }]] as unknown as RedrawEvent[]);
+  assert.deepEqual([model.popup?.items, model.popup?.doc], [[], "alone"]);
+});

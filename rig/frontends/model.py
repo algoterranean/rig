@@ -6,7 +6,7 @@ terminal frontend and the headless test client use it directly.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 Line = list[Any]  # [attrs, runs]
 
@@ -255,6 +255,11 @@ class FrameModel:
             elif name == "popup_show":
                 self.popup = {"items": args[0], "selected": args[1], "view": args[2],
                               "line": args[3], "offset": args[4]}  # fmt: skip
+                if len(args) > 5 and isinstance(args[5], dict):
+                    # Text for beside the list, or alone (doc/LSP.md 7).
+                    more = cast("dict[str, Any]", args[5])
+                    if more.get("doc"):
+                        self.popup["doc"] = str(more["doc"])
             elif name == "popup_hide":
                 self.popup = None
             elif name == "message":

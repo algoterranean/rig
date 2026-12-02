@@ -12,6 +12,9 @@ export interface MouseHost {
   middlePaste(): void;
 }
 
+/** Milliseconds that the pointer rests on text before the engine is told (doc/LSP.md 6). */
+export const HOVER_DELAY = 600;
+
 function mods(event: MouseEvent): string {
   return (event.ctrlKey ? "C" : "") + (event.altKey ? "M" : "") + (event.shiftKey ? "S" : "") + (event.metaKey ? "s" : "");
 }
@@ -23,8 +26,14 @@ export class Mouse {
   private dragging: { view: ViewElement; button: number; mods: string } | null = null;
   private pendingDrag: MouseEvent | null = null;
   private lastDrag = "";
+  /** The place that the pointer is at, while it is on text and no button is down. */
+  private restKey = "";
+  private restTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The view that the engine was told the pointer rests in, until it is told that it left. */
+  private rested: number | null = null;
   sent = 0;
   drops = 0;
+  hovers = 0;
 
   constructor(root: HTMLElement, rpc: Rpc, host: MouseHost) {
     this.root = root;
@@ -33,6 +42,10 @@ export class Mouse {
     root.addEventListener("mousedown", (event) => this.down(event));
     window.addEventListener("mousemove", (event) => this.move(event));
     window.addEventListener("mouseup", (event) => this.up(event));
+    // The pointer leaving the window, a key and the wheel each end a rest.
+    document.documentElement.addEventListener("mouseleave", () => this.unrest());
+    window.addEventListener("keydown", () => this.unrest(), true);
+    window.addEventListener("wheel", () => this.unrest(), { capture: true, passive: true });
     root.addEventListener("contextmenu", (event) => event.preventDefault());
     root.addEventListener("dragover", (event) => {
       // Without this the browser would navigate to a dropped file.
@@ -56,7 +69,45 @@ export class Mouse {
     return true;
   }
 
+  /**
+   * The pointer moved with no button down.  When it has stayed at one place
+   * in a view's text for a while, the engine is told (`input.hover`), and
+   * told again when it leaves that place.
+   */
+  private rest(event: MouseEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    const view = target ? this.host.viewOf(target) : null;
+    const onLine = !!target?.closest(".rig-line") && !target.closest(".rig-media") && !view?.preview;
+    const hit = view && onLine ? view.hit(target, event.clientX, event.clientY) : null;
+    const key = view && hit && hit.area === "text" ? `${view.model.id}:${hit.line}:${hit.offset}` : "";
+    if (key === this.restKey) return;
+    this.unrest();
+    this.restKey = key;
+    if (!key || !view || !hit) return;
+    const id = view.model.id;
+    this.restTimer = setTimeout(() => {
+      this.restTimer = null;
+      this.rested = id;
+      this.hovers += 1;
+      this.rpc.notify("input.hover", id, hit.line, hit.offset);
+    }, HOVER_DELAY);
+  }
+
+  /** The pointer is no longer resting anywhere. */
+  private unrest(): void {
+    this.restKey = "";
+    if (this.restTimer !== null) {
+      clearTimeout(this.restTimer);
+      this.restTimer = null;
+    }
+    if (this.rested !== null) {
+      this.rpc.notify("input.hover", this.rested, 0, 0);
+      this.rested = null;
+    }
+  }
+
   private down(event: MouseEvent): void {
+    this.unrest();
     const view = event.target instanceof Element ? this.host.viewOf(event.target) : null;
     if (!view) return; // a tab, a divider, the palette: not text
     if (event.target instanceof Element && event.target.closest(".rig-media")) {
@@ -99,6 +150,7 @@ export class Mouse {
   }
 
   private move(event: MouseEvent): void {
+    if (!this.dragging && event.buttons === 0) this.rest(event);
     if (!this.dragging || event.buttons === 0) return;
     // At most one drag per frame, for the latest position.
     const first = this.pendingDrag === null;

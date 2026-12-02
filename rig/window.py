@@ -857,6 +857,10 @@ class Popup:
     selected: int = 0  # the item that is highlighted, or -1 for none
     keymap: Any = None
     on_close: Callable[[], None] | None = None
+    # Text that is shown beside the list, such as the documentation of the
+    # item that is highlighted.  With no items it is all that is shown.
+    doc: str = ""
+    owner: str = ""  # what showed it, for whoever needs to tell its own from another's
 
     def live(self, focus: View) -> bool:
         """Whether the list can still be shown: its view has the keyboard and
@@ -1244,10 +1248,15 @@ class Frame:
         *,
         keymap: Any = None,
         on_close: Callable[[], None] | None = None,
+        doc: str = "",
+        owner: str = "",
     ) -> Popup:
         """Show ITEMS, which are `Candidate`s, as a list at position POS of
         VIEW's text, with the one at SELECTED highlighted (none, if that is
         -1).  A frame has one such list: this replaces the one before.
+
+        DOC is text that is shown beside the list.  With no items, DOC is
+        shown alone (doc/LSP.md 7).  OWNER names what showed the list.
 
         While the list is shown and VIEW has the keyboard, KEYMAP is asked
         for a key before the keymaps of the buffer.  The list goes when it is
@@ -1255,7 +1264,9 @@ class Frame:
         ON_CLOSE is then called.
         """
         self.hide_popup()
-        popup = Popup(view, view.buffer.marker(pos), list(items), selected, keymap, on_close)
+        popup = Popup(
+            view, view.buffer.marker(pos), list(items), selected, keymap, on_close, doc, owner
+        )
         self.popup = popup
         self.popup_changed()
         return popup
@@ -1314,10 +1325,13 @@ class Frame:
                 items = [[c.text, c.annotation] for c in owner.candidates]
                 body.append(["popup_show", items, owner.selected, owner.view.id, line, offset])
                 self._popup_shown = True
-            elif own is not None and own.items:
+            elif own is not None and (own.items or own.doc):
                 line, offset = own.view.buffer.line_offset(own.anchor.pos)
                 items = [[c.text, c.annotation] for c in own.items]
-                body.append(["popup_show", items, own.selected, own.view.id, line, offset])
+                event: list[Any] = ["popup_show", items, own.selected, own.view.id, line, offset]
+                if own.doc:
+                    event.append({"doc": own.doc})
+                body.append(event)
                 self._popup_shown = True
             elif self._popup_shown:
                 body.append(["popup_hide"])

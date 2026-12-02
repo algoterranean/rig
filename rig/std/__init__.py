@@ -25,6 +25,7 @@ from rig.std import (
     help,  # noqa: A004
     killring,
     lines,
+    lsp,
     macros,
     media,
     mouse,
@@ -75,6 +76,7 @@ __all__ = [
     "help",
     "killring",
     "lines",
+    "lsp",
     "macros",
     "media",
     "notebook",

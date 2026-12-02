@@ -33,6 +33,8 @@ function engineEnvironment(): Record<string, string> {
     RIG_DATA_DIR: path.join(root, "data"),
     RIG_CACHE_DIR: path.join(root, "cache"),
     RIG_META_DIR: path.join(root, "meta"),
+    // No language servers but the one that the test brings (doc/LSP.md L16).
+    RIG_LSP: "0",
   };
 }
 const engineEnv = engineEnvironment();
