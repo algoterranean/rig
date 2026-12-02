@@ -2959,7 +2959,8 @@ it can be evaluated twice.
   build's buffer `C-c C-c` interrupts it and `C-c C-k` kills it, as in
   `*shell output*`.
 - The directory is the root of the frame's project. In the `meta` project
-  it is the directory of the file being edited.
+  it is the directory of the file being edited, and the project's own
+  directory when the buffer has no file.
 - The buffer is `*build: NAME*`, with the project's name, and the role
   `output`. Its mode is `build`, which is made from `process`. Its first
   line is the directory and its second the command line. A build is refused
@@ -2969,7 +2970,9 @@ it can be evaluated twice.
   them, build without saving, or cancel. `save` saves them without asking,
   and `no` leaves them. Only buffers that visit a file are saved. A file
   that changed on disk since it was read is not overwritten: the build is
-  not started, and the user is told which file.
+  not started, and the user is told which file. The project's buffers are
+  the ones that `ed.workspaces.of` gives it: the files under its root, and
+  a file from elsewhere that was opened in it.
 - **The status bar** shows the build as the task `build`, with the count of
   places as its progress once there is one. `ed.spawn` takes a `name` for
   this, and the handle has the `task`.
@@ -3010,6 +3013,22 @@ list at once.
 in the text of the files that the places name, and the directories that a
 recursive `make` enters. Diagnostics from a language server are ALG-42.
 
+**Verified.** `tests/test_output.py` has 65 tests with no engine: the
+colour sequences, each sequence that is removed, a sequence cut at every
+position, carriage return and backspace, a recorded line of each tool in
+the table above, lines that name no place, adding a pattern, and resolving
+a file. It has 6 tests of the writer in a buffer of a running engine: the
+links, the last line, a line that is started again, the limit of
+`process_output_limit` with its links and colours, and
+`output_place_limit`. `tests/test_build.py` has 9 tests that run a real
+small program through a running engine: the directory, the links, going
+through the places, the task in the status bar, a build that is killed and
+one that is interrupted, the default line, each value of `build_save`, a
+named line of a project with each answer, a search and a build sharing the
+two commands, and `shell_command`. `npm run smoke` runs one build, checks
+that its output is in the bottom panel with the colours of the line and of
+the link, and follows the link with a double click.
+
 ## 12. Package layout
 
 ```
@@ -3042,6 +3061,7 @@ rig/
   registers.py           registers: text and positions (7.6)
   bookmarks.py           bookmarks and `bookmarks.json` (7.6)
   proc.py  timers.py     processes and timers (section 11)
+  output.py              a program's output: colours, and the places it names (11.4)
   terminal/screen.py     a terminal's screen: the emulator (TERMINAL.md)
   terminal/keys.py       what a terminal sends for keys, pastes and the mouse
   terminal/term.py       a program on a pseudo-terminal, shown in a buffer

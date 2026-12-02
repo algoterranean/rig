@@ -1384,6 +1384,63 @@ export async function runSmoke(
       check("terminal.goes_when_closed", shown.panels.every((p) => p.name !== "terminal") && shown.views.some((v) => v.name === "keys" && v.focused), shown.panels);
     }
 
+    // -- a build (ENGINE 11.4): its output in the bottom panel, and a click on a place it names --
+    // (The command line is one for a POSIX shell.)
+    if (process.platform !== "win32") {
+      await control.eval(
+        "import tempfile as _tf, os as _os\n" +
+          "_bd = _os.path.realpath(_tf.mkdtemp())\n" +
+          "open(_bd + '/broken.py', 'w').write('one\\ntwo words\\nthree\\n')\n" +
+          "_bs = ed.options.build_save; ed.options.build_save = 'no'",
+      );
+      // The line is in red, as a compiler's is, and names line 2 and column 5 of the file.
+      const line = `printf '\\033[31m%s:2:5: E1 bad\\033[0m\\n' "$RIG_SMOKE_FILE"`;
+      await control.eval(`_os.environ['RIG_SMOKE_FILE'] = _bd + '/broken.py'`);
+      await control.call("engine.call", "build.run", [line]);
+      const built = "[b for b in ed.buffers if b.locals.get('build') is not None][-1]";
+      for (let i = 0; i < 400; i++) {
+        if ((await pyText(`${built}.locals['build'].process.running`)) === "False") break;
+        await frames(2);
+      }
+      await settle();
+      shown = await arrangement();
+      const buildView = shown.views.find((v) => v.name.startsWith("*build"));
+      const buildPanel = shown.panels.find((p) => p.name === buildView?.inPanel);
+      const area = shown.workspace;
+      const text = buildView?.text ?? "";
+      // Where the place is in the output: its line, and its column in that line.
+      const where = /\((\d+), (\d+)\)/.exec(await pyText(`${built}.line_offset(${built}.text.index('broken.py:2:5'))`));
+      const [row, column] = where ? [Number(where[1]), Number(where[2])] : [0, 0];
+      const at = buildView && where ? await pointAt(buildView.id, row, column + 3) : null;
+      const after = buildView && where ? await pointAt(buildView.id, row, column + 16) : null;
+      // The place has the colour of a link, and the rest of the line the red it was written in.
+      const colours =
+        at && after
+          ? await js<{ link: string; rest: string; body: string }>(
+              `(() => { const c = (x, y) => getComputedStyle(document.elementFromPoint(x, y)).color;` +
+                ` return { link: c(${at.x + 1}, ${at.y}), rest: c(${after.x + 1}, ${after.y}), body: getComputedStyle(document.body).color }; })()`,
+            )
+          : null;
+      check(
+        "build.output_is_in_the_bottom_panel",
+        buildView !== undefined && buildPanel !== undefined && !buildPanel.floating && !text.includes("\u001b") && where !== null && text.includes("1 place found") &&
+          Math.abs((buildPanel.rect[1] as number) + (buildPanel.rect[3] as number) - ((area[1] as number) + (area[3] as number))) <= 2 &&
+          colours !== null && colours.rest !== colours.body && colours.link !== colours.rest,
+        { buildView, buildPanel, area, colours },
+      );
+      await shot("5b-build");
+      // A double click, as a hand makes one: the first click of it, then the second.
+      await mouseAt(at?.x ?? 0, at?.y ?? 0, 1);
+      await mouseAt(at?.x ?? 0, at?.y ?? 0, 2);
+      const went = await pyText(`(${fr}.window.buffer.name, ${fr}.window.buffer.line_offset(${fr}.window.cursor.pos), ed.view is ${fr}.window)`);
+      check("build.a_click_on_a_place_goes_to_it", went === "('broken.py', (2, 4), True)", { went, at });
+      await control.eval(
+        `for _b in [${built}, ed.buffers.get('broken.py')]:\n    if _b is not None: ed.buffers.kill(_b)\n${fr}.panels.pop('bottom', None)\n` +
+          `${win}.show(_k); ${fr}.focus_view(${fr}.window); ed.options.build_save = _bs; _os.environ.pop('RIG_SMOKE_FILE', None)`,
+      );
+      await settle();
+    }
+
     // -- margins, a maximum width, paragraph attributes, an embedded minibuffer --
     const plainLeft = await js<number>("document.querySelector('.rig-window .rig-content').getBoundingClientRect().left");
     await control.eval(
@@ -2953,7 +3010,8 @@ export async function runSmoke(
       await shot("22-settings-project");
       check(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
-        s.on === "Project (sproj)" && s.rows.length === 9 && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        // The nine of how text is shown and typed, and the names of its builds (ENGINE 11.4).
+        s.on === "Project (sproj)" && s.rows.length === 10 && s.rows.some((r) => r.name === "build_commands") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },
