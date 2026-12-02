@@ -33,7 +33,7 @@ actions for every language that has a server. This document assumes ENGINE.md
 | # | Decision | Reason |
 |---|---|---|
 | L1 | The client is part of the engine: `rig/lsp/` holds it, and `rig/std/lsp.py` holds its commands. The table of servers is open to extensions. | Every stage needs the popup, the status bar and the frontends, which an extension cannot change. A server for one more language is data, and data is what an extension or an option can add. |
-| L2 | The client has a transport of its own on asyncio, and does not use `ed.spawn`. | A frame of the protocol is counted in bytes, so the output must not be decoded before it is split. The server's standard error is a log and must be apart from its answers. A write must be able to wait for a full pipe. The transport uses the process group and the kill of `rig/proc.py`. |
+| L2 | The client has a transport of its own on asyncio, and does not use `ed.spawn`. | A frame of the protocol is counted in bytes, so the output must not be decoded before it is split. The server's standard error is a log and must be apart from its answers. The transport uses the process group and the kill of `rig/proc.py`. |
 | L3 | One server process runs for each pair of server and project root. A buffer may have several servers. Each question goes to the first of the buffer's servers that can answer it, and diagnostics are taken from all of them. | Python needs two: a type checker, which has no formatter, and `ruff`, which formats and has no definitions. The order of the table says which is asked first. |
 | L4 | A server is started when a buffer that it serves is first drawn in a window. It is stopped when its project is closed and when the engine stops. | A session restores many buffers that are never looked at. A server costs seconds of start and hundreds of megabytes. |
 | L5 | Positions are sent in UTF-32 where the server offers that encoding, and in UTF-16 otherwise. | UTF-32 units are code points, which a buffer counts in, so nothing is converted. UTF-16 is what every server must accept. |
@@ -63,7 +63,8 @@ an error, since nothing after it can be trusted.
 `rig/lsp/transport.py` starts the program with three pipes (L2). One task
 reads standard output into the decoder, and one reads standard error into the
 log. Both are listed in `ed.tasks` under a name that the status bar does not
-show. Writes are queued and sent in order.
+show. Writes are queued by asyncio and sent in order. A server that leaves
+64 MB unread has stopped reading, and is killed.
 
 ### 3.2 The life of a server
 
@@ -74,9 +75,10 @@ show. Writes are queued and sent in order.
    the root, the capabilities of section 3.6 and `processId`.
 2. The server's capabilities are kept. `initialized` is sent, and every
    buffer that was waiting is opened.
-3. On `lsp.restart`, on the closing of the project and on the engine's stop,
+3. On `lsp.restart`, on `lsp.stop` and on the closing of the project,
    `shutdown` is sent and then `exit`. A server that has not exited two
-   seconds later is killed.
+   seconds later is killed. When the engine stops, its servers are killed
+   with it, as every program that it started is.
 
 A buffer that asks for a server while it is starting waits for it. Questions
 asked of a server that is not running fail with a message that names it.
@@ -102,7 +104,9 @@ answered with the error `MethodNotFound`.
 ### 3.3 Documents
 
 A buffer is *attached* to a client when it has a file, its major mode is one
-that the server serves, and its file is under the client's root. `didOpen` is
+that the server serves, and its file is under the client's root. A file that
+is in no project has servers of its own, which run in the file's directory
+and are stopped when the last buffer of that directory is killed. `didOpen` is
 sent with the whole text, the language's id and version 1. `didClose` is sent
 when the buffer is killed, when its mode changes and when the `lsp` mode is
 turned off in it. `didSave` is sent after a save, with the text if the server

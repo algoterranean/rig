@@ -120,7 +120,7 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
 
 
 # Tasks that are the editor's own business.
-_QUIET = ("timer ", "clipboard", "exit of ", "git status")
+_QUIET = ("timer ", "clipboard", "exit of ", "git status", "language server ")
 _NEWLINES = {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}
 TREE_TOGGLE = "syntax.toggle_tree_sitter"
 

@@ -195,6 +195,8 @@ def running_engine(
     path = tmp / "e.sock"
     full_env = dict(os.environ)
     full_env.setdefault("RIG_CHECK_OWNER", "1")
+    # No language servers but those that a test asks for (doc/LSP.md L16).
+    full_env.setdefault("RIG_LSP", "0")
     # The engine's own directories, so that it neither loads the configuration
     # of whoever runs the tests nor writes among their files.
     for var, name in (
