@@ -764,6 +764,47 @@ int main(void)
     ]
 
 
+def test_cpp_functions_that_return_pointers_and_references_are_symbols() -> None:
+    _, symbols = outline_of(
+        "cpp",
+        "cpp",
+        """\
+char *name() {
+  return 0;
+}
+Widget &current() {
+  return w;
+}
+char **argv_of() {
+  return 0;
+}
+template <typename T>
+T *make() {
+  return new T;
+}
+const char *Widget::label() const {
+  return 0;
+}
+Widget &&moved() {
+  return w;
+}
+Node *&slot() {
+  return s;
+}
+""",
+    )
+    assert symbols is not None
+    assert [(name, kind, first, last) for name, kind, first, last, _, _ in symbols] == [
+        ("name", "function", 1, 3),
+        ("current", "function", 4, 6),
+        ("argv_of", "function", 7, 9),
+        ("make", "function", 10, 13),  # with its template line
+        ("Widget::label", "function", 14, 16),
+        ("moved", "function", 17, 19),
+        ("slot", "function", 20, 22),
+    ]
+
+
 def test_c_sharp_folds_and_symbols() -> None:
     folds, symbols = outline_of(
         "csharp",
@@ -1461,6 +1502,43 @@ def test_elixir_clauses_of_one_function_are_one_symbol() -> None:
         ["M", "module", 1, 6, 1, None],
         ["f", "function", 2, 3, 2, 0],  # two clauses that follow one another
         ["g", "function", 5, 5, 5, 0],
+    ]
+
+
+def test_elixir_a_block_folds_whatever_its_last_expression_is_called() -> None:
+    folds, _ = outline_of(
+        "elixir",
+        "elixir",
+        """\
+defmodule Work do
+  def run(job) do
+    before_work(job)
+    after_work()
+  end
+
+  def safe(job) do
+    try do
+      run(job)
+      else_case(job)
+    rescue
+      error ->
+        log(error)
+    after
+      rescue_all()
+      cleanup()
+    end
+  end
+end
+""",
+    )
+    assert folds == [
+        [1, 18],
+        [2, 4],  # its last line is a call whose name starts as `after` does
+        [7, 17],
+        [8, 10],  # down to the first of the two parts, and not to the second
+        [11, 13],
+        [12, 13],
+        [14, 16],
     ]
 
 

@@ -227,25 +227,32 @@ def tree_folds(buffer: Buffer, tree: BufferTree) -> list[Fold] | None:
     matches = tree.matches("folds")
     if matches is None:
         return None
-    found: list[Fold] = []
+    # Each captured node once, with the end that its matches give it.  A
+    # pattern with a `@fold.end` and a plain one may both capture a node, and
+    # a node with several later parts is matched once for each: the earliest
+    # end is the one meant, and it is used before the node's own end.
+    nodes: dict[int, Any] = {}
+    ends: dict[int, Any] = {}
     for captured in matches:
-        ends = captured.get("fold.end")
+        stops = captured.get("fold.end")
         for node in captured.get("fold", ()):
-            # The range ends where the node does, or where the match says.
-            end = ends[0] if ends else node
-            first, last = node.start_point[0] + 1, end.end_point[0] + 1
-            if end.end_point[1] == 0:
-                last -= 1  # it ends with the line before: its last line's end is its own
-            elif end.child_count:
-                # A closing token that begins the last line (`}`, `end`) stays on show.
-                closer = end.child(end.child_count - 1)
-                if not closer.is_named and closer.start_point[0] + 1 == last:
-                    before = buffer.store.slice(
-                        buffer.line_start(last), tree.pos(closer.start_byte)
-                    )
-                    if not before.strip():
-                        last -= 1
-            found.append(Fold(first, min(last, buffer.line_count)))
+            nodes[node.id] = node
+            if stops and (node.id not in ends or stops[0].end_byte < ends[node.id].end_byte):
+                ends[node.id] = stops[0]
+    found: list[Fold] = []
+    for key, node in nodes.items():
+        end = ends.get(key, node)
+        first, last = node.start_point[0] + 1, end.end_point[0] + 1
+        if end.end_point[1] == 0:
+            last -= 1  # it ends with the line before: its last line's end is its own
+        elif end.child_count:
+            # A closing token that begins the last line (`}`, `end`) stays on show.
+            closer = end.child(end.child_count - 1)
+            if not closer.is_named and closer.start_point[0] + 1 == last:
+                before = buffer.store.slice(buffer.line_start(last), tree.pos(closer.start_byte))
+                if not before.strip():
+                    last -= 1
+        found.append(Fold(first, min(last, buffer.line_count)))
     return merge(found)
 
 

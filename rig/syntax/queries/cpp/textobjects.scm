@@ -2,15 +2,54 @@
 ; A definition that captures a @name is a symbol of the buffer (ENGINE 5.9).
 ; A template declaration is one unit with the definition it wraps.
 
+; A function that returns a pointer or a reference has its function
+; declarator inside a pointer or a reference declarator.  The forms here are
+; `f()`, `*f()`, `**f()`, `&f()` or `&&f()`, and `*&f()`.
 (function_definition
-  declarator: (function_declarator
-    declarator: [(identifier) (field_identifier) (qualified_identifier)
-                 (operator_name) (destructor_name)] @name)) @function
+  declarator: [
+    (function_declarator
+      declarator: [(identifier) (field_identifier) (qualified_identifier)
+                   (operator_name) (destructor_name)] @name)
+    (pointer_declarator
+      (function_declarator
+        declarator: [(identifier) (field_identifier) (qualified_identifier)
+                     (operator_name) (destructor_name)] @name))
+    (pointer_declarator (pointer_declarator
+      (function_declarator
+        declarator: [(identifier) (field_identifier) (qualified_identifier)
+                     (operator_name) (destructor_name)] @name)))
+    (reference_declarator
+      (function_declarator
+        declarator: [(identifier) (field_identifier) (qualified_identifier)
+                     (operator_name) (destructor_name)] @name))
+    (pointer_declarator (reference_declarator
+      (function_declarator
+        declarator: [(identifier) (field_identifier) (qualified_identifier)
+                     (operator_name) (destructor_name)] @name)))
+  ]) @function
 (template_declaration
   (function_definition
-    declarator: (function_declarator
-      declarator: [(identifier) (field_identifier) (qualified_identifier)
-                   (operator_name) (destructor_name)] @name))) @function
+    declarator: [
+      (function_declarator
+        declarator: [(identifier) (field_identifier) (qualified_identifier)
+                     (operator_name) (destructor_name)] @name)
+      (pointer_declarator
+        (function_declarator
+          declarator: [(identifier) (field_identifier) (qualified_identifier)
+                       (operator_name) (destructor_name)] @name))
+      (pointer_declarator (pointer_declarator
+        (function_declarator
+          declarator: [(identifier) (field_identifier) (qualified_identifier)
+                       (operator_name) (destructor_name)] @name)))
+      (reference_declarator
+        (function_declarator
+          declarator: [(identifier) (field_identifier) (qualified_identifier)
+                       (operator_name) (destructor_name)] @name))
+      (pointer_declarator (reference_declarator
+        (function_declarator
+          declarator: [(identifier) (field_identifier) (qualified_identifier)
+                       (operator_name) (destructor_name)] @name)))
+    ])) @function
 
 (class_specifier name: (_) @name body: (_)) @class
 (template_declaration

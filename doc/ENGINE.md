@@ -1131,7 +1131,7 @@ class Fold:
 
 | Source | The ranges |
 |---|---|
-| A parse tree with a `folds.scm` | Each node captured as `@fold` that covers more than one line, from its first line to its last. Where the node's last line begins with a closing token of the node itself (`}`, `)`, `end`), that line stays on show, so the range ends on the line before it. A match that also captures a `@fold.end` ends its range with that node, so that an `if` folds down to its `else` and not past it. The tree is used even where part of the code did not parse: the ranges of the rest are still right, and changing to indentation and back as a line is typed would make the twists flicker. |
+| A parse tree with a `folds.scm` | Each node captured as `@fold` that covers more than one line, from its first line to its last. Where the node's last line begins with a closing token of the node itself (`}`, `)`, `end`), that line stays on show, so the range ends on the line before it. A match that also captures a `@fold.end` ends its range with that node, so that an `if` folds down to its `else` and not past it. Where several matches capture one node, the earliest `@fold.end` among them is used, and it is used before the node's own end: a `try` with a `rescue` and an `after` folds down to its `rescue`. The tree is used even where part of the code did not parse: the ranges of the rest are still right, and changing to indentation and back as a line is typed would make the twists flicker. |
 | No tree, or no `folds.scm` | A line followed by lines indented more deeply, down to the last of them. Blank lines inside the block are part of it, and blank lines after it are not. Also a bracket that opens on one line and closes on a later one, from the opening line to the line before the closing one. Brackets in strings and comments are not counted (the scanner's answer). |
 | A mode with headings | A heading's line, down to the line before the next heading of the same level or a higher one. Trailing blank lines stay on show. |
 
@@ -1335,6 +1335,10 @@ the indentation (F8).
   - An HTML `<script>` or `<style>`, and an XML element that holds only
     text, hide their end tags when folded. So do a multi-line TOML string
     and an SQL `CASE`, whose closing words are named nodes.
+  - A C or C++ function is found through its declarator, so the forms
+    that the queries list are the ones found: a function that returns a
+    value, a pointer, a pointer to a pointer, and in C++ a reference. One
+    that returns a pointer to a function is not listed.
   - A class in Objective-C is listed twice, for its `@interface` and its
     `@implementation`. A Go method is listed beside its type, not under it.
   - A function of a Zig `struct` is a `function` under a `type`, and not a
