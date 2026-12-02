@@ -283,8 +283,9 @@ def test_a_value_set_for_a_project_is_that_projects_only(tmp_path: Path) -> None
         # but the names of its builds, whose lines are run only once the user
         # has agreed to each (ENGINE 11.4).
         assert [e["name"] for e in described["settings"] if e["project"]] == [
-            "auto_indent", "auto_pair", "build_commands", "fill_column", "indent_with_tabs",
-            "line_numbers", "show_matching_bracket", "tab_width", "trim_trailing_whitespace",
+            "auto_indent", "auto_pair", "auto_snippets", "build_commands", "fill_column",
+            "indent_with_tabs", "line_numbers", "show_matching_bracket", "spell_check",
+            "spell_language", "tab_expands_snippets", "tab_width", "trim_trailing_whitespace",
             "wrap",
         ]  # fmt: skip
         with pytest.raises(RemoteError, match="not a setting a project may set"):

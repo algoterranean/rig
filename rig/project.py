@@ -119,6 +119,23 @@ def root_for(file: Path) -> Path | None:
 
 
 @provisional("0.1")
+def root_of(buffer: Buffer) -> Path | None:
+    """The directory whose `.rig` holds what BUFFER's project keeps beside
+    its settings (its snippets, its own words): the directory that the
+    buffer's settings came from, or else the root of its project."""
+    if buffer.project_file is not None:
+        return buffer.project_file.parent.parent
+    from rig.editor import _current  # pyright: ignore[reportPrivateUsage]
+
+    editor = _current.get(None)
+    if editor is None:
+        return None
+    workspace = editor.workspaces.of(buffer)
+    root = workspace.root if workspace is not None else None
+    return root if isinstance(root, Path) else None
+
+
+@provisional("0.1")
 class Projects:
     """The projects whose settings an editor has read."""
 

@@ -364,6 +364,17 @@ class Session:
                 return None
             return rect.y + cell[0], rect.x + cell[1]
 
+    def popup_cell(self) -> tuple[int, int] | None:
+        """(row, column) on screen of the place in a view's text that the
+        popup is shown at.  None for the popup of the prompt, which has its
+        own place, and when the place is not in view."""
+        with self.lock:
+            popup = self.model.popup
+            prompt = self.model.prompt
+            if popup is None or (prompt is not None and popup["view"] == prompt[0].id):
+                return None
+            return self._cursor_cell(popup["view"], popup["line"], popup["offset"])
+
     # -- faces ----------------------------------------------------------------
 
     def combine(self, *faces: int) -> int:

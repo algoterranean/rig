@@ -29,6 +29,13 @@ break it into stages and commit after each one. Otherwise, when you're
 finished and the tests pass, push the branch and cut a PR. Then monitor for
 Greptile comments, and if there are any, address them.
 
+A pull request can merge without anyone merging it. `.github/workflows/automerge.yml`
+merges one that the owner of the repository opened once Greptile gives its
+head commit 5/5 and the checks pass, even if that review left comments. Make
+the pull request a draft to keep it from being merged while work goes on. If
+it was merged with comments not yet addressed, say so in the report: the
+fixes need a pull request of their own.
+
 ## Reaching Linear
 
 `.claude/scripts/linear_ticket.py` does this: it prints a ticket, and with
