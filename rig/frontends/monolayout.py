@@ -9,6 +9,7 @@ displayed.
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -74,6 +75,30 @@ def below_rows(sent: Any, width: int) -> list[tuple[list[Cell], int]]:
     return rows
 
 
+def pinned_scopes(
+    scopes: Sequence[Sequence[Any]],
+    limit: int,
+    top: Callable[[int], float],
+    bottom: Callable[[int], float],
+) -> list[int]:
+    """Which of SCOPES sticky scroll pins (FRONTEND 5.7), as indices, in the
+    order of their rows.  Each scope begins [first line, last line]; TOP and
+    BOTTOM give, in rows below the top of the view, where a line's first row
+    is and where the row after its last is.
+
+    A scope is pinned in the next free row when its first line has begun to
+    go above that row and its last line reaches below the row's top.  In
+    whole rows a row that is pushed out is gone at once."""
+    found: list[int] = []
+    for index, scope in enumerate(scopes):
+        slot = len(found)
+        if slot >= limit:
+            break
+        if top(int(scope[0])) < slot and bottom(int(scope[1])) > slot:
+            found.append(index)
+    return found
+
+
 @dataclass(slots=True)
 class Row:
     line: int
@@ -86,6 +111,9 @@ class Row:
     # text: no position is on it, and a cursor steps over it.
     below: bool = False
     face: int = 0  # the face of the whole of a row that is BELOW
+    # The first line of a scope, pinned at the top of the view by sticky
+    # scroll (FRONTEND 5.7).  It is over the text, and no position is on it.
+    pinned: bool = False
 
 
 class MonoView:
@@ -129,7 +157,7 @@ class MonoView:
         """The gutter of ROW, a column at a time: (its text, the face of the
         mark in it, or None for the face the gutter has)."""
         parts: list[tuple[str, int | None]] = []
-        line = self.model.line(row.line)
+        line = self._scope_line(row.line) if row.pinned else self.model.line(row.line)
         marks: dict[str, Any] = line[0].get("gutter", {}) if line is not None else {}
         for column_id, kind, width in self._gutter_columns():
             if row.index != 0:
@@ -161,8 +189,16 @@ class MonoView:
         text_width = self.text_width
         if cached is not None and cached[0] == id(line) and cached[1] == text_width:
             return cached[2]
+        rows = self._laid_out(number, line, bool(self.model.info.get("wrap", True)))
+        if len(self._cache) > 4096:
+            self._cache.clear()
+        self._cache[number] = (id(line), self.text_width, rows)
+        return rows
+
+    def _laid_out(self, number: int, line: list[Any], wrap: bool) -> list[Row]:
+        """The rows of LINE, which is line NUMBER as it was sent."""
+        text_width = self.text_width
         tab = max(1, int(self.model.info.get("tab_width", 8)))
-        wrap = bool(self.model.info.get("wrap", True))
         rows: list[Row] = []
         cells: list[Cell] = []
         col = 0
@@ -223,9 +259,6 @@ class MonoView:
                     row.cells.insert(0, Cell(None, 0, " " * pad, pad, 0))
         for cells, face in below_rows(attrs.get("below"), self.text_width):
             rows.append(Row(number, len(rows), cells, position, position, False, True, face))
-        if len(self._cache) > 4096:
-            self._cache.clear()
-        self._cache[number] = (id(line), self.text_width, rows)
         return rows
 
     def _clamp_top(self) -> None:
@@ -286,8 +319,72 @@ class MonoView:
         out.extend([None] * (self.height - len(out)))
         return out
 
+    # -- sticky scroll (FRONTEND 5.7) ------------------------------------------
+
+    def _scope_line(self, number: int) -> list[Any] | None:
+        """Line NUMBER as it came with the scope that starts on it."""
+        for scope in self.model.scopes:
+            if scope[0] == number:
+                return scope[3]
+        return None
+
+    def pinned(self) -> list[Row]:
+        """The rows that sticky scroll pins over the top of the view: the
+        first line of each scope that encloses the first row that they leave
+        uncovered.  At most a quarter of the rows of the view are pinned."""
+        scopes = self.model.scopes
+        limit = min(int(self.model.info.get("sticky", 0)), self.height // 4)
+        if limit <= 0 or not scopes:
+            return []
+        # Where each line that has a row on screen is: (the row of its first
+        # row, which is above the screen if it is negative, the row after its last).
+        places: dict[int, tuple[int, int]] = {}
+        for y, row in enumerate(self.visible()):
+            if row is not None and row.line not in places:
+                top = y - row.index
+                places[row.line] = (top, top + len(self.rows(row.line)))
+        if not places:
+            return []
+        first_line, last_line = min(places), max(places)
+
+        def top_of(line: int) -> float:
+            if line in places:
+                return places[line][0]
+            # A line between them has no rows, and nothing is pinned for it.
+            return float("-inf") if line < first_line else float("inf")
+
+        def bottom_of(line: int) -> float:
+            if line > last_line:
+                return float("inf")
+            # A hidden line has no rows: the scope ends, on screen, with the
+            # last line before it that has some.
+            while line not in places and line > first_line:
+                line -= 1
+            return places[line][1] if line in places else float("-inf")
+
+        found: list[Row] = []
+        for index in pinned_scopes(scopes, limit, top_of, bottom_of):
+            number, line = int(scopes[index][0]), scopes[index][3]
+            row = self._laid_out(number, line, False)[0]
+            row.pinned = True
+            found.append(row)
+        return found
+
+    def shown(self) -> list[Row | None]:
+        """The rows as they are drawn: the pinned rows, then the rows of
+        `visible` that they do not cover."""
+        visible = self.visible()
+        pinned = self.pinned()
+        return [*pinned, *visible[len(pinned) :]]
+
+    def uncovered(self) -> list[Row | None]:
+        """The rows of `visible` that no pinned row is over."""
+        visible = self.visible()
+        return visible[len(self.pinned()) :]
+
     def viewport(self) -> tuple[int, int, int]:
-        rows = [r for r in self.visible() if r is not None]
+        # The first line is the first that can be seen: one under the pinned rows cannot.
+        rows = [r for r in self.uncovered() if r is not None]
         first = rows[0].line if rows else 1
         last = rows[-1].line if rows else 1
         return first, last, self.height
@@ -335,15 +432,34 @@ class MonoView:
         line = max(1, min(line, m.line_count))
         row, _ = self.locate(line, offset)
         if align == "nearest":
-            for shown in self.visible():
-                if shown is not None and shown.line == line and shown.index == row:
+            uncovered = [shown for shown in self.uncovered() if shown is not None]
+            for shown in uncovered:
+                if shown.line == line and shown.index == row:
                     return
-            if (line, row) < (m.top_line, m.top_row):
-                align = "top"
-            else:
-                align = "bottom"
+            # Above the first row that can be seen, which a row under the pinned rows is.
+            first = (uncovered[0].line, uncovered[0].index) if uncovered else (line, row)
+            align = "top" if (line, row) < first else "bottom"
         back = {"top": 0, "center": self.height // 2, "bottom": self.height - 1}.get(align, 0)
         m.top_line, m.top_row, _ = self._step(line, row, -back)
+        # The row must not be left under the pinned rows.  How many are pinned
+        # depends on where the view is, so it is moved down until it is clear:
+        # `top` is then directly below them.
+        for _ in range(self.height):
+            covered = len(self.pinned())
+            at = next(
+                (
+                    y
+                    for y, shown in enumerate(self.visible())
+                    if shown is not None and shown.line == line and shown.index == row
+                ),
+                None,
+            )
+            if at is None or at >= covered:
+                break
+            before = (m.top_line, m.top_row)
+            m.top_line, m.top_row, _ = self._step(line, row, -covered)
+            if (m.top_line, m.top_row) == before:
+                break  # at the top of the text: nothing above it to pin
 
     def apply_pending_reveal(self) -> None:
         pending = self.model.pending_reveal
@@ -354,16 +470,19 @@ class MonoView:
     def cursor_cell(self, line: int, offset: int) -> tuple[int, int] | None:
         """(screen row, screen column) of a position, or None if it is not on screen."""
         row, col = self.locate(line, offset)
+        covered = len(self.pinned())
         for y, shown in enumerate(self.visible()):
             if shown is not None and shown.line == line and shown.index == row:
-                return y, self.gutter_width + col
+                # A position under a pinned row is not on screen.
+                return (y, self.gutter_width + col) if y >= covered else None
         return None
 
     # -- layout.* requests (ENGINE 4.4) -------------------------------------
 
     def move(self, positions: list[list[Any]], unit: str, count: int) -> list[list[Any]]:
         if unit == "page":
-            count *= max(1, self.height - 1)
+            # A page is what can be seen, less a row: the pinned rows cover text.
+            count *= max(1, self.height - 1 - len(self.pinned()))
             self.scroll_rows(count)
         results: list[list[Any]] = []
         for line, offset, goal in positions:
@@ -382,7 +501,8 @@ class MonoView:
         line = max(1, min(int(line), self.model.line_count))
         row, col = self.locate(line, int(offset))
         # A cursor is put on a row of text: the rows of a block are not text.
-        shown = [r for r in self.visible() if r is not None and not r.below]
+        # Nor is it put under a pinned row.
+        shown = [r for r in self.uncovered() if r is not None and not r.below]
         if not shown or any(r.line == line and r.index == row for r in shown):
             return [line, int(offset), goal]
         x = col if goal is None else goal
@@ -406,9 +526,12 @@ class MonoView:
     def render(self) -> list[str]:
         """The rows on screen as plain text, gutter included."""
         out: list[str] = []
-        for row in self.visible():
+        for row in self.shown():
             if row is None:
                 out.append("")
-            else:
-                out.append((self.gutter_text(row) + "".join(c.text for c in row.cells)).rstrip())
+                continue
+            text = self.gutter_text(row) + "".join(c.text for c in row.cells)
+            if row.pinned:
+                text = text[: self.width]  # a pinned row is cut at the edge, never wrapped
+            out.append(text.rstrip())
         return out

@@ -238,6 +238,12 @@ def test_a_scope_that_encloses_the_held_lines_is_sent_with_a_line_that_is_not_he
             "class Long:",
             "    def method(self):",
         ]
+        # The reference layout pins them over the top of the view, and the
+        # cursor's line is below them.
+        # A pinned row has the marks of its line: here the twist of its fold.
+        assert session.screen()[:2] == ["  1 ▾ class Long:", "  2 ▾     def method(self):"]
+        assert session.view.selections[0][2] == 300
+        assert session.mono.cursor_cell(300, 0) is not None
         session.client.notify("ui.detach")
         session.client.eval("ed.buffers.kill(_long)")
 
