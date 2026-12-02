@@ -307,10 +307,16 @@ def try_expand(sel: Selection) -> bool:
     view = ed.view
     if view.buffer is not buffer or len(view.selections) != 1:
         return False
-    found = snippets.trigger_before(buffer, sel.head.pos)
+    pos = sel.head.pos
+    # Text that is there already is not a trigger that was just typed: with
+    # a word after the cursor on its line, TAB is the mode's.
+    rest = buffer[pos : buffer.line_end(buffer.line_of(pos))]
+    if any(buffer.syntax.table.is_word(ch) for ch in rest):
+        return False
+    found = snippets.trigger_before(buffer, pos)
     if found is None:
         return False
-    expand(view, found[0], found[1], sel.head.pos)
+    expand(view, found[0], found[1], pos)
     return True
 
 

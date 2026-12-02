@@ -23,6 +23,8 @@ MAX_WORDS = 4_000_000  # bytes of a file of words that are read
 # A run of letters, digits, underscores and apostrophes.  What is checked is
 # the runs that are letters and apostrophes alone.
 _TOKEN = re.compile(r"[\w'’]+")
+# What a language may be called: it becomes the name of a file.
+LANGUAGE = re.compile(r"[A-Za-z0-9_-]+")
 # Text between backquotes is code, in a comment as in Markdown.
 _CODE = re.compile(r"(`+)[^`\n]+?\1")
 # A word that follows one of these with no space between is part of a path,
@@ -101,6 +103,8 @@ def find(language: str, extra: str = "") -> Path | None:
     """The `.dic` file of the dictionary for LANGUAGE (`en_US`), which has
     its `.aff` file beside it.  A language with no country (`en`) is the
     first dictionary of that language."""
+    if LANGUAGE.fullmatch(language) is None:
+        return None
     names = list(dict.fromkeys([language, language.replace("-", "_"), language.replace("_", "-")]))
     for directory in directories(extra):
         for name in names:
@@ -173,6 +177,8 @@ class Speller:
                 return True
             if straight.isupper() and any(straight == w.upper() for w in own):
                 return True
+        if not dictionary.knows(word):
+            return True  # in letters that the dictionary has no word in: not for it to say
         return dictionary.check(word)
 
     @provisional("0.1")

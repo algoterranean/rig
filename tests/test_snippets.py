@@ -145,10 +145,18 @@ def test_a_toml_file_of_snippets(tmp_path: Path) -> None:
     assert by_name["lines"].body == "a\n\tb" and by_name["lines"].modes == ("text", "prog")
     assert by_name["teh"].auto
     assert [w.split(": ", 1)[1].split(" (")[0] for w in wrong] == ["notatable", "broken", "empty"]
-    # A project's file is data: its snippets are never automatic (T4).
+    # A project's file is data: its snippets are never automatic (T4), and
+    # none of them runs a pattern.
     found, wrong = snippets.load(file, trusted=False)
     assert not any(s.auto for s in found)
     assert any("teh (a project's snippet is not automatic)" in w for w in wrong)
+    file.write_text(
+        "[cls]\nbody = 'class ${TM_FILENAME_BASE/(a+)+$/x/}'\n[plain]\nbody = '$TM_FILENAME'\n"
+    )
+    assert [s.name for s in snippets.load(file, trusted=True)[0]] == ["cls", "plain"]
+    found, wrong = snippets.load(file, trusted=False)
+    assert [s.name for s in found] == ["plain"]
+    assert wrong == ["python.toml: cls (a project's snippet may not use a pattern)"]
 
 
 def test_a_file_that_vs_code_would_read(tmp_path: Path) -> None:
@@ -379,6 +387,14 @@ def test_tab_without_a_trigger_is_the_modes_own(ui: HeadlessUI, tmp_path: Path) 
     # A word that only ends in a trigger is not one.
     ui.type(" undef\t")
     assert text(ui) == "if x:\n    y undef"
+    # Text that is there already is not a trigger: with a word after the
+    # cursor on its line, TAB indents.
+    ui.eval(
+        "_p = _b.text.index('y undef'); _b.insert(_p, 'for '); _w.selections.set([(_p + 3, _p + 3)])"
+    )
+    ui.keys("C-b", "C-f", "<tab>")  # (a second TAB running would step the indentation back)
+    assert text(ui) == "if x:\n    for y undef"
+    ui.eval("_b.delete(_p, _p + 4); _w.selections.set([(len(_b), len(_b))])")
     # With the option off, a trigger is not looked for.
     ui.eval("_b.options.tab_expands_snippets = False")
     ui.type(" def\t")

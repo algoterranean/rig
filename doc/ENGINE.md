@@ -219,7 +219,7 @@ decides how it looks on screen.
 | `["selections", win, primary, ranges, shape]` | Every selection in the window as `[anchor_line, anchor_offset, head_line, head_offset]`, in buffer order. The UI draws a cursor of the given shape (`block`, `bar`, `hollow`, `hidden`) at each head and highlights from anchor to head. `primary` is the index of the primary selection. Sent separately from `lines`, so moving or selecting does not re-send text. |
 | `["reveal", win, line, offset, align]` | Scroll so the position, normally the primary cursor, is visible. `align` is `nearest`, `center`, `top` or `bottom`, or `end` for the end of the text whatever line that is by then (`doc/TERMINAL.md` 6). |
 | `["modeline", win, runs, right]` | The window's status line. `right`, which may be left out, is runs drawn at its right-hand end; where the two do not both fit, `runs` is cut short. |
-| `["popup_show", items, selected, win, line, offset]`, `["popup_hide"]` | A completion or menu popup anchored to a buffer position. The UI draws and places it. |
+| `["popup_show", items, selected, win, line, offset]`, `["popup_hide"]` | A completion or menu popup anchored to a buffer position. The UI draws and places it. It is sent for the candidates of a prompt, with the prompt's view, and for a list that a command shows at a place in a view's text (`Frame.show_popup`, TYPING.md 4.3). `selected` is -1 when no item is highlighted. |
 | `["minibuffer_show", view, host, options]`, `["minibuffer_hide", view]` | Display or remove a minibuffer that is not inline. `host` is `{"kind": "prompt"}` for the frame's prompt area, or `{"kind": "place", "name": ...}` for a named part of the UI. `options` has `label` (runs), `multiline`, `min_lines`, `max_lines`, `placeholder`, `masked`, and optionally `preview`: the id of a view to draw beside the minibuffer's candidates, showing the whole of the highlighted one (the place `chooser`; KILLRING.md 7.2). Its text arrives through `lines` like any view's. Optionally also `switches`: a list of what is on or off in this minibuffer, each with `name`, `text` (a few characters to show it by), `title`, `command` (the command that changes it) and `on`. A frontend draws them as it likes (SEARCH.md 10.3). |
 | `["menu", items]` | The application menu (8.6): a tree of `{"label", "command", "key", "enabled", "children"}`. Choosing an item sends `engine.call` with its command. Sent on attach and whenever it changes. |
 | `["focus", view]` | Which view has keyboard focus. |
@@ -1195,7 +1195,9 @@ Bindings store names, not functions, so a redefined command needs no
 rebinding and `describe_key` can report the name. Lookup order for a key
 sequence, first match wins:
 
-1. a transient map installed by the running command (e.g. incremental search);
+1. a transient map installed by the running command (e.g. incremental search),
+   then the map of a list that is shown at the cursor (`Frame.show_popup`,
+   TYPING.md 4.3);
 2. the `keymap` property of the highest-priority span at the primary cursor;
 3. minor mode maps, most recently enabled first;
 4. the buffer's local map;
@@ -2619,6 +2621,9 @@ rig/
   options.py  hooks.py  commands.py  keymap.py  modes.py
   dispatch.py            key resolver, command tasks, the lane, cancellation
   minibuffer.py  completion.py
+  snippets/              snippets: the body's parser, the registry, the files (TYPING.md 3)
+  words.py               the words of open text that complete a word (TYPING.md 4)
+  spell/                 words to check, dictionaries, the Hunspell reader (TYPING.md 5)
   window.py              views, the window tree, panels, placement by role
   display/view.py        builds lines of runs from text, spans and providers
   display/faces.py

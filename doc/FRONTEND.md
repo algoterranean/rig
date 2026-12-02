@@ -243,7 +243,9 @@ trackpad scrolling is already continuous, because the frontend owns it.
 - **Prompt area.** A centred palette over the main area that hosts whichever
   minibuffer is on top of the prompt stack.
 - **Popup.** `popup_show` items in a list anchored below the given position,
-  flipping above when there is no room.
+  flipping above when there is no room. The list of a prompt is drawn under
+  the prompt. (A list at a position in a view's text has been drawn since
+  ALG-39: `doc/TYPING.md` 4.3.)
 - **Messages.** A status strip along the bottom shows the latest `info`
   message and, at its right end, any `keys` message. `warning` and `error`
   also appear as a dismissible toast.
@@ -677,8 +679,7 @@ buffer; kill the socket and recover.
 - **Engine gone.** A dialog shows the last 25 lines the engine wrote and
   offers to start a new one; every window then attaches afresh.
 - **Not done or not verified:** dropping files (the code is there; a real
-  drop cannot be made from the smoke test); a popup anchored to a position
-  in a buffer (only the prompt's popup is drawn); gutter columns on the
+  drop cannot be made from the smoke test); gutter columns on the
   right and image marks in the gutter (drawn, but the engine does not send
   either yet); `bell` and `busy`; named places for minibuffers; resizing a
   floating panel; the native dialog itself, which the smoke test answers in

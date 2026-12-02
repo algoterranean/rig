@@ -1,7 +1,8 @@
 # Help with typing: snippets, completion of words, spell checking
 
-Status: design, 2026-12-02 (ALG-39). Section 2 holds the decisions taken.
-Section 10 will say how what was built differs from what is described here.
+Status: built, 2026-12-02 (ALG-39), all three stages. Section 2 holds the
+decisions taken. Section 10 says how what was built differs from what is
+described before it, and what has and has not been verified.
 
 This describes three things that help while text is typed. A *snippet*
 expands a short word into a template with places to fill in. `complete_word`
@@ -32,7 +33,7 @@ mode marks the words that a dictionary does not have. It assumes ENGINE.md
 | T1 | A snippet's body is written in the syntax of VS Code and LSP: `$1`, `${1:default}`, `${1\|a,b\|}`, `$0`, `$NAME` and `${NAME/regex/format/flags}`. | A language server sends this syntax in its completions, so the parser that serves the user's snippets will serve those too. Existing snippet files can be used. |
 | T2 | A linked stop is several selections. When the stop is reached, every copy of it is selected, and typing changes them all. | The ticket's suggestion. Every editing command then works on a linked stop with no code of its own, and one undo step restores all the copies. |
 | T3 | An abbreviation is a snippet with `auto = true`. It expands when a character that is not part of a word is typed after its trigger. Its stops are filled with their defaults and are not visited. | One list, one file format and one parser serve both. A template that starts a tour of stops while the user is typing prose would take the next TAB away from them. |
-| T4 | A project's snippet files are data, like its settings file. A snippet from a project is never automatic. | `.rig/settings.toml` is read without asking because it can only set options. A project that could rewrite words as they are typed could do more than that. |
+| T4 | A project's snippet files are data, like its settings file. A snippet from a project is never automatic, and it may not use a transform. | `.rig/settings.toml` is read without asking because it can only set options. A project that could rewrite words as they are typed could do more than that. A transform runs a regular expression, and one that is written to can keep the engine busy for ever. |
 | T5 | TAB is chosen by the order of the keymaps, and no command decides among the three uses. A popup that takes TAB comes first, then the snippet that is being filled in, then the mode's own binding, which expands a trigger before the cursor and otherwise does what it did before. | The order of keymaps is the mechanism that the engine already has (ENGINE 7.2). Each use is on only while it applies, so the rule is the same in every mode. |
 | T6 | `complete_word` puts its candidate in the text at once, and repeating it puts the next one in its place. The popup shows the list and where the user is in it. Nothing has to be accepted. | This is `dabbrev-expand`, which the ticket names. The key can be pressed without looking at the list. TAB keeps its meaning while the popup is open, which matters inside a snippet. |
 | T7 | `complete_word` is on `C-M-/`, and on `C-M-_` for a terminal that sends `C-/` as `C-_`. `M-/` stays `redo`. | `C-/` is undo and `M-/` is redo, so the key joins a family that the hand has. Emacs binds `C-M-/` to `dabbrev-completion`. A binding that exists is not taken from the user. |
@@ -159,7 +160,9 @@ The keymaps are asked in this order, and the first that binds TAB has it.
 3. **The mode's binding.** This is `indent_line` in a `ProgMode` buffer and
    `self_insert_tab` elsewhere. With one empty selection and
    `tab_expands_snippets` on, each first tries `snippet.expand`. When no
-   trigger is before the cursor they do what they did before.
+   trigger is before the cursor they do what they did before. They also do
+   so when a word follows the cursor on its line: TAB with the cursor after
+   the `for` of a line that is already written indents the line.
 
 A mode that binds TAB to something else has no expansion on TAB. Its users
 have `snippet.expand` on `C-c s e`.
@@ -312,7 +315,7 @@ face is an underline in the theme's `error` colour.
 | Option | Default | Meaning |
 |---|---|---|
 | `spell_check` | false | Turn the mode on in every buffer of a file. A project may set it, for all its files or for one mode. |
-| `spell_language` | `en_US` | The dictionary. A project may set it. |
+| `spell_language` | `en_US` | The dictionary. A project may set it. It is letters, digits, `_` and `-` only, since it becomes the name of a file. |
 | `spell_dictionaries` | empty | A further directory to look for dictionaries in. |
 
 ### 5.2 What is checked (T10)
@@ -329,6 +332,9 @@ have apostrophes inside it. These are left out:
   `\`, `/`, `@`, `#`, `$`, `%`, `&`, `{`, `<`, `=`, `.` or `-` with no space
   between, or that is followed by `/`, `@`, `(`, `=`, `://`, or a full stop
   and a letter.
+
+A word in letters that the dictionary has no word in is not marked. An
+English dictionary has nothing to say about a word in Cyrillic.
 
 In a buffer whose mode is derived from `ProgMode`, the text that is checked
 is the comments and strings that the scanner finds on each line (ENGINE
@@ -467,4 +473,90 @@ makes. Each ends in something that can be used.
 
 ## 10. As built
 
-Not written yet.
+All three stages were built as described, with the differences below.
+
+### Snippets
+
+- **Undoing an expansion ends the session.** The session keeps the undo
+  step that put the body in, and ends when that step is no longer on the
+  path from the root of the undo tree to the present. The design said that
+  it ends when the body has been removed. That cannot be seen from the
+  text: undoing puts the trigger back where the body was.
+- **A session waits while a question is asked.** While a prompt has the
+  keyboard the session is neither ended nor moved, so `M-x` and a search
+  can be used between two stops.
+- **A choice is its first choice.** `${1|a,b|}` is read, and the stop holds
+  `a`. The other choices are not offered yet. The popup of stage 2 can show
+  them.
+- **Mode `snippet` has no command.** It is on only while a session is, and
+  the modeline shows it.
+- **Classes in `rig/std` have no `__slots__`.** A class with slots cannot be
+  patched in place when its module is evaluated again (ENGINE 9.3). Gate D
+  found this in the class of a stop's copy.
+- **`rig.project.root_of(buffer)`** is new. It gives the directory whose
+  `.rig` holds a project's snippets and words: the one that the buffer's
+  settings came from, or else the root of its project.
+
+### Completion of words
+
+- **The commands are three:** `complete_word`, `complete_word.previous` and
+  `complete_word.cancel`. The presses of one completion are one undo step.
+- **`Frame.show_popup` and `Frame.hide_popup`** are as in 4.3, with `keymap`
+  and `on_close` given by keyword. The list is a `rig.window.Popup`. Setting
+  its `selected` and calling `frame.popup_changed()` moves the highlight.
+- **The list's place is sent when the list changes.** Text that is put
+  before the place on its line moves the place in the engine, and the
+  frontend is not told until the list is next sent. `complete_word` does
+  not put text there.
+- **The terminal frontend** draws the list as wide as its longest item.
+
+### Spell checking
+
+- **`spell.check_buffer`** is a further command. It checks the whole buffer
+  at once and says how many words are marked.
+- **`spell_check` set by a project** turns the mode on in the files that are
+  opened after the setting is read. A buffer that is open when the setting
+  changes keeps the mode as it was.
+- **Lines whose look changes are checked again**, as well as lines whose
+  text changes. Typing a quote makes what follows it a string, and the
+  words of the string are then checked.
+- **Text between backquotes is not checked**, and neither is a word that
+  follows the hyphens of an option (`--verbose`). These are two more rules
+  than 5.2 lists.
+- **A name written with a capital inside it is right only as written.** The
+  dictionary's `iPhone` is not accepted as `IPHONE`. Words all in capitals
+  are not checked in a buffer, so this is seen only by a caller of
+  `Dictionary.check`.
+- **The face is a plain underline** in the theme's `error` colour. A face
+  cannot ask for a wavy line.
+- **The dictionary is read on the main thread.** `en_US`, with 49 568
+  entries, takes 0.05 seconds. Checking a source file of 1 500 lines takes
+  0.08 seconds.
+
+### Verified
+
+- `tests/test_snippets.py` (34 tests), `tests/test_words.py` (14) and
+  `tests/test_spell.py` (19) pass, and so does
+  `frontend/test/popupplace.test.ts`.
+- The whole suite passes with `-n auto`, but for
+  `test_history.py::test_the_histories_are_written_as_they_change`, which
+  fails now and then on `main` as well: the test reads the file of histories
+  as soon as it exists, and the file can be written between the two entries
+  that the test makes.
+- Gate D passes but for that test and for
+  `test_fifty_installed_extensions_add_no_measurable_startup_time`, which
+  measures time and fails when every core is running tests. Both pass when
+  they are run alone.
+- The latency benchmark is as on `main`: 0.5 ms for a key, at the median.
+- The smoke test passes, with one new check: `words.list_at_the_cursor`.
+- The reader of dictionaries was tried against LibreOffice's `en_US`, which
+  is not in the repository.
+
+### Not verified
+
+- The marks of misspelled words have not been looked at in the Electron
+  window. The tests show that the lines sent to a frontend carry the face.
+- The terminal frontend's list has not been looked at in a real terminal.
+  A test shows the cell that it is drawn under.
+- Dictionaries other than `en_US` and the one of the tests have not been
+  read.

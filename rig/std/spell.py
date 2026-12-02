@@ -36,6 +36,8 @@ Option(
     str,
     "en_US",
     "The dictionary that spelling is checked against, as a Hunspell dictionary is named.",
+    # A project may set it, and it becomes the name of a file.
+    validate=lambda value: spell.LANGUAGE.fullmatch(value) is not None,
     project=True,
     group="Editor",
 )
@@ -126,8 +128,7 @@ class _State:
             # follows a quote that was just typed is now a string.  (A mark
             # on one character, such as a matching bracket's, is not that.)
             if change.new_end - change.start > 1 and not self.marking:
-                start, end = change.start, change.new_end
-                buffer.after_notify(lambda: self._touched(start, end, typed=False))
+                self._touched(change.start, change.new_end, typed=False)
             return
         start, end = change.start, change.new_end
         buffer.after_notify(lambda: self._touched(start, end, typed=True))

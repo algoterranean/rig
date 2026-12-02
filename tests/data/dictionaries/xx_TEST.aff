@@ -1,6 +1,6 @@
 # A small dictionary for the tests of rig/spell/hunspell.py.
 SET UTF-8
-TRY esianrtolcdugmphbyfvkwz'
+TRY esianrtolcdugmphbyfvkwzxjq'
 FORBIDDENWORD !
 NEEDAFFIX ~
 KEEPCASE K

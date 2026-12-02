@@ -1801,6 +1801,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.spell.hunspell.Dictionary.knows",
+   "kind": "method",
+   "signature": "(self, word: 'str') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.spell.hunspell.Dictionary.load",
    "kind": "method",
    "signature": "(cls, dic: 'Path', aff: 'Path | None' = None) -> 'Dictionary'",

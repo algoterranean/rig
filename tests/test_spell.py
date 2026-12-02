@@ -143,6 +143,9 @@ def test_finding_a_dictionary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert spell.find("xx-TEST", str(DATA)) == DATA / "xx_TEST.dic"
     assert spell.find("xx", str(DATA)) == DATA / "xx_TEST.dic"  # a language with no country
     assert spell.find("zz_NONE", str(DATA)) is None
+    # The name becomes the name of a file, and is nothing but a name.
+    assert spell.find("../dictionaries/xx_TEST", str(DATA)) is None
+    assert spell.find("", str(DATA)) is None
     # The configuration directory is looked in, and a list with no affixes is not one.
     mine = tmp_path / "config" / "dictionaries"
     mine.mkdir(parents=True)
@@ -165,6 +168,9 @@ def test_words_that_were_added(tmp_path: Path, words: Dictionary) -> None:
         assert speller.check(word), word
     assert not speller.check("rig") and not speller.check("frobnicat")
     assert speller.suggest("teh")[0] == "the"
+    # A word in letters that the dictionary has no word in is not its to judge.
+    assert not words.check("слово") and not words.knows("слово") and words.knows("Xyzzy")
+    assert speller.check("слово") and speller.check("日本語") and not speller.check("xyzzy")
     # With no dictionary nothing is wrong, and nothing is offered.
     assert spell.Speller(None).check("xyzzy") and spell.Speller(None).suggest("xyzzy") == []
 
@@ -298,6 +304,13 @@ def test_in_source_code_only_comments_and_strings_are_checked(
     ui.eval("_b.insert(0, '# ')")
     settle(ui)
     assert marked(ui) == ["valu", "quik", "wrnog", "cta", "rihgt"]
+    # A quote that is typed makes a string of what follows it on the line.
+    ui.eval("_p = _b.text.index('walkd(citys)'); _b.insert(_p + 6, '\"')")
+    settle(ui)
+    assert "citys" in marked(ui)
+    ui.keys("C-/")
+    settle(ui)
+    assert "citys" not in marked(ui)
     # And with another major mode, all of it is prose.
     ui.eval("_b.set_mode('text')")
     settle(ui)
@@ -392,6 +405,9 @@ def test_the_options(ui: HeadlessUI, tmp_path: Path) -> None:
     start(ui, root / "two.txt", "a wrnog word\n", mode=False)
     settle(ui)
     assert marked(ui) == ["wrnog"]
+    # The name of a language is a name: it cannot say where a file is.
+    with pytest.raises(Exception, match="not a valid value for option spell_language"):
+        ui.client.eval("setattr(_b.options, 'spell_language', '../xx_TEST')")
     # A language with no dictionary: the mode says so and marks nothing.
     ui.eval("_b.options.spell_language = 'zz_NONE'")
     settle(ui)

@@ -314,9 +314,18 @@ def load(file: Path, *, trusted: bool) -> tuple[list[Snippet], list[str]]:
             continue
         if isinstance(description, list):
             description = " ".join(str(part) for part in cast(list[Any], description))
-        said = body_module.problems(_parsed(text_of))
+        nodes = _parsed(text_of)
+        said = body_module.problems(nodes)
         if said:
             wrong.append(f"{where} ({said[0]})")
+        if not trusted and any(
+            not isinstance(node, body_module.Text) and node.transform is not None
+            for node in body_module.walk(nodes)
+        ):
+            # A pattern is run on text, and one that is written to can take
+            # for ever.  A file that was not written by the user has none.
+            wrong.append(f"{where} (a project's snippet may not use a pattern)")
+            continue
         if auto and not trusted:
             wrong.append(f"{where} (a project's snippet is not automatic)")
             auto = False

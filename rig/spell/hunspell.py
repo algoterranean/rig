@@ -91,6 +91,7 @@ class Dictionary:
         # Each word, with the flags of each of its entries.
         self.words: dict[str, tuple[frozenset[str], ...]] = {}
         self._letters: str | None = None
+        self._script: frozenset[str] | None = None
         self._read_aff(aff)
         self._read_dic(dic)
 
@@ -297,6 +298,21 @@ class Dictionary:
                 lower.capitalize(), exact=False
             )
         return False
+
+    @provisional("0.1")
+    def knows(self, word: str) -> bool:
+        """Whether WORD is in letters that the dictionary has words in.  A
+        word in another script is not one that it can say is wrong."""
+        letters = self._script
+        if letters is None:
+            seen: set[str] = set()
+            for entry in self.words:
+                seen.update(entry)
+            seen.update(self.try_chars)
+            letters = self._script = frozenset(
+                {c.lower() for c in seen} | {c.upper() for c in seen} | {"'", "’"}
+            )
+        return all(ch in letters for ch in word)
 
     # -- suggesting --------------------------------------------------------------
 
