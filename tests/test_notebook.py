@@ -244,9 +244,9 @@ def test_a_cursor_steps_over_the_rows_of_an_output(ui: HeadlessUI, jupyter: Path
     ui.call("goto_line", 8)
     ui.idle()
     screen = ui.screen()
-    at = next(n for n, row in enumerate(screen) if row.strip().startswith("8 "))
+    at = next(n for n, row in enumerate(screen) if row.split()[:2] == ["8", "x"])
     assert [row.strip() for row in screen[at + 1 : at + 3]] == ["the answer is 42", "42"]
-    assert screen[at + 3].strip().startswith("9 # %% [code]")
+    assert screen[at + 3].split()[:3] == ["9", "#", "%%"]
     ui.keys("C-n")
     assert ui.cursors() == [(9, 0)]
     ui.keys("C-p")

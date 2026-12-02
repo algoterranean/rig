@@ -184,7 +184,10 @@ class Scanner:
         new_after = first + change.new_newlines + whole
         before = self._states[old_after - 1] if old_after <= len(self._states) else None
         old_tail = self._states[old_after - 1 :]
-        del self._states[max(1, first - 1 + whole) :]
+        # With a barrier, the state at the start of a line depends on that
+        # line's own text too: whether it is the barrier.
+        own = 1 if self.table.barrier else 0
+        del self._states[max(1, first - 1 + whole - own) :]
         if before is None or new_after > self.buffer.line_count:
             return
         # Did the edit change what the following lines are inside (a string
@@ -225,10 +228,22 @@ class Scanner:
         """The state at the start of 1-based LINE."""
         if len(self._states) < line:
             limit = self.limit()
+            barrier = self.table.barrier
             while len(self._states) < line:
                 text, _ = self._head(len(self._states), limit)
-                self._states.append(scan_line(text, self._states[-1], self.table).end)
+                state = scan_line(text, self._states[-1], self.table).end
+                if barrier and state != CODE and self._begins(len(self._states) + 1, barrier):
+                    state = CODE  # the next line ends whatever was left open
+                self._states.append(state)
         return self._states[line - 1]
+
+    def _begins(self, line: int, prefix: str) -> bool:
+        """Whether LINE, if there is one, begins with PREFIX."""
+        buf = self.buffer
+        if line > buf.line_count:
+            return False
+        start = buf.line_start(line)
+        return buf.store.slice(start, min(start + len(prefix), buf.line_end(line))) == prefix
 
     def line(self, line: int) -> LineScan:
         cached = self._lines.get(line)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -307,12 +308,8 @@ class Notebook:
         are coloured in it, and the buffer's brackets, comments and words
         are its."""
         buffer = self.buffer
-        if buffer is None:
-            return
-        retake = getattr(buffer.mode, "take_table", None)
-        if retake is not None:
-            retake(buffer)
-        buffer.invalidate(0, len(buffer))
+        if buffer is not None:
+            buffer.set_mode(self.mode())  # which draws the whole buffer again
 
     def saved(self) -> None:
         """The buffer has just been written to its file.  Remember which
@@ -383,6 +380,13 @@ class Notebook:
         """The metadata of the notebook, or an empty object if it has none."""
         return format_module.obj(self.top.get("metadata")) or {}
 
+    def mode(self) -> type[Mode]:
+        """The mode of the buffer: the notebook mode, made for the language
+        of the code cells (`rig/modes/notebook.py`)."""
+        from rig.modes.notebook import for_language
+
+        return for_language(self.mode_of("code"))
+
     def mode_of(self, kind: str) -> type[Mode] | None:
         """The mode that a cell of KIND is coloured by, or None."""
         from rig import modes
@@ -441,9 +445,43 @@ class Notebook:
         return cells_module.cell_at(self.cells(), line)
 
     def changed(self, record: Record) -> None:
-        """Say that RECORD's outputs or count changed, so that they are drawn again."""
+        """Say that RECORD's outputs or count changed: they are drawn again,
+        and the buffer has something to save."""
         record.version += 1
         self.version += 1
+        if self.buffer is not None:
+            self.buffer.touch()
+
+    def new_cell(self, kind: str) -> str:
+        """Make a record for a cell of KIND that a command is about to put
+        in the text, and return its handle.  The cell has its `id` from now
+        on, where the format has ids."""
+        raw: dict[str, Any] = {"cell_type": kind, "metadata": {}, "source": []}
+        if kind == "code":
+            raw["execution_count"] = None
+            raw["outputs"] = []
+        if format_module.has_ids(self.top):
+            raw["id"] = uuid.uuid4().hex[:8]
+        if self.document.style.sorted_keys:
+            raw = dict(sorted(raw.items()))
+        handle = self.handle()
+        self.records[handle] = Record(raw)
+        return handle
+
+    def clear(self, record: Record) -> bool:
+        """Remove RECORD's outputs and the count of its last run.  Returns
+        whether there was anything to remove.  This is not a change of text,
+        so undo does not bring them back."""
+        if record.kind != "code" or not (record.outputs or record.count is not None):
+            return False
+        if self.buffer is not None:
+            # Before anything is changed: a notebook that is read-only keeps
+            # its outputs, which undo could not bring back.
+            self.buffer.check_writable()
+        record.raw["outputs"] = []
+        record.raw["execution_count"] = None
+        self.changed(record)
+        return True
 
     # -- colour ---------------------------------------------------------------
 
@@ -579,13 +617,15 @@ class Notebook:
             if cell.marker:
                 start, end = buffer.line_start(cell.marker), buffer.line_end(cell.marker)
                 wanted[(start, end, "marker")] = {"face": MARKER_FACE, "line": {"face": CELL_FACE}}
-                note = self.note(record)
+                note = self.note(record) if cell.kind == "code" else ""
                 if note:
                     wanted[(end, end, ("note", note))] = {
                         "after_text": "  " + note,
                         "face": COUNT_FACE,
                     }
-            if record is not None and record.outputs:
+            # A cell that the text now says is Markdown shows no outputs,
+            # though its record keeps them in case the kind is put back.
+            if cell.kind == "code" and record is not None and record.outputs:
                 blocks = self.blocks(record)
                 if blocks:
                     at = buffer.line_start(cell.end)
