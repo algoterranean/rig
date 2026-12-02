@@ -202,6 +202,8 @@ class Session:
                 "folders": sorted(workspace.folders),
                 "git_folded": sorted(workspace.git_folded),
             }
+            if workspace.build_line:
+                project["build"] = workspace.build_line
             # The closed folds of its files (ENGINE 5.9), for those that have any.
             folds = {str(b.file): kept for b in listed[-MAX_FILES:] if (kept := _folds(b))}
             if folds:
@@ -323,6 +325,7 @@ class Session:
             self.missing.append(str(root))
             return None
         workspace.folders = {str(folder) for folder in project.get("folders", [])}
+        workspace.build_line = str(project.get("build") or "")
         workspace.git_folded = {str(name) for name in project.get("git_folded", [])} & set(
             GIT_SECTIONS
         )

@@ -70,6 +70,8 @@ class Workspace:
         # sidebar, and as the tabs of its windows (WORKSPACE 7).  A buffer not
         # in this yet comes after those that are, in the order it was opened.
         self.order: list[Buffer] = []
+        # The command line of its last build (ENGINE 11.4).
+        self.build_line = ""
 
     @property
     def removable(self) -> bool:

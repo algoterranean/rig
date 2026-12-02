@@ -430,3 +430,13 @@ def test_the_tab_that_is_showing_is_kept_when_tabs_are_over_the_limit(
         ui.open(tree / "alpha" / "three.txt")  # one of the latest: nothing special to do
         kept = value(ui, "ed.session.take()['frames'][0]['arrangements']['1']['tree']")
         assert [Path(tab[0]).name for tab in kept["tabs"]] == ["two.txt", "three.txt"]
+
+
+def test_the_last_build_line_of_a_project_is_kept(tmp_path: Path, tree: Path) -> None:
+    data = tmp_path / "data"
+    with engine(data) as ui:
+        ui.call("project.add", str(tree / "alpha"))
+        ui.eval("_f.workspace.build_line = 'make -k test'")
+        stop(ui)
+    with engine(data) as ui:
+        assert value(ui, "[w.build_line for w in ed.workspaces]") == ["", "make -k test"]

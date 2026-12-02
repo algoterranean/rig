@@ -496,6 +496,7 @@ class Editor:
         cwd: str | Path | None = None,
         env: Mapping[str, str] | None = None,
         input: bool = False,
+        name: str | None = None,
     ) -> Process:
         """Start the program ARGV and return at once with a handle on it.
 
@@ -503,13 +504,14 @@ class Editor:
         end of BUFFER and passed to ON_OUTPUT as text, as it arrives.
         ON_EXIT is called with the handle when it has exited.  With INPUT,
         `handle.write(text)` sends it standard input.  It is listed in
-        `ed.tasks`, and is killed if it is still running when the engine stops.
+        `ed.tasks`, as NAME if one is given, and is killed if it is still
+        running when the engine stops.
         """
         from rig import proc
 
         return proc.spawn(
             self, argv, on_output=on_output, on_exit=on_exit, buffer=buffer, cwd=cwd, env=env,
-            input=input, owner=caller_module(),
+            input=input, owner=caller_module(), name=name,
         )  # fmt: skip
 
     @provisional("0.1")

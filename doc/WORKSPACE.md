@@ -140,6 +140,8 @@ Consequences:
 - `files.find` starts in the project's root, not the engine's working
   directory.
 - `shell_command` runs in the project's root when the buffer has no file.
+- `build.run` runs in the project's root, and each project has a build
+  buffer and a last command line of its own (`doc/ENGINE.md` 11.4).
 
 ### 4.4 Commands
 

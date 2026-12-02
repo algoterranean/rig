@@ -2664,7 +2664,7 @@ Not done, or known to be wrong:
   text. `ed.spawn(argv, on_output=..., on_exit=..., buffer=..., input=False)`
   for long-lived ones: it returns a handle at once, and output is passed to
   `on_output` and added to the end of `buffer` as it arrives. Built on
-  asyncio subprocesses.
+  asyncio subprocesses. `name` is what its task is called in `ed.tasks`.
   - `argv` is a list. A command line for the shell is run with
     `rig.proc.shell_argv(text)`.
   - `env` is variables added to the engine's own environment.
@@ -2698,6 +2698,8 @@ The standard command `shell_command` (`M-!`) runs a command line in the
 user's shell, in the directory of the file being edited, and shows its output
 as it is written in `*shell output*`, with the role `output`. There,
 `C-c C-c` interrupts the program and `C-c C-k` kills it.
+Colours in the output are shown, and the places that it names are links
+(11.4).
 
 ### 11.1 The recovery journal
 
@@ -2876,6 +2878,184 @@ undo still holds, so they are not copied.
   the copy and saves.
 - A copy that cannot be made does not stop the save. The user is warned.
 
+### 11.4 Builds, and places in the output of programs
+
+A build is a command line that is run in a project's root, with its output
+in a buffer of the bottom panel (ALG-36). Emacs has `compile` and
+`next-error` for this, Vim has `:make` and the quickfix list, and VS Code
+has tasks and the Problems panel. No pseudo-terminal is involved: a build
+is a program started with `ed.spawn`, as `shell_command` is. A program that
+needs a terminal is run in the terminal panel (`doc/TERMINAL.md`).
+
+**What was settled.**
+
+| # | Decision | Reason |
+|---|---|---|
+| B1 | One writer, `rig.output.Writer`, adds a program's output to a buffer. `shell_command` and a build both use it, so both have the colours and the links. | They are the same kind of buffer. A traceback printed by `M-! python x.py` is as useful to follow as one printed by a build. |
+| B2 | The patterns are a list in `rig/output.py`, `rig.output.patterns`. `rig.output.add_pattern(name, regex)` adds one, and is what a mode or an extension calls. | A list in one module can be read and tested with no editor. The registration is recorded for its module (D30), so a disabled extension's pattern goes with it. |
+| B3 | A place is made a link only if its file exists when the line is written. | The general pattern `file:line` also matches a time of day and a host with a port. Checking for the file removes those, and a link that cannot be followed is of no use. |
+| B4 | Colours are not spans. The writer keeps them as runs in a sorted list, and a decoration provider (5.4) gives the display the runs of the lines that it draws. | Each span has two markers, and every edit visits every marker. Coloured output can have a run for each word. |
+| B5 | At most `output_place_limit` (2000) places of one buffer are made links. | A place is a span, for `follow_link` and `next_result`, so the cost in B4 applies. The limit is the same as that of a search of the project. |
+| B6 | There is one results list at a time (SEARCH T10). A search and a build each call `rig.results.use` when they start. Following a link of another list by hand makes that list the current one. | "The list that was shown last" is then true of both, and the user can go back to the older list with one Return in it. |
+| B7 | `shell_command` does not call `rig.results.use`. Its output becomes the results list only when the user follows a link in it. | `M-! ls` must not take `next_result` away from a search. |
+| B8 | A command line named in a project's `.rig/settings.toml` is offered by name, and is run only after the user has seen the line and agreed. The agreement is kept for that project, name and line. | A command line is code, and code from a project directory is not run unasked (`doc/EXTENSIONS.md` 8.1). A line that is changed later is asked about again. |
+| B9 | `build.run` is `C-c b b` and `s-B`, `build.again` is `C-c b a`, and `build.stop` is `C-c b k`. `next_result` and `previous_result` keep `M-g n` and `M-g p`. | `<f5>` is `debug.continue`. `s-B` is what VS Code has for its build task, beside `s-b`. |
+
+**The writer** (`rig/output.py`). `Writer(buffer, cwd)` has `write(text)`,
+which is given to `ed.spawn` as `on_output`, and `close()`, which is called
+when the program has exited. Text is added as it arrives, so a line that has
+no end yet is shown. A view whose cursor is at the end follows the output,
+and the oldest output is dropped beyond `process_output_limit`, as for any
+spawned program.
+
+- **Colours.** The SGR sequences (`ESC [ ... m`) set the colours and the
+  bold, dim, italic, underlined, reversed and struck-out attributes of the
+  text after them. The 16 colours, the 256 colours and 24-bit colours are
+  all taken. A run of text has the face that the same attributes have in a
+  terminal buffer (`term:FG:BG:FLAGS`, `doc/TERMINAL.md`), so the 16 colours
+  follow the theme. The sequence is parsed by the function that the
+  terminal's screen uses, `rig.terminal.screen.sgr`.
+- **Other sequences are removed**: every other CSI sequence, OSC and the
+  other string sequences, the two-character escapes, and the control
+  characters other than newline and tab. A sequence that is cut by the end
+  of a chunk is held until the rest of it arrives.
+- **Carriage return and backspace.** A carriage return before a newline is
+  dropped. One that is followed by other text starts the line again: what
+  the line held is removed, as a terminal would overwrite it. This is how a
+  progress line is written. A backspace removes the character before it
+  when that character is in the same chunk.
+- **Places.** When a line is complete, each pattern is tried on it, in the
+  order of the list. A match gives a file, a line and perhaps a column. A
+  relative file is resolved against `cwd`, the directory that the program
+  was started in. A file that does not exist is looked for again at each
+  later mention, because a step of the build may create it. If the file
+  exists, the matched text becomes a span in
+  the layer `results` with the face `link`, `jump=(file, line, column)` and
+  `result=True`. A match that overlaps an earlier match of the same line is
+  dropped. A line of more than 2000 characters is not searched.
+  `writer.places` is the count of places found.
+
+**The patterns.** A `Pattern` has a name and a compiled regular expression
+with the named groups `file` and `line`, and optionally `column`. A column
+in the output is counted from 1, and the column of `jump` from 0.
+
+| Name | Matches | Which is the format of |
+|---|---|---|
+| `python-traceback` | `File "FILE", line LINE` | Python tracebacks and syntax errors. |
+| `file-paren-line` | `FILE(LINE,COLUMN):` and `FILE(LINE):` | `tsc`, and MSVC. |
+| `file-line-column` | `FILE:LINE:COLUMN` and `FILE:LINE` | pytest, ruff (the concise form and the `-->` line of the full form), pyright, `tsc --pretty`, `gcc` and `clang` (with `In file included from`), `rustc`, `go`, `grep -n`. |
+
+`add_pattern(name, regex, *, before="file-line-column")` puts a pattern
+before the general one, so that a more exact pattern is tried first. Adding
+a name that is there already replaces that pattern, so the line that adds
+it can be evaluated twice.
+
+**The commands** (`rig/std/build.py`).
+
+- `build.run` asks for a command line. The prompt holds the last line that
+  was run for this project, to be accepted or edited, and its history is
+  `build`. The named command lines are the candidates. An answer that is a
+  name runs the line of that name.
+- `build.again` runs the last line of this project without asking. With no
+  last line it does what `build.run` does. `g` in a build's buffer is
+  `build.again`, and there it runs that buffer's build again for that
+  build's project, whichever project the buffer is shown in.
+- `build.stop` kills the build of this project, from any window. In the
+  build's buffer `C-c C-c` interrupts it and `C-c C-k` kills it, as in
+  `*shell output*`.
+- A running build is found by its project and not by the name of its
+  buffer, so it can be stopped after the project is renamed. Killing the
+  buffer of a running program kills the program, for a build and for
+  `shell_command` alike.
+- The directory is the root of the frame's project. In the `meta` project
+  it is the directory of the file being edited, and the project's own
+  directory when the buffer has no file.
+- The buffer is `*build: NAME*`, with the project's name, and the role
+  `output`. Its mode is `build`, which is made from `process`. Its first
+  line is the directory and its second the command line. A build is refused
+  while the last build of the same project is still running.
+- **Saving first** follows the option `build_save`. With `ask`, the default,
+  the user is asked when the project has files with unsaved changes: save
+  them, build without saving, or cancel. `save` saves them without asking,
+  and `no` leaves them. Only buffers that visit a file are saved. A file
+  that changed on disk since it was read is not overwritten: the build is
+  not started, and the user is told which file. The project's buffers are
+  the ones that `ed.workspaces.of` gives it: the files under its root, and
+  a file from elsewhere that was opened in it.
+- **The status bar** shows the build as the task `build`, with the count of
+  places as its progress once there is one. `ed.spawn` takes a `name` for
+  this, and the handle has the `task`.
+- **The end.** A last line in the buffer and a message say how the build
+  ended (finished, exited with a status, stopped by a signal, could not be
+  run) and how many places were found. The line is added with
+  `writer.note`, which adds text of the editor's own: it is not searched
+  for places, and the writer counts what it makes the buffer drop.
+- The last command line of a project is kept in its `Workspace` and in the
+  session.
+
+**Named command lines.** The option `build_commands` is a table from a name
+to a command line, and a project may set it:
+
+```toml
+# .rig/settings.toml
+[options]
+build_commands = { test = "python -m pytest -q", lint = "ruff check ." }
+```
+
+It is the one option that a project may set whose value can be run, so it
+is treated differently from the rest (B8). The table of the user's own
+settings is trusted. The table of the project is read from the file each
+time `build.run` asks, and its names are offered with the line beside each.
+The first time one is chosen, the whole line is written to the build's
+buffer, between two rules, with the file that it is from, and the prompt
+asks whether to run what the buffer shows. The build starts only on `y`. A
+prompt has one line and cuts what does not fit, so a long line could hide
+its end there: the buffer wraps and scrolls. A character that would not be
+seen, such as a tab or a zero-width space, is written as its escape. The
+answer is kept in `trusted-commands.json` in the data directory, by the
+root, the name and the line, so the question comes again only if the line
+changes. While the question waits, no other build of the project is
+started and no other line of it is asked about, because either would
+replace the text that the question is about. A `y` is refused if the buffer
+no longer shows that text. A frame that is deleted closes its prompts
+(section 4.6), so a question in a window that is closed ends there and does
+not hold the project. A name of
+the project hides the same name of the user. Nothing in the file is run by
+opening the project, and `build.again` runs only a line that `build.run`
+has run.
+
+**Going through the places.** A build calls `rig.results.use` on its buffer
+when it starts, so `next_result` (`M-g n`) and `previous_result` (`M-g p`)
+go through its places from any window, and mark the current one in the
+output (`doc/SEARCH.md` 10.6). Places that arrive later are part of the
+list at once.
+
+**Not part of this.** A pseudo-terminal for the build, input to it, marks
+in the text of the files that the places name, and the directories that a
+recursive `make` enters. Diagnostics from a language server are ALG-42.
+
+**Verified.** `tests/test_output.py` has 65 tests with no engine: the
+colour sequences, each sequence that is removed, a sequence cut at every
+position, carriage return and backspace, a recorded line of each tool in
+the table above, lines that name no place, adding a pattern, and resolving
+a file. It has 8 tests of the writer in a buffer of a running engine: the
+links, the last line, a line that is started again, the limit of
+`process_output_limit` with its links and colours, `output_place_limit`, a
+file that is made after it is first named, and a note that makes the
+buffer drop text. `tests/test_build.py` has 15 tests that run a real small
+program through a running engine: the directory, the links, going through
+the places, the task in the status bar, a build that is killed and one
+that is interrupted, the default line, each value of `build_save`, a named
+line of a project with each answer, a long line that is asked about, a
+second window that asks while a question waits, a window that is
+closed with its question unanswered, a build whose buffer is
+killed or whose project is renamed, the builds that are let go once they
+have ended, `g` in the
+buffer of another project's build, a search and a build sharing the two
+commands, and `shell_command`. `npm run smoke` runs one build, checks
+that its output is in the bottom panel with the colours of the line and of
+the link, and follows the link with a double click.
+
 ## 12. Package layout
 
 ```
@@ -2911,6 +3091,7 @@ rig/
   registers.py           registers: text and positions (7.6)
   bookmarks.py           bookmarks and `bookmarks.json` (7.6)
   proc.py  timers.py     processes and timers (section 11)
+  output.py              a program's output: colours, and the places it names (11.4)
   terminal/screen.py     a terminal's screen: the emulator (TERMINAL.md)
   terminal/keys.py       what a terminal sends for keys, pastes and the mouse
   terminal/term.py       a program on a pseudo-terminal, shown in a buffer

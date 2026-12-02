@@ -1511,6 +1511,10 @@ class Frame:
             self._expiry_timer = None
         if self.diff is not None:
             self.diff.end()  # or the file's buffer would go on telling it of edits
+        for minibuffer in list(self.minibuffers.values()):
+            # Nobody can answer it now.  A command that waits for the answer
+            # is given Quit, and so ends and lets go of what it holds.
+            minibuffer.close()
         for view in list(self.views.values()):
             view.close()
         self.editor.workspaces.forget_frame(self)
