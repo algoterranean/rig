@@ -164,6 +164,8 @@ class Session:
         # Goes up whenever the program stops or runs on, so that what was
         # being fetched for an earlier stop is given up.
         self._epoch = 0
+        # Goes up whenever the stack or a frame's variables are asked for.
+        self._fetches = 0
 
     def __repr__(self) -> str:
         return f"<Session {self.name} ({self.adapter.name}): {self.state}>"
@@ -488,7 +490,19 @@ class Session:
         self.hooks.stopped(self)
         self.editor.update_frames()
 
+    def _begin_fetch(self) -> int:
+        """The number of a fetch that starts now.  A stop can be looked at
+        while its details are still arriving, so two fetches of one stop can
+        be under way: for the frame that was chosen first, and for the one
+        chosen after it.  Only the newest may write what it finds."""
+        self._fetches += 1
+        return self._fetches
+
+    def _newest(self, epoch: int, fetch: int) -> bool:
+        return epoch == self._epoch and fetch == self._fetches
+
     async def _fetch_stack(self, epoch: int) -> None:
+        fetch = self._begin_fetch()
         self.frames = []
         self.scopes = []
         self.children = {}
@@ -499,7 +513,7 @@ class Session:
                 "stackTrace", {"threadId": self.thread, "startFrame": 0, "levels": STACK_LEVELS}
             )
         )
-        if epoch != self._epoch:
+        if not self._newest(epoch, fetch):
             return
         self.frames = found
         self.selected = max(0, min(self.selected, len(found) - 1))
@@ -507,12 +521,13 @@ class Session:
 
     async def _fetch_frame(self, epoch: int) -> None:
         """Fetch the scopes of the chosen frame, and the variables of what is unfolded."""
+        fetch = self._begin_fetch()
         if not 0 <= self.selected < len(self.frames):
             self.scopes, self.children = [], {}
             return
         frame = self.frames[self.selected]
         scopes = model.scopes(await self.client.request("scopes", {"frameId": frame.id}))
-        if epoch != self._epoch:
+        if not self._newest(epoch, fetch):
             return
         children: dict[VariablePath, list[Variable]] = {}
         self.scopes = scopes
@@ -521,11 +536,13 @@ class Session:
             for scope in scopes:
                 if (scope.name,) in unfolded:
                     await self._fetch_children((scope.name,), scope.reference, children, unfolded)
-                if epoch != self._epoch:
+                if not self._newest(epoch, fetch):
                     return
         finally:
-            # What was fetched before a failure is still what there is to show.
-            if epoch == self._epoch:
+            # What was fetched before a failure is still what there is to
+            # show, unless another frame has been chosen since: then it is
+            # the variables of a frame that is no longer the one on show.
+            if self._newest(epoch, fetch):
                 self.children = children
 
     async def _fetch_children(

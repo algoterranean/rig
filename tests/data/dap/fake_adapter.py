@@ -15,7 +15,10 @@ test can change it while the adapter runs.  Its keys, all optional:
     errors         command -> the message of the failure that it gets instead
     ignore         commands that are never answered
     hold           command -> the command whose answer its own answer waits for
-    delay          command -> seconds to wait before one of it is answered
+    delay          command -> seconds to wait before one of it is answered.
+                   The requests that come meanwhile are answered first.  A
+                   table with the key "$by" gives the seconds by an argument,
+                   as for `answers`
     after          command -> messages to send once one of it has been answered
     die_on         a command whose arrival ends the process, with status 3
     stderr         text to write to standard error at the start
@@ -32,7 +35,7 @@ from __future__ import annotations
 import json
 import socket
 import sys
-import time
+import threading
 from typing import Any
 
 
@@ -41,6 +44,7 @@ class Stream:
         self.reader = reader
         self.writer = writer
         self.seq = 0
+        self.lock = threading.Lock()
 
     def read(self) -> Any:
         length = None
@@ -59,10 +63,11 @@ class Stream:
         return json.loads(self.reader.read(length))
 
     def write(self, message: dict[str, Any]) -> None:
-        self.seq += 1
-        body = json.dumps({"seq": self.seq, **message}).encode("utf-8")
-        self.writer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
-        self.writer.flush()
+        with self.lock:  # an answer that was delayed is written by another thread
+            self.seq += 1
+            body = json.dumps({"seq": self.seq, **message}).encode("utf-8")
+            self.writer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+            self.writer.flush()
 
 
 def load(path: str) -> dict[str, Any]:
@@ -143,13 +148,23 @@ def main() -> None:
                         "arguments": extra.get("arguments", {}),
                     }
                 )
-        if command in script.get("delay", {}):
-            time.sleep(script["delay"][command])
         waits_for = script.get("hold", {}).get(command)
         if waits_for is not None:
             held.setdefault(waits_for, []).extend(sending)
             continue
-        for each in [*sending, *held.pop(command, [])]:
+        sending += held.pop(command, [])
+        delay = script.get("delay", {}).get(command, 0)
+        if isinstance(delay, dict):
+            delay = delay.get(str((message.get("arguments") or {}).get(delay["$by"])), 0)
+        if delay:
+
+            def later(messages: list[dict[str, Any]] = sending) -> None:
+                for each in messages:
+                    stream.write(each)
+
+            threading.Timer(delay, later).start()
+            continue
+        for each in sending:
             stream.write(each)
         if command == "disconnect":
             return

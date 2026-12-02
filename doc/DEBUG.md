@@ -454,6 +454,9 @@ found something that the design had not said.
   or let go on. The stop is now recorded before its details are fetched,
   and what was fetched before a failure is kept. `Session.fetching` is true
   until the details have been asked for.
+- That change let a frame be chosen while the variables of the first frame
+  were still awaited, and the late answer then replaced the chosen frame's
+  variables. Each fetch now has a number, and only the newest writes.
 - A program on a terminal has a process group of its own, so it outlived a
   session whose adapter died or did not answer `disconnect`. The session
   now stops the terminal's program when it ends.
@@ -465,7 +468,7 @@ found something that the design had not said.
 
 ### Verified
 
-- `tests/test_dap.py` has 71 tests. The unit tests cover the messages, the
+- `tests/test_dap.py` has 72 tests. The unit tests cover the messages, the
   configurations, the table of adapters and their arguments, the test at the
   cursor, what is read from an adapter's messages, and the lines of
   `*debug*`.

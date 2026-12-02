@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -1052,6 +1053,27 @@ def test_a_stop_whose_details_cannot_be_fetched_is_still_a_stop(
     ui.keys("<f5>")
     assert fake.wait_for("continue") == [{"threadId": 1}]
     wait_value(ui, "_dap.session().state == 'running'")
+
+
+def test_a_frame_chosen_while_the_first_variables_are_awaited_shows_its_own(
+    ui: HeadlessUI, fake: FakeAdapter
+) -> None:
+    # The variables of the innermost frame are slow to come.  Those of its
+    # caller, asked for after them, come first.
+    fake.set(delay={"variables": {"$by": "variablesReference", "1": 1.0}})
+    start(ui)
+    fake.wait_for("variables")
+    assert value(ui, "(_dap.session().state, _dap.session().fetching)") == ("paused", True)
+    ui.call("debug.up")
+    assert fake.received("variables")[-1] == {"variablesReference": 5}
+    assert "▾ Locals\n    depth = 0\n" in debug_text(ui)
+    # The slow answer is of a frame that is no longer the one on show.
+    paused_at(ui, 5)
+    wait(lambda: len(fake.received("variables")) == 2, timeout=3)
+    time.sleep(1.2)
+    assert value(ui, "[v.name for v in _dap.session().children[('Locals',)]]") == ["depth"]
+    text = debug_text(ui)
+    assert "> outer  prog.txt:5" in text and "depth = 0" in text and "count = 3" not in text
 
 
 def test_a_breakpoint_set_while_the_adapter_is_being_configured_is_sent(
