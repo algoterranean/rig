@@ -1,4 +1,9 @@
-"""The debugger's interface (ENGINE 10.4, 10.5): where it shows the pause, and its commands."""
+"""The debugger's interface (ENGINE 10.4, 10.5): where it shows the pause, and its commands.
+
+The commands act on the editor's own debugger while it is paused or
+inspecting, and otherwise on the session that debugs a program of the
+user's (doc/DEBUG.md 4.1).  What a session shows is in `rig/std/debugging.py`.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +11,7 @@ import reprlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
+from rig import dap
 from rig.commands import RawPrefix, command
 from rig.debug import breakpoints
 from rig.editor import ed
@@ -17,6 +23,7 @@ from rig.modes import Mode
 from rig.options import Option, options
 
 if TYPE_CHECKING:
+    from rig.dap import Session
     from rig.debug.pause import Debugger
     from rig.text.buffer import Buffer
 
@@ -69,6 +76,12 @@ def _debugger() -> Debugger:
     return ed.debugger
 
 
+def _session() -> Session | None:
+    """The session that a command acts on: there is one, and the editor's
+    own debugger, which comes first, has nothing paused."""
+    return None if ed.debugger.status else dap.session()
+
+
 def _on_raise_changed(value: Any, buffer: Any = None) -> None:
     debugger = _debugger()
     debugger.on_raise = tuple(str(value).split())
@@ -88,11 +101,28 @@ def _buffer_for(filename: str) -> Buffer | None:
     return ed.buffers.visit(filename) if Path(filename).exists() else None
 
 
-def _clear_marks(debugger: Debugger) -> None:
+def _clear_marks(debugger: Debugger | None = None) -> None:
     for buffer in ed.buffers:
         if buffer.locals.pop("_debug_shown", None):
             buffer.layer(LINE_LAYER).clear()
             buffer.minor_modes[:] = [m for m in buffer.minor_modes if not isinstance(m, DebugMode)]
+
+
+def mark_line(buffer: Buffer, line: int) -> int:
+    """Mark LINE of BUFFER as the line that what is paused is at, and
+    return where the line starts.  `_clear_marks` takes the mark away."""
+    line = max(1, min(buffer.line_count, line))
+    start = buffer.line_start(line)
+    buffer.layer(LINE_LAYER).add(
+        start,
+        buffer.line_end(line),
+        priority=50,
+        face="debug-line",
+        gutter={"column": "signs", "text": "▶", "face": "warning", "priority": 60},
+    )
+    buffer.locals["_debug_shown"] = True
+    buffer.minor_modes.append(DebugMode())
+    return start
 
 
 def show_frame(debugger: Debugger) -> None:
@@ -109,17 +139,7 @@ def show_frame(debugger: Debugger) -> None:
     if buffer is None:
         ed.message(f"{state} ({debugger.reason}) at {where}; its source is not available")
         return
-    line = max(1, min(buffer.line_count, line))
-    start = buffer.line_start(line)
-    buffer.layer(LINE_LAYER).add(
-        start,
-        buffer.line_end(line),
-        priority=50,
-        face="debug-line",
-        gutter={"column": "signs", "text": "▶", "face": "warning", "priority": 60},
-    )
-    buffer.locals["_debug_shown"] = True
-    buffer.minor_modes.append(DebugMode())
+    start = mark_line(buffer, line)
     view = ed.show(buffer, focus=True)
     view.selections.set([(start, start)])
     view.reveal(start, "center")
@@ -128,6 +148,13 @@ def show_frame(debugger: Debugger) -> None:
 
 def write_stack(debugger: Debugger) -> None:
     """Fill the `*debug*` buffer: the stack, and the selected frame's variables."""
+    if not debugger.status:
+        session = dap.session(debugger.editor)
+        if session is not None:
+            from rig.std import debugging
+
+            debugging.write(session)  # a program of the user's is what there is to show
+            return
     buffer = live.special_buffer("*debug*", DebugBufferMode)
     state = "Paused" if debugger.paused else "Inspecting" if debugger.inspecting else "Not paused"
     buffer.insert(0, f"{state}: {debugger.reason}\n\nStack, innermost first:\n")
@@ -175,6 +202,15 @@ def left(debugger: Debugger) -> None:
         if focus.id in frame.views:
             frame.focus_view(focus)
         frame.locals_before_pause = None
+    session = dap.session()
+    if session is not None:
+        # The program of the user's that is being debugged is what is left to
+        # show.  Its line is marked again, in no window: the command that
+        # resumes has its own back.
+        from rig.std import debugging
+
+        debugging.mark(session)
+        debugging.write(session)
     for prompt_frame in list(ed.frames.values()):
         prompt_frame.schedule_update()
 
@@ -190,7 +226,7 @@ def select(index: int) -> None:
 # -- commands -------------------------------------------------------------------------
 
 
-def _resume(action: str) -> None:
+async def _resume(action: str) -> None:
     debugger = _debugger()
     if debugger.paused:
         debugger.resume(action)
@@ -200,51 +236,72 @@ def _resume(action: str) -> None:
         debugger.stop_inspecting()
         _clear_marks(debugger)
         write_stack(debugger)
+        session = dap.session()
+        if session is not None:
+            from rig.std import debugging
+
+            debugging.mark(session)
         ed.message("Stopped inspecting")
     else:
-        raise RigError("Nothing is paused")
+        session = dap.session()
+        if session is None:
+            raise RigError("Nothing is paused")
+        if action == "abort":
+            raise RigError(
+                "debug.abort unwinds a command of the editor's own; debug.stop ends a program"
+            )
+        await session.resume(action)
 
 
 @command(name="debug.continue")
-def continue_() -> None:
-    """Let the paused command run on, to the next breakpoint if it meets one."""
-    _resume("continue")
+async def continue_() -> None:
+    """Let what is paused run on, to the next breakpoint if it meets one:
+    the editor's own command, or the program that is being debugged."""
+    await _resume("continue")
 
 
 @command(name="debug.step")
-def step() -> None:
+async def step() -> None:
     """Run to the next line, going into any function that is called."""
-    _resume("step")
+    await _resume("step")
 
 
 @command(name="debug.next")
-def next_() -> None:
+async def next_() -> None:
     """Run to the next line of this function, stepping over calls."""
-    _resume("next")
+    await _resume("next")
 
 
 @command(name="debug.out")
-def out() -> None:
+async def out() -> None:
     """Run until this function returns to its caller."""
-    _resume("out")
+    await _resume("out")
 
 
 @command(name="debug.abort")
-def abort() -> None:
+async def abort() -> None:
     """Abandon the paused command: an exception unwinds it from where it stopped."""
-    _resume("abort")
+    await _resume("abort")
+
+
+async def _move(delta: int) -> None:
+    session = _session()
+    if session is not None:
+        await session.select_frame(session.selected + delta)
+    else:
+        select(_debugger().selected + delta)
 
 
 @command(name="debug.up")
-def up() -> None:
+async def up() -> None:
     """Select the caller of the selected stack frame."""
-    select(_debugger().selected + 1)
+    await _move(1)
 
 
 @command(name="debug.down")
-def down() -> None:
+async def down() -> None:
     """Select the frame that the selected one called."""
-    select(_debugger().selected - 1)
+    await _move(-1)
 
 
 @command(name="debug.show")
@@ -284,12 +341,34 @@ def toggle_breakpoint_at_mouse() -> None:
 
 def _toggle(buffer: Buffer, line: int, condition: str | None) -> None:
     debugger = _debugger()
-    if not debugger.available:
+    if not debugger.available and breakpoints.own_code(debugger, buffer):
         raise RigError("Breakpoints are unavailable: another debugger is attached")
     if breakpoints.toggle(debugger, buffer, line, condition):
         ed.message(breakpoints.describe(debugger, buffer, line))
     else:
         ed.message(f"Breakpoint removed from line {line}")
+
+
+@command(name="debug.breakpoint_hits")
+async def breakpoint_hits(hits: str = "") -> None:
+    """Ask for a hit count for the breakpoint on the cursor's line, in a
+    file of a program of the user's.  The program stops there only when the
+    count is met.  A debug adapter reads the count, so its form is the
+    adapter's: `3`, or for some `>= 3` or `% 2`.  Nothing typed removes it."""
+    buffer = ed.buffer
+    debugger = _debugger()
+    if breakpoints.own_code(debugger, buffer) and not ed.options.debug_own_code:
+        raise RigError("A hit count is for a program that a debug adapter runs")
+    line = buffer.line_of(ed.view.cursor.pos)
+    if not hits:
+        hits = await ed.minibuffer.read("Stop at hit: ", history="hit counts")
+    hits = hits.strip()
+    breakpoints.set_hits(debugger, buffer, line, hits or None)
+    ed.message(
+        f"Breakpoint at line {line} stops at hit {hits}"
+        if hits
+        else f"Breakpoint at line {line} stops every time"
+    )
 
 
 @command(name="debug.inspect")

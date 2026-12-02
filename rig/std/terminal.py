@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shlex
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any, cast
 
@@ -174,10 +175,16 @@ def _size(frame: Frame) -> tuple[int, int]:
 
 
 def open_terminal(
-    frame: Frame, argv: list[str] | None = None, *, cwd: Path | None = None, focus: bool = True
+    frame: Frame,
+    argv: list[str] | None = None,
+    *,
+    cwd: Path | None = None,
+    focus: bool = True,
+    env: Mapping[str, str] | None = None,
 ) -> Terminal:
     """Start a program on a terminal of its own, in a new tab of FRAME's
-    terminal panel.  Without ARGV it is the user's shell."""
+    terminal panel.  Without ARGV it is the user's shell.  ENV is variables
+    for the program, over the editor's and the terminal's own."""
     if not supported():
         raise RigError("Terminals need a pseudo-terminal, which this system does not have")
     options = ed.options
@@ -212,7 +219,12 @@ def open_terminal(
         buffer,
         argv,
         cwd=str(where),
-        env={"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "rig"},
+        env={
+            "TERM": "xterm-256color",
+            "COLORTERM": "truecolor",
+            "TERM_PROGRAM": "rig",
+            **(env or {}),
+        },
         cols=cols,
         rows=rows,
         on_exit=_exited,

@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from rig import conflict, vcs
+from rig.debug import status as debug_status
 from rig.options import Option
 
 if TYPE_CHECKING:
@@ -120,7 +121,16 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
 
 
 # Tasks that are the editor's own business.
-_QUIET = ("timer ", "clipboard", "exit of ", "git status", "language server ", "kernel ")
+_QUIET = (
+    "timer ",
+    "clipboard",
+    "exit of ",
+    "git status",
+    "language server ",
+    "kernel ",
+    "debug adapter ",
+    "debuggee ",
+)
 _NEWLINES = {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}
 TREE_TOGGLE = "syntax.toggle_tree_sitter"
 
@@ -215,9 +225,9 @@ def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, 
             text += f" ↑{git['ahead']}" if git["ahead"] else ""
             text += f" ↓{git['behind']}" if git["behind"] else ""
         left.append(_item(text, "view.focus_git", "Branch: go to the git panel"))
-    if editor.debugger.status:
+    for status in debug_status.statuses(editor):
         # With no modeline to say so, this is where a paused program is told of.
-        left.append(_item(f"[{editor.debugger.status}]", title="Debugger"))
+        left.append(_item(f"[{status}]", "debug.show", "Debugger: show what is paused"))
     for info in editor.tasks:
         if info.name.startswith(_QUIET) or info.task.done():
             continue

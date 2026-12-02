@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import codeop
+import inspect
 import weakref
 from typing import Annotated, Any
 
-from rig import results
+from rig import dap, results
 from rig.commands import Ask, command
 from rig.editor import ed
 from rig.errors import Quit, RigError
@@ -75,7 +76,15 @@ async def eval_expression(
     text: Annotated[str, Ask.string("Eval: ", history="eval")],
 ) -> None:
     """Evaluate Python typed in the minibuffer: in the scratch module, or while
-    the debugger is paused, in the selected stack frame."""
+    the debugger is paused, in the selected stack frame.  While a program
+    that is being debugged is paused, and the editor's own code is not, the
+    text is evaluated in the chosen frame of that program."""
+    session = dap.session() if ed.debugger.frame is None else None
+    if session is not None and session.paused:
+        # A program of the user's is what is paused: its debugger evaluates
+        # the text, in the chosen frame, as the program's language.
+        ed.message(await session.evaluate(text))
+        return
     try:
         result = await live.eval_text(text)
     except Quit:
@@ -96,7 +105,7 @@ def show_traceback() -> None:
 
 
 @command
-def follow_link() -> None:
+async def follow_link() -> None:
     """Go to what the text under the cursor refers to."""
     view = ed.view
     for layer in view.buffer.layers:
@@ -110,7 +119,9 @@ def follow_link() -> None:
                 return
             run: Any = span.get("run")
             if callable(run):
-                run()
+                result = run()
+                if inspect.iscoroutine(result):
+                    await result  # what it does needs an answer from another program
                 return
     raise RigError("Nothing to follow here")
 
