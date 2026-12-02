@@ -18,7 +18,7 @@ from rig.editor import current, ed
 from rig.errors import RigError
 from rig.hooks import post_command
 from rig.options import Option
-from rig.text.buffer import Buffer, decode
+from rig.text.buffer import Buffer
 
 
 def _compare_again(_value: Any, buffer: Any) -> None:
@@ -156,7 +156,11 @@ def compare_with_file() -> None:
         raise RigError("The buffer has no file")
     if not buffer.file.is_file():
         raise RigError(f"{buffer.file} is not there to compare with")
-    text = decode(buffer.file.read_bytes())[0]
+    try:
+        text = buffer.text_of(buffer.file.read_bytes())
+    except ValueError as error:
+        name = buffer.file.name
+        raise RigError(f"{name} on disk cannot be compared with the buffer: {error}") from None
     name = buffer.file.name
     old = temporary(f"*{name} (on disk)*", text, name)
     open_diff(old, buffer, title=f"{name}: on disk ↔ buffer", made=[old])

@@ -184,11 +184,37 @@ class Notebook:
 
         return plan
 
-    def decode(self, data: bytes) -> str:
+    def decode(self, data: bytes, *, learn: bool = False) -> str:
         """The text of a buffer for DATA, the bytes of a file.  The handles
         are those of the cells that this notebook has, where the file has the
-        same cells.  Nothing of the notebook's is changed."""
-        return self.planner()(data).text
+        same cells.  Nothing of the notebook's is changed, unless LEARN: then
+        a record is kept for each cell that the notebook did not have, so
+        that such a cell has its outputs when its text is taken into the
+        buffer.  Raises `NotANotebook`."""
+        plan = self.planner()(data)
+        if learn:
+            self.adopt(plan, new_only=True)
+        return plan.text
+
+    def reload(self, data: bytes) -> bool:
+        """Make the buffer hold DATA, the bytes that its file now has, and
+        take the records of that file.  False if DATA is not a notebook that
+        can be shown as cells: nothing is done then."""
+        buffer = self.buffer
+        assert buffer is not None
+        try:
+            plan = self.planner()(data)
+        except NotANotebook:
+            return False
+        if plan.text != buffer.text:
+            read_only, buffer.read_only = buffer.read_only, False
+            try:
+                buffer.replace(0, len(buffer), plan.text)
+            finally:
+                buffer.read_only = read_only
+        self.adopt(plan)
+        buffer.newline = plan.document.style.newline
+        return True
 
     def adopt(self, plan: Plan, *, new_only: bool = False) -> None:
         """Take the records of PLAN: the buffer's text has been made the
@@ -522,6 +548,17 @@ def read(path: Path, data: bytes) -> tuple[Notebook, str]:
     plan = _plan(notebook.document, [], notebook.tag, 1)
     notebook.adopt(plan)
     return notebook, plan.text
+
+
+def unfaithful(path: Path) -> None:
+    """Say that the first save of the notebook at PATH will lay the file out again."""
+    from rig.editor import ed
+
+    ed.message(
+        f"{path.name} is not laid out as Jupyter writes a notebook: "
+        "saving it will write the whole file again, and not only what was changed",
+        "warning",
+    )
 
 
 def refused(path: Path, reason: str) -> None:

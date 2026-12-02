@@ -99,7 +99,6 @@ async def restore_backup() -> None:
     first.  Nothing is changed until text is taken from the copy and saved.
     Backups are made when the `backup` option is on."""
     from rig.std import diff
-    from rig.text.buffer import decode
 
     buffer = ed.buffer
     backups = ed.backups
@@ -123,8 +122,10 @@ async def restore_backup() -> None:
     if copy is None:
         raise RigError(f"There is no backup of {name} from {typed.strip() or 'then'}")
     try:
-        text = decode(copy.path.read_bytes())[0]
-    except OSError as exc:
+        # Text may be taken from the copy into the buffer: a buffer with a
+        # format keeps what the copy has that is not text (a cell's outputs).
+        text = buffer.text_of(copy.path.read_bytes(), learn=True)
+    except (OSError, ValueError) as exc:
         raise RigError(f"The backup could not be read: {exc}") from None
     old = diff.temporary(f"*{name} (backup of {copy.label})*", text, name)
     diff.open_diff(old, buffer, title=f"{name}: backup of {copy.label} ↔ buffer", made=[old])

@@ -1,8 +1,8 @@
 # Jupyter notebooks: shown, edited and run
 
-Status: stage 1 is built (ALG-44): a notebook is shown as cells with their
-outputs, and cannot be changed yet. Section 13 says what was built and what
-was not.
+Status: stages 1 and 2 are built (ALG-44): a notebook is shown as cells with
+their outputs, and its cells can be changed as text and saved. Section 13
+says what was built and what was not.
 
 The ticket: a Jupyter notebook (`*.ipynb`) opens as cells with their
 outputs, the cells can be edited, and a kernel runs them. VS Code's notebook
@@ -126,8 +126,8 @@ For a notebook it is the `Notebook` object, with two methods:
 | `planner()` | A function from bytes to a **plan**: the text, and the handle and JSON object of each cell. The function is pure, so the disk can be read in a worker thread. |
 | `adopt(plan)` | Take the records of a plan, when the buffer's text has been made the plan's. |
 
-These places read a file and compare or load it, and each now calls
-`buffer.text_of(data)`, which uses the format when there is one:
+These places read a file and compare or load it. Each now goes through the
+format when the buffer has one, most of them by `buffer.text_of(data)`:
 
 | Place | Without the hook |
 |---|---|
@@ -431,3 +431,54 @@ Not built in stage 1:
   each run and needs a way to forget a resource.
 - **JPEG and SVG outputs were tested for what is sent, not looked at** in
   the window. Only a PNG was.
+
+### Stage 2: saving
+
+Built as section 4 describes. These points add to it.
+
+- **The buffer can be changed and saved.** Cells are changed, made and
+  removed as text in this stage: a marker line that is typed starts a cell,
+  and one that is deleted joins two cells. The cell commands are stage 3.
+- **`Buffer.text_of(data, learn=False)`** is the one place that turns the
+  bytes of a file into the text that a buffer would show. `diff.with_file`,
+  the comparison that a save offers, `files.restore_backup` and the git
+  marks call it. With `learn` the notebook keeps a record for each cell that
+  it did not have, so that a cell taken from a backup has its outputs.
+- **A comparison with git is of cells** (`git.diff` of what is not staged).
+  A hunk cannot be chosen by the cursor in such a buffer, because git counts
+  the lines of the file. The command says so, and the hunks in the git panel
+  still work.
+- **After `git.discard` or a checkout** the buffer is made the file again as
+  cells, with the records of the file (`Notebook.reload`).
+- **Spaces at the ends of lines are never trimmed at a save**, whatever
+  `trim_trailing_whitespace` is. Two of them break a line in Markdown, and
+  trimming would change cells that nobody edited.
+- **A file that is not faithful** gives a warning when it is opened: the
+  first save writes the whole file in the layout that was found.
+- **The recovery journal needed no change**, as designed. A test kills the
+  engine with a cell unsaved, recovers it in another engine, and saves: only
+  the typed line differs in the file.
+
+Verified:
+
+- `tests/test_notebook_saving.py` (12), through `HeadlessUI`: a change to a
+  cell saved, with only that line of the file changed; a save with no change
+  leaving the same bytes; cells typed in and deleted as text, and undo
+  bringing a cell back with its record; trailing spaces kept; a file that is
+  not faithful; JSON refused while there are unsaved changes; a revert of a
+  changed notebook; `diff.with_file`; the journal; the git marks; `git.diff`
+  and a hunk at the cursor; `git.discard`.
+- `tests/test_notebook_format.py` (1 more): records kept from a backup.
+- The whole Python suite was run.
+
+Not built in stage 2:
+
+- **`files.restore_backup` was not driven through its prompt** for a
+  notebook. What it calls is tested (`text_of` with `learn`).
+- **Project search reads files**, so a match in a notebook that is not open
+  is a line of JSON, and one in an open buffer with unsaved changes is a
+  line of a cell.
+- **The diff of what is staged** (`git.diff` with `staged`) is of JSON,
+  because neither side is the buffer.
+- **Saving a notebook under another name** writes a notebook, whatever the
+  name ends with.

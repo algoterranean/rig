@@ -114,6 +114,13 @@ def _reload(buffer: Buffer) -> None:
     file = buffer.file
     if file is None or not file.is_file():
         return
+    if buffer.format is not None:
+        # A notebook shown as cells: its text is made of the file, and what
+        # is not text is read with it.  A file that is no longer a notebook
+        # is left to the look at the disk, which says so.
+        if buffer.format.reload(file.read_bytes()):
+            buffer.saved_tick = buffer.tick
+        return
     text = decode(file.read_bytes())[0]
     if text != buffer.text:
         read_only, buffer.read_only = buffer.read_only, False
@@ -267,11 +274,31 @@ async def _hunk(
     # The lines git counts are the file's, which an unsaved buffer's are not.
     if not staged and _unsaved(full):
         raise RigError(f"Save {target} first: git compares the file, not the buffer")
+    if not staged and any(b.file == full and b.format is not None for b in ed.buffers):
+        # A notebook shown as cells: its lines are not the file's, which are
+        # what git counts.
+        raise RigError(
+            f"{target} is shown as cells, and git counts the lines of the file: "
+            "choose the hunk in the git panel, or stage the file whole"
+        )
     line = view.buffer.line_offset(view.cursor.pos)[0]
     hunk = found.at(line, old=shown is not None and shown.side(view) == 0)
     if hunk is None:
         raise RigError("There is no change at the cursor")
     return found, hunk
+
+
+def _as_shown(buffer: Buffer, text: str) -> str:
+    """TEXT, which git gave as a version of BUFFER's file, as BUFFER shows
+    its file: a notebook that is shown as cells is compared as cells
+    (doc/NOTEBOOKS.md section 4).  A version that cannot be shown so is
+    compared as the text that it is."""
+    if buffer.format is None:
+        return text
+    try:
+        return buffer.text_of(text.encode("utf-8"))
+    except ValueError:
+        return text
 
 
 def _unsaved(full: Path) -> bool:
@@ -304,6 +331,8 @@ async def _refresh_diffs(repository: git.Repository, target: str) -> None:
         if index is None:
             shown.end(close=True)  # the file is in the index no more
             continue
+        if not shown.source[2]:
+            index = _as_shown(shown.new_buffer, index)
         _set_text(shown.new_buffer if shown.source[2] else shown.old_buffer, index)
         shown.compute()
 
@@ -498,9 +527,9 @@ async def diff(path: str = "", staged: bool = False) -> None:
             raise RigError(f"git has no version of {target} to compare with")
         if not full.is_file():
             raise RigError(f"{target} has been deleted: there is no file to show")
-        old = temporary(f"*{name} (staged)*", before, name)
-        made = [old]
         new = ed.buffers.visit(full)
+        old = temporary(f"*{name} (staged)*", _as_shown(new, before), name)
+        made = [old]
         title = f"{target}: staged ↔ file"
     shown = open_diff(old, new, title=title, made=made)
     # What the diff is of, for the commands that stage or discard a hunk from it.
