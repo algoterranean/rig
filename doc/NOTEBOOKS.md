@@ -1,0 +1,348 @@
+# Jupyter notebooks: shown, edited and run
+
+Status: designed (ALG-44). No stage is built yet. Section 12 will say what
+was built and what was not.
+
+The ticket: a Jupyter notebook (`*.ipynb`) opens as cells with their
+outputs, the cells can be edited, and a kernel runs them. VS Code's notebook
+editor is the model.
+
+## 1. What is there already
+
+- A notebook opens as raw JSON, because `rig/modes/data.py` gives the ending
+  `ipynb` to the JSON mode.
+- A buffer's text is the text of its file. `BufferList.visit` decodes the
+  file's bytes, and `Buffer.save` encodes the text. Only a media buffer
+  (`doc/MEDIA.md`) differs, and it is never saved.
+- A line is sent to a frontend as `[attrs, runs]` (ENGINE 4.3). A span can
+  put virtual text inside a line or an image in place of text. Nothing can
+  be drawn on rows of its own between two lines.
+- The Markdown preview sends a tree of blocks that the frontend draws
+  (`doc/PREVIEW.md`). No HTML is made, sent or parsed, and the page's policy
+  allows no script.
+- A buffer has one language. Injections colour one language inside another,
+  but only below a host grammar (`rig/syntax/tree.py`).
+- `ed.spawn` runs a child process with pipes. The extensions environment has
+  its own Python (`doc/EXTENSIONS.md` section 4).
+- The engine has no required dependency with a C extension (ENGINE 15).
+  Kernels speak over ZeroMQ, and `pyzmq` is a C extension.
+
+## 2. Decisions
+
+| # | Decision | Reason |
+|---|---|---|
+| N1 | A notebook is **one buffer**. Its text is the sources of the cells, in order, with one **marker line** before each cell. | Every command, search, several cursors and undo then work across the whole notebook with no change. A terminal frontend shows the same text. |
+| N2 | The text decides which cells there are. A marker line is `# %% [code] k7.3`: the kind of the cell, then a **handle**. Whatever is not text is kept in a **record** that is found by the handle: the metadata, the outputs and the JSON object that the cell was read from. | A cell command is then an ordinary change of text, so undo and redo need nothing new. A cell that is deleted and brought back by undo, or killed and yanked, finds its record again and has its outputs and metadata. A span could not do this, because a span is not restored by undo. |
+| N3 | A handle is a tag for the notebook, a dot, and a number: `k7.3`. The tag is made from the path of the file. The number is the position of the cell when the file was read, and a new cell gets the next number that is free. | The same file gives the same handles in every session, so the text that the recovery journal kept still matches the records. The tag keeps a cell that is yanked into another notebook from taking a record there. |
+| N4 | A marker whose handle has no record, or whose handle is already used higher in the buffer, starts a new cell with an empty record. | A cell that is yanked twice is two cells, and the second has no outputs. Nothing rewrites the text behind the user. |
+| N5 | A buffer may have a **format** (`Buffer.format`): an object that turns the bytes of a file into the buffer's text and back. Reading, saving, reverting, comparing with the file and the git marks all go through it. | One hook, in the two places where bytes become text. Without it each of those features needs its own test for a notebook. |
+| N6 | A cell that was not changed is written back as the JSON object that it was read from. The writer is the engine's own, and it keeps the indentation, the order of keys, the form of each number and the line ending of the file. | A notebook that is opened and saved is the same file, byte for byte, and a change to one cell changes only that cell's lines in git. Python's `json` module would write `1e-07` where the file has `1e-7`. |
+| N7 | Outputs are drawn **below a line** and are not text. A line's `attrs` may have `below`: a list of blocks, each rows of text or one image. The engine puts a cell's outputs below the last line of the cell. | The ticket. The blocks belong to the view, so no command, search or cursor can enter them. The filler rows that a comparison needs (WORKSPACE W11) can be one more kind of block. |
+| N8 | A cursor steps over the blocks. A click on a block puts the cursor at the end of the line that the block is below. Text in a block cannot be selected. `notebook.show_output` opens the outputs of a cell in a buffer, where they can be searched and copied. | Blocks are not text (N7). The buffer gives everything that a selection would, at the cost of one command. |
+| N9 | For each output the engine draws the richest form that it can: an image (PNG, JPEG, SVG), then plain text. An error is drawn as its traceback, and stream text and tracebacks keep their ANSI colours. HTML, JavaScript and widgets are not drawn. An output that has only such a form is drawn as a one-line note that names the form. | The page allows no script and parses no HTML (FRONTEND 9). A kernel sends a plain text form beside nearly every HTML form. Drawing HTML waits for the decision on embedded content (ENGINE 16). |
+| N10 | An image output reaches the page as a resource made from data, drawn by an `<img>`. | An SVG drawn by an `<img>` runs no script and fetches nothing (MEDIA 5). |
+| N11 | At most `notebook_output_rows` rows of one output are drawn (40 by default), and a note says how many more there are. While a cell runs, at most `notebook_output_limit` characters of each stream are kept (1,000,000 by default), and the oldest are dropped. | A cell that prints in a loop must not make a line that is a hundred thousand rows high, or fill memory. `process_output_limit` does the same for a program. |
+| N12 | A code cell is coloured in the notebook's language and a Markdown cell as Markdown. Each cell has a **shadow buffer** in that language's mode, which holds the cell's source and is never shown. The notebook's highlighter asks the shadow for faces and moves them to the cell's place. | A string that is left open in one cell must not colour the next cell. Each shadow uses the scanner, the grammar and the injections of its mode unchanged. |
+| N13 | A Markdown cell is shown as its source, coloured. It is not drawn as a document in place. | Drawing it in place needs lines that are hidden while the cursor is elsewhere, and a block that is a document. Both can be added later on N7 without a change to this design. |
+| N14 | The engine talks to a kernel through a **helper**: a small Python program that the engine starts as a child. The helper uses `jupyter_client` to start the kernel and to speak ZeroMQ to it. The helper and the engine exchange JSON lines over pipes. | The engine's own process never imports `pyzmq`, so it keeps no dependency with a C extension. `jupyter_client` already handles kernel specifications, signing and interrupts correctly. |
+| N15 | The helper is run by the first of these that can import `jupyter_client`: the option `notebook_python`, the Python that the kernel specification names, and the Python of the extensions environment. | Every environment that has `ipykernel` also has `jupyter_client`, so a Python kernel runs with nothing to install. The extensions environment covers a kernel that is not Python. |
+| N16 | Notebooks are part of the **core** (`rig/notebook/`, `rig/std/notebook.py`), not an extension. This differs from what the ticket proposed. | The reason for an extension was the dependencies. With N14 and N15 the engine has none: only the helper needs them, and it runs in another Python. A notebook then opens as cells in every installation. |
+| N17 | A notebook's code never runs in the engine's process. | The ticket. `repl` evaluates in the engine, and a notebook must not. |
+| N18 | Keys follow the mode convention: `C-c C-c` runs the cell, and the other cell commands are `C-c` and a control key. `S-<return>` and `C-<return>` run as they do in Jupyter. Section 7 has the table. | `C-c C-c` is the main action of a mode everywhere else in the editor. |
+| N19 | `notebook.as_json` shows the file as JSON, and `notebook.view` shows the cells again. | The ticket. `media.as_text` does the same for an SVG. |
+| N20 | Only format 4 is opened as cells. Any other notebook, and a file that is not valid JSON, opens as JSON with a message that says why. | Format 3 has worksheets and other names for the same things. Jupyter itself converts it to 4 when it is opened. |
+
+## 3. The text of a notebook
+
+A notebook with a Markdown cell and two code cells is this text:
+
+```
+# %% [markdown] k7.1
+# A title
+
+Some words.
+# %% [code] k7.2
+x = 6 * 7
+print(x)
+# %% [code] k7.3
+
+```
+
+- A marker line matches `# %% [KIND] HANDLE`, where `KIND` is `code`,
+  `markdown` or `raw`. The handle may be left out, and then N4 applies.
+- The source of a cell is the lines between its marker and the next marker,
+  joined by newlines. A cell with no source has one empty line, so that the
+  cursor has a line to be on.
+- Text above the first marker is a code cell of its own.
+- A source in the file that has a line of this form would be cut in two. A
+  notebook that has such a line opens as JSON (N20).
+- The marker line is drawn as the head of the cell: a row in the face
+  `notebook-cell`, with the count of the last run after it as virtual text
+  (`[3]`, or `[*]` while the cell runs).
+
+`rig/notebook/cells.py` turns text into cells and back. It is a pure
+function of the text: `parse(text)` returns for each cell its kind, its
+handle, the line of its marker and the lines of its source. The result is
+kept for each state of the buffer's text.
+
+## 4. Reading and writing the file
+
+`rig/notebook/format.py` reads and writes the JSON. It has no dependency.
+
+**Reading.** The bytes are decoded as UTF-8 and parsed with every number
+kept in the form that the file has. The style of the file is then found:
+the indentation, the separators, whether characters outside ASCII are
+escaped, the line ending and whether the file ends with a newline. The
+writer is run on what was parsed, and the result is compared with the file.
+A file for which they are equal is called **faithful**. Jupyter and VS Code
+both write faithful files.
+
+**Writing.** For each cell of the text:
+
+- When the kind and the source are those of its record, the record's JSON
+  object is written as it is.
+- Otherwise the object is the record's with `source` replaced, in the form
+  that it had (a list of lines, or one string). A change of kind adds or
+  removes `outputs` and `execution_count`.
+- A new cell is a new object with its keys in order. It has an `id` when the
+  notebook's format is 4.5 or later, which is when the format requires one.
+
+Everything else in the file is written as it was read: the notebook's
+metadata, metadata of a cell that the editor has no use for, and keys that
+no version of the format names.
+
+A file that is not faithful is still opened as cells. Saving it writes the
+whole file in the style that was found, so the first save may change lines
+that the user did not edit. A message says so when the file is opened.
+
+**The format hook (N5).** `Buffer.format` is None for an ordinary buffer.
+For a notebook it is the `Notebook` object, with two methods:
+
+| Method | Meaning |
+|---|---|
+| `encode(text) -> bytes` | The file for this text. `Buffer.encoded()` calls it, so saving, the unasked save and the undo store are right without a change of their own. |
+| `decode(data) -> str` | The text for a file's bytes. It adds records for cells that it has not seen and changes no record that exists. |
+
+These places read a file and compare or load it, and each now calls
+`buffer.text_of(data)`, which uses the format when there is one:
+
+| Place | Without the hook |
+|---|---|
+| `rig/disk.py`, when the file changed on disk | The buffer would be replaced by raw JSON. After a revert the records are also taken from the new file. |
+| `rig/std/git.py`, after a checkout or a discarded hunk | The same. |
+| `rig/std/diff.py`, `diff.with_file` and the comparison that a save offers | JSON would be compared with cells. |
+| `rig/std/files.py`, `files.restore_backup` | The same. |
+| `rig/gitmarks.py` | Every line would be marked as changed. |
+
+The recovery journal and the session need no change. Both open the file
+with `visit` and then put text or cursors into the buffer, and N3 makes that
+text fit the records.
+
+Outputs are not text, so a change to them is not a change that undo
+reverses. The buffer is still marked as modified by such a change, and
+saving writes it.
+
+## 5. Outputs below a line
+
+### Protocol (additions; no version change)
+
+A line's `attrs` may have `below`, a list of blocks that are drawn under the
+line's own rows, in order:
+
+| Block | Fields |
+|---|---|
+| `{"t": "text", "rows": [...]}` | Each row is a list of `[text, face_id]`. `face`, if given, is a face for the whole of each row. A row is never wrapped by the engine: the frontend wraps or cuts it. |
+| `{"t": "image", "image": id}` | A resource, as for an image inside a line, with `width`, `height` and `alt` when the engine has them. |
+
+- A block has no place in the text. `selections`, `reveal`, `layout.move`
+  and `layout.scroll` deal in lines and offsets as before, and a frontend
+  steps over the blocks.
+- `reveal` shows the rows of the line's text. It does not have to show the
+  blocks below them.
+- A frontend that does not draw blocks ignores `below`. No capability is
+  needed, because no key or command depends on the drawing.
+- A hidden line (a closed fold) has no blocks.
+
+### The engine
+
+- A span's `line` property may have `below`, as it may have `face`. The
+  blocks there name faces by name, and `build_line` turns the names into
+  ids. `View._lines` has the frame define each face and resource.
+- `rig/notebook/render.py` turns the outputs of a cell into blocks. It is a
+  pure function of the outputs and the two limits, and it is where N9 and
+  N11 are applied.
+- `rig/notebook/ansi.py` turns text with ANSI colour codes into runs. The
+  faces are the terminal's (`term:FG:BG:FLAGS`, `doc/TERMINAL.md`), so a
+  traceback has the colours of the theme.
+- The notebook keeps one layer of spans, `notebook`, which is made again
+  when the cells or an output changed: one span for each marker line and one
+  for the last line of each cell that has outputs. Only the lines whose
+  spans differ are sent again.
+
+### The Electron frontend
+
+- A block is drawn inside the line's element and outside its text
+  (`.rig-below`, after `.rig-content`). The height of the line then includes
+  its blocks, and nothing that measures text finds them.
+- Rows are elements whose text is set with `textContent`. An image is an
+  `<img>` of a resource.
+- `frontend/src/renderer/below.ts` has what needs no page: the types, and
+  the reading of an `attrs` that may be malformed.
+
+### The terminal frontend
+
+`MonoView` gives a line one more row for each row of a text block, and one
+row that names an image (`[image/png 83×63]`). These rows are drawn, are
+counted in scrolling, and are never where a cursor is.
+
+## 6. The engine
+
+- `rig/notebook/format.py`: the JSON reader and writer of section 4.
+- `rig/notebook/cells.py`: text to cells and back (section 3).
+- `rig/notebook/notebook.py`: `Notebook`, the format of a buffer. It holds
+  the records, the style of the file, the language and the shadow buffers.
+- `rig/notebook/render.py` and `rig/notebook/ansi.py`: section 5.
+- `rig/notebook/kernel.py`, `kernelspec.py` and `helper.py`: section 8.
+- `rig/modes/notebook.py`: `NotebookMode`. A file gets it by its ending,
+  which the JSON mode gives up. The mode takes its syntax table from the
+  mode of the notebook's language, so brackets, comments and words are that
+  language's. The table has a **barrier**: a marker line ends any string or
+  comment that was left open, so that one cell cannot change what the
+  scanner makes of the next.
+- `BufferList.visit` makes a notebook buffer for a file with the ending
+  `ipynb`, unless it was asked for the file `as_text`.
+- `rig/std/notebook.py`: the commands.
+
+The language is `metadata.language_info.name`, or `metadata.kernelspec.language`,
+or Python. The mode for it is found by name and then by the file ending
+that `language_info` gives.
+
+## 7. Commands and keys
+
+| Command | Key | Does |
+|---|---|---|
+| `notebook.as_json`, `notebook.view` | `C-c C-v` | Show the file as JSON, and as cells again. |
+| `notebook.show_output` | `C-c C-e` | Open the outputs of the cell in a buffer. |
+| `notebook.next_cell`, `notebook.previous_cell` | `C-c C-n`, `C-c C-p` | Go to the first line of the next or previous cell. |
+| `notebook.add_above`, `notebook.add_below` | `C-c C-a`, `C-c C-b` | Add an empty cell of the same kind and go to it. |
+| `notebook.delete_cell` | `C-c C-d` | Delete the cell. The text goes to the kill ring. |
+| `notebook.move_up`, `notebook.move_down` | `C-c C-<up>`, `C-c C-<down>` | Exchange the cell with the one above or below. |
+| `notebook.split_cell` | `C-c C-s` | Start a new cell at the line of the cursor. |
+| `notebook.join_cell` | `C-c C-j` | Join the cell with the next one. |
+| `notebook.set_kind` | `C-c C-t` | Ask for the kind: code, Markdown or raw. |
+| `notebook.clear_output`, `notebook.clear_all_outputs` | `C-c C-o`, `C-c M-o` | Remove the outputs of the cell, or of every cell. |
+| `notebook.run_cell` | `C-c C-c`, `C-<return>` | Run the cell. |
+| `notebook.run_and_advance` | `S-<return>` | Run the cell and go to the next, adding one after the last. |
+| `notebook.run_all`, `notebook.run_above` | `C-c C-r`, `C-c C-u` | Run every cell, or every cell above this one. |
+| `notebook.interrupt`, `notebook.restart` | `C-c C-k`, `C-c C-z` | Interrupt the kernel, or stop it and start it again. |
+| `notebook.select_kernel` | | Ask which kernel runs this notebook. |
+
+With several cursors, a cell command acts on the cell of the primary
+cursor. Each cell command is one change for undo.
+
+## 8. Running
+
+**Kernels that are installed.** `rig/notebook/kernelspec.py` reads the
+`kernel.json` files in the directories that Jupyter uses: those of
+`JUPYTER_PATH`, the user's (`~/Library/Jupyter` or `~/.local/share/jupyter`),
+and `share/jupyter` under each environment that it can find. The
+environments are `.venv` and `venv` in the project, `VIRTUAL_ENV`,
+`CONDA_PREFIX` and the system's. It needs no package to do this.
+
+**The choice.** The first run asks which kernel, with the one that the
+notebook's `metadata.kernelspec` names offered first. The answer is written
+to that metadata, as Jupyter writes it, and the path of the specification is
+remembered for the file in the engine's data directory. `notebook.select_kernel`
+asks again.
+
+**The helper** (`rig/notebook/helper.py`) is one file with no import from
+`rig`. The engine starts it with `ed.spawn`, in the notebook's directory,
+with the path of the specification. It starts the kernel with
+`jupyter_client`, and then exchanges one JSON object for each line:
+
+| To the helper | Meaning |
+|---|---|
+| `{"op": "execute", "id", "code"}` | Run this code. The `id` comes back with everything that the run produces. |
+| `{"op": "interrupt"}`, `{"op": "restart"}`, `{"op": "shutdown"}` | Act on the kernel. |
+| `{"op": "input", "value"}` | The answer to a request for input. |
+
+| From the helper | Meaning |
+|---|---|
+| `{"ev": "ready", "info"}` | The kernel answered. `info` is its language and version. |
+| `{"ev": "status", "state"}` | `busy`, `idle`, `starting` or `dead`. |
+| `{"ev": "output", "id", "type", "content"}` | A message of the kernel for the run `id`: `stream`, `execute_result`, `display_data`, `update_display_data`, `error` or `clear_output`. `content` is the kernel's own, which is nearly the form that the file keeps. |
+| `{"ev": "done", "id", "status", "count"}` | The run ended: `ok`, `error` or `aborted`, with its count. |
+| `{"ev": "input_request", "prompt", "password"}` | The kernel asks for a line of input. |
+| `{"ev": "died", "reason"}` | The kernel stopped by itself, or could not be started. |
+
+**A run.** The cell's outputs are cleared when its first output arrives, or
+when the run ends with none. Each message changes the record and the blocks
+below the cell, so outputs appear as they arrive. Cells that are asked for
+while one runs wait in order. An error stops the cells that wait, as it does
+in Jupyter. A cell whose marker has no handle of its own is given one before
+it runs.
+
+**The status bar** shows the kernel's name and `busy`, `idle` or `starting`
+for the focused notebook. `describe_status` gets a list of sources for this,
+which a mode adds to. A request for input opens a prompt in the minibuffer,
+masked when the kernel asks for a password.
+
+**The end of a kernel.** The helper is asked to shut the kernel down when
+the buffer is killed and when the engine stops, and is then killed if it has
+not ended. The helper ends the kernel when its own input closes, which
+covers an engine that was killed.
+
+## 9. Safety
+
+- A notebook's outputs are data. A text output is set with `textContent`,
+  and an image is drawn by an `<img>`. Opening a hostile notebook runs
+  nothing in the page (N9, N10).
+- Opening a notebook starts no process. A kernel is started by a run
+  command and by nothing else.
+- Running a cell runs code with the user's rights, which is what a notebook
+  is for. The code runs in the kernel, never in the engine (N17).
+
+## 10. Stages
+
+Each stage can be merged alone.
+
+1. **Showing.** This document. The reader of the format, the text of
+   section 3, `NotebookMode`, the colour of cells, `below` in the engine and
+   in both frontends, outputs as blocks, `notebook.as_json` and
+   `notebook.show_output`. The buffer is read-only, as a media buffer is.
+2. **Saving.** The writer, `Buffer.format`, and the places of section 4 that
+   compare a file with a buffer. The buffer can be changed and saved.
+3. **Editing cells.** The cell commands and their keys, and clearing
+   outputs.
+4. **Running.** Kernel specifications, the helper, the run commands, the
+   status bar, input, and the end of a kernel.
+5. **Completion and help from the kernel**, in the popup of ALG-42. This
+   stage waits for that ticket.
+
+## 11. Verification
+
+- Unit tests of the format (`tests/test_notebook_format.py`), with a
+  notebook that Jupyter wrote and one in the form that VS Code writes, kept
+  in `tests/data/notebooks`. They include the test that an unchanged
+  notebook is written back byte for byte, and that a change to one cell
+  changes only that cell's lines.
+- Unit tests of cells and text, of outputs and blocks, and of ANSI text
+  (`tests/test_notebook_cells.py`, `tests/test_notebook_render.py`).
+- Engine tests through `HeadlessUI` (`tests/test_notebook.py`): what a frame
+  is sent for a notebook, the colour of each kind of cell, saving, a revert,
+  and each cell command with its undo.
+- Tests of a run (`tests/test_notebook_kernel.py`) with a fake helper that
+  replays messages recorded from a real kernel: a run, a stream of output,
+  an error, an interrupt and a kernel that dies. One test uses a real
+  `ipykernel` and is skipped where it is not installed.
+- Frontend unit tests (`frontend/test/below.test.ts`), and tests of
+  `MonoView` in `tests/test_frontends.py`.
+- `npm run smoke`: a notebook with an image output is opened and looked at,
+  the cursor is moved past the outputs, and one cell is run.
+
+## 12. Not part of this
+
+Widgets and JavaScript output, HTML output (N9), a view of the kernel's
+variables, kernels on another machine, a comparison view for two notebooks,
+export to other formats, cells in plain Python files (`# %%`), and Markdown
+cells drawn as documents (N13).
