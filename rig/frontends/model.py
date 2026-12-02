@@ -32,6 +32,9 @@ class ViewModel:
         self.pending_reveal: tuple[int, int, str] | None = None
         # The document drawn in place of the text, if one is (doc/PREVIEW.md).
         self.preview: dict[str, Any] | None = None
+        # The scopes that sticky scroll pins rows for (ENGINE 4.3), each
+        # [first line, last line, depth, the first line as it is drawn].
+        self.scopes: list[list[Any]] = []
 
     @property
     def line_count(self) -> int:
@@ -234,6 +237,8 @@ class FrameModel:
                 self.view(args[0]).hold(args[1], args[2])
             elif name == "lines":
                 self.view(args[0]).splice(args[1], args[2], args[3])
+            elif name == "scopes":
+                self.view(args[0]).scopes = args[1]
             elif name == "selections":
                 view = self.view(args[0])
                 view.primary, view.selections, view.shape = args[1], args[2], args[3]

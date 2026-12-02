@@ -233,6 +233,7 @@ _BINDINGS = {
     "M-<mouse-1>": "mouse.add_cursor",
     "<double-mouse-1>": "mouse.select_word", "<triple-mouse-1>": "mouse.select_line",
     "<gutter-mouse-1>": "mouse.gutter",
+    "<sticky-mouse-1>": "mouse.sticky",  # a row that sticky scroll has pinned
     # In a buffer drawn as a document (doc/PREVIEW.md).  These are here and
     # not in the document's own keys, so that a press reaches a window that
     # does not have the keyboard yet.
@@ -357,6 +358,7 @@ MENU = [
     ("View/Status Bar", "view.toggle_status_bar"),
     ("View/Tabs", "view.toggle_tabs"),
     ("View/Modelines", "view.toggle_modeline"),
+    ("View/Sticky Scroll", "view.toggle_sticky_scroll"),
     ("View/Only the Text", "view.toggle_workbench"),
     ("View/Preview", "preview.toggle"),
     ("View/Larger", "view.scale_up"),

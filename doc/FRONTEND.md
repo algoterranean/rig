@@ -264,6 +264,86 @@ trackpad scrolling is already continuous, because the frontend owns it.
 - **Title, bell, busy.** Window title; a brief visual flash and the system
   beep; a progress indicator in the status strip.
 
+### 5.7 Sticky scroll
+
+A window that is scrolled into the middle of a long function pins the line
+that opens each enclosing scope to the top of the view: the class, then the
+method. VS Code is the model. The decisions are these.
+
+- **The engine sends the scopes, and the frontend chooses the rows.** The
+  frontend scrolls without a round trip (5.4), so a choice that the engine
+  made after each `view.viewport` would lag behind a fast scroll. The engine
+  sends `scopes` (ENGINE 4.3) for the lines that the frontend holds, and
+  sends them again when an edit changes them.
+- **The line that holds the name stands for a scope.** A decorated function,
+  or one with a long signature, opens over several lines. Its scope is sent
+  as starting on the line of its name, and the lines above that are outside
+  it.
+- **A scope is a symbol** (ENGINE 5.9): a function, a class, a type, a
+  heading of a document. A block that has no name, such as a loop, pins
+  nothing. Every mode that has symbols has sticky scroll.
+- **It is on by default**, as it is in VS Code. The option `sticky_scroll`
+  turns it off, and `sticky_scroll_lines` is the largest number of rows (5).
+  A frontend pins at most a quarter of the rows of a view, so a small window
+  keeps its text.
+- **It is off in three kinds of window:** one that shows a preview, one that
+  shows a media file, and each side of a comparison. The two sides of a
+  comparison are kept on matching lines by their first lines (`rig/diff.py`),
+  and rows that are pinned on one side only would put them a few rows apart.
+- **A closed fold needs no rule of its own.** A scope that starts on a hidden
+  line is not sent. A scope that is closed ends, on the screen, where its
+  first line ends, so the next line pushes its row out at once.
+- **The terminal frontend draws it too.** The reference layout must count the
+  pinned rows to answer `reveal` and a page, and drawing them is then a few
+  lines of `rig/frontends/session.py`.
+
+**The choice of rows.** `win_info.sticky` is the largest number of rows, and
+is absent when sticky scroll is off. The scopes come in the order of their
+first lines, an outer scope before the ones inside it. Row *i*, counted from
+0, has the slot that starts *i* rows of the default face below the top of
+the view. The frontend takes the scopes in order, and pins the next one in
+the next free slot when both of these hold:
+
+- the top of the scope's first line is above the top of the slot, so that
+  the line has begun to go under the pinned rows;
+- the bottom of the scope's last line is below the top of the slot.
+
+A pinned row sits in its slot, or higher when the bottom of its scope's last
+line is less than a row below the top of the slot: the row then ends where
+the scope ends, so the text below the scope pushes it up and out. A row that
+is pushed is the last one, and it slides under the rows above it. The choice
+stops at the largest number of rows.
+
+`frontend/src/renderer/sticky.ts` holds the choice as functions of the
+scopes and of where the lines are, with no page, and
+`rig/frontends/monolayout.py` has the same rule in whole rows.
+
+**Drawing.** A pinned row is one row high. It is cut at the edge and never
+wrapped, shows its line's number and marks in the gutter, and has the runs
+that the engine sent, so it is highlighted as the buffer is. The rows have
+the ground of the face `sticky`, and the last has a line and a shadow under
+it. In the Electron frontend they are in one element inside the scroll
+container that stays at its top (`position: sticky`), so the wheel over them
+scrolls the view.
+
+**Geometry.** The pinned rows cover text, so every answer that depends on
+what can be seen counts them (section 7).
+
+- `reveal` puts a line below the rows that would be pinned with it there. A
+  cursor that moves up a line at a time therefore scrolls a row at a time
+  and never goes under them. `top` means directly below the pinned rows.
+- A page, for `layout.move`, is shorter by the rows that are pinned when it
+  is asked for.
+- `layout.viewport` and `view.viewport` report as `first` the first line
+  that is not covered. `page_lines` is the rows of the view, as before.
+- `layout.scroll` treats a line under the pinned rows as out of view.
+
+**The mouse.** A press on a pinned row is reported with the area `sticky`
+and the row's line, and is never a press on the text underneath. The engine
+goes to the name on that line and leaves an entry in the jump list
+(`mouse.sticky`). The frontend sends the press and the release together and
+starts no drag.
+
 ## 6. Positions
 
 The engine speaks code points; the DOM and JavaScript strings speak UTF-16.
@@ -279,7 +359,9 @@ UTF-16 index within its text node, and take `Range.getClientRects()`.
 **Pixels to position.** `document.caretPositionFromPoint(x, y)` gives a text
 node and index; the run's stored offset plus the converted index is the
 position. A point in virtual text maps to the nearest real offset. A point in
-the gutter reports `area: "gutter:<column>"` and the line only.
+the gutter reports `area: "gutter:<column>"` and the line only. A point on
+a row that sticky scroll has pinned reports `area: "sticky"` and the line
+that the row shows (5.7).
 
 The engine snaps whatever is reported to a grapheme cluster boundary
 (ENGINE 5.8), so the frontend does no cluster arithmetic of its own.
@@ -289,10 +371,10 @@ The engine snaps whatever is reported to a grapheme cluster boundary
 | Request | How it is answered |
 |---|---|
 | `layout.move(view, positions, "visual_line", count)` | For each position: take its caret rectangle; step `count` visual rows using the rows' own rectangles, crossing into neighbouring logical lines as needed; hit-test at the goal x on the destination row. Returns position and goal x. |
-| `layout.move(…, "page", count)` | A page is the number of whole rows of the default face that fit in the view, less one. Scroll by `count` pages, then move each position that many visual rows, as for `visual_line`. |
+| `layout.move(…, "page", count)` | A page is the number of whole rows of the default face that fit in the view, less one, and less the rows that sticky scroll has pinned (5.7). Scroll by `count` pages, then move each position that many visual rows, as for `visual_line`. |
 | `layout.scroll(view, position, count)` | Scroll by `count` rows of the default face. If the position's line is still wholly in view, return it unchanged. Otherwise hit-test at the goal x on the nearest row of the nearest line that is wholly in view. |
 | `layout.line_edge(view, line, offset, which)` | First or last position on the visual row containing the caret rectangle. |
-| `layout.viewport(view)` | From the height index and scroll offset. |
+| `layout.viewport(view)` | From the height index and scroll offset. The first line is the first that the pinned rows do not cover (5.7). |
 | `layout.rect(view, line, offset)` | In view coordinates: the character's left edge and width, and the top and height of the visual row it is on. |
 
 If answering needs a line that is not held, the renderer reports a viewport

@@ -224,5 +224,8 @@ prompt = { fg = "accent", weight = "bold" }
 toast = { fg = "fg", bg = "bg-raised" }
 shadow = { fg = "shadow" }
 
+# -- sticky scroll (5.1): the ground of the rows that are pinned --
+sticky = { bg = "bg-alt" }
+
 # -- the media view (5.6) --
 "media-backdrop" = { bg = "bg-alt" }

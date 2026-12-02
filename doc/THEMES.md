@@ -247,6 +247,7 @@ table is also the list of what a frontend must use.
 | `info` (new) | A message that is neither. | `fg` |
 | `link` (new) | An address that can be followed. | `accent`, underlined |
 | `dim` (new) | Muted text anywhere. | `fg-dim` |
+| `sticky` | The ground of the rows that sticky scroll pins at the top of a window (FRONTEND 5.7). | bg `bg-alt` |
 | `breakpoint`, `debug-line` | The debugger. | `error`; bg `diff-changed-bg` |
 | `diff-added`, `diff-removed`, `diff-changed` | Rows of a diff. | the three `diff-*-bg` |
 | `diff-changed-text` | The characters that differ inside a changed row of a diff. | `diff-changed-text-bg` |
@@ -944,7 +945,7 @@ entry of `[source]`. `--type` is the theme's `uiTheme` in its extension's
   goes over it.
 - **A theme gives only what it changes.** The rest are VS Code's defaults
   for a theme of its type. They are in `rig/tools/vscode_defaults.json`:
-  133 colours, each with a value for the four types, taken from VS Code's
+  134 colours, each with a value for the four types, taken from VS Code's
   source by a script. A value is a colour, nothing, a reference to another
   colour, or one of VS Code's own functions of colours (`transparent`,
   `lighten`, `darken`, `oneOf`, `lessProminent`), which the converter works
@@ -975,6 +976,7 @@ The first colour of a row that the theme or VS Code's defaults give is used.
 | `added` | `gitDecoration.addedResourceForeground`, then `editorGutter.addedBackground` |
 | `link` | `textLink.foreground` |
 | `dim` | `descriptionForeground` |
+| `sticky` | `editorStickyScroll.background`, then the text's ground, which is VS Code's default for it |
 | `breakpoint`, `debug-line` | `debugIcon.breakpointForeground`, `editor.stackFrameHighlightBackground` |
 | `diff-added`, `diff-removed` | `diffEditor.insertedLineBackground` then `insertedTextBackground`; `removedLineBackground` then `removedTextBackground` |
 | `diff-changed` | a fifth of `editorGutter.modifiedBackground`: VS Code has no row of this kind |

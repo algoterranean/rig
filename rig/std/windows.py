@@ -10,6 +10,16 @@ from rig.errors import RigError
 from rig.panels import SIDES, Panel
 
 
+@command(name="view.toggle_sticky_scroll")
+def toggle_sticky_scroll() -> None:
+    """Turn sticky scroll on or off: whether a window that is scrolled into
+    a function, a class or a section keeps the line that opens it at the top."""
+    on = not ed.options.get("sticky_scroll", True)
+    ed.options.sticky_scroll = on
+    ed.update_frames()
+    ed.message("Sticky scroll is on" if on else "Sticky scroll is off")
+
+
 def _need_splits() -> None:
     if not ed.window.frame.draws_panels:
         raise RigError("This frontend shows one window only")

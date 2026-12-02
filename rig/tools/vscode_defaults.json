@@ -502,6 +502,20 @@
    "hcDark": "#ffffff",
    "hcLight": "#292929"
   },
+  "editorStickyScroll.background": {
+   "dark": {
+    "ref": "editor.background"
+   },
+   "light": {
+    "ref": "editor.background"
+   },
+   "hcDark": {
+    "ref": "editor.background"
+   },
+   "hcLight": {
+    "ref": "editor.background"
+   }
+  },
   "editorWarning.foreground": {
    "dark": "#cca700",
    "light": "#bf8803",

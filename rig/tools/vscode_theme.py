@@ -466,6 +466,7 @@ FACES: list[tuple[str, dict[str, Spec]]] = [
     ("info", {"fg": C("editorInfo.foreground")}),
     ("link", {"fg": C("textLink.foreground"), "underline": True}),
     ("dim", {"fg": C("descriptionForeground")}),
+    ("sticky", {"bg": G("editorStickyScroll.background")}),
     ("breakpoint", {"fg": C("debugIcon.breakpointForeground")}),
     ("debug-line", {"bg": C("editor.stackFrameHighlightBackground")}),
     ("diff-added", {"bg": C("diffEditor.insertedLineBackground",
