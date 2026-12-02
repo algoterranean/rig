@@ -2153,6 +2153,33 @@ def test_a_project_that_is_opened_around_a_file(ui: HeadlessUI, tmp_path: Path) 
     ui.eval("ed.workspaces.remove(_p)")
 
 
+def test_a_project_whose_root_already_has_a_server(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        after={"textDocument/didOpen": [publish("$uri", diagnostic(0, 0, 1, "wrong", 1))]},
+    )
+    fake.install(ui)
+    root = tmp_path / "proj"
+    root.mkdir()
+    # A file that is in no project, in the directory that a project will have as its root.
+    open_file(ui, root / "a.py", "x = 1\n")
+    wait_value(ui, "len(_b.layer('diagnostics')) == 1")
+    counts = "__import__('rig.lsp.diagnostics').lsp.diagnostics.counts"
+    assert value(ui, f"{counts}(ed, ed.workspaces.none)") == (1, 0)
+    ui.eval(f"_p = ed.workspaces.add({str(root)!r})")
+    # The server goes on, and it is the project's now: so is what it says is wrong.
+    assert value(ui, f"({counts}(ed, _p), {counts}(ed, ed.workspaces.none))") == ((1, 0), (0, 0))
+    assert len(fake.received("initialize")) == 1
+    # It is stopped when the project is closed, and not when its last buffer is.
+    ui.eval("ed.buffers.kill(_b)")
+    fake.wait_for("textDocument/didClose")
+    ui.idle()
+    assert value(ui, "[c.state for c in _m.running.values()]") == ["running"]
+    ui.eval("ed.workspaces.remove(_p)")
+    fake.wait_for("exit")
+    assert value(ui, "len(_m.running)") == 0
+
+
 def test_a_server_that_is_taken_out_of_the_table_is_stopped(ui: HeadlessUI, tmp_path: Path) -> None:
     fake = FakeServer(tmp_path)
     fake.install(ui)

@@ -252,6 +252,20 @@ class Manager:
             if any(client.root != root for client in attached):
                 self.detach(buffer)
                 self.attach(buffer)
+        # A server that runs in a directory is the server of the project
+        # whose root that directory is, also when it was started before the
+        # project was opened.  Its diagnostics are then the project's, and it
+        # is stopped when the project is closed and not when its last buffer is.
+        by_root = {project.root: project for project in open_now if project.root is not None}
+        changed = False
+        for key in self.running:
+            owner = by_root.get(key[1])
+            if self.projects.get(key) is not owner:
+                self.projects[key] = owner
+                changed = True
+        if changed:
+            self.diagnostics_generation += 1  # the counts of each project are others now
+            self.editor.update_frames()
 
     def _exited(self, client: Client, asked: bool) -> None:
         """CLIENT's server has exited.  One that was not asked to is started

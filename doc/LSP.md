@@ -86,7 +86,10 @@ asked of a server that is not running fail with a message that names it.
 **A project that is opened around a file.** A file that is in no project has
 servers that run in its own directory. When a project that holds the file is
 opened, the file's buffer is moved to servers that run in the project's root,
-and the servers that have no buffer left are stopped.
+and the servers that have no buffer left are stopped. A server that already
+runs in the directory that is the project's root goes on, and is the
+project's from then on: its diagnostics are counted with the project's, and
+it is stopped when the project is closed.
 
 **A server that dies.** Its diagnostics are removed and its buffers are no
 longer told of. If it had run for half a minute or more, it is started again
@@ -519,7 +522,8 @@ All five stages were built as described, with the differences below.
 ### What the review found
 
 Greptile's review of pull request 14 found fourteen faults. Each is fixed,
-and each fix has a test in `tests/test_lsp.py` that fails without it.
+and each fix has a test in `tests/test_lsp.py` that fails without it. Its
+second review found one of the fixes incomplete, and that is fixed too.
 
 - **Accepting used only the start of the candidate's range**, and replaced
   up to the cursor. `foobar` completed after `fo` kept `obar`. Both ends are
@@ -545,7 +549,9 @@ and each fix has a test in `tests/test_lsp.py` that fails without it.
 - **`lsp.restart` started the old command line again**, and kept a server
   that `lsp_servers` no longer named.
 - **A file that was open before its project kept the server of its own
-  directory.**
+  directory.** The second review found the fix incomplete. A server that
+  already ran in the directory that became the project's root was still
+  counted as the server of no project. It is the project's now.
 - **A server whose registration was removed went on running.**
 - **The list of diagnostics took a server's count of units as a column.**
   It is converted with the line's text and the client's encoding, as a
@@ -559,7 +565,7 @@ and each fix has a test in `tests/test_lsp.py` that fails without it.
 
 ### Verified
 
-- `tests/test_lsp.py` passes: 78 tests, most of which run an engine with
+- `tests/test_lsp.py` passes: 79 tests, most of which run an engine with
   the fake server as a real child process. The fake server works out positions
   with code of its own, and the tests compare the text that it holds with
   the buffer's after typing, undo and edits around characters outside the
@@ -572,7 +578,7 @@ and each fix has a test in `tests/test_lsp.py` that fails without it.
 - By hand, Apple `clangd` 21 was started for a C file. It chose UTF-32, and
   its diagnostic, definition and hover were right after a character outside
   the plane.
-- The whole suite passes with `-n auto`: 1 732 passed and 111 skipped,
+- The whole suite passes with `-n auto`: 1 733 passed and 111 skipped,
   with `main` merged in after ALG-36 landed and the review's fixes made.
   `test_commands.py::test_c_g_cancels_a_waiting_command_and_discards_typed_ahead`
   fails when it is run alone, on `main` as well as here.
