@@ -3015,7 +3015,9 @@ root, the name and the line, so the question comes again only if the line
 changes. While the question waits, no other build of the project is
 started and no other line of it is asked about, because either would
 replace the text that the question is about. A `y` is refused if the buffer
-no longer shows that text. A name of
+no longer shows that text. A frame that is deleted closes its prompts
+(section 4.6), so a question in a window that is closed ends there and does
+not hold the project. A name of
 the project hides the same name of the user. Nothing in the file is run by
 opening the project, and `build.again` runs only a line that `build.run`
 has run.
@@ -3038,12 +3040,13 @@ a file. It has 8 tests of the writer in a buffer of a running engine: the
 links, the last line, a line that is started again, the limit of
 `process_output_limit` with its links and colours, `output_place_limit`, a
 file that is made after it is first named, and a note that makes the
-buffer drop text. `tests/test_build.py` has 14 tests that run a real small
+buffer drop text. `tests/test_build.py` has 15 tests that run a real small
 program through a running engine: the directory, the links, going through
 the places, the task in the status bar, a build that is killed and one
 that is interrupted, the default line, each value of `build_save`, a named
 line of a project with each answer, a long line that is asked about, a
-second window that asks while a question waits, a build whose buffer is
+second window that asks while a question waits, a window that is
+closed with its question unanswered, a build whose buffer is
 killed or whose project is renamed, the builds that are let go once they
 have ended, `g` in the
 buffer of another project's build, a search and a build sharing the two

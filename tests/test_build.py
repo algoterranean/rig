@@ -460,3 +460,23 @@ def test_a_build_that_has_ended_is_let_go_with_its_buffer_or_its_project(
     build(ui, "echo two")
     ui.eval("ed.workspaces.remove(_f.workspace)")
     assert value(ui, f"({BUILD} is not None, {kept})") == (True, 0)
+
+
+def test_a_question_in_a_window_that_is_closed_does_not_hold_the_project(
+    ui: HeadlessUI, engine: Any, project: Path
+) -> None:
+    settings = project / ".rig" / "settings.toml"
+    settings.parent.mkdir()
+    settings.write_text('[options]\nbuild_commands = { other = "touch owned" }\n')
+    ui.eval("import rig.std.build")
+    with HeadlessUI(engine, rows=24, cols=90, attach=WORKBENCH) as two:
+        two.eval(f"ed.frames[{two.frame_id}].switch(ed.workspaces.get('alpha'))")
+        ask(two, "other")
+        assert two.prompt_label().startswith("Run the command line 'other' that")
+        assert value(ui, "len(rig.std.build._asking())") == 1
+        # The window goes with its question unanswered, and the command with it.
+        ui.eval(f"ed.frames[{two.frame_id}].delete()")
+        until(ui, lambda: value(ui, "len(rig.std.build._asking())") == 0)
+    ui.call("build.run", "echo typed")
+    assert finished(ui).splitlines()[1:3] == ["$ echo typed", "typed"]
+    assert not (project / "owned").exists()
