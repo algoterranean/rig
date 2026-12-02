@@ -38,6 +38,7 @@ from rig.std import (
     scale,
     search,
     shell,
+    snippets,
     structure,
     tabs,
     terminal,
@@ -81,6 +82,7 @@ __all__ = [
     "results",
     "scale",
     "shell",
+    "snippets",
     "tabs",
     "terminal",
     "undotree",
@@ -132,6 +134,8 @@ _BINDINGS = {
     "C-x r r": "register.choose",
     "C-x r m": "bookmark.set", "C-x r b": "bookmark.jump",
     "C-g": "keyboard_quit",
+    # snippets (std/snippets.py)
+    "C-c s i": "snippet.insert", "C-c s e": "snippet.expand",
     # structure
     "C-M-f": "forward_expression", "C-M-b": "backward_expression", "C-M-u": "up_expression",
     "M-]": "goto_matching_bracket", "C-M-=": "shrink_selection",
@@ -247,6 +251,7 @@ MENU = [
     ("Edit/Select All Matches", "select_all_matches"),
     ("Edit/Toggle Comment", "toggle_comment"),
     ("Edit/Expand Selection", "expand_selection"),
+    ("Edit/Insert Snippet…", "snippet.insert"),
     ("Edit/Lines/Join Lines", "join_lines"),
     ("Edit/Lines/Move Line Up", "move_line_up"),
     ("Edit/Lines/Move Line Down", "move_line_down"),

@@ -1,0 +1,142 @@
+# The standard snippets for Python (doc/TYPING.md 3.7).
+#
+# The name of this file is the mode.  A tab at the start of a line of a body
+# is one level of indentation, whatever the buffer indents with.
+
+[def]
+trigger = "def"
+description = "A function"
+body = '''
+def ${1:name}(${2}):
+	${0:pass}
+'''
+
+["async def"]
+trigger = "adef"
+description = "A coroutine function"
+body = '''
+async def ${1:name}(${2}):
+	${0:pass}
+'''
+
+[method]
+trigger = "defs"
+description = "A method"
+body = '''
+def ${1:name}(self${2}):
+	${0:pass}
+'''
+
+[class]
+trigger = "class"
+description = "A class"
+body = '''
+class ${1:Name}:
+	"""${2:What it is.}"""
+
+	$0
+'''
+
+[init]
+trigger = "init"
+description = "An initializer that keeps its argument"
+body = '''
+def __init__(self, ${1:value}):
+	self.$1 = $1$0
+'''
+
+[dataclass]
+trigger = "dataclass"
+description = "A data class"
+body = '''
+@dataclass
+class ${1:Name}:
+	${2:field}: ${3:int}$0
+'''
+
+[property]
+trigger = "prop"
+description = "A property"
+body = '''
+@property
+def ${1:name}(self):
+	return self._$1$0
+'''
+
+[if]
+trigger = "if"
+description = "An if statement"
+body = '''
+if ${1:condition}:
+	${0:pass}
+'''
+
+["if else"]
+trigger = "ife"
+description = "An if statement with an else"
+body = '''
+if ${1:condition}:
+	${2:pass}
+else:
+	${0:pass}
+'''
+
+[for]
+trigger = "for"
+description = "A for loop"
+body = '''
+for ${1:item} in ${2:items}:
+	${0:pass}
+'''
+
+[while]
+trigger = "while"
+description = "A while loop"
+body = '''
+while ${1:condition}:
+	${0:pass}
+'''
+
+[try]
+trigger = "try"
+description = "A try statement"
+body = '''
+try:
+	${1:pass}
+except ${2:Exception} as ${3:exc}:
+	${0:raise}
+'''
+
+["try finally"]
+trigger = "tryf"
+description = "A try statement with a finally"
+body = '''
+try:
+	${1:pass}
+finally:
+	${0:pass}
+'''
+
+[with]
+trigger = "with"
+description = "A with statement"
+body = '''
+with ${1:expression} as ${2:name}:
+	${0:pass}
+'''
+
+[main]
+trigger = "ifmain"
+description = "Run when the file is the program"
+body = '''
+if __name__ == "__main__":
+	${0:main()}
+'''
+
+[test]
+trigger = "test"
+description = "A test function"
+body = '''
+def test_${1:name}() -> None:
+	${0:assert False}
+'''

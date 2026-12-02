@@ -1668,6 +1668,90 @@
    "since": "0.1"
   },
   {
+   "name": "rig.snippets.Snippet",
+   "kind": "class",
+   "signature": "(name: 'str', body: 'str', trigger: 'str' = '', modes: 'tuple[str, ...]' = (), description: 'str' = '', auto: 'bool' = False, source: 'str' = '') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.add",
+   "kind": "function",
+   "signature": "(snippet: 'Snippet') -> 'Snippet'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.automatic",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer', word: 'str') -> 'Snippet | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.Place",
+   "kind": "class",
+   "signature": "(number: 'int', start: 'int', end: 'int', parent: 'int | None' = None, choices: 'tuple[str, ...]' = ()) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.Rendered",
+   "kind": "class",
+   "signature": "(text: 'str', places: 'tuple[Place, ...]') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.parse",
+   "kind": "function",
+   "signature": "(body: 'str') -> 'tuple[Node, ...]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.plain",
+   "kind": "function",
+   "signature": "(nodes: 'tuple[Node, ...]', variables: 'Mapping[str, str] | None' = None) -> 'str'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.body.render",
+   "kind": "function",
+   "signature": "(nodes: 'tuple[Node, ...]', indent: 'str' = '', unit: 'str' = '\\t', variables: 'Mapping[str, str] | None' = None) -> 'Rendered'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.for_buffer",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'dict[str, Snippet]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.reload",
+   "kind": "function",
+   "signature": "() -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.remove",
+   "kind": "function",
+   "signature": "(name: 'str', modes: 'tuple[str, ...]' = ()) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.snippets.trigger_before",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer', pos: 'int') -> 'tuple[Snippet, int] | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.syntax.buffer.BufferSyntax",
    "kind": "class",
    "signature": "(buffer: 'Buffer') -> 'None'",

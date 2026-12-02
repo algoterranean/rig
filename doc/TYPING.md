@@ -53,11 +53,11 @@ and a body. It may be automatic (T3).
 class Snippet:
     name: str
     body: str
-    trigger: str = ""            # empty: only `snippet.insert` reaches it
+    trigger: str = ""  # empty: only `snippet.insert` reaches it
     modes: tuple[str, ...] = ()  # empty: every mode
     description: str = ""
     auto: bool = False
-    source: str = ""             # the file or module that it came from
+    source: str = ""  # the file or module that it came from
 ```
 
 A snippet belongs to a buffer when it names no mode, or when it names the

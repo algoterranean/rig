@@ -18,8 +18,10 @@ def self_insert(
 ) -> None:
     """Insert the character that was typed."""
     if n == 1:
+        from rig.std.snippets import abbreviate
         from rig.std.structure import pair_insert
 
+        abbreviate(sel, text)  # the word that TEXT ends may be an abbreviation
         if pair_insert(sel, text):
             return
     sel.replace(text * max(1, n))
@@ -34,13 +36,20 @@ def insert_text(text: str) -> None:
 
 @command
 def self_insert_tab(sel: Selection) -> None:
-    """Insert a tab character."""
-    sel.replace("\t")
+    """Insert a tab character.  With the trigger of a snippet before the
+    cursor, expand the snippet instead (`tab_expands_snippets`)."""
+    from rig.std.snippets import try_expand
+
+    if not try_expand(sel):
+        sel.replace("\t")
 
 
 @command
 def newline(sel: Selection) -> None:
     """Insert a line break."""
+    from rig.std.snippets import abbreviate
+
+    abbreviate(sel, "\n")
     sel.replace("\n")
 
 
