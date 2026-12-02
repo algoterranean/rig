@@ -510,13 +510,16 @@ All five stages were built as described, with the differences below.
 - By hand, Apple `clangd` 21 was started for a C file. It chose UTF-32, and
   its diagnostic, definition and hover were right after a character outside
   the plane.
-- The whole suite passes with `-n auto`: 1 629 passed and 111 skipped.
+- The whole suite passes with `-n auto`: 1 718 passed and 111 skipped,
+  with `main` merged in after ALG-36 landed.
   `test_commands.py::test_c_g_cancels_a_waiting_command_and_discards_typed_ahead`
   fails when it is run alone, on `main` as well as here.
 - The frontend's unit tests and `npm run typecheck` pass, with new tests for
   the place of the text beside a list and for the popup's new argument.
 - The smoke test passes, with three new checks: `lsp.diagnostic_mark`,
-  `lsp.hover_by_the_mouse` and `lsp.completion_popup`.
+  `lsp.hover_by_the_mouse` and `lsp.completion_popup`. One run of it failed
+  in `gateC.vertical_motion_within_budget`, which measures time, while other
+  work kept every core busy. The next run, on a quiet machine, passed.
 - The latency benchmark has a new option, `--server`, which attaches a
   language server to the file that is typed in. A key takes 0.4 to 0.5 ms at
   the median with no server, with the fake server and with `pyright`, and
