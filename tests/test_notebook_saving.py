@@ -517,3 +517,59 @@ def test_a_changed_cell_of_a_notebook_without_ids_is_not_a_difference_once_saved
     ui.call("files.save")
     assert json.loads(file.read_bytes())["cells"][0]["source"] == "x = 10"
     assert value(ui, "ed.buffer.text_of(ed.buffer.file.read_bytes()) == ed.buffer.text") is True
+
+
+def without_ids(cells: list[dict[str, Any]]) -> bytes:
+    for cell in cells:
+        cell.pop("id", None)
+    whole = {"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 2}
+    return (json.dumps(whole, indent=1, sort_keys=True) + "\n").encode()
+
+
+def swap_sources(ui: HeadlessUI, first: str, second: str) -> None:
+    """Exchange the texts of two cells, each one line, and leave their markers."""
+    ui.eval(
+        f"_b = ed.buffer; _l = _b.text.split(chr(10)); _i = _l.index({first!r}); _j = _l.index({second!r}); "
+        f"_l[_i], _l[_j] = _l[_j], _l[_i]; _b.replace(0, len(_b), chr(10).join(_l))"
+    )
+
+
+def test_cells_without_ids_whose_texts_were_exchanged_are_offered_with_their_own_outputs(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "n.ipynb"
+    first, second = code("a = 1", "", [stream("A\n")], 1), code("b = 2", "", [stream("B\n")], 2)
+    first["metadata"] = {"tags": ["first"]}
+    file.write_bytes(without_ids([first, second]))
+    ui.open(file)
+    markers = [line for line in value(ui, "ed.buffer.text").split("\n") if line.startswith("# %%")]
+    swap_sources(ui, "a = 1", "b = 2")
+    ui.call("diff.with_file")
+    ui.idle()
+    old = value(ui, "_f.diff.old_buffer.text")
+    # Each cell of the file has the marker that it had, not the marker of
+    # the cell that now has its text.
+    assert old.split("\n") == [markers[0], "a = 1", markers[1], "b = 2"]
+    # What the file has is taken into the buffer: it is the file again.
+    ui.eval(f"_n = _f.diff.new_buffer; _n.replace(0, len(_n), {old!r})")
+    assert value(ui, "_f.diff.new_buffer.encoded()") == file.read_bytes()
+
+
+def test_the_same_holds_after_a_cell_was_changed_and_saved(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "n.ipynb"
+    file.write_bytes(
+        without_ids([code("a = 1", "", [stream("A\n")], 1), code("b = 2", "", [stream("B\n")], 2)])
+    )
+    ui.open(file)
+    markers = [line for line in value(ui, "ed.buffer.text").split("\n") if line.startswith("# %%")]
+    type_at(ui, 2, "0")
+    ui.call("files.save")
+    saved = file.read_bytes()
+    assert json.loads(saved)["cells"][0]["source"] == "a = 10"
+    swap_sources(ui, "a = 10", "b = 2")
+    ui.call("diff.with_file")
+    ui.idle()
+    old = value(ui, "_f.diff.old_buffer.text")
+    assert old.split("\n") == [markers[0], "a = 10", markers[1], "b = 2"]
+    ui.eval(f"_n = _f.diff.new_buffer; _n.replace(0, len(_n), {old!r})")
+    assert value(ui, "_f.diff.new_buffer.encoded()") == saved
