@@ -1384,6 +1384,63 @@ export async function runSmoke(
       check("terminal.goes_when_closed", shown.panels.every((p) => p.name !== "terminal") && shown.views.some((v) => v.name === "keys" && v.focused), shown.panels);
     }
 
+    // -- a build (ENGINE 11.4): its output in the bottom panel, and a click on a place it names --
+    // (The command line is one for a POSIX shell.)
+    if (process.platform !== "win32") {
+      await control.eval(
+        "import tempfile as _tf, os as _os\n" +
+          "_bd = _os.path.realpath(_tf.mkdtemp())\n" +
+          "open(_bd + '/broken.py', 'w').write('one\\ntwo words\\nthree\\n')\n" +
+          "_bs = ed.options.build_save; ed.options.build_save = 'no'",
+      );
+      // The line is in red, as a compiler's is, and names line 2 and column 5 of the file.
+      const line = `printf '\\033[31m%s:2:5: E1 bad\\033[0m\\n' "$RIG_SMOKE_FILE"`;
+      await control.eval(`_os.environ['RIG_SMOKE_FILE'] = _bd + '/broken.py'`);
+      await control.call("engine.call", "build.run", [line]);
+      const built = "[b for b in ed.buffers if b.locals.get('build') is not None][-1]";
+      for (let i = 0; i < 400; i++) {
+        if ((await pyText(`${built}.locals['build'].process.running`)) === "False") break;
+        await frames(2);
+      }
+      await settle();
+      shown = await arrangement();
+      const buildView = shown.views.find((v) => v.name.startsWith("*build"));
+      const buildPanel = shown.panels.find((p) => p.name === buildView?.inPanel);
+      const area = shown.workspace;
+      const text = buildView?.text ?? "";
+      // Where the place is in the output: its line, and its column in that line.
+      const where = /\((\d+), (\d+)\)/.exec(await pyText(`${built}.line_offset(${built}.text.index('broken.py:2:5'))`));
+      const [row, column] = where ? [Number(where[1]), Number(where[2])] : [0, 0];
+      const at = buildView && where ? await pointAt(buildView.id, row, column + 3) : null;
+      const after = buildView && where ? await pointAt(buildView.id, row, column + 16) : null;
+      // The place has the colour of a link, and the rest of the line the red it was written in.
+      const colours =
+        at && after
+          ? await js<{ link: string; rest: string; body: string }>(
+              `(() => { const c = (x, y) => getComputedStyle(document.elementFromPoint(x, y)).color;` +
+                ` return { link: c(${at.x + 1}, ${at.y}), rest: c(${after.x + 1}, ${after.y}), body: getComputedStyle(document.body).color }; })()`,
+            )
+          : null;
+      check(
+        "build.output_is_in_the_bottom_panel",
+        buildView !== undefined && buildPanel !== undefined && !buildPanel.floating && !text.includes("\u001b") && where !== null && text.includes("1 place found") &&
+          Math.abs((buildPanel.rect[1] as number) + (buildPanel.rect[3] as number) - ((area[1] as number) + (area[3] as number))) <= 2 &&
+          colours !== null && colours.rest !== colours.body && colours.link !== colours.rest,
+        { buildView, buildPanel, area, colours },
+      );
+      await shot("5b-build");
+      // A double click, as a hand makes one: the first click of it, then the second.
+      await mouseAt(at?.x ?? 0, at?.y ?? 0, 1);
+      await mouseAt(at?.x ?? 0, at?.y ?? 0, 2);
+      const went = await pyText(`(${fr}.window.buffer.name, ${fr}.window.buffer.line_offset(${fr}.window.cursor.pos), ed.view is ${fr}.window)`);
+      check("build.a_click_on_a_place_goes_to_it", went === "('broken.py', (2, 4), True)", { went, at });
+      await control.eval(
+        `for _b in [${built}, ed.buffers.get('broken.py')]:\n    if _b is not None: ed.buffers.kill(_b)\n${fr}.panels.pop('bottom', None)\n` +
+          `${win}.show(_k); ${fr}.focus_view(${fr}.window); ed.options.build_save = _bs; _os.environ.pop('RIG_SMOKE_FILE', None)`,
+      );
+      await settle();
+    }
+
     // -- margins, a maximum width, paragraph attributes, an embedded minibuffer --
     const plainLeft = await js<number>("document.querySelector('.rig-window .rig-content').getBoundingClientRect().left");
     await control.eval(
@@ -2953,7 +3010,9 @@ export async function runSmoke(
       await shot("22-settings-project");
       check(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
-        s.on === "Project (sproj)" && s.rows.length === 13 && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        // The thirteen of how text is shown and typed, the names of its builds (ENGINE 11.4),
+        // and whether it is formatted when it is saved (LSP.md 9.3).
+        s.on === "Project (sproj)" && s.rows.length === 15 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },
@@ -3880,6 +3939,129 @@ export async function runSmoke(
         { first, word, second, completed, after, left },
       );
       await control.eval(`${win}.show(_b39)\n${win}.selections.set(_sel39)\ned.buffers.kill(_cw)`);
+      await settle();
+    }
+
+    // -- a language server: a diagnostic's mark and the completion popup (doc/LSP.md 4, 8) --
+    {
+      // The server is the fake one of the engine's tests: a real child
+      // process that answers what its script says.
+      const script = {
+        capabilities: { textDocumentSync: 2, completionProvider: {}, hoverProvider: true },
+        after: {
+          "textDocument/didOpen": [
+            {
+              method: "textDocument/publishDiagnostics",
+              params: {
+                uri: "$uri",
+                diagnostics: [{ range: { start: { line: 1, character: 8 }, end: { line: 1, character: 17 } }, severity: 1, message: "undefined is not defined" }],
+              },
+            },
+          ],
+        },
+        answers: {
+          "textDocument/hover": { contents: "what value is" },
+          "textDocument/completion": [
+            { label: "pathlib", kind: 9, detail: "module", documentation: "Paths as objects." },
+            { label: "partial", kind: 3 },
+          ],
+        },
+      };
+      await control.eval(
+        `import json, pathlib, sys, tempfile, rig\nfrom rig import lsp as _lsp\n` +
+          `_sel42 = ${win}.selections.ranges()\n_b42 = ${win}.buffer\n` +
+          `_ld = pathlib.Path(tempfile.mkdtemp()).resolve()\n` +
+          `(_ld / 'script.json').write_text(${JSON.stringify(JSON.stringify(script))})\n` +
+          `(_ld / 'served.py').write_text('import os\\nvalue = undefined\\npa')\n` +
+          `_fake = pathlib.Path(rig.__file__).parent.parent / 'tests' / 'data' / 'lsp' / 'fake_server.py'\n` +
+          `_lsp.register(_lsp.Server('smoke', commands=[[sys.executable, str(_fake), str(_ld / 'script.json')]], modes={'python': 'python'}))\n` +
+          `ed.options.lsp_servers = {'python': ['smoke']}\ned.options.lsp_enabled = True\n` +
+          `_lb = ed.buffers.visit(_ld / 'served.py')\n${win}.show(_lb)\n${win}.selections.set([(len(_lb), len(_lb))])`,
+      );
+      let marked = "0";
+      for (let i = 0; i < 200 && marked !== "1"; i++) {
+        await settle();
+        marked = await pyText("len(_lb.layer('diagnostics'))");
+      }
+      await settle();
+      await frames(3);
+      const mark = await js<{ text: string | null; colour: string; line: string | null; underline: string; error: string }>(
+        `(() => { const cell = [...document.querySelectorAll('.rig-window .rig-gutter-col[data-column="diagnostics"]')].find((c) => c.textContent);
+          const word = [...document.querySelectorAll('.rig-window .rig-line span')].find((e) => e.textContent === 'undefined');
+          const probe = document.createElement('span'); probe.style.color = 'var(--rig-error)'; document.body.append(probe);
+          const error = getComputedStyle(probe).color; probe.remove();
+          return { text: cell?.textContent ?? null, colour: cell ? getComputedStyle(cell).color : '', line: cell?.closest('.rig-line')?.getAttribute('data-line') ?? null,
+            underline: word ? getComputedStyle(word).textDecorationLine : '', error }; })()`,
+      );
+      check(
+        "lsp.diagnostic_mark",
+        // A mark in the gutter of the line, and the name underlined.
+        marked === "1" && mark.text === "●" && mark.line === "2" && mark.underline.includes("underline"),
+        { marked, mark },
+      );
+      interface Listed { items: string[]; notes: string[]; selected: string | null; rect: { left: number; top: number; right: number; bottom: number } }
+      interface Doc { text: string | null; rect: { left: number; top: number; right: number; bottom: number } }
+      const shown = async () => (await js<{ chrome: { anchored: Listed | null; anchoredDoc: Doc | null } }>("window.rigDebug.snapshot()")).chrome;
+      // The pointer rests on a name: what the server knows of it is shown there,
+      // and goes when the pointer moves away.  No key is pressed for either.
+      const name = await js<{ x: number; y: number } | null>(`window.rigDebug.pointAt(${(await ui()).mainView}, 2, 2)`);
+      const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      contents.sendInputEvent({ type: "mouseMove", x: Math.round((name?.x ?? 0) + 2), y: Math.round((name?.y ?? 0) + 8) });
+      let rested = await shown();
+      for (let i = 0; i < 50 && rested.anchoredDoc === null; i++) {
+        await pause(100);
+        rested = await shown();
+      }
+      contents.sendInputEvent({ type: "mouseMove", x: Math.round((name?.x ?? 0) + 300), y: Math.round((name?.y ?? 0) + 200) });
+      let left = await shown();
+      for (let i = 0; i < 50 && left.anchoredDoc !== null; i++) {
+        await pause(100);
+        left = await shown();
+      }
+      const cursorStayed = await pyText(`${win}.cursor.pos == len(_lb)`);
+      check(
+        "lsp.hover_by_the_mouse",
+        name !== null && rested.anchoredDoc !== null && rested.anchoredDoc.text === "what value is" && rested.anchored === null &&
+          // Under the line of the name, at the start of the name.
+          rested.anchoredDoc.rect.top > name.y && rested.anchoredDoc.rect.top - name.y < 40 && Math.abs(rested.anchoredDoc.rect.left - name.x) <= 20 &&
+          left.anchoredDoc === null && cursorStayed === "True",
+        { name, rested, left, cursorStayed },
+      );
+      press("i", ["control", "alt"]);
+      let listed = await shown();
+      for (let i = 0; i < 100 && listed.anchored === null; i++) {
+        await settle();
+        await frames(2);
+        listed = await shown();
+      }
+      const start = await js<{ x: number; y: number } | null>(`window.rigDebug.pointAt(${(await ui()).mainView}, 3, 0)`);
+      press("Down");
+      await settle();
+      await frames(2);
+      const moved = await shown();
+      press("Return");
+      await settle();
+      await frames(2);
+      const accepted = await shown();
+      const text = await pyText("_lb.line_text(3)");
+      check(
+        "lsp.completion_popup",
+        // In the order of their names, since the server gave no other.
+        listed.anchored !== null && JSON.stringify(listed.anchored.items) === '["partial","pathlib"]' && listed.anchored.selected === "partial" &&
+          JSON.stringify(listed.anchored.notes) === '["function","module  module"]' && start !== null &&
+          // Under the line, at the start of what is being completed.
+          Math.abs(listed.anchored.rect.left - (start.x - 1)) <= 2 && listed.anchored.rect.top > start.y &&
+          // The first has no documentation.  That of the second is beside the list when it is chosen.
+          listed.anchoredDoc === null && moved.anchored?.selected === "pathlib" &&
+          moved.anchoredDoc !== null && moved.anchoredDoc.text === "module\n\nPaths as objects." &&
+          moved.anchoredDoc.rect.left >= moved.anchored.rect.right && Math.abs(moved.anchoredDoc.rect.top - moved.anchored.rect.top) <= 2 &&
+          accepted.anchored === null && accepted.anchoredDoc === null && text === "'pathlib'",
+        { listed, start, moved, accepted, text },
+      );
+      await control.eval(
+        `${win}.show(_b42)\n${win}.selections.set(_sel42)\n_lb.saved_tick = _lb.tick\ned.buffers.kill(_lb)\n` +
+          `_lsp.manager().stop_all()\ned.options.lsp_enabled = False\ned.options.lsp_servers = {}`,
+      );
       await settle();
     }
 

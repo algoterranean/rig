@@ -1,7 +1,7 @@
 // The frame around the views (FRONTEND 5.6): the prompt palette, the completion
 // popup, and the message strip.  Everything shown is text set with textContent.
 
-import { type Anchor, placePopup } from "./popupplace.ts";
+import { type Anchor, placeBeside, placePopup } from "./popupplace.ts";
 import { type Switch, failing } from "./searchbox.ts";
 
 /** The rows of a list of candidates, with one of them highlighted (none, for -1). */
@@ -39,6 +39,8 @@ export class Chrome {
   /** The list that is shown at a place in a view's text (doc/TYPING.md 4.3). */
   private anchored: HTMLDivElement;
   private anchoredKey = "";
+  /** Text beside the anchored list, or in its place (doc/LSP.md 7). */
+  private anchoredDoc: HTMLDivElement;
   private searchBox: HTMLDivElement;
   private searchLabel: HTMLSpanElement;
   private searchSlot: HTMLDivElement;
@@ -101,7 +103,10 @@ export class Chrome {
     this.anchored.setAttribute("role", "listbox");
     this.anchored.setAttribute("aria-label", "Completions");
     this.anchored.hidden = true;
-    this.main.append(this.palette, this.searchBox, this.anchored, this.toasts);
+    this.anchoredDoc = div("rig-popup-doc");
+    this.anchoredDoc.setAttribute("role", "note");
+    this.anchoredDoc.hidden = true;
+    this.main.append(this.palette, this.searchBox, this.anchored, this.anchoredDoc, this.toasts);
     // Where these go in the window is the workbench's business.
   }
 
@@ -185,16 +190,33 @@ export class Chrome {
   /**
    * The candidates at a place in a view's text.  `at` is that place in client
    * coordinates: the list goes under its line, or above it when there is no
-   * room under it.  `null` for either hides the list.
+   * room under it.  `doc` is text for beside the list; with no items it is
+   * shown alone, where the list would be.  Nothing to show, or no place,
+   * hides both.
    */
-  setAnchoredPopup(items: [string, string][] | null, selected: number, at: Anchor | null): void {
+  setAnchoredPopup(items: [string, string][] | null, selected: number, at: Anchor | null, doc = ""): void {
     const list = this.anchored;
-    if (!items || items.length === 0 || !at) {
-      if (!list.hidden) {
-        list.hidden = true;
-        list.replaceChildren();
-        this.anchoredKey = "";
-      }
+    const note = this.anchoredDoc;
+    const listed = !!items && items.length > 0;
+    if (!listed && !list.hidden) {
+      list.hidden = true;
+      list.replaceChildren();
+      this.anchoredKey = "";
+    }
+    if (!doc || !at) note.hidden = true;
+    if (!at || (!listed && !doc)) return;
+    // Measured where it is, then put in its place: the two are in the
+    // coordinates of the main area, which the list is a child of.
+    const area = this.main.getBoundingClientRect();
+    const anchor = { left: at.left - area.left, top: at.top - area.top, bottom: at.bottom - area.top };
+    if (doc) {
+      if (note.textContent !== doc) note.textContent = doc;
+      note.hidden = false;
+    }
+    if (!listed || !items) {
+      const placed = placePopup(anchor, { width: note.offsetWidth, height: note.offsetHeight }, { width: area.width, height: area.height });
+      note.style.left = `${placed.left}px`;
+      note.style.top = `${placed.top}px`;
       return;
     }
     const key = JSON.stringify([items, selected]);
@@ -203,10 +225,6 @@ export class Chrome {
       list.replaceChildren(...popupRows(items, selected));
     }
     list.hidden = false;
-    // Measured where it is, then put in its place: the two are in the
-    // coordinates of the main area, which the list is a child of.
-    const area = this.main.getBoundingClientRect();
-    const anchor = { left: at.left - area.left, top: at.top - area.top, bottom: at.bottom - area.top };
     const placed = placePopup(anchor, { width: list.offsetWidth, height: list.offsetHeight }, { width: area.width, height: area.height });
     list.style.left = `${placed.left}px`;
     list.style.top = `${placed.top}px`;
@@ -214,6 +232,15 @@ export class Chrome {
     if (key !== list.dataset["scrolled"]) {
       list.dataset["scrolled"] = key;
       list.querySelector(".rig-selected")?.scrollIntoView({ block: "nearest" });
+    }
+    if (doc) {
+      const beside = placeBeside(
+        { left: placed.left, top: placed.top, width: list.offsetWidth, height: list.offsetHeight },
+        { width: note.offsetWidth, height: note.offsetHeight },
+        { width: area.width, height: area.height },
+      );
+      note.style.left = `${beside.left}px`;
+      note.style.top = `${beside.top}px`;
     }
   }
 
@@ -261,6 +288,12 @@ export class Chrome {
             selected: this.anchored.querySelector(".rig-selected .rig-popup-text")?.textContent ?? null,
             above: this.anchored.classList.contains("rig-above"),
             rect: (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(this.anchored.getBoundingClientRect()),
+          },
+      anchoredDoc: this.anchoredDoc.hidden
+        ? null
+        : {
+            text: this.anchoredDoc.textContent,
+            rect: (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(this.anchoredDoc.getBoundingClientRect()),
           },
       message: this.messageEl.textContent,
       messageKind: this.messageEl.dataset["kind"] ?? null,

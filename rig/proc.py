@@ -19,7 +19,7 @@ from rig.options import Option
 from rig.stability import provisional
 
 if TYPE_CHECKING:
-    from rig.editor import Editor
+    from rig.editor import Editor, TaskInfo
     from rig.text.buffer import Buffer
 
 CHUNK = 65536
@@ -182,6 +182,8 @@ class Process:
         # Why it could not be started, if it could not.
         self.error: BaseException | None = None
         self.owner = ""  # the module that started it
+        # Its entry in `ed.tasks`, whose `progress` the status bar shows.
+        self.task: TaskInfo | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._done: asyncio.Event = asyncio.Event()
         self._unsent: list[bytes] = []
@@ -322,32 +324,46 @@ class Process:
         editor.update_frames()
 
     def _insert(self, buffer: Buffer, text: str) -> None:
-        """Add TEXT at the end of BUFFER.  A view whose cursor was at the end stays there."""
-        end = len(buffer)
-        following = [
-            view
-            for frame in self.editor.frames.values()
-            for view in frame.views.values()
-            if view.buffer is buffer and view.cursor.pos == end
-        ]
-        read_only, buffer.read_only = buffer.read_only, False
-        try:
-            buffer.insert(end, text)
-            limit = int(self.editor.options.process_output_limit)
-            if len(buffer) > limit + limit // 4:
-                keep_from = len(buffer) - limit
-                cut = buffer.line_start(buffer.line_of(keep_from))
-                # At a line's start where there is one to be had; a single
-                # line longer than the limit is cut where it must be.
-                buffer.delete(0, cut if cut > 0 else keep_from)
-        finally:
-            buffer.read_only = read_only
-        # Output is not an edit: nothing to undo, nothing to save.
-        buffer.undo.clear()
-        buffer.saved_tick = buffer.tick
-        for view in following:
-            view.selections.set([(len(buffer), len(buffer))])
-            view.reveal(len(buffer), "bottom")
+        append_output(self.editor, buffer, text)
+
+
+def append_output(editor: Editor, buffer: Buffer, text: str) -> int:
+    """Add TEXT at the end of BUFFER, as output and not as an edit.  A view
+    whose cursor was at the end stays there.  Beyond `process_output_limit`
+    the oldest text is dropped: the count of characters dropped is returned."""
+    end = len(buffer)
+    following = [
+        view
+        for frame in editor.frames.values()
+        for view in frame.views.values()
+        if view.buffer is buffer and view.cursor.pos == end
+    ]
+    dropped = 0
+    read_only, buffer.read_only = buffer.read_only, False
+    try:
+        buffer.insert(end, text)
+        limit = int(editor.options.process_output_limit)
+        if len(buffer) > limit + limit // 4:
+            keep_from = len(buffer) - limit
+            cut = buffer.line_start(buffer.line_of(keep_from))
+            # At a line's start where there is one to be had; a single
+            # line longer than the limit is cut where it must be.
+            dropped = cut if cut > 0 else keep_from
+            for layer in buffer.layers:
+                # A span of the text that goes would remain, empty, at the start.
+                for span in layer.overlapping(0, dropped):
+                    if span.end <= dropped:
+                        span.remove()
+            buffer.delete(0, dropped)
+    finally:
+        buffer.read_only = read_only
+    # Output is not an edit: nothing to undo, nothing to save.
+    buffer.undo.clear()
+    buffer.saved_tick = buffer.tick
+    for view in following:
+        view.selections.set([(len(buffer), len(buffer))])
+        view.reveal(len(buffer), "bottom")
+    return dropped
 
 
 def spawn(
@@ -369,7 +385,7 @@ def spawn(
     process = Process(editor, args, on_output=on_output, on_exit=on_exit, buffer=buffer)
     process.owner = owner
     editor.processes.add(process)
-    editor.start_task(
+    process.task = editor.start_task(
         process._serve(cwd, env, input),  # pyright: ignore[reportPrivateUsage]
         name=name or f"process {args[0]}",
         owner=owner,

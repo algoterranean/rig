@@ -12,7 +12,7 @@ from rig.completion import Candidate, FunctionCompleter, all_buffers_completer, 
 from rig.editor import ed
 from rig.errors import RigError
 from rig.options import Option
-from rig.text.buffer import Buffer
+from rig.text.buffer import Buffer, about_to_save
 
 Option(
     "confirm_exit",
@@ -63,6 +63,8 @@ async def save_file() -> None:
         if answer != "overwrite":
             ed.message("Not saved")
             return
+    # What changes the text before it is written, such as a formatter.
+    await about_to_save.arun(buffer, buffer=buffer)
     buffer.save()
     ed.message(f"Wrote {buffer.file}")
 

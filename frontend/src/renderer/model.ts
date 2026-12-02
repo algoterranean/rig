@@ -225,7 +225,8 @@ export class FrameModel {
   resets = 0;
   // Chrome the engine describes (FRONTEND 5.6).  Drawing it is stage F2 and F3.
   minibuffers = new Map<number, { host: Record<string, unknown>; options: Record<string, unknown> }>();
-  popup: { items: [string, string][]; selected: number; view: number; line: number; offset: number } | null = null;
+  /** `doc` is text shown beside the list, or alone when there are no items (doc/LSP.md 7). */
+  popup: { items: [string, string][]; selected: number; view: number; line: number; offset: number; doc: string } | null = null;
   message: { text: string; kind: string } | null = null;
   keys = "";
   menu: unknown[] = [];
@@ -361,7 +362,14 @@ export class FrameModel {
           this.views.delete(a[0] as number);
           break;
         case "popup_show":
-          this.popup = { items: a[0] as [string, string][], selected: a[1] as number, view: a[2] as number, line: a[3] as number, offset: a[4] as number };
+          this.popup = {
+            items: a[0] as [string, string][],
+            selected: a[1] as number,
+            view: a[2] as number,
+            line: a[3] as number,
+            offset: a[4] as number,
+            doc: String((a[5] as { doc?: unknown } | undefined)?.doc ?? ""),
+          };
           break;
         case "popup_hide":
           this.popup = null;

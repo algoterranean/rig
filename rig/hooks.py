@@ -107,6 +107,11 @@ post_command = Hook("post_command", "Run after each command, with (command).")
 mode_enabled = Hook("mode_enabled", "Run when a mode is enabled in a buffer, with (buffer, mode).")
 window_changed = Hook("window_changed", "Run when a frame's focused view changes, with (frame).")
 ui_attached = Hook("ui_attached", "Run when a frontend attaches, with (frame).")
+mouse_hover = Hook(
+    "mouse_hover",
+    "Run when the pointer has rested on the text of a view, with (view, position), "
+    "and with (view, None) when it has then moved away.",
+)
 view_grid_changed = Hook(
     "view_grid_changed",
     "Run when a frontend says how many columns and rows a view has room for, with (view).",

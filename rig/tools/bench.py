@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import statistics
 import sys
 import tempfile
@@ -102,7 +103,32 @@ def measure(ui: HeadlessUI, keys: list[str], warmup: int = 50) -> dict[str, Any]
     return {"engine": summarise(samples), "round_trip": summarise(round_trips)}
 
 
-def run(count: int) -> dict[str, Any]:
+def attach_server(ui: HeadlessUI, argv: list[str]) -> None:
+    """Have the language server that ARGV runs told of every Python buffer
+    (doc/LSP.md): each key then sends it a change."""
+    ui.eval(
+        "from rig import lsp as _lsp; "
+        f"_lsp.register(_lsp.Server('bench', commands=[{argv!r}], modes={{'python': 'python'}})); "
+        "ed.options.lsp_servers = {'python': ['bench']}; ed.options.lsp_enabled = True"
+    )
+
+
+def wait_for_server(ui: HeadlessUI, seconds: float = 60.0) -> str:
+    """Wait until the bench file's server is running; return its state."""
+    deadline = time.monotonic() + seconds
+    state = "'none'"
+    while time.monotonic() < deadline:
+        state = ui.client.eval(
+            "(_lsp.clients(_bench) or [None])[0] and _lsp.clients(_bench)[0].state"
+        )
+        if state == "'running'":
+            break
+        time.sleep(0.05)
+    ui.idle()
+    return state.strip("'")
+
+
+def run(count: int, server: list[str] | None = None) -> dict[str, Any]:
     typing = [("abcdefghij klmnop"[i % 17]) for i in range(count)]
     typing = ["<space>" if k == " " else k for k in typing]
     mixed = [(k if i % 9 else "<return>") for i, k in enumerate(typing)]
@@ -111,10 +137,14 @@ def run(count: int) -> dict[str, Any]:
         file = Path(tmp) / "bench.py"
         file.write_text(source(), encoding="utf-8")
         with HeadlessUI(path, rows=50, cols=120) as ui:
+            if server:
+                attach_server(ui, server)
             ui.call("files.find", str(file))
             ui.eval(
                 f"_bench = ed.buffers.find_file({str(file)!r}); ed.options.typing_undo_limit = 20"
             )
+            if server:
+                results["language_server"] = f"{server[0]}: {wait_for_server(ui)}"
             ui.call("goto_line", LINES // 2)
             ui.keys("C-e")
             results["gil_enabled"] = ui.client.eval("__import__('sys')._is_gil_enabled()")
@@ -159,8 +189,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keys", type=int, default=1000, help="keys per scenario")
     parser.add_argument("--check", action="store_true", help="fail if a p99 exceeds the limit")
     parser.add_argument("--limit-ms", type=float, default=LIMIT_MS)
+    parser.add_argument(
+        "--server",
+        default="",
+        help="the command line of a language server to attach to the file that is typed in",
+    )
     args = parser.parse_args(argv)
-    results = run(args.keys)
+    results = run(args.keys, shlex.split(args.server) or None)
     print(json.dumps(results, indent=1))
     if not args.check:
         return 0

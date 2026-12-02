@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from rig import filetree, modes, trash
+from rig import filetree, lsp, modes, trash
 from rig.commands import command
 from rig.editor import current, ed
 from rig.errors import RigError
@@ -126,6 +126,7 @@ async def rename(path: str = "") -> None:
                 buffer.set_mode(modes.mode_for(buffer.file.name, buffer.line_text(1)))
         # It may be in another project now, as after a save under another name.
         ed.workspaces.rehome(buffer)
+        lsp.manager().moved(buffer)  # its language servers know it by its name
     filetree.changed(current())
     ed.message(f"Renamed {_shown(old)} to {_shown(new)}")
 

@@ -313,6 +313,11 @@ results buffer moves to the result's line, and the place that the result
 names is shown in the main area. After the last result the command says
 that there are no more.
 
+A build has a list of the same kind (`doc/ENGINE.md` 11.4), so there can be
+two lists. The two commands go through the list that was started last. A
+link that is followed with Return or a double click in the other list makes
+that list the current one again.
+
 ### 10.7 Where things are
 
 | File | Holds |

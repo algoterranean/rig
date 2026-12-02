@@ -706,6 +706,9 @@ All are now in ENGINE.md (draft 13):
 
 - `input.mouse` carries a click count.
 - `input.drop(paths, view, line, offset)`.
+- `input.hover(view, line, offset)` when the pointer has rested on text for
+  600 ms, and `input.hover(view, 0, 0)` when it then leaves that place, a
+  button or a key is pressed, or the wheel turns (LSP.md 6).
 - `ui.open_frame(options)`, engine to client.
 - `ui.scale(percent)`, engine to client, with the capability `scale` (8.5).
 - The `menu` redraw event.

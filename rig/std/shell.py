@@ -9,7 +9,9 @@ from rig.editor import ed
 from rig.errors import RigError
 from rig.keymap import Keymap
 from rig.live import run as live
+from rig.output import Writer
 from rig.proc import Process, shell_argv
+from rig.text.buffer import Buffer, buffer_killed
 
 OUTPUT = "*shell output*"
 
@@ -25,6 +27,17 @@ class ProcessMode(live.SpecialMode):
 assert ProcessMode.keymap is not None
 ProcessMode.keymap.bind("C-c C-c", "process.interrupt")
 ProcessMode.keymap.bind("C-c C-k", "process.kill")
+
+
+def _killed(buffer: Buffer) -> None:
+    """A program does not go on with no buffer to stop it from: killing the
+    buffer of one that is running kills it."""
+    found: Any = buffer.locals.get("process")
+    if isinstance(buffer.mode, ProcessMode) and isinstance(found, Process) and found.running:
+        found.kill()
+
+
+buffer_killed.add(_killed)
 
 
 def _process() -> Process:
@@ -49,11 +62,19 @@ def shell_command(
         previous = existing.locals.get("process")
     if isinstance(previous, Process) and previous.running:
         raise RigError(f"A command is still running in {OUTPUT}; C-c C-k there kills it")
+    # Where the file being edited is, as a shell started there would be.
+    cwd = origin.file.parent if origin.file is not None and origin.file.parent.is_dir() else None
+    if cwd is None:
+        cwd = ed.frame.workspace.root  # the project's directory, if it has one
     buffer = live.special_buffer(OUTPUT, ProcessMode)
     buffer.insert(0, f"$ {line}\n")
     live.finish_special(buffer)
+    # The colours of the output and the places that it names (ENGINE 11.4).
+    writer = Writer(buffer, cwd)
 
     def finished(process: Process) -> None:
+        if ed.buffers.get(buffer.name) is buffer and buffer.locals.get("process") is process:
+            writer.close()
         status = process.returncode
         if process.error is not None:
             ed.message(f"Could not run the shell: {process.error}", kind="error")
@@ -64,11 +85,9 @@ def shell_command(
         else:
             ed.message(f"Exited with status {status}: {line}", kind="warning")
 
-    # Where the file being edited is, as a shell started there would be.
-    cwd = origin.file.parent if origin.file is not None and origin.file.parent.is_dir() else None
-    if cwd is None:
-        cwd = ed.frame.workspace.root  # the project's directory, if it has one
-    buffer.locals["process"] = ed.spawn(shell_argv(line), buffer=buffer, cwd=cwd, on_exit=finished)
+    buffer.locals["process"] = ed.spawn(
+        shell_argv(line), on_output=writer.write, cwd=cwd, on_exit=finished, name="shell"
+    )
     view = ed.show(buffer, "output")
     view.selections.set([(len(buffer), len(buffer))])
 

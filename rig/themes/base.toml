@@ -111,6 +111,11 @@ match = { bg = "match-bg" }
 "match-current" = { fg = "bg", bg = "yellow" }
 "bracket-match" = { bg = "bg-raised", weight = "bold" }
 misspelled = { underline = "error" }
+# What a language server says of a place (doc/LSP.md 4).
+"diagnostic-error" = { underline = "error" }
+"diagnostic-warning" = { underline = "warning" }
+"diagnostic-info" = { underline = "fg-dim" }
+"diagnostic-hint" = { underline = "fg-faint" }
 error = { fg = "error" }
 warning = { fg = "warning" }
 added = { fg = "success" }

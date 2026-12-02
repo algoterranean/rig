@@ -459,7 +459,7 @@
   {
    "name": "rig.editor.Editor.spawn",
    "kind": "method",
-   "signature": "(self, argv: 'Sequence[str | Path]', *, on_output: 'Callable[[str], Any] | None' = None, on_exit: 'Callable[[Process], Any] | None' = None, buffer: 'Buffer | None' = None, cwd: 'str | Path | None' = None, env: 'Mapping[str, str] | None' = None, input: 'bool' = False) -> 'Process'",
+   "signature": "(self, argv: 'Sequence[str | Path]', *, on_output: 'Callable[[str], Any] | None' = None, on_exit: 'Callable[[Process], Any] | None' = None, buffer: 'Buffer | None' = None, cwd: 'str | Path | None' = None, env: 'Mapping[str, str] | None' = None, input: 'bool' = False, name: 'str | None' = None) -> 'Process'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1017,6 +1017,111 @@
    "since": "0.1"
   },
   {
+   "name": "rig.lsp.client.Client",
+   "kind": "class",
+   "signature": "(editor: 'Editor', server: 'Server', root: 'Path', argv: 'list[str]', *, on_exit: 'Callable[[Client, bool], None] | None' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.client.Client.can",
+   "kind": "method",
+   "signature": "(self, method: 'str') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.client.Client.flush",
+   "kind": "method",
+   "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.client.Client.notify",
+   "kind": "method",
+   "signature": "(self, method: 'str', params: 'Any' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.client.Client.request",
+   "kind": "method",
+   "signature": "(self, method: 'str', params: 'Any' = None, *, timeout: 'float | None' = None) -> 'Any'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.client.LspError",
+   "kind": "class",
+   "signature": "(message: 'str', code: 'int' = 0) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.client.path_of",
+   "kind": "function",
+   "signature": "(uri: 'str') -> 'Path | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.client.uri_of",
+   "kind": "function",
+   "signature": "(path: 'Path | str') -> 'str'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.client_for",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer', method: 'str') -> 'Client | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.clients",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'list[Client]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.diagnostics.Diagnostic",
+   "kind": "class",
+   "signature": "(range: 'dict[str, Any]', severity: 'int', message: 'str', source: 'str' = '', code: 'str' = '', sent: 'dict[str, Any]' = <factory>) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.manager",
+   "kind": "function",
+   "signature": "(editor: 'Editor | None' = None) -> 'Manager'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.servers.Server",
+   "kind": "class",
+   "signature": "(name: 'str', commands: 'Sequence[Sequence[str]]', modes: 'Mapping[str, str]', install: 'str' = '', settings: 'Mapping[str, Any]' = <factory>, initialization_options: 'Mapping[str, Any]' = <factory>) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.servers.for_mode",
+   "kind": "function",
+   "signature": "(mode: 'Any', chosen: 'Mapping[str, Any] | None' = None) -> 'list[tuple[Server, str]]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.lsp.servers.register",
+   "kind": "function",
+   "signature": "(server: 'Server') -> 'Server'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.macros.Key",
    "kind": "class",
    "signature": "(key: 'str') -> None",
@@ -1272,6 +1377,76 @@
    "name": "rig.outline.symbols_of",
    "kind": "function",
    "signature": "(buffer: 'Buffer') -> 'list[Symbol]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Pattern",
+   "kind": "class",
+   "signature": "(name: 'str', regex: 're.Pattern[str]') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Place",
+   "kind": "class",
+   "signature": "(start: 'int', end: 'int', file: 'str', line: 'int', column: 'int' = 0) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Writer",
+   "kind": "class",
+   "signature": "(buffer: 'Buffer', cwd: 'str | Path | None' = None, *, exists: 'Callable[[str], bool] | None' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Writer.close",
+   "kind": "method",
+   "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Writer.note",
+   "kind": "method",
+   "signature": "(self, text: 'str') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Writer.write",
+   "kind": "method",
+   "signature": "(self, text: 'str') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.add_pattern",
+   "kind": "function",
+   "signature": "(name: 'str', regex: 'str | re.Pattern[str]', *, before: 'str | None' = 'file-line-column') -> 'Pattern'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.find_places",
+   "kind": "function",
+   "signature": "(line: 'str', table: 'Iterable[Pattern] | None' = None) -> 'list[Place]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.forget_colours",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.resolve",
+   "kind": "function",
+   "signature": "(file: 'str', cwd: 'str | Path') -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2783,7 +2958,7 @@
   {
    "name": "rig.window.Frame.show_popup",
    "kind": "method",
-   "signature": "(self, view: 'View', pos: 'int', items: 'Iterable[Any]', selected: 'int' = 0, *, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None) -> 'Popup'",
+   "signature": "(self, view: 'View', pos: 'int', items: 'Iterable[Any]', selected: 'int' = 0, *, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None, doc: 'str' = '', owner: 'str' = '') -> 'Popup'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2818,7 +2993,7 @@
   {
    "name": "rig.window.Popup",
    "kind": "class",
-   "signature": "(view: 'View', anchor: 'Marker', items: 'list[Any]', selected: 'int' = 0, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None) -> None",
+   "signature": "(view: 'View', anchor: 'Marker', items: 'list[Any]', selected: 'int' = 0, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None, doc: 'str' = '', owner: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },

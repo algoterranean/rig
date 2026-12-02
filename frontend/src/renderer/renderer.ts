@@ -321,7 +321,7 @@ function placeAnchoredPopup(): void {
   const model = popup && !frame.minibuffers.has(popup.view) ? frame.views.get(popup.view) : undefined;
   const element = model ? elements.get(model) : undefined;
   const caret = popup && element?.root.isConnected ? element.geometry.caret(popup.line, popup.offset) : null;
-  chrome.setAnchoredPopup(caret && popup ? popup.items : null, popup?.selected ?? 0, caret);
+  chrome.setAnchoredPopup(caret && popup ? popup.items : null, popup?.selected ?? 0, caret, caret && popup ? popup.doc : "");
 }
 
 function render(): void {
