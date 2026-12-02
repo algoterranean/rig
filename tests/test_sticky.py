@@ -209,6 +209,18 @@ def test_nothing_is_sent_with_the_option_off(ui: HeadlessUI) -> None:
     assert sent(ui) == [CLASS, F, G, TOP]
 
 
+def test_the_toggle_changes_a_buffer_that_has_a_value_of_its_own(ui: HeadlessUI) -> None:
+    # As a project's value does, the buffer's own goes before the user's.
+    ui.eval("_b.options.sticky_scroll = True")
+    ui.call("view.toggle_sticky_scroll")
+    assert ui.message == "Sticky scroll is off in sample.py"
+    assert "sticky" not in ui.view.info and ui.view.scopes == []
+    assert ui.eval("ed.options.sticky_scroll") == "True"  # the user's value is as it was
+    ui.call("view.toggle_sticky_scroll")
+    assert ui.message == "Sticky scroll is on in sample.py"
+    assert sent(ui) == [CLASS, F, G, TOP]
+
+
 def test_the_largest_number_of_rows_is_an_option(ui: HeadlessUI) -> None:
     ui.eval("_b.options.sticky_scroll_lines = 2")
     assert ui.view.info["sticky"] == 2

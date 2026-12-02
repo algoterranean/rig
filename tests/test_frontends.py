@@ -277,6 +277,17 @@ def test_a_closed_scope_pins_nothing_of_its_own() -> None:
     assert mono.render()[:2] == ["class A:", "    def g(self):"]
 
 
+def test_a_closed_scope_at_the_end_of_the_text_pins_nothing_either() -> None:
+    model = view_of(STICKY[:30], sticky=5)  # the text ends with `g`
+    model.scopes = [[first, last, depth, model.line(first)] for first, last, depth in
+                    ((1, 30, 1), (2, 20, 2), (21, 30, 2))]  # fmt: skip
+    model.splice(22, 9, [[{"hidden": True}, []] for _ in range(9)])  # `g` is folded
+    mono = MonoView(model, width=30, height=12)
+    mono.scroll_rows(20)  # `def g` at the top, and no line on screen after it
+    assert [row.line for row in mono.pinned()] == [1]
+    assert mono.render()[:2] == ["class A:", ""]
+
+
 def test_reveal_does_not_leave_a_line_under_the_pinned_rows() -> None:
     mono = sticky_view()
     mono.scroll_rows(9)  # lines 10 and 11 are under the rows of `A` and `f`

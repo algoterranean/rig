@@ -907,16 +907,20 @@ export class ViewElement {
   /**
    * What is under a point, given in client coordinates, and the element that
    * was hit if there is one.  A point below the last line is the end of it;
-   * one above the first is its start.
+   * one above the first is its start.  With `under`, a point on a pinned row
+   * is the text under the row: a drag that began in the text goes on in it.
    */
-  hit(target: Element | null, x: number, y: number): Hit | null {
+  hit(target: Element | null, x: number, y: number, under = false): Hit | null {
     const primary = this.model.selections[this.model.primary];
     if (target && this.modelineEl.contains(target)) return { area: "modeline", line: primary?.[2] ?? 1, offset: 0 };
     // A pinned row is over the text: a point on it is on the row, not on what is under it.
     const pinned = target?.closest<HTMLElement>(".rig-sticky-row");
     if (pinned && this.stickyEl.contains(pinned)) {
-      const shown = Number(pinned.dataset["stickyLine"]);
-      return Number.isInteger(shown) && shown >= 1 ? { area: "sticky", line: shown, offset: 0 } : null;
+      if (!under) {
+        const shown = Number(pinned.dataset["stickyLine"]);
+        return Number.isInteger(shown) && shown >= 1 ? { area: "sticky", line: shown, offset: 0 } : null;
+      }
+      target = null; // the line is found by where the point is
     }
     let lineEl = target?.closest<HTMLElement>(".rig-line") ?? null;
     if (lineEl && !this.linesEl.contains(lineEl)) lineEl = null;

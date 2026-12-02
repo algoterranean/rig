@@ -353,14 +353,20 @@ class MonoView:
             # A line between them has no rows, and nothing is pinned for it.
             return float("-inf") if line < first_line else float("inf")
 
+        def hidden(line: int) -> bool:
+            held = self.model.line(line)
+            return held is not None and bool(held[0].get("hidden"))
+
         def bottom_of(line: int) -> float:
-            if line > last_line:
-                return float("inf")
             # A hidden line has no rows: the scope ends, on screen, with the
-            # last line before it that has some.
-            while line not in places and line > first_line:
+            # last line before it that has some.  That holds below the last
+            # row on screen too, where a closed scope at the end of the text
+            # would otherwise seem to go on.
+            while line not in places and line > first_line and hidden(line):
                 line -= 1
-            return places[line][1] if line in places else float("-inf")
+            if line in places:
+                return places[line][1]
+            return float("inf") if line > last_line else float("-inf")
 
         found: list[Row] = []
         for index in pinned_scopes(scopes, limit, top_of, bottom_of):

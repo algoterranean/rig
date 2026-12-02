@@ -1175,6 +1175,22 @@ export async function runSmoke(
         { clicked, back },
       );
 
+      // A drag that begins in the text and goes up over a pinned row goes on selecting: the
+      // point is the text under the row, and the view scrolls up to show where the drag has got to.
+      await control.eval(`${win}.selections.set([(_st.line_start(50),) * 2])\n${win}.reveal(_st.line_start(40), 'top')`);
+      await settle();
+      const from = await pointAt(mainId, 44, 10);
+      const over = await js<number[]>(
+        `(() => { const r = [...document.querySelectorAll('.rig-window .rig-view .rig-sticky-row')].find((el) => el.dataset.stickyLine === '2').querySelector('.rig-content').getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; })()`,
+      );
+      await dragFrom(from?.x ?? 0, from?.y ?? 0, over[0] as number, over[1] as number);
+      const dragged = (await ui()).selections[0] ?? [0, 0, 0, 0];
+      check(
+        "sticky.a_drag_from_the_text_goes_on_over_a_pinned_row",
+        from !== null && dragged[0] === 44 && dragged[1] === 10 && dragged[2] < 40 && dragged[2] > 2,
+        { from, over, dragged },
+      );
+
       // With the option off nothing is pinned, and the first line in view is the one at the top.
       await control.eval(`${win}.selections.set([(_st.line_start(40),) * 2])\n${win}.reveal(_st.line_start(40), 'top')`);
       await settle();
