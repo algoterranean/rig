@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Merge the owner's pull requests that Greptile has given 5/5.
+
+`.github/workflows/automerge.yml` runs this, and says when.  A run looks at
+every open pull request, so it does not matter which event started it or
+whether an earlier run was cancelled.  A pull request is merged when all of
+these hold:
+
+- the owner of the repository opened it, it is not a draft, and it is for
+  the default branch;
+- the last score in Greptile's summary comment is 5;
+- the commit that the summary names as the last one reviewed is the head of
+  the pull request, so that a push after the review is not merged unreviewed;
+- every check on the head has finished and none failed;
+- it does not conflict with the default branch.
+
+It needs the `gh` command and a token in `GH_TOKEN`.  With `--dry-run` it
+says what it would do and merges nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from typing import Any
+
+GREPTILE = "greptile-apps[bot]"
+WANTED = 5
+# What a finished check may conclude with.  A job that an `if` left out is "skipped".
+PASSED = {"success", "skipped", "neutral"}
+
+SCORE = re.compile(r"<!--\s*greptile_confidence_score:\s*(\d+)\s*-->")
+# The foot of the summary: `Last reviewed commit: ["title"](https://github.com/o/r/commit/SHA)`.
+REVIEWED = (
+    r"Last reviewed commit:\s*\[[^\n]*?\]\(https://github\.com/{repo}/commit/([0-9a-f]{{40}})\)"
+)
+
+Json = dict[str, Any]
+
+
+def review(comments: list[Json], repo: str) -> tuple[int, str] | None:
+    """The score and the reviewed commit in Greptile's summary on a pull request.
+
+    None when Greptile has not scored it.  The commit is "" when the summary
+    does not name one.  Greptile keeps one summary and rewrites it at each
+    review; if there are several, the one changed last is the one that counts.
+    """
+    scored = [
+        c
+        for c in comments
+        if c["user"]["login"] == GREPTILE and c["user"]["type"] == "Bot" and SCORE.search(c["body"])
+    ]
+    if not scored:
+        return None
+    body = max(scored, key=lambda c: c["updated_at"])["body"]
+    commits = re.findall(REVIEWED.format(repo=re.escape(repo)), body)
+    return int(SCORE.findall(body)[-1]), commits[-1] if commits else ""
+
+
+def decide(
+    pr: Json,
+    comments: list[Json],
+    checks: list[Json],
+    statuses: list[Json],
+    *,
+    owner: str,
+    repo: str,
+    branch: str,
+) -> tuple[bool, str]:
+    """Whether to merge PR, and the reason, which is for a person to read."""
+    head = pr["head"]["sha"]
+    if pr["user"]["login"] != owner:
+        return False, f"it is not {owner}'s"
+    if pr["draft"]:
+        return False, "it is a draft"
+    if pr["base"]["ref"] != branch:
+        return False, f"it is for {pr['base']['ref']}, not {branch}"
+    found = review(comments, repo)
+    if found is None:
+        return False, "Greptile has not scored it"
+    score, commit = found
+    if score != WANTED:
+        return False, f"Greptile's score is {score}/5"
+    if not commit:
+        return False, "Greptile's summary does not name the commit that it reviewed"
+    if commit != head:
+        return False, f"Greptile's 5/5 is for {commit[:8]}, and the head is now {head[:8]}"
+    if not checks:
+        return False, f"no check has run on {head[:8]}"
+    running = sorted({c["name"] for c in checks if c["status"] != "completed"})
+    running += sorted({s["context"] for s in statuses if s["state"] == "pending"})
+    if running:
+        return False, "checks have not finished: " + ", ".join(running)
+    failed = sorted({c["name"] for c in checks if c["conclusion"] not in PASSED})
+    failed += sorted({s["context"] for s in statuses if s["state"] != "success"})
+    if failed:
+        return False, "checks failed: " + ", ".join(failed)
+    if pr.get("mergeable") is False:
+        return False, f"it conflicts with {branch}"
+    return True, f"Greptile gave {head[:8]} 5/5 and its {len(checks)} checks passed"
+
+
+# -- GitHub ------------------------------------------------------------------------------
+
+
+def gh(*args: str) -> str:
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+
+
+def rows(path: str, each: str = ".[]") -> list[Json]:
+    """Every item of a list that GitHub gives a page at a time."""
+    out = gh("api", "--paginate", path, "--jq", each)
+    return [json.loads(line) for line in out.splitlines() if line.strip()]
+
+
+def say(line: str) -> None:
+    print(line, flush=True)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as file:
+            file.write(f"- {line}\n")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"), required=False)
+    parser.add_argument("--dry-run", action="store_true", help="say what would be merged")
+    args = parser.parse_args()
+    repo: str = args.repo or parser.error("no --repo and no GITHUB_REPOSITORY")
+    about = json.loads(gh("api", f"repos/{repo}"))
+    owner, branch = about["owner"]["login"], about["default_branch"]
+
+    merged = failed = 0
+    for listed in rows(f"repos/{repo}/pulls?state=open&per_page=100"):
+        number = listed["number"]
+        if listed["user"]["login"] != owner:
+            say(f"#{number} left: it is not {owner}'s")
+            continue
+        pr = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
+        head = pr["head"]["sha"]
+        merge, why = decide(
+            pr,
+            rows(f"repos/{repo}/issues/{number}/comments?per_page=100"),
+            rows(f"repos/{repo}/commits/{head}/check-runs?per_page=100", ".check_runs[]"),
+            rows(f"repos/{repo}/commits/{head}/status?per_page=100", ".statuses[]"),
+            owner=owner,
+            repo=repo,
+            branch=branch,
+        )
+        if not merge:
+            say(f"#{number} left: {why}")
+        elif args.dry_run:
+            say(f"#{number} would be merged: {why}")
+        else:
+            # `sha` makes GitHub refuse if the head has moved since it was looked at.
+            done = subprocess.run(
+                ["gh", "api", "-X", "PUT", f"repos/{repo}/pulls/{number}/merge"]
+                + ["-f", "merge_method=merge", "-f", f"sha={head}"],
+                capture_output=True,
+                text=True,
+            )
+            if done.returncode == 0:
+                merged += 1
+                say(f"#{number} merged: {why}")
+            else:
+                failed += 1
+                say(f"#{number} NOT merged, though {why}: {(done.stdout + done.stderr).strip()}")
+
+    if merged:
+        # A push that the workflow's own token makes starts no workflow, so the
+        # checks of the default branch are asked for by name.
+        done = subprocess.run(
+            ["gh", "workflow", "run", "ci.yml", "--repo", repo, "--ref", branch],
+            capture_output=True,
+            text=True,
+        )
+        if done.returncode != 0:
+            failed += 1
+            say(f"the checks of {branch} were not started: {done.stderr.strip()}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

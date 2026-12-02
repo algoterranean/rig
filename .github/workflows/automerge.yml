@@ -1,0 +1,61 @@
+name: Auto-merge
+
+# Merges a pull request that the owner of the repository opened, once Greptile
+# has given its head commit 5/5 and the checks on that commit have passed.
+# `.github/scripts/automerge.py` holds the rules and does the merging.
+#
+# To keep a pull request from being merged, make it a draft.
+#
+# The two things that are waited for can come in either order, so the
+# workflow runs after each: when Greptile writes or rewrites its summary
+# comment, and when a run of CI ends.  It can also be started by hand.  Both
+# events run the workflow as it is on the default branch, never as a pull
+# request has it, and no step checks out or runs a pull request's code.
+#
+# A pull request that changes a file in `.github/workflows/` is probably
+# refused by GitHub when this workflow's token merges it: merge that by hand.
+
+on:
+  issue_comment:
+    types: [created, edited]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+# A run looks at every open pull request, so one that waits behind another is
+# enough: a newer one may take its place.
+concurrency:
+  group: automerge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: merge what Greptile gave 5/5
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'workflow_run'
+          && github.event.workflow_run.conclusion == 'success')
+      || (github.event_name == 'issue_comment'
+          && github.event.issue.pull_request
+          && github.event.comment.user.login == 'greptile-apps[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # to merge
+      pull-requests: write
+      checks: read
+      statuses: read
+      actions: write # to start CI on the default branch after a merge
+    steps:
+      # The default branch's copy of the script, whatever started the run.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: python3 .github/scripts/automerge.py
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -3,6 +3,9 @@ name: CI
 on:
   push:
   pull_request:
+  # `automerge.yml` starts the checks of the default branch after it merges: the
+  # push that its token makes starts no workflow.
+  workflow_dispatch:
 
 jobs:
   test:
