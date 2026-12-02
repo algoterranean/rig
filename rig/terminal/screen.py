@@ -827,74 +827,7 @@ class Screen:
         self.wrap_next = False
 
     def _sgr(self, text: str) -> None:
-        fg, bg, flags = self.attr
-        parts = text.split(";") if text else ["0"]
-        index = 0
-        while index < len(parts):
-            part = parts[index]
-            index += 1
-            sub = part.split(":")
-            code = int(sub[0]) if sub[0].isdigit() else 0
-            if code == 0:
-                fg, bg, flags = None, None, 0
-            elif code == 1:
-                flags |= BOLD
-            elif code == 2:
-                flags |= DIM
-            elif code == 3:
-                flags |= ITALIC
-            elif code == 4:
-                if len(sub) > 1 and sub[1] == "0":
-                    flags &= ~UNDERLINE
-                else:
-                    flags |= UNDERLINE
-            elif code == 7:
-                flags |= REVERSE
-            elif code == 8:
-                flags |= CONCEAL
-            elif code == 9:
-                flags |= STRIKE
-            elif code == 21:
-                flags |= UNDERLINE
-            elif code == 22:
-                flags &= ~(BOLD | DIM)
-            elif code == 23:
-                flags &= ~ITALIC
-            elif code == 24:
-                flags &= ~UNDERLINE
-            elif code == 27:
-                flags &= ~REVERSE
-            elif code == 28:
-                flags &= ~CONCEAL
-            elif code == 29:
-                flags &= ~STRIKE
-            elif 30 <= code <= 37:
-                fg = code - 30
-            elif code == 39:
-                fg = None
-            elif 40 <= code <= 47:
-                bg = code - 40
-            elif code == 49:
-                bg = None
-            elif 90 <= code <= 97:
-                fg = code - 90 + 8
-            elif 100 <= code <= 107:
-                bg = code - 100 + 8
-            elif code in (38, 48, 58):
-                if len(sub) > 1:
-                    values = sub[1:]
-                else:
-                    # The older form, with semicolons: the colour is in the parts that follow.
-                    kind = parts[index] if index < len(parts) else ""
-                    take = 2 if kind == "5" else 4 if kind == "2" else 1
-                    values = parts[index : index + take]
-                    index += take
-                colour = _colour(values)
-                if colour is not None and code == 38:
-                    fg = colour
-                elif colour is not None and code == 48:
-                    bg = colour
-        self.attr = (fg, bg, flags)
+        self.attr = sgr(self.attr, text)
 
     def _osc(self, text: str) -> None:
         number, _, rest = text.partition(";")
@@ -914,6 +847,80 @@ class Screen:
                 if len(value) == 6:
                     r, g, b = value[0:2], value[2:4], value[4:6]
                     self.reply(f"\x1b]{number};rgb:{r}{r}/{g}{g}/{b}{b}\x1b\\")
+
+
+def sgr(attr: Attr, text: str) -> Attr:
+    """ATTR as it is after the SGR sequence whose parameters are TEXT (the
+    part between `ESC [` and `m`).  A program's output that is not on a
+    terminal has its colours from this too (`rig.output`)."""
+    fg, bg, flags = attr
+    parts = text.split(";") if text else ["0"]
+    index = 0
+    while index < len(parts):
+        part = parts[index]
+        index += 1
+        sub = part.split(":")
+        code = int(sub[0]) if sub[0].isdigit() else 0
+        if code == 0:
+            fg, bg, flags = None, None, 0
+        elif code == 1:
+            flags |= BOLD
+        elif code == 2:
+            flags |= DIM
+        elif code == 3:
+            flags |= ITALIC
+        elif code == 4:
+            if len(sub) > 1 and sub[1] == "0":
+                flags &= ~UNDERLINE
+            else:
+                flags |= UNDERLINE
+        elif code == 7:
+            flags |= REVERSE
+        elif code == 8:
+            flags |= CONCEAL
+        elif code == 9:
+            flags |= STRIKE
+        elif code == 21:
+            flags |= UNDERLINE
+        elif code == 22:
+            flags &= ~(BOLD | DIM)
+        elif code == 23:
+            flags &= ~ITALIC
+        elif code == 24:
+            flags &= ~UNDERLINE
+        elif code == 27:
+            flags &= ~REVERSE
+        elif code == 28:
+            flags &= ~CONCEAL
+        elif code == 29:
+            flags &= ~STRIKE
+        elif 30 <= code <= 37:
+            fg = code - 30
+        elif code == 39:
+            fg = None
+        elif 40 <= code <= 47:
+            bg = code - 40
+        elif code == 49:
+            bg = None
+        elif 90 <= code <= 97:
+            fg = code - 90 + 8
+        elif 100 <= code <= 107:
+            bg = code - 100 + 8
+        elif code in (38, 48, 58):
+            if len(sub) > 1:
+                values = sub[1:]
+            else:
+                # The older form, with semicolons: the colour is in the parts that follow.
+                kind = parts[index] if index < len(parts) else ""
+                take = 2 if kind == "5" else 4 if kind == "2" else 1
+                values = parts[index : index + take]
+                index += take
+            colour = _colour(values)
+            if colour is not None and code == 38:
+                fg = colour
+            elif colour is not None and code == 48:
+                bg = colour
+    return fg, bg, flags
 
 
 def _colour(values: list[str]) -> Any:
