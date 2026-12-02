@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,8 +38,25 @@ def register(server: Server) -> Server:
     """Add SERVER to the table, in place of one of the same name if there is one."""
     servers[server.name] = server
     name = server.name
-    ownership.record(caller_module(), "language server", name, lambda: servers.pop(name, None))
+    for added in tuple(added_handlers):
+        added(server)
+
+    def remove() -> None:
+        if servers.get(name) is server:
+            del servers[name]
+            for removed in tuple(removed_handlers):
+                removed(name)
+
+    ownership.record(caller_module(), "language server", name, remove)
     return server
+
+
+# What is called with the name of a server that has been taken out of the
+# table: the manager stops the ones that run (rig/lsp/__init__.py).
+removed_handlers: list[Callable[[str], None]] = []
+# What is called with a server that has been put in the table: the manager
+# has the buffers that it serves told of it.
+added_handlers: list[Callable[[Server], None]] = []
 
 
 def _mode_names(mode: Any) -> list[str]:

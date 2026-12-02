@@ -210,12 +210,48 @@ class Manager:
         for key in list(self.running):
             self._stop(key)
 
+    def forget(self, client: Client) -> None:
+        """Take CLIENT, which has been stopped, out of the table, so that
+        `attach` reads from the options whether and how its server is started."""
+        key = (client.name, client.root)
+        if self.running.get(key) is client:
+            self._stop(key)
+
+    def server_removed(self, name: str) -> None:
+        """The server called NAME is no longer in the table of servers: stop
+        every process of it, and tell it of no buffer."""
+        for key in [key for key in self.running if key[0] == name]:
+            self._stop(key)
+        self.missing.discard(name)
+        self.editor.update_frames()
+
+    def server_added(self, server: Server) -> None:
+        """SERVER is in the table now.  A buffer that it serves is told of it
+        when the buffer is next drawn, as a buffer that is new is."""
+        chosen: Any = self.editor.options.lsp_servers
+        for buffer in list(self.editor.buffers):
+            if buffer.mode is None or not self.wanted(buffer):
+                continue
+            if any(found is server for found, _ in servers.for_mode(buffer.mode, chosen)):
+                self.disarm(buffer)
+                self.arm(buffer)
+
     def projects_changed(self) -> None:
-        """Stop the servers of the projects that have been closed (L4)."""
+        """Stop the servers of the projects that have been closed (L4), and
+        move each buffer whose root is another now, as it is when a project
+        is opened around a file that was open, to the server of its root."""
         open_now = list(self.editor.workspaces)
         for key, project in list(self.projects.items()):
             if project is not None and project not in open_now:
                 self._stop(key)
+        for buffer in list(self.editor.buffers):
+            attached = self.clients(buffer)
+            if not attached or not self.wanted(buffer):
+                continue
+            root, _ = self.root_of(buffer)
+            if any(client.root != root for client in attached):
+                self.detach(buffer)
+                self.attach(buffer)
 
     def _exited(self, client: Client, asked: bool) -> None:
         """CLIENT's server has exited.  One that was not asked to is started
@@ -369,6 +405,20 @@ def _after_save(buffer: Buffer) -> None:
 def _workspaces_changed() -> None:
     if _current() is not None:
         manager().projects_changed()
+
+
+def _server_removed(name: str) -> None:
+    if _current() is not None:
+        manager().server_removed(name)
+
+
+def _server_added(server: Server) -> None:
+    if _current() is not None:
+        manager().server_added(server)
+
+
+servers.removed_handlers.append(_server_removed)
+servers.added_handlers.append(_server_added)
 
 
 def _enabled_changed(_value: Any, _buffer: Any) -> None:

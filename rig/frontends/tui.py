@@ -18,8 +18,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from rig.frontends.session import Session, doc_rows
+from rig.frontends.session import Session, cut_cells, doc_rows, fit_cells, printable
 from rig.testing.client import Client
+from rig.text.graphemes import text_width
 
 QUIT_KEY = "C-q"
 # The text that a popup shows beside its list, or alone (doc/LSP.md 7): the
@@ -291,7 +292,12 @@ class Tui:
                 room = max(1, min(8, main_rows - 2))
                 selected = int(popup["selected"])
                 start = max(0, min(selected - room + 1, len(popup["items"]) - room))
-                items = popup["items"][start : start + room]
+                # What a list holds may come from outside the editor, as a
+                # language server's candidates do: it is drawn, and no more.
+                items = [
+                    (printable(str(item[0])), printable(str(item[1])))
+                    for item in popup["items"][start : start + room]
+                ]
                 first_row = main_rows - len(items) + 1
                 column, wide = 1, width
                 cell = session.popup_cell()
@@ -299,7 +305,7 @@ class Tui:
                     # A list at a place in the text (doc/TYPING.md 4.3): under
                     # that row, or over it when there is no room under it, and
                     # as wide as its longest item.
-                    wide = min(width, max(len(f" {i[0]}  {i[1]} ") for i in items))
+                    wide = min(width, max(text_width(f" {i[0]}  {i[1]} ") for i in items))
                     under = cell[0] + 2
                     first_row = (
                         under if under + len(items) - 1 <= main_rows else cell[0] + 1 - len(items)
@@ -308,11 +314,11 @@ class Tui:
                     column = max(1, min(cell[1] + 1, width - wide + 1))
                 chosen_style = named("popup-selected", "\x1b[7m", over="popup")
                 for i, item in enumerate(items):
-                    text, note = f" {item[0]}  "[:wide], str(item[1])
+                    text = cut_cells(f" {item[0]}  ", wide)[0]
                     is_chosen = start + i == selected
                     style = chosen_style if is_chosen else row_style
                     note_style = style if is_chosen else named("popup-note", "", over="popup")
-                    note = note[: wide - len(text)].ljust(wide - len(text))
+                    note = fit_cells(item[1], wide - text_width(text))
                     at = f"\x1b[{first_row + i};{column}H"
                     out.append(at + style + text + "\x1b[0m" + note_style + note + "\x1b[0m")
                 # The documentation of the chosen item, to the right of the
@@ -320,16 +326,16 @@ class Tui:
                 beside = width - (column + wide)
                 if cell is not None and doc and beside >= DOC_MIN:
                     shown = doc_rows(doc, min(DOC_WIDTH, beside) - 2, main_rows - first_row + 1)
-                    doc_wide = max(len(line) for line in shown) + 2
+                    doc_wide = max(text_width(line) for line in shown) + 2
                     for i, line in enumerate(shown):
                         at = f"\x1b[{first_row + i};{column + wide + 1}H"
-                        out.append(at + row_style + f" {line}".ljust(doc_wide) + "\x1b[0m")
+                        out.append(at + row_style + fit_cells(f" {line}", doc_wide) + "\x1b[0m")
             elif popup is not None and doc:
                 # Text alone, at a place in the text: what is known of a name.
                 cell = session.popup_cell()
                 shown = doc_rows(doc, min(DOC_WIDTH, width) - 2, min(DOC_ROWS, main_rows - 1))
                 if cell is not None and shown:
-                    doc_wide = max(len(line) for line in shown) + 2
+                    doc_wide = max(text_width(line) for line in shown) + 2
                     under = cell[0] + 2
                     first_row = (
                         under if under + len(shown) - 1 <= main_rows else cell[0] + 1 - len(shown)
@@ -338,7 +344,7 @@ class Tui:
                     column = max(1, min(cell[1] + 1, width - doc_wide + 1))
                     for i, line in enumerate(shown):
                         at = f"\x1b[{first_row + i};{column}H"
-                        out.append(at + row_style + f" {line}".ljust(doc_wide) + "\x1b[0m")
+                        out.append(at + row_style + fit_cells(f" {line}", doc_wide) + "\x1b[0m")
 
             cursor = session.cursor_position()
             if cursor is not None:

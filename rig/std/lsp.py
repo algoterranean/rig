@@ -99,9 +99,14 @@ async def lsp_restart() -> None:
     found = manager.clients(buffer)
     for client in found:
         await client.stop()
+    # They are taken out of the table, so that which servers the buffer has,
+    # and the command that runs each, are read again from the options: a
+    # server that `lsp_servers` no longer names is not started.
+    others = {other for client in found for other in client.documents if other is not buffer}
     for client in found:
-        client.restarts = 0
-        client.start()
+        manager.forget(client)
+    for other in others:
+        manager.attach(other, again=True)
     buffer.locals.pop(lsp.OFF, None)
     now = manager.attach(buffer, again=True)
     if not now:
@@ -213,30 +218,37 @@ def lsp_previous_diagnostic() -> None:
     _step_diagnostic(-1)
 
 
-def _listed(workspace: Any) -> list[tuple[str, str, list[diagnostics.Diagnostic]]]:
+# A diagnostic and the column that it starts at, in characters.
+type _Listed = tuple[diagnostics.Diagnostic, int]
+
+
+def _listed(workspace: Any) -> list[tuple[str, str, list[_Listed]]]:
     """What the servers of WORKSPACE say, by file: the name that the file is
     listed under, its path, and its diagnostics in the order of the text."""
-    by_file: dict[str, list[diagnostics.Diagnostic]] = {}
+    lines = _Lines()
+    by_file: dict[str, list[_Listed]] = {}
     for client in diagnostics.clients_of(ed, workspace):
         for uri, found in client.diagnostics.items():
             path = path_of(uri)
-            if path is not None:
-                by_file.setdefault(str(path), []).extend(
-                    diagnostics.parse(item, client.name) for item in found
-                )
+            if path is None:
+                continue
+            for sent in found:
+                item = diagnostics.parse(sent, client.name)
+                # A server counts into the line in its own units, which are
+                # not characters where the line has one outside the BMP.
+                units = int(as_dict(item.range.get("start")).get("character", 0))
+                text = lines.line(path, item.line)
+                column = positions.from_units(text, units, client.encoding)
+                by_file.setdefault(str(path), []).append((item, column))
     root: Path | None = workspace.root
-    listed: list[tuple[str, str, list[diagnostics.Diagnostic]]] = []
+    listed: list[tuple[str, str, list[_Listed]]] = []
     for file, found in sorted(by_file.items()):
         name = file
         if root is not None and Path(file).is_relative_to(root):
             name = str(Path(file).relative_to(root))
-        found.sort(key=lambda item: (item.line, item.severity))
+        found.sort(key=lambda found: (found[0].line, found[0].severity))
         listed.append((name, file, found))
     return listed
-
-
-def _column(item: diagnostics.Diagnostic) -> int:
-    return int(as_dict(item.range.get("start")).get("character", 0))
 
 
 def _write_diagnostics(workspace: Any) -> Buffer:
@@ -248,7 +260,7 @@ def _write_diagnostics(workspace: Any) -> Buffer:
     buffer = live.special_buffer(DIAGNOSTICS, DiagnosticsMode)
     buffer.locals["workspace"] = workspace.id
     listed = _listed(workspace)
-    errors = sum(item.severity == diagnostics.ERROR for _, _, found in listed for item in found)
+    errors = sum(item.severity == diagnostics.ERROR for _, _, found in listed for item, _ in found)
     total = sum(len(found) for _, _, found in listed)
     said = {0: "Nothing is wrong", 1: "1 diagnostic"}.get(total, f"{total} diagnostics")
     if total:
@@ -260,9 +272,9 @@ def _write_diagnostics(workspace: Any) -> Buffer:
         base = len(buffer)
         hits = [
             finding.Hit(
-                item.line, _column(item), f"{diagnostics.NAMES[item.severity]}: {item.summary}", ()
+                item.line, column, f"{diagnostics.NAMES[item.severity]}: {item.summary}", ()
             )
-            for item in found
+            for item, column in found
         ]
         text, marks = finding.group(name, file, hits)
         buffer.insert(base, text)
@@ -675,11 +687,14 @@ LIST_COMMANDS = (
 class _Completing:
     """The list of a server's candidates, while it is shown in a view."""
 
-    def __init__(self, view: Any, client: Client, anchor: int) -> None:
+    def __init__(self, view: Any, client: Client, anchor: int, then: positions.Then) -> None:
         buffer: Buffer = view.buffer
         self.view = view
         self.buffer = buffer
         self.client = client
+        # The text as it was when the server was asked for `items`, whose
+        # ranges are places in that text.
+        self.then: positions.Then | None = then
         # Where what is being completed starts.  Text typed there stays after it.
         self.anchor = buffer.marker(anchor)
         self.items: list[answers.Completion] = []
@@ -701,11 +716,16 @@ class _Completing:
 
 # The list of each view that has one, and the views whose list is being
 # asked for without a command having asked.  Evaluating this module again
-# must not lose them.
+# must not lose either.
 _completing: weakref.WeakKeyDictionary[Any, _Completing] = (
     globals().get("_completing") or weakref.WeakKeyDictionary()
 )
-_asking: weakref.WeakSet[Any] = globals().get("_asking") or weakref.WeakSet()
+# The question that each view waits for an answer to: an object that no other
+# question has.  A view is taken out when the user does something other than
+# typing, and the answer to its question is then not shown.
+_unasked: weakref.WeakKeyDictionary[Any, object] = (
+    globals().get("_unasked") or weakref.WeakKeyDictionary()
+)
 
 
 def _close_completion(view: Any) -> None:
@@ -717,6 +737,9 @@ def _close_completion(view: Any) -> None:
     if popup is not None:
         view.frame.hide_popup(popup)
     session.anchor.detach()
+    if session.then is not None:
+        session.then.close()
+        session.then = None
 
 
 def _word_start(buffer: Buffer, pos: int) -> int:
@@ -728,32 +751,41 @@ def _word_start(buffer: Buffer, pos: int) -> int:
     return start
 
 
-def _anchor_of(client: Client, buffer: Buffer, pos: int, found: list[answers.Completion]) -> int:
+def _anchor_of(buffer: Buffer, then: positions.Then, found: list[answers.Completion]) -> int:
     """Where what the candidates complete starts: where the first of them
-    that names a range says, and else the start of the name before POS."""
+    that names a range says, and else the start of the name before the place
+    that the server was asked about."""
+    pos = then.start
     for item in found:
         where = answers.insertion(item.item)[2]
         if where is not None:
-            start = positions.span(buffer, where, client.encoding)[0]
+            start = then.span(where, typed_inside=True)[0]
             if buffer.line_of(start) == buffer.line_of(pos) and start <= pos:
                 return start
             break
     return _word_start(buffer, pos)
 
 
-def _show_candidates(session: _Completing, *, keep: bool = False) -> bool:
+def _show_candidates(session: _Completing, *, keep: bool = False, wait: bool = False) -> bool:
     """Show the candidates that match what is typed, with the best of them
     chosen; or, with KEEP, with the one that was chosen still chosen.  False,
     and the list is closed, if none matches, or if the only one is what is
-    typed already."""
+    typed already.  With WAIT, which is for when the server is being asked
+    again, a list that none matches is hidden and not closed."""
     view = session.view
     typed = session.typed
     was = session.chosen
     session.shown = answers.matching(session.items, typed)
     done = len(session.shown) == 1 and answers.insertion(session.shown[0].item)[0] == typed
-    if not session.shown or done:
+    if done or not (session.shown or wait):
         _close_completion(view)
         return False
+    if not session.shown:
+        session.asked += 1
+        popup, session.popup = session.popup, None
+        if popup is not None:
+            view.frame.hide_popup(popup)
+        return True
     items = [Candidate(item.label, item.note) for item in session.shown]
     selected = session.shown.index(was) if keep and was in session.shown else 0
     popup = session.popup
@@ -812,10 +844,14 @@ async def _resolve_chosen(session: _Completing, chosen: answers.Completion, aske
         ed.update_frames()
 
 
-async def _complete(view: Any, *, trigger: str = "", quiet: bool = False) -> None:
+async def _complete(
+    view: Any, *, trigger: str = "", quiet: bool = False, question: object = None
+) -> None:
     """Ask for the candidates at VIEW's cursor and list them.  With QUIET,
     which is how the list comes while a name is typed, nothing is said if
-    there are none, and typing on while the server answers does no harm."""
+    there are none, and typing on while the server answers does no harm.
+    QUESTION is then what `_unasked` has for the view while the answer is
+    still wanted."""
     buffer: Buffer = view.buffer
     pos = view.cursor.pos
     if quiet:
@@ -828,7 +864,8 @@ async def _complete(view: Any, *, trigger: str = "", quiet: bool = False) -> Non
     params["context"] = (
         {"triggerKind": 2, "triggerCharacter": trigger} if trigger else {"triggerKind": 1}
     )
-    asked = buffer.marker(pos)
+    then = positions.Then(buffer, pos, client.encoding)
+    kept = False
     try:
         try:
             answer = await client.request("textDocument/completion", params)
@@ -836,10 +873,16 @@ async def _complete(view: Any, *, trigger: str = "", quiet: bool = False) -> Non
             if quiet:
                 return
             raise
+        if quiet and _unasked.get(view) is not question:
+            return  # the user has done something else since: the list is not wanted
         now = view.cursor.pos
-        more = buffer[asked.pos : now] if now >= asked.pos else None
         is_word = buffer.syntax.table.is_word
-        if view.buffer is not buffer or more is None or not all(is_word(ch) for ch in more):
+        if (
+            view.buffer is not buffer
+            or not then.valid
+            or not then.start <= now <= then.end
+            or not all(is_word(ch) for ch in buffer[then.start : then.end])
+        ):
             return  # the cursor has gone elsewhere: the answer is of another place
         found, incomplete = answers.completions(answer)
         if not found:
@@ -847,13 +890,15 @@ async def _complete(view: Any, *, trigger: str = "", quiet: bool = False) -> Non
                 raise RigError("No completions")
             return
         _close_completion(view)
-        session = _Completing(view, client, _anchor_of(client, buffer, asked.pos, found))
+        session = _Completing(view, client, _anchor_of(buffer, then, found), then)
+        kept = True
         session.items, session.incomplete = found, incomplete
         _completing[view] = session
         if not _show_candidates(session) and not quiet:
             raise RigError("No completions")
     finally:
-        asked.detach()
+        if not kept:
+            then.close()
 
 
 @command(name="lsp.complete")
@@ -891,6 +936,30 @@ def lsp_complete_cancel() -> None:
     _close_completion(ed.view)
 
 
+def _edits_as_was(
+    then: positions.Then | None, sent: list[Any], main: tuple[int, int]
+) -> list[edits.Edit] | None:
+    """SENT, the edits that a candidate needs elsewhere, as edits to the
+    text as it is now: None if they cannot be made, which is so if the text
+    has changed in a way that leaves their places unknown, or if one of them
+    is in MAIN, the range that the candidate itself replaces."""
+    if then is None or not then.valid:
+        return None
+    found: list[edits.Edit] = []
+    for sent_edit in sent:
+        edit = as_dict(sent_edit)
+        start, end = then.span(as_dict(edit.get("range")), typed_inside=False)
+        if start < main[1] and end > main[0]:
+            return None
+        found.append((start, end, str(edit.get("newText", ""))))
+    return found
+
+
+def _free(edit: edits.Edit, others: list[edits.Edit]) -> bool:
+    """Whether EDIT changes nothing that one of OTHERS changes."""
+    return all(edit[1] <= other[0] or other[1] <= edit[0] for other in others)
+
+
 @command(name="lsp.complete.accept")
 async def lsp_complete_accept() -> None:
     """Put the chosen candidate in the text: its own edit, and whatever
@@ -903,7 +972,10 @@ async def lsp_complete_accept() -> None:
         return
     buffer, client, item = session.buffer, session.client, chosen.item
     typed = session.typed
-    start = buffer.marker(session.anchor.pos)
+    anchor = buffer.marker(session.anchor.pos)
+    # The ranges of the candidate are places in the text as it was when the
+    # list was asked for, and more may have been typed since.
+    then, session.then = session.then, None
     _close_completion(view)
     try:
         provider = as_dict(client.capabilities.get("completionProvider"))
@@ -912,50 +984,74 @@ async def lsp_complete_accept() -> None:
             await _resolve(client, item, RESOLVE_TIMEOUT)
             if buffer.changed_since(tick):
                 item = {**item, "additionalTextEdits": None}  # of text that has changed (L7)
+        if view.buffer is not buffer:
+            return
         text, is_snippet, where = answers.insertion(item)
         cursor = view.cursor.pos
-        first = start.pos
-        if where is not None:
-            first = min(positions.span(buffer, where, client.encoding)[0], cursor)
-        if cursor < first or view.buffer is not buffer:
-            return
-        # The other cursors that have the same thing typed before them get
-        # the candidate's text; the edit itself is the primary cursor's.
-        plain = str(item.get("insertText") or item.get("label") or "") if is_snippet else text
-        others = [
-            (buffer.marker(sel.head.pos - len(typed)), buffer.marker(sel.head.pos, advance=True))
-            for sel in view.selections
-            if sel is not view.selections.primary
-            and sel.empty
-            and typed
-            and buffer[max(0, sel.head.pos - len(typed)) : sel.head.pos] == typed
-        ]
-        end = buffer.marker(cursor, advance=True)
-        head = buffer.marker(first)
-        # What it needs elsewhere first: its places are those of the text
-        # as it was when the list was asked for.
+        # What the candidate replaces: the range that the server named, both
+        # ends of it, or else what has been typed of the name.
+        first, last = min(anchor.pos, cursor), cursor
+        if where is not None and then is not None and then.valid:
+            first, last = then.span(where, typed_inside=True)
+            first, last = min(first, cursor), max(last, cursor)
+        changes: list[edits.Edit] = []
         extra = as_list(item.get("additionalTextEdits"))
         if extra:
-            edits.apply(buffer, extra, client.encoding)
-        for a, b in others:
-            buffer.replace(a.pos, b.pos, plain)
-            a.detach()
-            b.detach()
+            found = _edits_as_was(then, extra, (first, last))
+            try:
+                changes = edits.ordered(found) if found is not None else []
+            except edits.EditError:
+                found = None
+            if found is None:
+                ed.message(
+                    "The text has changed since the list was asked for: "
+                    "what the candidate needs elsewhere was not added"
+                )
+        # The other cursors that have the same thing typed before them, and
+        # after them what the candidate replaces after this one, get the
+        # candidate's text.  A snippet is filled in at the primary cursor only.
+        from rig.snippets import body
+
+        plain = body.plain(body.parse(text)) if is_snippet else text
+        after = buffer[cursor:last]
+        for sel in view.selections:
+            head = sel.head.pos
+            if sel is view.selections.primary or not sel.empty or not typed:
+                continue
+            if buffer[max(0, head - len(typed)) : head] != typed:
+                continue
+            end = head + len(after) if buffer[head : head + len(after)] == after else head
+            other = (head - len(typed), end, plain)
+            if _free(other, [(first, last, ""), *changes]):
+                changes.append(other)
+        # From the end of the text to its start, so that no change moves the
+        # place of one that is still to be made.  Those before the candidate
+        # move the candidate.
+        moved = 0
+        for start, end, new in edits.ordered(changes):
+            size = len(buffer)
+            buffer.replace(start, end, new)
+            if end <= first:
+                moved += len(buffer) - size
+        first, last = first + moved, last + moved
         if is_snippet:
             from rig.std.snippets import expand
 
-            expand(view, Snippet("completion", text), head.pos, end.pos)
+            expand(view, Snippet("completion", text), first, last)
         else:
-            buffer.replace(head.pos, end.pos, text)
-            view.selections.primary.move_to(head.pos + len(text))
-        end.detach()
-        head.detach()
+            size = len(buffer)
+            buffer.replace(first, last, text)
+            view.selections.primary.move_to(last + len(buffer) - size)
     finally:
-        start.detach()
+        anchor.detach()
+        if then is not None:
+            then.close()
 
 
 def _narrow(view: Any, session: _Completing) -> None:
-    """What is typed of the name has changed: narrow the list, or close it."""
+    """What is typed of the name has changed: narrow the list, or close it.
+    The server is asked again if it said that its list was not all of them,
+    and if the places of its answer are no longer known."""
     buffer = session.buffer
     cursor = view.cursor.pos
     is_word = buffer.syntax.table.is_word
@@ -965,39 +1061,57 @@ def _narrow(view: Any, session: _Completing) -> None:
     if left or (cursor > session.anchor.pos and not is_word(buffer[cursor - 1])):
         _close_completion(view)
         return
-    if not _show_candidates(session):
+    again = session.incomplete or session.then is None or not session.then.valid
+    if not _show_candidates(session, wait=again):
         return
-    if session.incomplete and not session.asking:
+    if again and not session.asking:
         session.asking = True
         ed.start_task(_ask_again(view, session), name="language server completion")
 
 
 async def _ask_again(view: Any, session: _Completing) -> None:
-    """The server said that its list was not all of them: ask it again, for
-    what is typed now."""
+    """Ask the server for the list again, for what is typed now, until it
+    has answered for what is typed when its answer comes."""
     buffer, client = session.buffer, session.client
-    params = _at(client, buffer, view.cursor.pos)
-    params["context"] = {"triggerKind": 3}  # for a list that was incomplete
     try:
-        answer = await client.request("textDocument/completion", params)
-    except LspError:
-        return
+        while _completing.get(view) is session:
+            typed = session.typed
+            then = positions.Then(buffer, view.cursor.pos, client.encoding)
+            params = _at(client, buffer, then.start)
+            # 3 is for a list that was incomplete.
+            params["context"] = {"triggerKind": 3 if session.incomplete else 1}
+            try:
+                answer = await client.request("textDocument/completion", params)
+            except LspError:
+                then.close()
+                break
+            if _completing.get(view) is not session:
+                then.close()
+                return
+            if not then.valid:
+                continue  # the text changed elsewhere meanwhile: its places are not known
+            if session.then is not None:
+                session.then.close()
+            session.then = then
+            session.items, session.incomplete = answers.completions(answer)
+            stale = session.incomplete and session.typed != typed
+            _show_candidates(session, keep=True, wait=stale)
+            ed.update_frames()
+            if not stale:
+                return
     finally:
         session.asking = False
-    if _completing.get(view) is not session:
-        return
-    found, incomplete = answers.completions(answer)
-    if found:
-        session.items, session.incomplete = found, incomplete
-        _show_candidates(session, keep=True)
+    if _completing.get(view) is session and session.popup is None:
+        _close_completion(view)  # nothing is shown, and nothing more is asked
         ed.update_frames()
 
 
-async def _complete_unasked(view: Any, trigger: str) -> None:
+async def _complete_unasked(view: Any, trigger: str, question: object) -> None:
     try:
-        await _complete(view, trigger=trigger, quiet=True)
+        await _complete(view, trigger=trigger, quiet=True, question=question)
     finally:
-        _asking.discard(view)
+        if _unasked.get(view) is question:
+            del _unasked[view]
     ed.update_frames()
 
 
@@ -1009,6 +1123,11 @@ def _watch_completion(command: Any) -> None:
     if frame is None:
         return
     name = getattr(command, "name", "")
+    if name not in TYPING:
+        # The user has turned to something else, or has said to stop: a
+        # list that typing asked for is not shown when it comes.
+        for view in [view for view in _unasked if view.frame is frame]:
+            del _unasked[view]
     for view, session in list(_completing.items()):
         if (
             view.frame is not frame
@@ -1022,7 +1141,7 @@ def _watch_completion(command: Any) -> None:
             _narrow(view, session)
     view = frame.focus
     buffer: Buffer = view.buffer
-    if name != "self_insert" or view in _completing or view in _asking or frame.popup is not None:
+    if name != "self_insert" or view in _completing or view in _unasked or frame.popup is not None:
         return
     if not buffer.options.get("lsp_complete_while_typing", False):
         return
@@ -1034,9 +1153,9 @@ def _watch_completion(command: Any) -> None:
     provider = as_dict(client.capabilities.get("completionProvider"))
     triggers = as_list(provider.get("triggerCharacters"))
     if typed in triggers or buffer.syntax.table.is_word(typed):
-        _asking.add(view)
+        question = _unasked[view] = object()
         ed.start_task(
-            _complete_unasked(view, typed if typed in triggers else ""),
+            _complete_unasked(view, typed if typed in triggers else "", question),
             name="language server completion",
             frame=frame,
         )
@@ -1052,7 +1171,15 @@ _signing: weakref.WeakKeyDictionary[Any, Any] = (
 )
 
 
+# The question about a call that each view waits for an answer to, as
+# `_unasked` is for the list of candidates.
+_signature_asked: weakref.WeakKeyDictionary[Any, object] = (
+    globals().get("_signature_asked") or weakref.WeakKeyDictionary()
+)
+
+
 def _close_signature(view: Any) -> None:
+    _signature_asked.pop(view, None)
     anchor = _signing.pop(view, None)
     if anchor is not None:
         anchor.detach()
@@ -1080,12 +1207,16 @@ async def _signature(view: Any, *, trigger: str = "", quiet: bool = True) -> Non
         "isRetrigger": again,
         **({"triggerCharacter": trigger} if trigger else {}),
     }
+    question = _signature_asked[view] = object()
     try:
         answer = await client.request("textDocument/signatureHelp", params)
     except LspError:
         if quiet:
             return
         raise
+    if _signature_asked.get(view) is not question:
+        return  # asked again since, or the user said to stop
+    del _signature_asked[view]
     if buffer.changed_since(tick) or view.buffer is not buffer or view.cursor.pos != pos:
         return  # asked again by the command that moved on
     said = answers.signature(answer, client.encoding)
@@ -1126,7 +1257,8 @@ def _watch_signature(command: Any) -> None:
     for other in list(_signing):
         if other is not view or other.buffer is not _signing[other].buffer:
             _close_signature(other)
-    if name in ("keyboard_quit", "lsp.complete.cancel") and view in _signing:
+    if name in ("keyboard_quit", "lsp.complete.cancel"):
+        # Also when nothing is shown yet: the answer that is on its way is not wanted.
         _close_signature(view)
         return
     buffer: Buffer = view.buffer
@@ -1404,9 +1536,10 @@ async def lsp_code_action() -> None:
     buffer: Buffer = view.buffer
     primary = view.selections.primary
     start, end = primary.start, primary.end
+    # A server that is starting is waited for, and then they are looked at
+    # again: what a server can do is not known until it has started.
+    await _client_for(buffer, "textDocument/codeAction", "offer actions")
     asked = [c for c in lsp.clients(buffer) if c.can("textDocument/codeAction")]
-    if not asked:
-        await _client_for(buffer, "textDocument/codeAction", "offer actions")
     tick = buffer.tick
     offered: list[tuple[Client, str, str, dict[str, Any]]] = []
     for client in asked:

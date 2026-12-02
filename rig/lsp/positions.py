@@ -97,3 +97,65 @@ def span(buffer: Any, where: Any, encoding: str = UTF16) -> tuple[int, int]:
     start = offset(buffer, where.get("start", {}), encoding)
     end = offset(buffer, where.get("end", {}), encoding)
     return start, max(start, end)
+
+
+class Then:
+    """The places of an answer, in a text that was typed in after the question.
+
+    A server's answer names places in the text as it was when the server was
+    asked.  This is made when a question is asked about position POS of
+    BUFFER.  While all that has changed since is what was typed at POS, with
+    no line break in it, a place of the answer is still a place in the text,
+    and `offset` and `span` say which.  After any other change `valid` is
+    false, and the places of the answer are not known.
+    """
+
+    def __init__(self, buffer: Any, pos: int, encoding: str = UTF16) -> None:
+        self.buffer = buffer
+        self.encoding = encoding
+        # What has been typed since the question is in [start, end).
+        self.start = pos
+        self.end = pos
+        self.valid = True
+        buffer.add_listener(self.changed)
+
+    def changed(self, change: Any) -> None:
+        """The buffer's listener."""
+        if not change.text_changed:
+            return
+        inside = self.start <= change.start and change.old_end <= self.end
+        if self.valid and inside and not change.new_newlines:
+            self.end += change.new_end - change.old_end
+        else:
+            self.close()
+
+    def close(self) -> None:
+        """Stop following the buffer: the places are not asked for again."""
+        self.valid = False
+        self.buffer.remove_listener(self.changed)
+
+    def offset(self, where: Any, *, after: bool) -> int:
+        """The position in the buffer of WHERE, a position of the protocol in
+        the text as it was.  The place of the question itself is now the end
+        of what was typed there if AFTER, and its start if not."""
+        buffer = self.buffer
+        line, column = buffer.line_offset(self.start)
+        if int(where.get("line", 0)) + 1 != line:
+            return offset(buffer, where, self.encoding)  # a line that has not changed
+        typed = self.end - self.start
+        text = buffer.line_text(line)
+        was = text[:column] + text[column + typed :]
+        found = from_units(was, int(where.get("character", 0)), self.encoding)
+        if found > column or (found == column and after):
+            found += typed
+        return buffer.line_start(line) + found
+
+    def span(self, where: Any, *, typed_inside: bool) -> tuple[int, int]:
+        """The start and the end in the buffer of WHERE, a range of the
+        protocol in the text as it was.  A range that starts or ends at the
+        place of the question has what was typed there in it if TYPED_INSIDE,
+        which is so for the range that a candidate replaces, and not for a
+        range of an edit to something else."""
+        start = self.offset(where.get("start", {}), after=not typed_inside)
+        end = self.offset(where.get("end", {}), after=typed_inside)
+        return (start, end) if start <= end else (start, start)

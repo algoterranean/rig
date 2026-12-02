@@ -11,6 +11,7 @@ rows for the prompt or the latest message.
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -20,6 +21,7 @@ from rig.frontends.monolayout import MonoView, text_cells
 from rig.frontends.screen import MIN_ROWS, Arrangement, Rect, arrange, tab_line
 from rig.rpc.api import PROTOCOL
 from rig.testing.client import Client, NotReady
+from rig.text.graphemes import text_width
 
 
 def label_text(options: dict[str, Any]) -> str:
@@ -467,22 +469,98 @@ class Session:
         return {"text": self.clipboard}
 
 
-def doc_rows(doc: str, width: int, rows: int) -> list[str]:
-    """DOC as rows that are no wider than WIDTH, and no more than ROWS of
-    them: what a popup shows beside its list, or in place of one (doc/LSP.md
-    7).  A long line is wrapped at its spaces, and what does not fit ends
-    with an ellipsis."""
-    import textwrap
+# What is drawn for each character that a terminal would act on and not draw:
+# a caret and a letter for those of ASCII, as `^[` for the escape, and the
+# replacement character for those of the second set, one of which starts a
+# control sequence in some terminals.  Line and paragraph separators are spaces.
+_SHOWN = {
+    **{code: "^" + chr(code ^ 0x40) for code in (*range(0x20), 0x7F)},
+    **{code: "\ufffd" for code in range(0x80, 0xA0)},
+    0x2028: " ",
+    0x2029: " ",
+}
 
+
+def printable(text: str) -> str:
+    """TEXT with each control character in it made visible, so that text
+    from elsewhere (a language server's, a file's name) can be written to a
+    terminal and do nothing but be shown."""
+    return text if text.isprintable() else text.translate(_SHOWN)
+
+
+def cut_cells(text: str, width: int) -> tuple[str, str]:
+    """The start of TEXT that fits in WIDTH columns of a terminal, and the
+    rest of it.  A character that takes two columns is not cut in half, and
+    what takes no column is left out."""
+    if width <= 0:
+        return "", text
+    if text.isascii():
+        return text[:width], text[width:]
+    cells = text_cells(text)
+    used = 0
+    for index, (_, wide) in enumerate(cells):
+        if used + wide > width:
+            return (
+                "".join(cluster for cluster, _ in cells[:index]),
+                "".join(cluster for cluster, _ in cells[index:]),
+            )
+        used += wide
+    return "".join(cluster for cluster, _ in cells), ""
+
+
+def fit_cells(text: str, width: int) -> str:
+    """TEXT cut or padded with spaces to exactly WIDTH columns of a terminal."""
+    shown = cut_cells(text, max(0, width))[0]
+    return shown + " " * (max(0, width) - text_width(shown))
+
+
+def _wrap_cells(line: str, width: int, indent: str) -> list[str]:
+    """LINE as rows of no more than WIDTH columns, broken at its spaces.
+    The rows after the first start with INDENT.  A word that is wider than a
+    row is cut."""
+    lead = line[: len(line) - len(line.lstrip(" "))]
+    rows: list[str] = []
+    row, used, gap = lead, text_width(lead), ""
+    for piece in re.split(r"( +)", line[len(lead) :]):
+        if not piece:
+            continue
+        if piece.isspace():
+            gap = piece
+            continue
+        wide = text_width(piece)
+        if used + len(gap) + wide <= width:
+            row, used, gap = row + gap + piece, used + len(gap) + wide, ""
+            continue
+        if row.strip():
+            rows.append(row)
+            row, used = indent, text_width(indent)
+        gap = ""
+        while used + wide > width:
+            head, piece = cut_cells(piece, width - used)
+            if not head:  # not one character fits beside the indentation
+                head, piece = cut_cells(piece, max(2, width))
+                row = ""
+            rows.append(row + head)
+            row, used, wide = indent, text_width(indent), text_width(piece)
+        row, used = row + piece, used + wide
+    if row.strip() or not rows:
+        rows.append(row.rstrip())
+    return rows
+
+
+def doc_rows(doc: str, width: int, rows: int) -> list[str]:
+    """DOC as rows that are no wider than WIDTH columns, and no more than
+    ROWS of them: what a popup shows beside its list, or in place of one
+    (doc/LSP.md 7).  A long line is wrapped at its spaces, and what does not
+    fit ends with an ellipsis.  Widths are those of a terminal, where some
+    characters take two columns, and control characters are made visible."""
     width = max(1, width)
     found: list[str] = []
-    for line in doc.strip("\n").split("\n"):
-        line = line.expandtabs(4).rstrip()
-        indent = line[: len(line) - len(line.lstrip())][: width // 2]
-        found.extend(
-            textwrap.wrap(line, width, subsequent_indent=indent, drop_whitespace=True) or [""]
-        )
+    for line in doc.replace("\r\n", "\n").replace("\r", "\n").strip("\n").split("\n"):
+        line = printable(line.expandtabs(4).rstrip())
+        indent = line[: len(line) - len(line.lstrip(" "))][: width // 2]
+        found.extend(_wrap_cells(line, width, indent))
     if len(found) > rows > 0:
         found = found[:rows]
-        found[-1] = found[-1][: width - 1] + "…"
+        found[-1] = cut_cells(found[-1], width - 1)[0] + "…"
     return found[: max(0, rows)]

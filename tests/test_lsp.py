@@ -1869,6 +1869,368 @@ def test_code_actions_are_listed_and_done(ui: HeadlessUI, tmp_path: Path) -> Non
     assert ui.message == "No actions are offered here"
 
 
+# -- what the review found (doc/LSP.md 13) ------------------------------------------------
+
+
+def test_the_places_of_an_answer_after_more_was_typed() -> None:
+    from rig.text.buffer import Buffer
+
+    buffer = Buffer("t", "import os\nx = 😀pa; y = 1\n")
+    asked = buffer.text.index("pa") + 2
+    then = positions.Then(buffer, asked, positions.UTF16)
+    name = at(1, 6, 8)  # `pa`, after a character that is two units
+    rest = at(1, 10, 11)  # `y`
+    assert then.span(name, typed_inside=True) == (asked - 2, asked)
+    buffer.insert(asked, "th")
+    buffer.delete(asked + 1, asked + 2)
+    assert then.valid and (then.start, then.end) == (asked, asked + 1)
+    # The range that is completed has what was typed in it; another range is after it.
+    assert buffer[slice(*then.span(name, typed_inside=True))] == "pat"
+    assert buffer[slice(*then.span(rest, typed_inside=False))] == "y"
+    # An insertion at the place that was asked about goes after what was typed there.
+    assert then.span(at(1, 8, 8), typed_inside=False) == (asked + 1, asked + 1)
+    assert then.span(at(1, 8, 8), typed_inside=True) == (asked, asked + 1)
+    # Other lines are as they were.
+    assert buffer[slice(*then.span(at(0, 7, 9), typed_inside=False))] == "os"
+    # A change anywhere else leaves the places unknown, and it stops listening.
+    buffer.insert(0, "#")
+    assert not then.valid
+    other = positions.Then(buffer, 3)
+    buffer.insert(3, "a\nb")  # a line break is not what is typed of a name
+    assert not other.valid
+    last = positions.Then(buffer, 3)
+    buffer.delete(2, 3)  # before the place that was asked about
+    assert not last.valid
+
+
+def test_a_file_uri_with_a_percent_sign_in_the_name(tmp_path: Path) -> None:
+    from rig.lsp import path_of, uri_of
+
+    for name in ("a%20b.py", "100%.py", "sp ace.py", "ü😀.py"):
+        file = tmp_path / name
+        assert path_of(uri_of(file)) == file
+    assert path_of("file:///tmp/a%2520b.py") == Path("/tmp/a%20b.py")
+    assert path_of("untitled:Untitled-1") is None
+
+
+def test_text_from_elsewhere_in_a_terminal() -> None:
+    from rig.frontends.session import cut_cells, fit_cells, printable
+    from rig.text.graphemes import text_width
+
+    # Nothing that a terminal would act on is left in the text.
+    hostile = "safe\x1b[2J\x1b]52;c;AAAA\x07 and\x9b31m more\x7f\r"
+    for row in doc_rows(hostile, 60, 5):
+        assert row.isprintable(), row
+    assert doc_rows("a\x1b[31mb", 20, 5) == ["a^[[31mb"]
+    assert printable("tab\there") == "tab^Ihere" and printable("plain") == "plain"
+    # A line ending of two characters is one line ending.
+    assert doc_rows("one\r\ntwo\rthree", 20, 5) == ["one", "two", "three"]
+    # Rows are measured in the columns of a terminal: these take two each.
+    rows = doc_rows("日本語のテキスト です。 長い文章", 8, 9)
+    assert rows == ["日本語の", "テキスト", "です。", "長い文章"]
+    assert all(text_width(row) <= 8 for row in rows)
+    assert doc_rows("日本語\n二\n三", 6, 2) == ["日本語", "二…"]
+    assert doc_rows("漢字漢字漢字", 5, 1) == ["漢字…"]
+    assert cut_cells("a漢字", 2) == ("a", "漢字") and cut_cells("abc", 0) == ("", "abc")
+    assert fit_cells("漢字", 6) == "漢字  " and fit_cells("漢字", 3) == "漢 "
+
+
+def test_a_candidate_replaces_what_is_after_the_cursor_too(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=COMPLETING,
+        answers={
+            "textDocument/completion": [
+                {"label": "foo_bar", "textEdit": {"range": at(0, 4, 10), "newText": "foo_bar"}},
+                {"label": "foo_baz", "textEdit": {"range": at(0, 4, 10), "newText": "foo_baz"}},
+            ]
+        },
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = foobar\nfoobar\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    # The cursor is in the middle of a name, and the server's range is all of the name.
+    ui.eval("_f.window.selections.set([(6, 6)])")
+    ui.keys("C-M-i")
+    assert len(shown_items(ui) or []) == 2
+    ui.type("o")  # typed after the server was asked: the range is of the text as it was
+    ui.keys("<return>")
+    assert value(ui, "_b.text") == "x = foo_bar\nfoobar\n" and where(ui) == (1, 11)
+    # The other cursors that are in the same place of the same name get the same.
+    ui.eval("_b.replace(0, len(_b), 'x = foobar\\nfoobar\\n')")
+    ui.eval("_f.window.selections.set([(6, 6), (13, 13)], 0)")
+    ui.keys("C-M-i", "<return>")
+    assert value(ui, "_b.text") == "x = foo_bar\nfoo_bar\n"
+
+
+def test_an_import_that_is_added_where_the_candidate_starts(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=COMPLETING,
+        answers={
+            "textDocument/completion": [
+                {
+                    "label": "Path",
+                    "textEdit": {"range": at(0, 0, 2), "newText": "Path"},
+                    "additionalTextEdits": [{"range": at(0, 0, 0), "newText": "from pathlib import Path\n"}],
+                }
+            ]
+        },
+    )  # fmt: skip
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "Pa\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(2, 2)])")
+    ui.keys("C-M-i", "<return>")
+    assert value(ui, "_b.text") == "from pathlib import Path\nPath\n" and where(ui) == (2, 4)
+
+
+def test_edits_elsewhere_are_of_the_text_as_it_was_asked_about(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    def answer(line: int, note: str, typed: int = 2) -> list[dict[str, Any]]:
+        # The name starts at 4 and has TYPED characters; `y` is 2 after its end.
+        change = at(line, 6 + typed, 7 + typed)
+        return [
+            {
+                "label": "Path",
+                "detail": note,
+                "textEdit": {"range": at(line, 4, 4 + typed), "newText": "Path"},
+                "additionalTextEdits": [{"range": change, "newText": "z"}],
+            }
+        ]
+
+    fake = FakeServer(
+        tmp_path, capabilities=COMPLETING, answers={"textDocument/completion": answer(0, "first")}
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = pa; y = 1\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(6, 6)])")
+    ui.keys("C-M-i")
+    # What is typed after the question moves the place of the other edit, which
+    # is after the cursor on the same line.
+    ui.type("t")
+    ui.keys("<return>")
+    assert value(ui, "_b.text") == "x = Path; z = 1\n"
+    # A change somewhere else leaves the places of the answer unknown.  The
+    # candidate still goes where the name was typed, and the user is told
+    # that the rest was left out.
+    ui.keys("C-/")
+    assert value(ui, "_b.text") == "x = pat; y = 1\n"
+    ui.keys("C-M-i")
+    assert len(shown_items(ui) or []) == 1
+    ui.eval("_b.insert(0, '# top\\n')")
+    ui.keys("<return>")
+    assert value(ui, "_b.text") == "# top\nx = Path; y = 1\n"
+    assert "was not added" in ui.message
+    # Typing after such a change asks the server again, and its new answer is used.
+    ui.keys("C-/")
+    ui.eval("_f.window.selections.set([(13, 13)])")
+    ui.keys("<backspace>", "C-M-i")
+    asked = len(fake.wait_for("textDocument/completion", 3))
+    ui.eval("_b.insert(0, '# more\\n')")
+    fake.set(answers={"textDocument/completion": answer(2, "second", typed=3)})
+    ui.type("t")
+    again = fake.wait_for("textDocument/completion", asked + 1)[-1]
+    assert again["context"] == {"triggerKind": 1} and again["position"] == {"line": 2, "character": 7}  # fmt: skip
+    wait(lambda: shown_items(ui) == [["Path", "second"]], what="the new list")
+    ui.keys("<return>")
+    assert value(ui, "_b.text") == "# more\n# top\nx = Path; z = 1\n"
+
+
+def test_a_list_that_is_not_all_is_asked_for_again_when_nothing_matches(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    some = {"isIncomplete": True, "items": [{"label": "alpha"}, {"label": "also"}]}
+    fake = FakeServer(tmp_path, capabilities=COMPLETING, answers={"textDocument/completion": some})
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "a\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(1, 1)])")
+    ui.keys("C-M-i")
+    assert shown_items(ui) == [["alpha", ""], ["also", ""]]
+    # None of the list matches what is typed now, but the list was not all of them.
+    fake.set(answers={"textDocument/completion": [{"label": "axolotl"}]})
+    ui.type("x")
+    again = fake.wait_for("textDocument/completion", 2)[1]
+    assert again["context"] == {"triggerKind": 3} and again["position"]["character"] == 2
+    wait(lambda: shown_items(ui) == [["axolotl", ""]], what="the list of what matches")
+    ui.keys("<return>")
+    assert value(ui, "_b.text") == "axolotl\n"
+    # A new answer that has nothing closes the list.
+    fake.set(answers={"textDocument/completion": some})
+    ui.keys("C-/", "<backspace>", "C-M-i")
+    assert shown_items(ui) == [["alpha", ""], ["also", ""]]
+    fake.set(answers={"textDocument/completion": {"isIncomplete": True, "items": []}})
+    ui.type("q")
+    fake.wait_for("textDocument/completion", 4)
+    wait_value(ui, "not __import__('rig.std.lsp').std.lsp._completing")
+    assert ui.model.popup is None
+
+
+def test_a_list_that_the_user_gave_up_does_not_come_later(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=COMPLETING,
+        ignore=["textDocument/completion", "textDocument/signatureHelp"],
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("ed.options.lsp_complete_while_typing = True; _c = _lsp.clients(_b)[0]")
+    answer = "[f.set_result({}) for f in _c._waiting.values() if not f.done()]"
+    try:
+        # The list is asked for while a name is typed, and C-g says that it is not wanted.
+        ui.type("a")
+        fake.wait_for("textDocument/completion")
+        ui.keys("C-g")
+        ui.eval(answer.format("[{'label': 'late'}]"))
+        ui.idle()
+        assert ui.model.popup is None
+        # Typing on asks again, and that list is shown.
+        ui.type("l")
+        fake.wait_for("textDocument/completion", 2)
+        ui.eval(answer.format("[{'label': 'alpha'}]"))
+        wait(lambda: shown_items(ui) == [["alpha", ""]], what="the list")
+        ui.keys("<escape>")
+        # The same goes for the parameters of a call.
+        ui.type("(")
+        fake.wait_for("textDocument/signatureHelp")
+        ui.keys("C-g")
+        ui.eval(answer.format("{'signatures': [{'label': 'al(x)'}]}"))
+        ui.idle()
+        assert ui.model.popup is None
+    finally:
+        ui.eval("ed.options.lsp_complete_while_typing = False")
+
+
+def test_restart_reads_the_options_again(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(tmp_path)
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = 1\n")
+    open_file(ui, tmp_path / "b.py", "y = 2\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    # Another command for the same server: `lsp.restart` runs that one.
+    other = FakeServer(tmp_path, "second")
+    ui.eval(f"ed.options.lsp_commands = {{'fake': {other.argv!r}}}")
+    ui.call("lsp.restart")
+    fake.wait_for("exit")
+    other.wait_for("initialize")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    assert value(ui, "_lsp.clients(_b)[0].argv") == other.argv
+    # The other buffer that the server had is one that the new process has too.
+    assert len(other.wait_for("textDocument/didOpen", 2)) == 2
+    # A server that the options no longer name is stopped and not started.
+    third = FakeServer(tmp_path, "third")
+    third.install(ui)
+    ui.call("lsp.restart")
+    other.wait_for("exit")
+    third.wait_for("initialize")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    assert value(ui, "[c.name for c in _m.running.values()]") == ["third"]
+    assert len(fake.received("initialize")) == 1 and len(other.received("initialize")) == 1
+    ui.eval("ed.options.lsp_commands = {}")
+
+
+def test_a_project_that_is_opened_around_a_file(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(tmp_path)
+    fake.install(ui)
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    open_file(ui, root / "pkg" / "a.py", "x = 1\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    # In no project, the server runs in the file's own directory.
+    assert fake.received("initialize")[0]["rootUri"] == (root / "pkg").resolve().as_uri()
+    ui.eval(f"_p = ed.workspaces.add({str(root)!r})")
+    # The file is in a project now: its server is one that runs in the project's root.
+    started = fake.wait_for("initialize", 2)
+    assert started[1]["rootUri"] == root.resolve().as_uri()
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    assert value(ui, "[str(c.root) for c in _m.running.values()]") == [str(root.resolve())]
+    fake.wait_for("exit")  # the one that ran in the file's directory
+    assert has_mode(ui)
+    ui.eval("ed.workspaces.remove(_p)")
+
+
+def test_a_server_that_is_taken_out_of_the_table_is_stopped(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(tmp_path)
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = 1\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    # What removes a registration, as it is called when an extension is unloaded.
+    ui.eval(
+        "from rig.ownership import ownership as _o; "
+        "_o._records[_o.owner_of('language server', 'fake')][('language server', 'fake')][0]()"
+    )
+    fake.wait_for("exit")
+    assert value(ui, "('fake' in _lsp.servers.servers, len(_m.running))") == (False, 0)
+    assert not has_mode(ui)
+    # One that is put in the table is told of the buffers that it serves.
+    fake.install(ui)
+    fake.wait_for("initialize", 2)
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    assert has_mode(ui)
+
+
+def test_the_list_of_diagnostics_goes_to_the_character(ui: HeadlessUI, tmp_path: Path) -> None:
+    # The fake server counts in units of UTF-16, and each face here is two.
+    fake = FakeServer(
+        tmp_path,
+        after={"textDocument/didOpen": [publish("$uri", diagnostic(0, 7, 10, "not defined", 1))]},
+    )
+    fake.install(ui)
+    root = tmp_path / "proj"
+    root.mkdir()
+    ui.eval(f"_p = ed.workspaces.add({str(root)!r})")
+    open_file(ui, root / "a.py", "😀😀 = bad\n")
+    wait_value(ui, "len(_b.layer('diagnostics')) == 1")
+    assert marked(ui) == [("bad", "diagnostic-error", "fake")]
+    ui.keys("C-c", "l", "d")
+    ui.eval("_w.frame.focus_view(_w)")
+    ui.keys("M-<", "M-g", "n")
+    assert (value(ui, "ed.window.buffer.name"), where(ui)) == ("a.py", (1, 5))
+    ui.call("lsp.stop")
+    ui.eval("ed.workspaces.remove(_p)")
+
+
+def test_actions_are_asked_for_of_a_server_that_was_starting(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=EDITING,
+        delay={"initialize": 0.5},
+        answers={"textDocument/codeAction": [{"title": "Fix it", "kind": "quickfix"}]},
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = 1\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['starting']")
+    ui.keys("C-c", "l", "a")
+    fake.wait_for("textDocument/codeAction")
+    assert [item[0] for item in shown_items(ui) or []] == ["Fix it"]
+    ui.keys("<escape>")
+
+
+def test_a_snippet_at_several_cursors(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=COMPLETING,
+        answers={
+            "textDocument/completion": [
+                {"label": "range(…)", "filterText": "range", "insertText": "range(${1:stop})$0", "insertTextFormat": 2}
+            ]
+        },
+    )  # fmt: skip
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "ra + ra\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(2, 2), (7, 7)], 1)")
+    ui.keys("C-M-i", "<return>")
+    # The other cursor gets the text of the snippet, and none of its syntax.
+    assert value(ui, "_b.text") == "range(stop) + range(stop)\n"
+
+
 # -- real servers, where they are installed -----------------------------------------------
 
 import shutil  # noqa: E402

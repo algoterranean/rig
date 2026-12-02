@@ -10,6 +10,7 @@ the server runs.  Its keys, all optional:
     answers        method -> the result of a request of that method
     errors         method -> the error {"code", "message"} that it gets instead
     ignore         methods that are never answered
+    delay          method -> seconds to wait before one of that method is answered
     after          method -> messages to send once one of that method has come
     die_on         a method whose arrival ends the process, with status 3
     stderr         text to write to standard error at the start
@@ -28,6 +29,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from typing import Any
 
 
@@ -129,6 +131,8 @@ def main() -> None:
             note({"document": uri, "version": document["version"], "text": text})
         elif method == "textDocument/didClose":
             documents.pop(uri, None)
+        if method in script.get("delay", {}):
+            time.sleep(script["delay"][method])
         if method is not None and "id" in message and method not in script.get("ignore", []):
             reply: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
             if method in script.get("errors", {}):

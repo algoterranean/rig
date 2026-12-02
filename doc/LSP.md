@@ -83,6 +83,11 @@ show. Writes are queued by asyncio and sent in order. A server that leaves
 A buffer that asks for a server while it is starting waits for it. Questions
 asked of a server that is not running fail with a message that names it.
 
+**A project that is opened around a file.** A file that is in no project has
+servers that run in its own directory. When a project that holds the file is
+opened, the file's buffer is moved to servers that run in the project's root,
+and the servers that have no buffer left are stopped.
+
 **A server that dies.** Its diagnostics are removed and its buffers are no
 longer told of. If it had run for half a minute or more, it is started again
 once. Otherwise it stays stopped, and the user is told its exit status and
@@ -182,7 +187,10 @@ A `Server` has a name, one or more command lines of which the first whose
 program is found is run, the modes that it serves with the language id sent
 for each, the command that installs it, and optionally `settings` and
 `initialization_options`. `lsp.register` adds or replaces one, and an
-extension that registers one is its owner (EXTENSIONS 5).
+extension that registers one is its owner (EXTENSIONS 5). When the owner is
+unloaded, the server is taken out of the table and every process of it is
+stopped. A server that is registered while buffers of its modes are open is
+started when one of them is next drawn.
 
 Three options change the table without code.
 
@@ -203,7 +211,7 @@ also keeps every message sent and received, each cut to 2 000 characters.
 
 | Command | What it does |
 |---|---|
-| `lsp.restart` | Stops the servers of this buffer and starts them again. |
+| `lsp.restart` | Stops the servers of this buffer and starts the servers that the options name now, with the commands that they name now. |
 | `lsp.stop` | Stops the servers of this buffer. They start again with `lsp.restart`. |
 | `lsp.log` | Shows the log of this buffer's servers in a buffer, which grows as they write. |
 | `lsp.status` | Says which servers this buffer has and the state of each. |
@@ -307,7 +315,9 @@ them in the popup, anchored at the start of what is being completed.
 - **Typing** while the list is shown narrows it. The candidates are matched
   against what is between the anchor and the cursor, by the server's
   `filterText`, and the list closes when none matches or the cursor leaves
-  the word. A list that the server called incomplete is asked for again.
+  the word. A list that the server called incomplete is asked for again,
+  also when nothing of it matches, and the list is hidden until the answer
+  comes.
 - **The keys** are `<down>`, `<up>`, `C-n` and `C-p` to choose, `<return>` and
   `<tab>` to accept, and `<escape>` and `C-g` to close. Any other command
   that is not typing closes the list and does what it always does.
@@ -315,18 +325,29 @@ them in the popup, anchored at the start of what is being completed.
   7). It is asked for with `completionItem/resolve` when the candidate is
   chosen, if the server did not send it.
 - **Accepting** applies the candidate's text edit, or puts its text in place
-  of the word. Snippet text starts a snippet session (L13). Additional edits,
-  such as an import, are applied in the same undo step, after `resolve` if
-  they were not sent. If the buffer changed while `resolve` was awaited, the
+  of the word. Both ends of the edit's range are used, so a candidate that
+  is asked for in the middle of a name replaces the rest of the name too.
+  Snippet text starts a snippet session (L13). Additional edits, such as an
+  import, are applied in the same undo step, after `resolve` if they were
+  not sent. If the buffer changed while `resolve` was awaited, the
   additional edits are dropped (L7).
+- **The ranges of an answer are places in the text as it was** when the
+  server was asked. `positions.Then` follows the buffer from the question
+  on. While the only change is what was typed at the place asked about, it
+  gives each range its place in the text as it is. After any other change
+  the places are not known. The candidate then goes in place of what was
+  typed of the name, its additional edits are left out with a message, and
+  the next key that is typed asks the server for the list again.
 - **With several cursors** the candidate is put at the primary cursor by its
-  edit, and its plain text is put at each other cursor that has the same
-  word before it.
+  edit, and its text is put at each other cursor that has the same word
+  before it. For a snippet that text is the snippet with its stops filled
+  in with their defaults.
 
 With `lsp_complete_while_typing`, which is off, the list opens by itself
 after a word character or one of the server's trigger characters is typed.
 The question is a background task (L8), and its answer is dropped if the
-text or the cursor has moved on.
+text or the cursor has moved on, or if any command but typing has run since,
+`C-g` among them.
 
 **Signature help.** When one of the server's signature trigger characters is
 typed, and on `lsp.signature` (`C-c l s`), the signature of the call at the
@@ -495,9 +516,50 @@ All five stages were built as described, with the differences below.
   The smoke test's server did, and no completion was offered. `Client.can`
   now takes anything but nothing and `false` as yes, and a test has it.
 
+### What the review found
+
+Greptile's review of pull request 14 found fourteen faults. Each is fixed,
+and each fix has a test in `tests/test_lsp.py` that fails without it.
+
+- **Accepting used only the start of the candidate's range**, and replaced
+  up to the cursor. `foobar` completed after `fo` kept `obar`. Both ends are
+  used now.
+- **An additional edit at the start of the candidate was deleted** by the
+  candidate's own replacement, as an import is when the name starts the
+  file. The other edits are now made from the end of the text to its start,
+  and the candidate's range is moved by the edits before it.
+- **The ranges of a candidate were read in the text as it was when it was
+  accepted**, although the server had been asked before more was typed.
+  `positions.Then` (section 8) carries them over, or says that they cannot
+  be.
+- **An incomplete list was closed when nothing of it matched**, and the
+  server was not asked again. It is now hidden and asked for again.
+- **A list that typing had asked for could open after `C-g`.** Each such
+  question is now given up by any command that is not typing. The
+  parameters of a call had the same fault and the same fix.
+- **A `file:` URI was unescaped twice**, so `a%2520b` named `a b` and not
+  `a%20b`.
+- **The terminal frontend wrote a server's text to the terminal as it
+  came.** Documentation, labels and details could hold an escape sequence.
+  Control characters are now drawn as a caret and a letter.
+- **`lsp.restart` started the old command line again**, and kept a server
+  that `lsp_servers` no longer named.
+- **A file that was open before its project kept the server of its own
+  directory.**
+- **A server whose registration was removed went on running.**
+- **The list of diagnostics took a server's count of units as a column.**
+  It is converted with the line's text and the client's encoding, as a
+  reference's is.
+- **`lsp.code_action` asked no server** when it was run while the server
+  was starting, and said that nothing was offered.
+- **The other cursors got a snippet's source**, such as `range(${1:stop})$0`.
+- **The terminal frontend measured documentation in characters.** Rows are
+  now wrapped, cut and padded by the columns that a terminal gives each
+  character.
+
 ### Verified
 
-- `tests/test_lsp.py` passes: 64 tests, most of which run an engine with
+- `tests/test_lsp.py` passes: 78 tests, most of which run an engine with
   the fake server as a real child process. The fake server works out positions
   with code of its own, and the tests compare the text that it holds with
   the buffer's after typing, undo and edits around characters outside the
@@ -510,8 +572,8 @@ All five stages were built as described, with the differences below.
 - By hand, Apple `clangd` 21 was started for a C file. It chose UTF-32, and
   its diagnostic, definition and hover were right after a character outside
   the plane.
-- The whole suite passes with `-n auto`: 1 718 passed and 111 skipped,
-  with `main` merged in after ALG-36 landed.
+- The whole suite passes with `-n auto`: 1 732 passed and 111 skipped,
+  with `main` merged in after ALG-36 landed and the review's fixes made.
   `test_commands.py::test_c_g_cancels_a_waiting_command_and_discards_typed_ahead`
   fails when it is run alone, on `main` as well as here.
 - The frontend's unit tests and `npm run typecheck` pass, with new tests for
@@ -525,8 +587,8 @@ All five stages were built as described, with the differences below.
   the median with no server, with the fake server and with `pyright`, and
   the 99th percentile stays under 3 ms. A burst of 2 000 keys takes 0.30 ms
   a key with no server and 0.35 ms with one.
-- Gate D evaluates all 58 modules twice with no fallback to rebinding. Its
-  run of the suite on every core failed in
+- Gate D evaluates all 59 modules twice with no fallback to rebinding, and
+  its run of the suite on every core passes. An earlier run failed once in
   `test_debug.py::test_an_engine_that_is_paused_still_exits_when_told`,
   which passes when it is run alone against re-evaluated engines.
 - `ruff check`, `ruff format` and `pyright` are clean, and the manifest is

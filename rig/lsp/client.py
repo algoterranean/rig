@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from rig.errors import RigError
@@ -72,7 +72,9 @@ def path_of(uri: str) -> Path | None:
     parts = urlsplit(uri)
     if parts.scheme != "file":
         return None
-    return Path(url2pathname(unquote(parts.path)))
+    # `url2pathname` takes the escapes out, and must be the only thing that
+    # does: `a%2520b` names the file `a%20b`.
+    return Path(url2pathname(parts.path))
 
 
 # What is done with what a server sends unasked, by method.  A handler of a
