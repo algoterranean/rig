@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from rig.display.faces import FaceTable
-from rig.display.view import build_line
+from rig.display.view import below_uses, build_line
 from rig.frontends.model import FrameModel, ProtocolError, ViewModel
 from rig.testing import Client, RemoteError, running_engine
 from rig.testing.headless import HeadlessUI
@@ -34,6 +34,34 @@ def test_plain_line() -> None:
     assert build_line(b, 1, faces, []) == [{}, [[0, "hello", 0]]]
     assert build_line(b, 2, faces, []) == [{}, []]
     assert build_line(b, 3, faces, []) == [{}, [[0, "world", 0]]]
+
+
+def test_blocks_below_a_line_are_sent_with_the_ids_of_their_faces() -> None:
+    b = Buffer("t", "one\n\nthree")
+    faces = FaceTable()
+    blocks = [
+        {"t": "text", "rows": [[("out ", ""), ("red", "error")], []], "face": "dim"},
+        {"t": "image", "image": 9, "alt": "a picture"},
+        {"t": "html", "html": "<b>never</b>"},
+    ]
+    # On an empty line too: the span is at the start of the line and has no length.
+    b.layer("x").add(4, 4, line={"below": blocks})
+    assert build_line(b, 1, faces, []) == [{}, [[0, "one", 0]]]
+    attrs, runs = build_line(b, 2, faces, [])
+    assert runs == []
+    assert attrs == {
+        "below": [
+            {
+                "t": "text",
+                "rows": [[["out ", 0], ["red", faces.id_for("error")]], []],
+                "face": faces.id_for("dim"),
+            },
+            {"t": "image", "image": 9, "alt": "a picture"},
+        ]
+    }
+    assert below_uses(attrs["below"]) == ({0, faces.id_for("error"), faces.id_for("dim")}, {9})
+    # The span's own blocks still name their faces: they are built again for another table.
+    assert blocks[0]["rows"][0][1] == ("red", "error")
 
 
 def test_spans_become_runs_by_priority() -> None:

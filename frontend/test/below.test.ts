@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { belowOf, hasBelow } from "../src/renderer/below.ts";
+
+test("a line with no blocks has none", () => {
+  assert.deepEqual(belowOf({}), []);
+  assert.deepEqual(belowOf({ below: "text" }), []);
+  assert.equal(hasBelow({}), false);
+  assert.equal(hasBelow({ below: [] }), false);
+});
+
+test("rows of text keep their runs and faces", () => {
+  const attrs = { below: [{ t: "text", rows: [[["a", 0], ["b", 7]], []], face: 3 }] };
+  assert.equal(hasBelow(attrs), true);
+  assert.deepEqual(belowOf(attrs), [{ t: "text", rows: [[["a", 0], ["b", 7]], []], face: 3 }]);
+});
+
+test("an image has its resource, and a size only when one was given", () => {
+  assert.deepEqual(belowOf({ below: [{ t: "image", image: 4, alt: "image/png 8×8" }] }), [
+    { t: "image", image: 4, width: null, height: null, alt: "image/png 8×8" },
+  ]);
+  assert.deepEqual(belowOf({ below: [{ t: "image", image: 4, width: 20, height: 99999 }] }), [
+    { t: "image", image: 4, width: 20, height: 4096, alt: "" },
+  ]);
+});
+
+test("what is not a block that is known is left out", () => {
+  const sent = [
+    null,
+    "text",
+    { t: "html", html: "<script>alert(1)</script>" },
+    { t: "image", image: "4" },
+    { t: "text", rows: "no" },
+    { t: "text", rows: [[["kept", -2], [5, 1], "x"], "y"] },
+  ];
+  assert.deepEqual(belowOf({ below: sent }), [{ t: "text", rows: [[["kept", 0]], []], face: 0 }]);
+});

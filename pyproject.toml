@@ -44,6 +44,9 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py314"
+# Notebooks that the tests compare byte for byte with what is written back
+# (doc/NOTEBOOKS.md): ruff would format the code in their cells.
+extend-exclude = ["tests/data/notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

@@ -129,6 +129,15 @@ breakpoint = { fg = "error" }
 "conflict-theirs" = { bg = "blend(blue, bg, 0.20)" }
 "conflict-base" = { bg = "bg-raised" }
 "conflict-marker" = { bg = "blend(fg, bg, 0.22)" }
+# A notebook (doc/NOTEBOOKS.md): the row that starts a cell and the words on
+# it, and the rows of output that are drawn below a cell.
+"notebook-cell" = { bg = "bg-raised" }
+"notebook-marker" = { fg = "fg-dim" }
+"notebook-count" = { fg = "fg-dim", weight = "bold" }
+"notebook-output" = { bg = "blend(fg, bg, 0.04)" }
+"notebook-stderr" = { bg = "blend(red, bg, 0.12)" }
+"notebook-error" = { bg = "blend(red, bg, 0.08)" }
+"notebook-note" = { fg = "fg-dim", slant = "italic" }
 
 # -- syntax (5.2) --
 keyword = { fg = "magenta" }

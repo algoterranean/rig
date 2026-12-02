@@ -1,7 +1,8 @@
 # Jupyter notebooks: shown, edited and run
 
-Status: designed (ALG-44). No stage is built yet. Section 12 will say what
-was built and what was not.
+Status: stage 1 is built (ALG-44): a notebook is shown as cells with their
+outputs, and cannot be changed yet. Section 13 says what was built and what
+was not.
 
 The ticket: a Jupyter notebook (`*.ipynb`) opens as cells with their
 outputs, the cells can be edited, and a kernel runs them. VS Code's notebook
@@ -32,8 +33,8 @@ editor is the model.
 | # | Decision | Reason |
 |---|---|---|
 | N1 | A notebook is **one buffer**. Its text is the sources of the cells, in order, with one **marker line** before each cell. | Every command, search, several cursors and undo then work across the whole notebook with no change. A terminal frontend shows the same text. |
-| N2 | The text decides which cells there are. A marker line is `# %% [code] k7.3`: the kind of the cell, then a **handle**. Whatever is not text is kept in a **record** that is found by the handle: the metadata, the outputs and the JSON object that the cell was read from. | A cell command is then an ordinary change of text, so undo and redo need nothing new. A cell that is deleted and brought back by undo, or killed and yanked, finds its record again and has its outputs and metadata. A span could not do this, because a span is not restored by undo. |
-| N3 | A handle is a tag for the notebook, a dot, and a number: `k7.3`. The tag is made from the path of the file. The number is the position of the cell when the file was read, and a new cell gets the next number that is free. | The same file gives the same handles in every session, so the text that the recovery journal kept still matches the records. The tag keeps a cell that is yanked into another notebook from taking a record there. |
+| N2 | The text decides which cells there are. A marker line is `# %% [code] k7q.3`: the kind of the cell, then a **handle**. Whatever is not text is kept in a **record** that is found by the handle: the metadata, the outputs and the JSON object that the cell was read from. | A cell command is then an ordinary change of text, so undo and redo need nothing new. A cell that is deleted and brought back by undo, or killed and yanked, finds its record again and has its outputs and metadata. A span could not do this, because a span is not restored by undo. |
+| N3 | A handle is a tag for the notebook, a dot, and a number: `k7q.3`. The tag is three characters made from the path of the file. The number is the position of the cell when the file was read, and a new cell gets the next number that is free. | The same file gives the same handles in every session, so the text that the recovery journal kept still matches the records. The tag keeps a cell that is yanked into another notebook from taking a record there. |
 | N4 | A marker whose handle has no record, or whose handle is already used higher in the buffer, starts a new cell with an empty record. | A cell that is yanked twice is two cells, and the second has no outputs. Nothing rewrites the text behind the user. |
 | N5 | A buffer may have a **format** (`Buffer.format`): an object that turns the bytes of a file into the buffer's text and back. Reading, saving, reverting, comparing with the file and the git marks all go through it. | One hook, in the two places where bytes become text. Without it each of those features needs its own test for a notebook. |
 | N6 | A cell that was not changed is written back as the JSON object that it was read from. The writer is the engine's own, and it keeps the indentation, the order of keys, the form of each number and the line ending of the file. | A notebook that is opened and saved is the same file, byte for byte, and a change to one cell changes only that cell's lines in git. Python's `json` module would write `1e-07` where the file has `1e-7`. |
@@ -57,14 +58,14 @@ editor is the model.
 A notebook with a Markdown cell and two code cells is this text:
 
 ```
-# %% [markdown] k7.1
+# %% [markdown] k7q.1
 # A title
 
 Some words.
-# %% [code] k7.2
+# %% [code] k7q.2
 x = 6 * 7
 print(x)
-# %% [code] k7.3
+# %% [code] k7q.3
 
 ```
 
@@ -121,7 +122,9 @@ For a notebook it is the `Notebook` object, with two methods:
 | Method | Meaning |
 |---|---|
 | `encode(text) -> bytes` | The file for this text. `Buffer.encoded()` calls it, so saving, the unasked save and the undo store are right without a change of their own. |
-| `decode(data) -> str` | The text for a file's bytes. It adds records for cells that it has not seen and changes no record that exists. |
+| `decode(data) -> str` | The text for a file's bytes. A cell that the notebook already has gets the handle that it has: it is found by its `id`, or by its kind and source in a file without ids. Nothing of the notebook's is changed. |
+| `planner()` | A function from bytes to a **plan**: the text, and the handle and JSON object of each cell. The function is pure, so the disk can be read in a worker thread. |
+| `adopt(plan)` | Take the records of a plan, when the buffer's text has been made the plan's. |
 
 These places read a file and compare or load it, and each now calls
 `buffer.text_of(data)`, which uses the format when there is one:
@@ -346,3 +349,75 @@ Widgets and JavaScript output, HTML output (N9), a view of the kernel's
 variables, kernels on another machine, a comparison view for two notebooks,
 export to other formats, cells in plain Python files (`# %%`), and Markdown
 cells drawn as documents (N13).
+
+## 13. As built
+
+### Stage 1: showing
+
+Built as sections 3 to 7 describe, for what stage 1 lists. These points add
+to them.
+
+- **The buffer is read-only**, and `notebook.as_json` is how the file is
+  changed until stage 2. The writer and `encode` are there already, because
+  the reader uses the writer to find out whether a file is faithful.
+- **A file that changes on disk is read again as cells.** `rig/disk.py`
+  reads through the format's `planner`, and the notebook adopts the plan
+  after the changes are made. The cells that were there keep their markers,
+  so the cursor and the lines on screen stay where they were.
+- **A file that cannot be shown as cells** opens as JSON, and a message says
+  why. This covers a format other than 4, text that is not JSON, and a
+  source that has a line of the form of a marker.
+- **A row of output is at most 2,000 characters**, and the rest of it is
+  left out with a mark. Tabs are expanded to columns of eight.
+- **A carriage return starts the row again**, so a progress bar that was
+  saved in a notebook is one row and not hundreds.
+- **An image is drawn at the size that the kernel gave** in the output's
+  metadata, which is how a figure for a dense screen has the right size.
+  Without one it is drawn at its own size, and never wider than the window.
+- **`ruff` leaves `tests/data/notebooks` alone.** It formats the code in the
+  cells of any notebook that it finds, which changed the files that the
+  tests compare byte for byte.
+
+Verified:
+
+- `tests/test_notebook_format.py` (30): both notebooks of `tests/data/notebooks`
+  written back byte for byte; a change to one cell changing only that cell's
+  lines; numbers kept as written; seven layouts found and kept; the order of
+  keys; what is refused and why; the form of a source; new cells and their
+  ids; a change of kind; a handle used twice; a file read again.
+- `tests/test_notebook_cells.py` (14) and `tests/test_notebook_render.py`
+  (15): text to cells and back; ANSI colour, other escapes left out, a
+  carriage return, the limits; each kind of output; the outputs of the
+  notebook that Jupyter wrote.
+- `tests/test_notebook.py` (15), through `HeadlessUI`: what a frame is sent
+  for a notebook; the colour of each kind of cell, and that an open string
+  does not reach the next cell; outputs, an error's colours, an image as a
+  resource; the limit of rows and `notebook.show_output`; the cursor
+  stepping over output; JSON and back; files that are not notebooks; a file
+  that changes on disk.
+- `tests/test_frontends.py` (3 more) and `tests/test_display.py` (1 more):
+  the rows of a block in the terminal layout, motion and scrolling over
+  them, and what `build_line` sends.
+- `frontend/test/below.test.ts` (4): the blocks read from a line's `attrs`.
+- `npm run smoke`, four checks under `notebook.`: outputs drawn below their
+  cells and under the text; an image output, and hostile output that stays
+  text; the cursor stepping over an output with real keys; a press on an
+  output. A picture was saved and looked at.
+- The whole Python suite was run, because the change reaches the buffer,
+  the window and the line builder.
+
+Not built in stage 1:
+
+- **The barrier in the syntax table** (section 6). A string that is left
+  open in one cell is coloured correctly, because each cell has its own
+  shadow. The scanner of the notebook buffer itself, which bracket matching
+  uses, still carries such a string into the next cell. This goes with
+  stage 3, where it starts to matter for editing.
+- **`vscode.ipynb` was not saved by VS Code.** It was written by hand in the
+  form that VS Code's serializer writes.
+- **Text in an output cannot be selected** (N8).
+- **An image resource is never freed.** The same image is registered once
+  for a notebook, however often it is drawn. Stage 4 replaces outputs at
+  each run and needs a way to forget a resource.
+- **JPEG and SVG outputs were tested for what is sent, not looked at** in
+  the window. Only a PNG was.

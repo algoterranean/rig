@@ -256,9 +256,21 @@ def write(path: Path, file: Path, stamp: Stamp, record: dict[str, Any] | None) -
     return False
 
 
-def read(path: Path, file: Path, data: bytes) -> tuple[UndoGroup, UndoGroup] | None:
+def form_of(buffer: Buffer) -> str:
+    """What the text of BUFFER is of its file: "" when it is the file's own
+    text, and the name of the buffer's format when it is not (a notebook
+    shown as cells: doc/NOTEBOOKS.md).  A tree is of a text in one form."""
+    return str(getattr(buffer.format, "form", "")) if buffer.format is not None else ""
+
+
+def read(path: Path, file: Path, data: bytes, form: str = "") -> tuple[UndoGroup, UndoGroup] | None:
     """The stored tree of FILE, whose bytes are DATA: (root, current).  None
-    if there is none, or it is of other bytes; one of other bytes is removed."""
+    if there is none, or it is of other bytes; one of other bytes is removed.
+
+    FORM is what the buffer's text is of the file (`form_of`).  A tree that
+    was stored for the file in another form is of another text though the
+    bytes are the same: it is not used, and it is left for the buffer that
+    it is of."""
     try:
         record: Any = json.loads(path.read_text(encoding="utf-8"))
     except OSError:
@@ -271,6 +283,8 @@ def read(path: Path, file: Path, data: bytes) -> tuple[UndoGroup, UndoGroup] | N
         fields = cast(dict[str, Any], record)
         if fields.get("file") != str(file):
             raise ValueError("another file")
+        if fields.get("form", "") != form:
+            return None  # before the bytes are compared: in another form they may differ
         if fields.get("hash") != hashlib.sha256(data).hexdigest():
             raise ValueError("other contents")
         return from_record(fields)
@@ -329,6 +343,8 @@ class UndoStore:
             return
         found = taken(buffer.undo, int(editor.options.undo_persist_limit))
         record = found[0] if found is not None else None
+        if record is not None and form_of(buffer):
+            record["form"] = form_of(buffer)
         path = path_for(self.root, file)
         order = next(self._order)
         self._waiting[path] = (order, file, stamp, record)
@@ -396,7 +412,7 @@ class UndoStore:
             return False
         # The bytes of the text that was read, and not the file read again:
         # the file may have been written since.
-        found = read(path, file, buffer.encoded())
+        found = read(path, file, buffer.encoded(), form_of(buffer))
         if found is None:
             return False
         buffer.undo.install(*found)

@@ -3469,6 +3469,115 @@ export async function runSmoke(
       await settle();
     }
 
+    // -- a Jupyter notebook: cells, and their outputs drawn below them (doc/NOTEBOOKS.md) --
+    {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "rig-smoke-notebook-"));
+      const hostile = '<img src=x onerror="window.__pwned=21"><script>window.__pwned=22</script>';
+      const cell = (source: string, id: string, outputs: unknown[], count: number | null) => ({
+        cell_type: "code", execution_count: count, id, metadata: {}, outputs, source,
+      });
+      const notebook = {
+        cells: [
+          { cell_type: "markdown", id: "m1", metadata: {}, source: "# A *notebook*\n\nWith words." },
+          cell("print('one')\nprint('two')", "c1", [{ name: "stdout", output_type: "stream", text: "one\ntwo\n" }], 1),
+          cell("show()", "c2", [
+            { data: { "image/png": makePng(8, [200, 40, 120]).toString("base64"), "text/plain": "<Figure>" }, metadata: {}, output_type: "display_data" },
+            { data: { "text/html": hostile, "text/plain": hostile }, execution_count: 2, metadata: {}, output_type: "execute_result" },
+          ], 2),
+          cell("1 / 0", "c3", [{ ename: "ZeroDivisionError", evalue: "division by zero", output_type: "error",
+            traceback: ["\u001b[31mZeroDivisionError\u001b[0m: division by zero"] }], 3),
+          cell("after = True", "c4", [], null),
+        ],
+        metadata: { language_info: { name: "python" } },
+        nbformat: 4,
+        nbformat_minor: 5,
+      };
+      const nbFile = path.join(dir, "smoke.ipynb");
+      writeFileSync(nbFile, `${JSON.stringify(notebook, null, 1)}\n`);
+      await control.eval(
+        `_nbprev = ${win}.buffer\n_nb = ed.buffers.visit(${JSON.stringify(nbFile)})\n${win}.show(_nb)\n` +
+          `${win}.selections.primary.select(0, 0)\n${win}.reveal(0, 'top')\ned.update_frames()`,
+      );
+      await settle();
+      await frames(6);
+      await shot("notebook");
+
+      interface Drawn {
+        mode: string; lines: number; rows: string[]; images: { src: string; natural: number; alt: string }[];
+        forbidden: number; pwned: unknown; coloured: number; order: boolean; under: boolean;
+      }
+      const drawn = () =>
+        js<Drawn>(`(() => {
+        const lines = [...document.querySelectorAll('.rig-line.rig-has-below')];
+        const blocks = lines.map((l) => l.querySelector(':scope > .rig-below'));
+        // Each block is under the text of its line, starts where the text starts, and ends above the next line.
+        let order = true, under = true;
+        for (const line of lines) {
+          const content = line.querySelector(':scope > .rig-content').getBoundingClientRect();
+          const below = line.querySelector(':scope > .rig-below');
+          const box = below.getBoundingClientRect();
+          const next = line.nextElementSibling ? line.nextElementSibling.getBoundingClientRect() : null;
+          if (box.top < content.bottom - 1 || (next && next.top < box.bottom - 1) || box.height < 4) order = false;
+          const first = below.firstElementChild.getBoundingClientRect();
+          if (Math.abs(first.left - content.left) > 1.5) under = false;
+        }
+        return {
+          mode: document.querySelector('.rig-status-bar') ? document.querySelector('.rig-status-bar').textContent : '',
+          lines: lines.length,
+          rows: blocks.flatMap((b) => [...b.querySelectorAll('.rig-below-row')].map((r) => r.textContent)),
+          images: blocks.flatMap((b) => [...b.querySelectorAll('img')].map((i) => ({ src: i.src, natural: i.complete ? i.naturalWidth : -1, alt: i.alt }))),
+          forbidden: blocks.reduce((n, b) => n + b.querySelectorAll('script, iframe, a, style, [onerror], [href]').length, 0),
+          pwned: window.__pwned ?? null,
+          coloured: blocks.reduce((n, b) => n + b.querySelectorAll('.rig-below-row span[class^="f"]').length, 0),
+          order, under,
+        };
+      })()`);
+      const shownNb = await drawn();
+      check(
+        "notebook.outputs_are_drawn_below_their_cells",
+        (await pyText(`${win}.buffer.mode.name`)) === "'notebook'" && shownNb.lines === 3 &&
+          JSON.stringify(shownNb.rows) === JSON.stringify(["one", "two", hostile, "ZeroDivisionError: division by zero"]) &&
+          shownNb.order && shownNb.under && shownNb.coloured >= 1,
+        shownNb,
+      );
+      check(
+        "notebook.an_image_output_is_drawn_and_hostile_output_is_text",
+        shownNb.images.length === 1 && shownNb.images[0]?.natural === 8 && (shownNb.images[0]?.src ?? "").startsWith("blob:") &&
+          shownNb.images[0]?.alt === "image/png 8×8" && shownNb.forbidden === 0 && shownNb.pwned === null,
+        shownNb,
+      );
+
+      // The cursor steps over the rows of an output, down and up, with real keys.
+      const cursorAt = () => pyJson<[number, number]>(`list(${win}.buffer.line_offset(${win}.cursor.pos))`);
+      const lineOfText = (text: string) => pyJson<number>(`${win}.buffer.text.split('\\n').index(${JSON.stringify(text)}) + 1`);
+      const last = await lineOfText("print('two')");
+      await control.eval(`_p = ${win}.buffer.position(${last}, 3)\n${win}.selections.primary.select(_p, _p)\ned.update_frames()`);
+      await settle();
+      press("n", ["control"]);
+      await settle();
+      const down = await cursorAt();
+      press("p", ["control"]);
+      await settle();
+      const up = await cursorAt();
+      check("notebook.the_cursor_steps_over_an_output", down[0] === last + 1 && up[0] === last && up[1] === 3, { last, down, up });
+
+      // A press on an output puts the cursor at the end of the line that it is below.
+      const rowPoint = await js<{ x: number; y: number } | null>(`(() => {
+        const row = [...document.querySelectorAll('.rig-below-row')].find((r) => r.textContent === 'two');
+        if (!row) return null;
+        const box = row.getBoundingClientRect();
+        return { x: box.left + 6, y: (box.top + box.bottom) / 2 };
+      })()`);
+      if (rowPoint) await mouseAt(rowPoint.x, rowPoint.y);
+      const pressed = await cursorAt();
+      check("notebook.a_press_on_an_output_is_the_end_of_its_line", rowPoint !== null && pressed[0] === last && pressed[1] === "print('two')".length, { rowPoint, pressed });
+
+      await control.eval(
+        `${win}.show(_nbprev)\nfor _b in list(ed.buffers):\n    if _b.file is not None and str(_b.file).startswith(${JSON.stringify(dir)}): ed.buffers.kill(_b)\ned.update_frames()`,
+      );
+      await settle();
+    }
+
     // -- editor tabs: a strip above each window (WORKSPACE 7) --
     {
       const mid = (r: number[]) => [(r[0] ?? 0) + (r[2] ?? 0) / 2, (r[1] ?? 0) + (r[3] ?? 0) / 2] as [number, number];

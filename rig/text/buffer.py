@@ -99,6 +99,10 @@ class Buffer:
         # What the buffer shows in place of its text, if its file is one that
         # is looked at and not edited (doc/MEDIA.md): a `rig.media.Media`.
         self.media: Any = None
+        # What turns the bytes of the file into this text, when the text is
+        # not simply the file's: a `rig.notebook.notebook.Notebook`
+        # (doc/NOTEBOOKS.md section 4).
+        self.format: Any = None
         self.locals: dict[str, Any] = {}
         # Decoration providers: callables that compute faces on demand (ENGINE 5.4).
         self.providers: list[Any] = []
@@ -528,6 +532,8 @@ class Buffer:
         """The bytes that a save would write now: the text with the buffer's
         line endings, in its encoding, after its byte order mark if it has one."""
         text = self.store.snapshot()
+        if self.format is not None:
+            return self.format.encode(text)
         if self.newline != "\n":
             text = text.replace("\n", self.newline)
         data = text.encode(self.encoding, errors="surrogateescape")
@@ -674,6 +680,10 @@ class BufferList:
             found = media.of(resolved)
             if found is not None:
                 return self._visit_media(found)
+            if resolved.suffix == ".ipynb":
+                shown = self._visit_notebook(resolved)
+                if shown is not None:
+                    return shown
         text, encoding, bom, newline, fallback = "", "utf-8", False, "\n", False
         # Taken before the file is read: if it is written meanwhile, the stamp
         # is the older one, and the file is seen to have changed.
@@ -700,6 +710,33 @@ class BufferList:
         buffer.disk_stamp = stamp_of(found.path)
         self._buffers[buffer.name] = buffer
         mode = modes.lookup(found.kind)
+        if mode is not None:
+            buffer.set_mode(mode)
+        buffer_created.run(buffer, buffer=buffer)
+        return buffer
+
+    def _visit_notebook(self, resolved: Path) -> Buffer | None:
+        """A buffer that shows the notebook at RESOLVED as cells
+        (doc/NOTEBOOKS.md), or None for a file that cannot be shown so."""
+        from rig import modes
+        from rig.notebook import notebook as notebooks
+
+        stamp = stamp_of(resolved)
+        try:
+            found, text = notebooks.read(resolved, resolved.read_bytes())
+        except OSError:
+            return None
+        except notebooks.NotANotebook as error:
+            notebooks.refused(resolved, str(error))
+            return None
+        buffer = Buffer(self._unique(resolved.name), text, file=resolved)
+        buffer.newline = found.document.style.newline
+        buffer.disk_stamp = stamp
+        # Changing and saving the cells is the next stage of ALG-44.
+        buffer.read_only = True
+        self._buffers[buffer.name] = buffer
+        found.attach(buffer)
+        mode = modes.lookup("notebook")
         if mode is not None:
             buffer.set_mode(mode)
         buffer_created.run(buffer, buffer=buffer)

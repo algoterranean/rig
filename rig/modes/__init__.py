@@ -338,6 +338,7 @@ from rig.modes import data as data  # noqa: E402, PLC0414
 from rig.modes import docs as docs  # noqa: E402, PLC0414
 from rig.modes import functional as functional  # noqa: E402, PLC0414
 from rig.modes import media as media  # noqa: E402, PLC0414
+from rig.modes import notebook as notebook  # noqa: E402, PLC0414
 from rig.modes import python as python  # noqa: E402, PLC0414
 from rig.modes import scripting as scripting  # noqa: E402, PLC0414
 from rig.modes import shells as shells  # noqa: E402, PLC0414

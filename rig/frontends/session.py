@@ -249,6 +249,8 @@ class Session:
                     line = view.line(row.line) if row is not None else None
                     under = line[0].get("face", 0) if line is not None else 0
                     under = under if isinstance(under, int) else 0
+                    if row is not None and row.below:
+                        under = row.face  # a row of a block has the block's face
                     for x in range(rect.x, right):
                         if 0 <= y < rows:
                             grid[y][x] = (" ", 0)
