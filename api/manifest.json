@@ -2881,7 +2881,7 @@
   {
    "name": "rig.window.Frame.show_popup",
    "kind": "method",
-   "signature": "(self, view: 'View', pos: 'int', items: 'Iterable[Any]', selected: 'int' = 0, *, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None) -> 'Popup'",
+   "signature": "(self, view: 'View', pos: 'int', items: 'Iterable[Any]', selected: 'int' = 0, *, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None, doc: 'str' = '', owner: 'str' = '') -> 'Popup'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2916,7 +2916,7 @@
   {
    "name": "rig.window.Popup",
    "kind": "class",
-   "signature": "(view: 'View', anchor: 'Marker', items: 'list[Any]', selected: 'int' = 0, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None) -> None",
+   "signature": "(view: 'View', anchor: 'Marker', items: 'list[Any]', selected: 'int' = 0, keymap: 'Any' = None, on_close: 'Callable[[], None] | None' = None, doc: 'str' = '', owner: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },

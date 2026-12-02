@@ -18,10 +18,16 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from rig.frontends.session import Session
+from rig.frontends.session import Session, doc_rows
 from rig.testing.client import Client
 
 QUIT_KEY = "C-q"
+# The text that a popup shows beside its list, or alone (doc/LSP.md 7): the
+# columns that it needs to be drawn at all, the most that it takes, and the
+# most rows of it when it is alone.
+DOC_MIN = 30
+DOC_WIDTH = 62
+DOC_ROWS = 12
 
 _CSI_KEYS = {
     "A": "<up>", "B": "<down>", "C": "<right>", "D": "<left>", "H": "<home>", "F": "<end>",
@@ -279,6 +285,8 @@ class Tui:
             # Completion candidates, drawn over the last rows of the main
             # area: as many as fit, with the one that is highlighted among them.
             popup = session.model.popup
+            doc = str(popup.get("doc") or "") if popup is not None else ""
+            row_style = named("popup", "")
             if popup is not None and popup["items"]:
                 room = max(1, min(8, main_rows - 2))
                 selected = int(popup["selected"])
@@ -298,7 +306,6 @@ class Tui:
                     )
                     first_row = max(1, first_row)
                     column = max(1, min(cell[1] + 1, width - wide + 1))
-                row_style = named("popup", "")
                 chosen_style = named("popup-selected", "\x1b[7m", over="popup")
                 for i, item in enumerate(items):
                     text, note = f" {item[0]}  "[:wide], str(item[1])
@@ -308,6 +315,30 @@ class Tui:
                     note = note[: wide - len(text)].ljust(wide - len(text))
                     at = f"\x1b[{first_row + i};{column}H"
                     out.append(at + style + text + "\x1b[0m" + note_style + note + "\x1b[0m")
+                # The documentation of the chosen item, to the right of the
+                # list where there is room for it (doc/LSP.md 7).
+                beside = width - (column + wide)
+                if cell is not None and doc and beside >= DOC_MIN:
+                    shown = doc_rows(doc, min(DOC_WIDTH, beside) - 2, main_rows - first_row + 1)
+                    doc_wide = max(len(line) for line in shown) + 2
+                    for i, line in enumerate(shown):
+                        at = f"\x1b[{first_row + i};{column + wide + 1}H"
+                        out.append(at + row_style + f" {line}".ljust(doc_wide) + "\x1b[0m")
+            elif popup is not None and doc:
+                # Text alone, at a place in the text: what is known of a name.
+                cell = session.popup_cell()
+                shown = doc_rows(doc, min(DOC_WIDTH, width) - 2, min(DOC_ROWS, main_rows - 1))
+                if cell is not None and shown:
+                    doc_wide = max(len(line) for line in shown) + 2
+                    under = cell[0] + 2
+                    first_row = (
+                        under if under + len(shown) - 1 <= main_rows else cell[0] + 1 - len(shown)
+                    )
+                    first_row = max(1, first_row)
+                    column = max(1, min(cell[1] + 1, width - doc_wide + 1))
+                    for i, line in enumerate(shown):
+                        at = f"\x1b[{first_row + i};{column}H"
+                        out.append(at + row_style + f" {line}".ljust(doc_wide) + "\x1b[0m")
 
             cursor = session.cursor_position()
             if cursor is not None:

@@ -11,17 +11,18 @@ from rig import search as finding
 from rig.commands import command
 from rig.editor import ed
 from rig.errors import RigError
-from rig.hooks import post_command
+from rig.hooks import mouse_hover, post_command
 from rig.keymap import Keymap
 from rig.live import run as live
-from rig.lsp import diagnostics
-from rig.lsp.client import Client, path_of
+from rig.lsp import answers, diagnostics, positions
+from rig.lsp.client import Client, LspError, path_of
 from rig.lsp.shape import as_dict
 from rig.modes import Mode
 from rig.text.buffer import Buffer
 
 LOG = "*lsp-log*"
 DIAGNOSTICS = "*diagnostics*"
+REFERENCES = "*references*"
 
 
 class LspMode(Mode):
@@ -318,5 +319,311 @@ for _key, _name in (
     ("C-c l n", "lsp.next_diagnostic"),
     ("C-c l p", "lsp.previous_diagnostic"),
     ("C-c l d", "lsp.diagnostics"),
+):
+    LspMode.keymap.bind(_key, _name)
+
+
+# -- asking about the place at the cursor ------------------------------------------------
+
+
+async def _client_for(buffer: Buffer, method: str, what: str) -> Client:
+    """The server of BUFFER that is asked METHOD, which is to WHAT.  One that
+    is starting is waited for."""
+    found = lsp.clients(buffer)
+    if not found:
+        raise RigError(_why_none(buffer))
+    for client in found:
+        if client.state == "starting":
+            await client.ready()
+    client = lsp.client_for(buffer, method)
+    if client is None:
+        stopped = [client.name for client in found if client.state != "running"]
+        if stopped:
+            raise RigError(f"The language server {stopped[0]} is not running (lsp.restart)")
+        raise RigError(f"No language server of this buffer can {what}")
+    return client
+
+
+def _at(client: Client, buffer: Buffer, pos: int) -> dict[str, Any]:
+    """The parameters that name position POS of BUFFER to CLIENT's server."""
+    return {
+        "textDocument": {"uri": client.documents[buffer].uri},
+        "position": positions.position(buffer, pos, client.encoding),
+    }
+
+
+class _Lines:
+    """The lines of files, by path: from the buffer of a file that is open,
+    and from the file otherwise.  A place that a server names is a count of
+    its units into a line, so the line is needed to say where that is."""
+
+    def __init__(self) -> None:
+        self._texts: dict[Path, list[str] | Buffer] = {}
+
+    def line(self, path: Path, number: int) -> str:
+        found = self._texts.get(path)
+        if found is None:
+            found = next((b for b in ed.buffers if b.file is not None and b.file == path), None)
+            if found is None:
+                found = (finding.read_text(path) or "").split("\n")
+            self._texts[path] = found
+        if isinstance(found, Buffer):
+            return found.line_text(number) if 1 <= number <= found.line_count else ""
+        return found[number - 1] if 1 <= number <= len(found) else ""
+
+
+# A place in a file: its path, its line from 1, where in the line it starts
+# and ends in characters, and the text of the line.
+type _Place = tuple[Path, int, int, int, str]
+
+
+def _places(client: Client, found: list[tuple[str, dict[str, Any]]]) -> list[_Place]:
+    lines = _Lines()
+    places: list[_Place] = []
+    for uri, where in found:
+        path = path_of(uri)
+        if path is None:
+            continue
+        start, end = as_dict(where.get("start")), as_dict(where.get("end"))
+        number = int(start.get("line", 0)) + 1
+        text = lines.line(path, number)
+        column = positions.from_units(text, int(start.get("character", 0)), client.encoding)
+        last = len(text)
+        if end.get("line", start.get("line")) == start.get("line"):
+            last = positions.from_units(text, int(end.get("character", 0)), client.encoding)
+        places.append((path, number, column, max(column, last), text))
+    return places
+
+
+class ReferencesMode(live.SpecialMode):
+    """The mode of the buffer that lists the places a language server found."""
+
+    name = "references"
+    interactive = False
+    keymap = Keymap("references")
+
+
+def _show_places(heading: str, places: list[_Place]) -> None:
+    """List PLACES by file in the references buffer, which becomes the one
+    that `next_result` and `previous_result` go through."""
+    frame = ed.frame
+    root: Path | None = frame.workspace.root if frame is not None else None
+    by_file: dict[Path, list[_Place]] = {}
+    for place in places:
+        by_file.setdefault(place[0], []).append(place)
+    buffer = live.special_buffer(REFERENCES, ReferencesMode)
+    buffer.insert(0, heading + "\n")
+    layer = buffer.layer(results.LAYER)
+    for path, found in by_file.items():
+        name = (
+            str(path.relative_to(root))
+            if root is not None and path.is_relative_to(root)
+            else str(path)
+        )
+        hits: list[finding.Hit] = []
+        for _, number, column, last, text in sorted(found, key=lambda place: place[1:3]):
+            # The line as it is but for its indentation, and no longer than a result may be.
+            lead = len(text) - len(text.lstrip())
+            shown = text[lead : lead + finding.MAX_LINE]
+            a, b = (min(max(0, at - lead), len(shown)) for at in (column, last))
+            hits.append(finding.Hit(number, column, shown, ((a, b),) if b > a else ()))
+        buffer.insert(len(buffer), "\n")
+        base = len(buffer)
+        text, marks = finding.group(name, str(path), hits)
+        buffer.insert(base, text)
+        for start, end, props in marks:
+            layer.add(base + start, base + end, **props)
+    live.finish_special(buffer)
+    results.use(buffer)
+    view = ed.show(buffer, "search", focus=True)
+    view.selections.set([(0, 0)])
+    view.reveal(0, "top")
+
+
+def _name_at(buffer: Buffer, pos: int) -> str:
+    """The word at POS, to say what was asked about."""
+    found = buffer.syntax.word_at(pos) or (buffer.syntax.word_at(pos - 1) if pos > 0 else None)
+    return buffer[found[0] : found[1]] if found is not None else ""
+
+
+def _count(number: int, what: str) -> str:
+    return f"{number} {what}" if number == 1 else f"{number} {what}s"
+
+
+async def _go_to(method: str, what: str) -> None:
+    """Ask METHOD about the name at the cursor, and go to the place that is
+    answered; or list the places, if there are several."""
+    view = ed.view
+    buffer, pos = view.buffer, view.cursor.pos
+    client = await _client_for(buffer, method, f"find a {what}")
+    answer = await client.request(method, _at(client, buffer, pos))
+    places = _places(client, answers.locations(answer))
+    name = _name_at(buffer, pos)
+    if not places:
+        raise RigError(f"No {what} of {name} was found" if name else f"No {what} was found")
+    if len(places) == 1:
+        path, line, column, _, _ = places[0]
+        live.open_location(str(path), line, column)
+    else:
+        _show_places(f"{_count(len(places), what)} of {name}", places)
+
+
+@command(name="lsp.definition")
+async def lsp_definition() -> None:
+    """Go to the definition of the name at the cursor.  `jump_back` returns."""
+    await _go_to("textDocument/definition", "definition")
+
+
+@command(name="lsp.declaration")
+async def lsp_declaration() -> None:
+    """Go to the declaration of the name at the cursor."""
+    await _go_to("textDocument/declaration", "declaration")
+
+
+@command(name="lsp.type_definition")
+async def lsp_type_definition() -> None:
+    """Go to the definition of the type of the name at the cursor."""
+    await _go_to("textDocument/typeDefinition", "type definition")
+
+
+@command(name="lsp.implementation")
+async def lsp_implementation() -> None:
+    """Go to what implements the name at the cursor."""
+    await _go_to("textDocument/implementation", "implementation")
+
+
+@command(name="lsp.references")
+async def lsp_references() -> None:
+    """List every use of the name at the cursor, in a buffer that
+    `next_result` and `previous_result` go through."""
+    view = ed.view
+    buffer, pos = view.buffer, view.cursor.pos
+    client = await _client_for(buffer, "textDocument/references", "find references")
+    params = {**_at(client, buffer, pos), "context": {"includeDeclaration": True}}
+    answer = await client.request("textDocument/references", params)
+    places = _places(client, answers.locations(answer))
+    name = _name_at(buffer, pos)
+    if not places:
+        raise RigError(f"No reference to {name} was found" if name else "No reference was found")
+    files = len({place[0] for place in places})
+    _show_places(f"{_count(len(places), 'reference')} to {name} in {_count(files, 'file')}", places)
+
+
+# -- hover (doc/LSP.md 6) --------------------------------------------------------------
+
+HOVER = "hover"  # the owner of a popup that `lsp.hover` showed
+MOUSE_HOVER = "hover-mouse"  # and of one that the pointer brought
+HOVER_LINES = 40
+
+
+async def _known_of(buffer: Buffer, pos: int, *, quiet: bool = False) -> tuple[str, int]:
+    """What is known of position POS: what is wrong there, then what the
+    server says of the name there.  With it, where the popup is anchored.
+    With QUIET, a server that cannot be asked is not an error."""
+    parts: list[str] = []
+    wrong = diagnostics.at(buffer, pos)
+    if wrong is not None:
+        parts.append(f"{diagnostics.NAMES[wrong.severity]}: {wrong.help}")
+    anchor = pos
+    word = buffer.syntax.word_at(pos)
+    if word is not None:
+        anchor = word[0]
+    answer: Any = None
+    if quiet:
+        client = lsp.client_for(buffer, "textDocument/hover")
+        if client is not None:
+            try:
+                answer = await client.request("textDocument/hover", _at(client, buffer, pos))
+            except LspError:
+                answer = None
+    elif wrong is None or lsp.client_for(buffer, "textDocument/hover") is not None:
+        client = await _client_for(buffer, "textDocument/hover", "say what a name is")
+        answer = await client.request("textDocument/hover", _at(client, buffer, pos))
+    else:
+        client = None
+    found = as_dict(answer)
+    said = answers.plain(found.get("contents")) if found else ""
+    if said:
+        lines = said.split("\n")
+        if len(lines) > HOVER_LINES:
+            lines = [*lines[:HOVER_LINES], "…"]
+        parts.append("\n".join(lines))
+        if client is not None and found.get("range"):
+            anchor = positions.span(buffer, found["range"], client.encoding)[0]
+    return "\n\n".join(parts), anchor
+
+
+@command(name="lsp.hover")
+async def lsp_hover() -> None:
+    """Show what is known of the name at the cursor, in a popup there: its
+    documentation, and what a language server says is wrong with it."""
+    view = ed.view
+    buffer, pos = view.buffer, view.cursor.pos
+    tick = buffer.tick
+    said, anchor = await _known_of(buffer, pos)
+    if not said:
+        raise RigError("Nothing is known of this place")
+    if buffer.changed_since(tick) or view.buffer is not buffer:
+        return
+    view.frame.show_popup(view, anchor, [], -1, doc=said, owner=HOVER)
+
+
+@post_command.add
+def _close_hover(command: Any) -> None:
+    """Any command but `lsp.hover` closes what hover showed."""
+    frame = ed.frame
+    popup = frame.popup if frame is not None else None
+    if frame is None or popup is None or popup.owner not in (HOVER, MOUSE_HOVER):
+        return
+    if getattr(command, "name", "") != "lsp.hover" or popup.owner == MOUSE_HOVER:
+        frame.hide_popup(popup)
+
+
+async def _hover_by_mouse(view: Any, pos: int, asked: int) -> None:
+    buffer: Buffer = view.buffer
+    frame = view.frame
+    tick = buffer.tick
+    said, anchor = await _known_of(buffer, pos, quiet=True)
+    if (
+        not said
+        or lsp.manager().hovers != asked
+        or buffer.changed_since(tick)
+        or view.buffer is not buffer
+        or frame.focus is not view
+        or frame.popup is not None  # a list that a command opened is not replaced
+    ):
+        return
+    frame.show_popup(view, anchor, [], -1, doc=said, owner=MOUSE_HOVER)
+    ed.update_frames()
+
+
+@mouse_hover.add
+def _mouse_hover(view: Any, pos: int | None) -> None:
+    """The pointer has come to rest at POS of VIEW, or (None) has moved away."""
+    kept = lsp.manager()
+    kept.hovers += 1
+    frame = view.frame
+    popup = frame.popup
+    if popup is not None and popup.owner == MOUSE_HOVER:
+        frame.hide_popup(popup)
+    buffer: Buffer = view.buffer
+    if pos is None or frame.popup is not None or frame.focus is not view:
+        return
+    if not lsp.clients(buffer) or pos >= len(buffer):
+        return
+    if diagnostics.at(buffer, pos) is None and buffer.syntax.word_at(pos) is None:
+        return  # nothing is asked about a space
+    ed.start_task(
+        _hover_by_mouse(view, pos, kept.hovers), name="language server hover", frame=frame
+    )
+
+
+for _key, _name in (
+    ("M-.", "lsp.definition"),
+    ("M-?", "lsp.references"),
+    ("C-c l h", "lsp.hover"),
+    ("C-c l t", "lsp.type_definition"),
+    ("C-c l i", "lsp.implementation"),
+    ("C-c l D", "lsp.declaration"),
 ):
     LspMode.keymap.bind(_key, _name)

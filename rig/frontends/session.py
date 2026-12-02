@@ -465,3 +465,24 @@ class Session:
 
     def _clipboard_get(self, which: str, formats: list[str]) -> Any:
         return {"text": self.clipboard}
+
+
+def doc_rows(doc: str, width: int, rows: int) -> list[str]:
+    """DOC as rows that are no wider than WIDTH, and no more than ROWS of
+    them: what a popup shows beside its list, or in place of one (doc/LSP.md
+    7).  A long line is wrapped at its spaces, and what does not fit ends
+    with an ellipsis."""
+    import textwrap
+
+    width = max(1, width)
+    found: list[str] = []
+    for line in doc.strip("\n").split("\n"):
+        line = line.expandtabs(4).rstrip()
+        indent = line[: len(line) - len(line.lstrip())][: width // 2]
+        found.extend(
+            textwrap.wrap(line, width, subsequent_indent=indent, drop_whitespace=True) or [""]
+        )
+    if len(found) > rows > 0:
+        found = found[:rows]
+        found[-1] = found[-1][: width - 1] + "…"
+    return found[: max(0, rows)]

@@ -41,6 +41,7 @@ __all__ = [
     "LspError",
     "Manager",
     "Server",
+    "answers",
     "client_for",
     "clients",
     "diagnostics",
@@ -81,6 +82,9 @@ class Manager:
         self.counts: dict[int, tuple[int, tuple[int, int]]] = {}
         # The timer that will write the list of diagnostics again, if one is set.
         self.list_timer: Any = None
+        # A number that goes up each time the pointer comes to rest or moves
+        # away: an answer for a place that it has left is not shown.
+        self.hovers = 0
 
     # -- which servers a buffer has ----------------------------------------------------
 
@@ -365,4 +369,4 @@ def _enabled_changed(_value: Any, _buffer: Any) -> None:
 
 options["lsp_enabled"].on_change.add(_enabled_changed)
 
-from rig.lsp import diagnostics  # noqa: E402 - it registers what it does with a client
+from rig.lsp import answers, diagnostics  # noqa: E402 - they register what they do with a client

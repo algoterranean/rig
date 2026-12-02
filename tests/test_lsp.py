@@ -855,3 +855,272 @@ def test_diagnostics_of_text_that_has_changed_are_not_shown(ui: HeadlessUI, tmp_
     ui.eval("_t = ed.start_task(_lsp.clients(_b)[0].request('textDocument/hover', {}))")
     wait_value(ui, "len(_b.layer('diagnostics')) == 1")
     assert marked(ui) == [("abc", "diagnostic-error", "fake")]
+
+
+# -- definitions, references and hover (doc/LSP.md 5 to 7) --------------------------------
+
+from rig.frontends.session import doc_rows  # noqa: E402
+from rig.lsp import answers  # noqa: E402
+
+
+def test_documentation_as_text() -> None:
+    assert answers.plain("plain *text*") == "plain *text*"
+    assert answers.plain({"kind": "plaintext", "value": "as\\_it_is\n"}) == "as\\_it_is"
+    markdown = (
+        "```python\ndef f(a_b: int) -> None\n```\n\n\n\nDoes a\\_thing with `x`\\.&nbsp;Really."
+    )
+    assert answers.plain({"kind": "markdown", "value": markdown}) == (
+        "def f(a_b: int) -> None\n\nDoes a_thing with `x`. Really."
+    )
+    # What is inside a fence is code, and is left as it is.
+    assert answers.plain("~~~\na \\_ b\n~~~") == "a \\_ b"
+    assert answers.plain({"language": "python", "value": "x: int"}) == "x: int"
+    assert answers.plain(["one", {"language": "c", "value": "int x;"}, "", "two"]) == (
+        "one\n\nint x;\n\ntwo"
+    )
+    assert answers.plain(None) == "" and answers.plain({}) == ""
+
+
+def test_the_places_of_an_answer() -> None:
+    where = {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 5}}
+    other = {"start": {"line": 4, "character": 0}, "end": {"line": 4, "character": 1}}
+    assert answers.locations(None) == [] and answers.locations([]) == []
+    assert answers.locations({"uri": "file:///a", "range": where}) == [("file:///a", where)]
+    assert answers.locations(
+        [
+            {"uri": "file:///a", "range": where},
+            {"uri": "file:///a", "range": where},  # twice: given once
+            {"targetUri": "file:///b", "targetRange": where, "targetSelectionRange": other},
+            {"uri": 3},
+            "nonsense",
+        ]
+    ) == [("file:///a", where), ("file:///b", other)]
+
+
+def test_text_for_a_popup_in_a_terminal() -> None:
+    assert doc_rows("def f(a, b)\n\nAdds the two.", 20, 5) == ["def f(a, b)", "", "Adds the two."]
+    assert doc_rows("one two three four five six", 10, 5) == ["one two", "three four", "five six"]
+    # What does not fit ends with an ellipsis.
+    assert doc_rows("a\nb\nc\nd", 10, 2) == ["a", "b…"]
+    assert doc_rows("  indented line that is long", 14, 9) == [
+        "  indented",
+        "  line that is",
+        "  long",
+    ]
+    assert doc_rows("x", 10, 0) == []
+
+
+def at(line: int, start: int, end: int) -> dict[str, Any]:
+    return {"start": {"line": line, "character": start}, "end": {"line": line, "character": end}}
+
+
+NAVIGATION = {
+    "textDocumentSync": 2,
+    "definitionProvider": True,
+    "referencesProvider": True,
+    "hoverProvider": True,
+}
+
+
+def test_going_to_a_definition_and_back(ui: HeadlessUI, tmp_path: Path) -> None:
+    (tmp_path / "lib.py").write_text("# 😀 first\ndef 😀helper():\n    pass\n")
+    lib = (tmp_path / "lib.py").resolve().as_uri()
+    fake = FakeServer(
+        tmp_path,
+        capabilities=NAVIGATION,
+        # In units of UTF-16: `helper` is after `def `, and a character that counts as two.
+        answers={"textDocument/definition": [{"uri": lib, "range": at(1, 6, 12)}]},
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "from lib import helper\nx = 😀 + helper()\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_p = _b.text.rindex('helper') + 2; _f.window.selections.set([(_p, _p)])")
+    ui.keys("M-.")
+    # What was asked: the cursor, in the server's units.
+    asked = fake.wait_for("textDocument/definition")[0]
+    assert asked["position"] == {"line": 1, "character": 11}
+    assert asked["textDocument"] == {"uri": (tmp_path / "a.py").resolve().as_uri()}
+    # The file was opened, and the cursor is on the name.
+    assert value(ui, "_f.window.buffer.name") == "lib.py"
+    assert where(ui) == (2, 5)
+    assert value(ui, "_f.window.buffer[_f.window.cursor.pos:][:6]") == "helper"
+    # The jump list brings the cursor back.
+    ui.keys("M-,")
+    assert value(ui, "(_f.window.buffer.name, _f.window.cursor.pos == _p)") == ("a.py", True)
+    # Nothing found is said, and nothing moves.
+    fake.set(answers={"textDocument/definition": None})
+    ui.keys("M-.")
+    assert ui.message == "No definition of helper was found"
+    # Several places are listed, as references are.
+    fake.set(
+        answers={
+            "textDocument/definition": [
+                {"uri": lib, "range": at(1, 6, 12)},
+                {"targetUri": lib, "targetSelectionRange": at(0, 0, 1), "targetRange": at(0, 0, 9)},
+            ]
+        }
+    )
+    ui.keys("M-.")
+    listed = value(ui, "ed.buffers.get('*references*').text")
+    assert listed.startswith("2 definitions of helper\n")
+    assert "    1: # 😀 first\n    2: def 😀helper():\n" in listed
+
+
+def test_m_dot_elsewhere_is_still_find_source(ui: HeadlessUI, tmp_path: Path) -> None:
+    open_file(ui, tmp_path / "notes.txt", "words\n")
+    ui.keys("M-.")
+    assert ui.prompt is not None and "Find source of command" in ui.prompt
+    ui.keys("C-g")
+
+
+def test_references_are_listed_and_stepped_through(ui: HeadlessUI, tmp_path: Path) -> None:
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "other.py").write_text("import a\n    😀 = a.helper(a.helper)\n")
+    here = (root / "a.py").resolve().as_uri()
+    other = (root / "pkg" / "other.py").resolve().as_uri()
+    fake = FakeServer(
+        tmp_path,
+        capabilities=NAVIGATION,
+        answers={
+            "textDocument/references": [
+                {"uri": other, "range": at(1, 11, 17)},
+                {"uri": other, "range": at(1, 20, 26)},
+                {"uri": here, "range": at(0, 4, 10)},
+            ]
+        },
+    )
+    fake.install(ui)
+    ui.eval(f"_p = ed.workspaces.add({str(root)!r})")
+    open_file(ui, root / "a.py", "def helper():\n    pass\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(6, 6)])")
+    ui.keys("M-?")
+    asked = fake.wait_for("textDocument/references")[0]
+    assert asked["context"] == {"includeDeclaration": True}
+    listed = value(ui, "ed.buffers.get('*references*').text")
+    assert listed == (
+        "3 references to helper in 2 files\n"
+        "\n"
+        "pkg/other.py\n"
+        "    2: 😀 = a.helper(a.helper)\n"
+        "    2: 😀 = a.helper(a.helper)\n"
+        "\n"
+        "a.py\n"
+        "    1: def helper():\n"
+    )
+    # Each use is marked in its line, by the server's range in the buffer's own counting.
+    matches = value(
+        ui,
+        "[(lambda b: b[s.start:s.end])(ed.buffers.get('*references*')) "
+        "for s in ed.buffers.get('*references*').layer('results') if s.get('face') == 'match']",
+    )
+    assert matches == ["helper", "helper", "helper"]
+    ui.eval("_f.focus_view(_f.window)")
+    ui.keys("M-g", "n")
+    assert (value(ui, "_f.window.buffer.name"), where(ui)) == ("other.py", (2, 10))
+    ui.keys("M-g", "n")
+    assert where(ui) == (2, 19)
+    ui.keys("M-g", "n")
+    assert (value(ui, "_f.window.buffer.name"), where(ui)) == ("a.py", (1, 4))
+    fake.set(answers={"textDocument/references": []})
+    ui.keys("M-?")
+    assert ui.message == "No reference to helper was found"
+    ui.eval("ed.workspaces.remove(_p)")
+
+
+def test_what_a_server_cannot_do_is_said(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(tmp_path)
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = 1\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.keys("M-.")
+    assert ui.message == "No language server of this buffer can find a definition"
+    ui.keys("M-?")
+    assert ui.message == "No language server of this buffer can find references"
+    ui.call("lsp.stop")
+    ui.keys("M-.")
+    assert ui.message == "The language server fake is not running (lsp.restart)"
+
+
+def test_hover_shows_what_is_known_in_a_popup(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=NAVIGATION,
+        answers={
+            "textDocument/hover": {
+                "contents": {"kind": "markdown", "value": "```python\ndef helper() -> int\n```\nGives a number."},
+                "range": at(0, 4, 10),
+            }
+        },
+        after={"textDocument/didOpen": [publish("$uri", diagnostic(0, 4, 10, "never used", 2))]},
+    )  # fmt: skip
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = helper()\n")
+    wait_value(ui, "len(_b.layer('diagnostics')) == 1")
+    ui.eval("_f.window.selections.set([(7, 7)])")
+    ui.keys("C-c", "l", "h")
+    shown = ui.model.popup
+    assert shown is not None and shown["items"] == [] and shown["view"] == ui.view.id
+    # What is wrong there comes first, and then the documentation, without its fence.
+    assert shown["doc"] == "warning: never used\n(fake)\n\ndef helper() -> int\nGives a number."
+    # It is at the start of the range that the server named.
+    assert (shown["line"], shown["offset"]) == (1, 4)
+    hover = fake.received("textDocument/hover")[0]
+    assert hover["position"] == {"line": 0, "character": 7}
+    # The next command closes it.
+    ui.keys("C-f")
+    assert ui.model.popup is None
+    # With nothing to say, that is said.
+    fake.set(answers={"textDocument/hover": None})
+    ui.eval("_f.window.selections.set([(1, 1)])")
+    ui.keys("C-c", "l", "h")
+    assert ui.message == "Nothing is known of this place" and ui.model.popup is None
+
+
+def test_hover_by_the_mouse(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=NAVIGATION,
+        answers={"textDocument/hover": {"contents": "about helper"}},
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = helper()\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    view = ui.view.id
+
+    def popup() -> dict[str, Any] | None:
+        ui.idle()
+        return ui.model.popup
+
+    # The pointer rests on the name: the popup comes, at the start of the word.
+    ui.client.notify("input.hover", view, 1, 6)
+    shown = wait(popup, what="the popup of the mouse")
+    assert (shown["doc"], shown["line"], shown["offset"]) == ("about helper", 1, 4)
+    # It moves away: the popup goes.  No command ran, and the cursor did not move.
+    ui.client.notify("input.hover", view, 0, 0)
+    wait(lambda: popup() is None, what="the popup to go")
+    assert where(ui) == (1, 0)
+    # Nothing is asked about a space.
+    asked = len(fake.received("textDocument/hover"))
+    ui.client.notify("input.hover", view, 1, 2)
+    ui.idle()
+    assert len(fake.received("textDocument/hover")) == asked and ui.model.popup is None
+    # An answer for a place that the pointer has left is not shown.
+    ui.client.notify("input.hover", view, 1, 6)
+    ui.client.notify("input.hover", view, 0, 0)
+    fake.wait_for("textDocument/hover", asked + 1)
+    assert popup() is None
+    # A list that a command opened is neither replaced nor hidden by the mouse.
+    ui.eval(
+        "from rig.completion import Candidate as _C; "
+        "_own = _f.show_popup(_f.window, 0, [_C('mine')], 0, owner='mine')"
+    )
+    ui.client.notify("input.hover", view, 1, 6)
+    ui.client.notify("input.hover", view, 0, 0)
+    ui.idle()
+    assert ui.model.popup is not None and ui.model.popup["items"] == [["mine", ""]]
+    ui.eval("_f.hide_popup()")
+    # A view that the frame does not have is passed over.
+    ui.client.notify("input.hover", 99999, 1, 6)
+    ui.idle()

@@ -1153,6 +1153,25 @@ body {
   box-shadow: 0 4px 14px color-mix(in srgb, var(--rig-shadow) 45%, transparent);
 }
 
+/* Text beside that list, or in its place: the documentation of the chosen
+   item, or what is known of a name (doc/LSP.md 7).  What does not fit is cut. */
+.rig-popup-doc {
+  position: absolute;
+  z-index: 25;
+  box-sizing: border-box;
+  max-width: min(62ch, 60%);
+  max-height: 18em;
+  overflow: hidden;
+  padding: 0.3em 0.7em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--rig-surface-fg);
+  background: var(--rig-surface);
+  border: 1px solid var(--rig-border);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--rig-shadow) 45%, transparent);
+}
+
 .rig-popup.rig-popup-anchored .rig-popup-item {
   padding: 0.1em 0.6em;
 }
