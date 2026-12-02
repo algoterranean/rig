@@ -9,6 +9,7 @@ runs in the engine's process (N17).
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from rig import paths
+from rig.errors import RigError
 from rig.notebook import format as format_module
 from rig.notebook import kernelspec
 from rig.notebook import outputs as outputs_module
@@ -62,6 +64,10 @@ Option(
 )
 
 
+class NoAnswer(RigError):
+    """The kernel did not answer a question.  The message says why."""
+
+
 class Kernel:
     """One helper and the kernel that it started."""
 
@@ -85,6 +91,9 @@ class Kernel:
         self.closing = False
         self._try = 0
         self._rest = ""
+        # The questions about a place in a cell that wait for an answer.
+        self._asks: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._asked = 0
 
     @property
     def name(self) -> str:
@@ -115,6 +124,44 @@ class Kernel:
     def send(self, op: str, **fields: Any) -> None:
         if self.process is not None and self.process.running:
             self.process.write(json.dumps({"op": op, **fields}) + "\n")
+
+    async def ask(self, op: str, code: str, pos: int, *, timeout: float) -> dict[str, Any]:
+        """Ask the kernel about the place POS of CODE: OP is `complete` or
+        `inspect`.  Returns the helper's answer.  Raises `NoAnswer` if the
+        kernel does not answer in TIMEOUT seconds or stops first.  A kernel
+        that runs a cell answers when the cell has ended, so it is not asked."""
+        if not self.ready or not self.running:
+            raise NoAnswer(f"The kernel {self.name} is not running")
+        if self.state == "busy":
+            raise self.busy()
+        self._asked += 1
+        ident = f"q{self._asked}"
+        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._asks[ident] = future
+        self.send(op, id=ident, code=code, pos=pos)
+        try:
+            async with asyncio.timeout(timeout):
+                answer = await future
+        except TimeoutError:
+            raise NoAnswer(
+                f"The kernel {self.name} did not answer in {timeout:g} seconds"
+            ) from None
+        finally:
+            self._asks.pop(ident, None)
+        if answer.get("status") != "ok":
+            raise NoAnswer(f"The kernel {self.name} had no answer")
+        return answer
+
+    def busy(self) -> NoAnswer:
+        """What a question is answered with while a cell runs."""
+        return NoAnswer(f"The kernel {self.name} is busy: it answers when the cell has run")
+
+    def _unasked(self) -> None:
+        """No question will be answered now: the kernel or its helper stopped."""
+        for future in self._asks.values():
+            if not future.done():
+                future.set_result({"status": "aborted"})
+        self._asks.clear()
 
     def shutdown(self) -> None:
         """Ask the helper to end the kernel and itself, and kill it if it
@@ -153,6 +200,11 @@ class Kernel:
                 pid = found.get("pid")
                 self.pid = pid if isinstance(pid, int) else None
                 continue
+            if kind in ("completions", "inspection"):
+                future = self._asks.get(str(found.get("id", "")))
+                if future is not None and not future.done():
+                    future.set_result(found)
+                continue
             if kind == "ready":
                 self.ready = True
                 self.info = format_module.obj(found.get("info")) or {}
@@ -174,6 +226,7 @@ class Kernel:
 
         if process is not self.process:
             return
+        self._unasked()
         if process.returncode != 0:
             # The helper did not end the kernel itself: it was killed, or it
             # broke.  A kernel is in a session of its own, so it would go on.
@@ -333,6 +386,18 @@ class Runner:
         else:
             kernel.closing = False
             kernel.start()  # the helper is gone too: start it again
+
+    async def ask(self, op: str, code: str, pos: int, *, timeout: float) -> dict[str, Any]:
+        """Ask the kernel about the place POS of CODE, as `Kernel.ask` does.
+        A cell that was sent to run makes the kernel busy at once: the
+        kernel says so a moment later, and a question in between would wait
+        for the cell."""
+        kernel = self.kernel
+        if kernel is None:
+            raise NoAnswer("This notebook has no kernel: a run starts one")
+        if self.current is not None:
+            raise kernel.busy()
+        return await kernel.ask(op, code, pos, timeout=timeout)
 
     def answer(self, value: str) -> None:
         self.asking = None

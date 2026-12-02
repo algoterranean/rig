@@ -360,5 +360,107 @@
     }
    ]
   ]
- }
+ },
+ "asks": [
+  {
+   "op": "complete",
+   "code": "x = 1\nvalue_",
+   "pos": 12,
+   "answer": {
+    "ev": "completions",
+    "id": "q1",
+    "status": "ok",
+    "matches": [
+     "value_one",
+     "value_two"
+    ],
+    "start": 6,
+    "end": 12,
+    "types": [
+     {
+      "start": 6,
+      "end": 12,
+      "text": "value_one",
+      "type": "instance",
+      "signature": ""
+     },
+     {
+      "start": 6,
+      "end": 12,
+      "text": "value_two",
+      "type": "<unknown>",
+      "signature": ""
+     }
+    ]
+   }
+  },
+  {
+   "op": "complete",
+   "code": "os.pa",
+   "pos": 5,
+   "answer": {
+    "ev": "completions",
+    "id": "q2",
+    "status": "ok",
+    "matches": [
+     "pardir",
+     "path",
+     "pathconf",
+     "pathconf_names",
+     "pathsep"
+    ],
+    "start": 3,
+    "end": 5,
+    "types": [
+     {
+      "start": 3,
+      "end": 5,
+      "text": "pardir",
+      "type": "instance",
+      "signature": ""
+     },
+     {
+      "start": 3,
+      "end": 5,
+      "text": "path",
+      "type": "module",
+      "signature": ""
+     },
+     {
+      "start": 3,
+      "end": 5,
+      "text": "pathconf",
+      "type": "function",
+      "signature": "(path, name)"
+     },
+     {
+      "start": 3,
+      "end": 5,
+      "text": "pathconf_names",
+      "type": "instance",
+      "signature": ""
+     },
+     {
+      "start": 3,
+      "end": 5,
+      "text": "pathsep",
+      "type": "instance",
+      "signature": ""
+     }
+    ]
+   }
+  },
+  {
+   "op": "inspect",
+   "code": "os.getcwd",
+   "pos": 7,
+   "answer": {
+    "ev": "inspection",
+    "id": "q3",
+    "status": "ok",
+    "found": true,
+    "text": "\u001b[31mSignature:\u001b[39m os.getcwd()\n\u001b[31mDocstring:\u001b[39m Return a unicode string representing the current working directory.\n\u001b[31mType:\u001b[39m      builtin_function_or_method"
+   }
+  }
+ ]
 }

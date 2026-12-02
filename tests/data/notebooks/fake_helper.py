@@ -53,6 +53,16 @@ def main():
                 continue
             emit(parts[0], run)
             rest = list(parts[1:])
+        elif op in ("complete", "inspect"):
+            event = "completions" if op == "complete" else "inspection"
+            found = [
+                ask["answer"]
+                for ask in DATA["asks"]
+                if (ask["op"], ask["code"], ask["pos"]) == (op, request["code"], request["pos"])
+            ]
+            if rest and os.environ.get("FAKE_KERNEL_SILENT"):
+                continue  # a kernel that runs a cell does not answer until it has run
+            send({**found[0], "id": request["id"]} if found else {"ev": event, "id": request["id"], "status": "error"})
         elif op in ("interrupt", "input") and rest:
             emit(rest.pop(0), run)
         elif op == "restart":

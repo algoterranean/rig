@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import weakref
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from rig.commands import Ask, command
+from rig.completion import Candidate
 from rig.editor import ed
 from rig.errors import Quit, RigError
-from rig.notebook import cells, kernelspec, render
+from rig.hooks import post_command
+from rig.keymap import Keymap
+from rig.notebook import ansi, cells, kernelspec, render
 from rig.notebook import format as format_module
 from rig.notebook import kernel as kernel_module
 from rig.notebook import notebook as notebooks
@@ -551,6 +555,259 @@ async def answer_input(notebook: str = "") -> None:
         raise
     if runner.asking is request:
         runner.answer(value)
+
+
+# -- completion and help from the kernel (doc/NOTEBOOKS.md section 8) ------------------------
+#
+# The list and the text are shown in the frame's popup, as a language
+# server's are (doc/LSP.md 7).  The kernel knows what the cells that were run
+# have defined, which a program that only reads the text cannot.
+
+# Seconds that a question to the kernel waits for its answer.
+ASK_SECONDS = 5.0
+COMPLETION = "notebook-completion"  # the owner of the popup of the kernel's candidates
+HELP = "notebook-help"  # and of the popup of what the kernel knows of a name
+HELP_LINES = 40
+
+completion_keymap = Keymap("notebook-completion")
+for _key, _name in (
+    ("<down>", "notebook.complete.next"),
+    ("C-n", "notebook.complete.next"),
+    ("<up>", "notebook.complete.previous"),
+    ("C-p", "notebook.complete.previous"),
+    ("<return>", "notebook.complete.accept"),
+    ("<tab>", "notebook.complete.accept"),
+    ("<escape>", "notebook.complete.cancel"),
+    ("C-g", "notebook.complete.cancel"),
+):
+    completion_keymap.bind(_key, _name)
+
+# Commands that change what has been typed of the name: the list is narrowed.
+TYPING = ("self_insert", "delete_backward_char", "insert_text")
+LIST_COMMANDS = (
+    "notebook.complete",
+    "notebook.complete.next",
+    "notebook.complete.previous",
+    "notebook.complete.accept",
+    "notebook.complete.cancel",
+)
+
+
+class _Completing:
+    """The list of the kernel's candidates, while it is shown in a view."""
+
+    def __init__(self, view: Any, anchor: int, end: int, matches: list[tuple[str, str]]) -> None:
+        buffer: Buffer = view.buffer
+        self.view = view
+        self.buffer = buffer
+        # Where what is being completed starts.  Text typed there stays after it.
+        self.anchor = buffer.marker(anchor)
+        # Where it ends.  The kernel may say that the name goes on after the
+        # cursor: a candidate that is taken replaces that part too.
+        self.end = buffer.marker(end)
+        self.matches = matches  # each (the text, what the kernel says that it is)
+        self.shown: list[tuple[str, str]] = []
+        self.popup: Any = None
+
+
+# The list of each view that has one.  Evaluating this module again must not lose it.
+_completing: weakref.WeakKeyDictionary[Any, _Completing] = (
+    globals().get("_completing") or weakref.WeakKeyDictionary()
+)
+
+
+def _close_completion(view: Any) -> None:
+    session = _completing.pop(view, None)
+    if session is None:
+        return
+    popup, session.popup = session.popup, None
+    if popup is not None:
+        view.frame.hide_popup(popup)
+    session.anchor.detach()
+    session.end.detach()
+
+
+def _show_candidates(session: _Completing) -> None:
+    """Show the candidates that begin with what is typed, or close the list
+    if none does, or if the only one is what is typed already."""
+    view = session.view
+    typed = session.buffer[session.anchor.pos : view.cursor.pos]
+    session.shown = [match for match in session.matches if match[0].startswith(typed)]
+    if not session.shown or [match[0] for match in session.shown] == [typed]:
+        _close_completion(view)
+        return
+    items = [Candidate(text, note) for text, note in session.shown]
+    popup = session.popup
+    if popup is None or view.frame.popup is not popup:
+        session.popup = view.frame.show_popup(
+            view, session.anchor.pos, items, 0, keymap=completion_keymap, owner=COMPLETION
+        )
+    else:
+        popup.items = items
+        popup.selected = 0
+        view.frame.popup_changed()
+
+
+def _asked_about(notebook: Notebook) -> tuple[Runner, str, int, int]:
+    """What a question to the kernel is about: the runner that asks it, the
+    text of the cell that the cursor is in, the place of the cursor in that
+    text, and where that text starts in the buffer."""
+    runner = _started(notebook)
+    buffer = notebook.buffer
+    assert buffer is not None
+    _, cell, _ = _cell_here(notebook)
+    cursor = ed.view.cursor.pos
+    if cell.kind != "code":
+        raise RigError("This is not a code cell")
+    if buffer.line_of(cursor) < cell.first:
+        raise RigError("The cursor is on the marker of the cell, not in its text")
+    base = buffer.line_start(cell.first)
+    return runner, cell.source, cursor - base, base
+
+
+@command(name="notebook.complete")
+async def complete() -> None:
+    """List the kernel's completions of the name at the cursor.  The kernel
+    knows what the cells that were run have defined.  Typing narrows the
+    list, `<return>` and `<tab>` take the chosen one, and `<escape>` closes it."""
+    view = ed.view
+    notebook = _notebook()
+    buffer = notebook.buffer
+    assert buffer is not None
+    runner, code, place, base = _asked_about(notebook)
+    _close_completion(view)
+    tick, cursor = buffer.tick, view.cursor.pos
+    answer = await runner.ask("complete", code, place, timeout=ASK_SECONDS)
+    if buffer.changed_since(tick) or view.buffer is not buffer or view.cursor.pos != cursor:
+        return  # the answer is about text that is no longer there
+    kinds: dict[str, str] = {}
+    for item in format_module.array(answer.get("types")) or []:
+        found = format_module.obj(item) or {}
+        kind = found.get("type")
+        if isinstance(kind, str) and not kind.startswith("<"):
+            kinds[str(found.get("text", ""))] = kind
+    matches = [
+        (text, kinds.get(text, ""))
+        for text in format_module.array(answer.get("matches")) or []
+        if isinstance(text, str) and text
+    ]
+    start = answer.get("start")
+    if not isinstance(start, int) or not 0 <= start <= place:
+        start = place
+    # The name may go on after the cursor, to the end of the line at most.
+    end = answer.get("end")
+    if not isinstance(end, int) or end < place:
+        end = place
+    end = min(base + end, buffer.line_end(buffer.line_of(cursor)))
+    if not matches:
+        raise RigError("The kernel has no completion here")
+    session = _completing[view] = _Completing(view, base + start, end, matches)
+    _show_candidates(session)
+    if view not in _completing:
+        ed.message("The kernel has no other completion here")
+
+
+def _move_choice(delta: int) -> None:
+    session = _completing.get(ed.view)
+    if session is not None and session.popup is not None and session.shown:
+        session.popup.selected = (session.popup.selected + delta) % len(session.shown)
+        ed.view.frame.popup_changed()
+
+
+@command(name="notebook.complete.next")
+def complete_next() -> None:
+    """Choose the next of the kernel's completions."""
+    _move_choice(1)
+
+
+@command(name="notebook.complete.previous")
+def complete_previous() -> None:
+    """Choose the completion before this one."""
+    _move_choice(-1)
+
+
+@command(name="notebook.complete.cancel")
+def complete_cancel() -> None:
+    """Close the list of the kernel's completions, and take none."""
+    _close_completion(ed.view)
+
+
+@command(name="notebook.complete.accept")
+def complete_accept() -> None:
+    """Put the chosen completion in place of what was typed of the name."""
+    view = ed.view
+    session = _completing.get(view)
+    if session is None or session.popup is None:
+        return
+    at = int(session.popup.selected)
+    text = session.shown[at][0] if 0 <= at < len(session.shown) else ""
+    start = session.anchor.pos
+    end = max(view.cursor.pos, session.end.pos)
+    _close_completion(view)
+    if not text:
+        return
+    buffer: Buffer = view.buffer
+    buffer.replace(start, end, text)
+    view.selections.set([(start + len(text), start + len(text))])
+
+
+@post_command.add
+def _watch_completion(command: Any) -> None:
+    """After each command: narrow the list if the command typed, and close
+    it if the command did anything else."""
+    if not _completing:
+        return
+    frame = ed.frame
+    name = getattr(command, "name", "")
+    for view, session in list(_completing.items()):
+        buffer = session.buffer
+        cursor = view.cursor.pos
+        anchor = session.anchor.pos
+        if (
+            view.frame is not frame
+            or frame.focus is not view
+            or view.buffer is not buffer
+            or frame.popup is not session.popup
+            or name not in (*TYPING, *LIST_COMMANDS)
+            or cursor < anchor
+            or buffer.line_of(cursor) != buffer.line_of(anchor)
+        ):
+            _close_completion(view)
+        elif name in TYPING:
+            _show_candidates(session)
+
+
+@command(name="notebook.help")
+async def kernel_help() -> None:
+    """Show what the kernel knows of the name at the cursor, in a popup
+    there: its signature, its documentation and its type."""
+    view = ed.view
+    notebook = _notebook()
+    buffer = notebook.buffer
+    assert buffer is not None
+    runner, code, place, _ = _asked_about(notebook)
+    tick, cursor = buffer.tick, view.cursor.pos
+    answer = await runner.ask("inspect", code, place, timeout=ASK_SECONDS)
+    if buffer.changed_since(tick) or view.buffer is not buffer or view.cursor.pos != cursor:
+        return
+    said = ansi.strip(str(answer.get("text") or "")).strip("\n")
+    if not answer.get("found") or not said:
+        raise RigError("The kernel knows nothing of this place")
+    lines = said.split("\n")
+    if len(lines) > HELP_LINES:
+        lines = [*lines[:HELP_LINES], "…"]
+    view.frame.show_popup(view, cursor, [], -1, doc="\n".join(lines), owner=HELP)
+
+
+@post_command.add
+def _close_help(command: Any) -> None:
+    """Any command but `notebook.help` closes what it showed."""
+    frame = ed.frame
+    popup = frame.popup if frame is not None else None
+    if frame is None or popup is None or popup.owner != HELP:
+        return
+    if getattr(command, "name", "") != "notebook.help":
+        frame.hide_popup(popup)
 
 
 @buffer_killed.add

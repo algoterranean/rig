@@ -1,9 +1,9 @@
 # Jupyter notebooks: shown, edited and run
 
-Status: stages 1 to 4 are built (ALG-44): a notebook is shown as cells with
-their outputs, its cells can be changed and saved, there are commands for
-cells, and a kernel runs them. Stage 5 waits for ALG-42. Section 13 says
-what was built and what was not.
+Status: all five stages are built (ALG-44): a notebook is shown as cells
+with their outputs, its cells can be changed and saved, there are commands
+for cells, a kernel runs them, and the kernel completes names and says
+what it knows of them. Section 13 says what was built and what was not.
 
 The ticket: a Jupyter notebook (`*.ipynb`) opens as cells with their
 outputs, the cells can be edited, and a kernel runs them. VS Code's notebook
@@ -241,6 +241,8 @@ that `language_info` gives.
 | `notebook.run_all`, `notebook.run_above` | `C-c C-r`, `C-c C-u` | Run every cell, or every cell above this one. |
 | `notebook.interrupt`, `notebook.restart` | `C-c C-k`, `C-c C-z` | Interrupt the kernel, or stop it and start it again. |
 | `notebook.select_kernel` | | Ask which kernel runs this notebook. |
+| `notebook.complete` | `C-M-i` | List the kernel's completions of the name at the cursor. |
+| `notebook.help` | `C-c C-h` | Show what the kernel knows of the name at the cursor. |
 
 With several cursors, a cell command acts on the cell of the primary
 cursor. Each cell command is one change for undo.
@@ -271,6 +273,7 @@ with `jupyter_client`, and then exchanges one JSON object for each line:
 | `{"op": "execute", "id", "code"}` | Run this code. The `id` comes back with everything that the run produces. |
 | `{"op": "interrupt"}`, `{"op": "restart"}`, `{"op": "shutdown"}` | Act on the kernel. |
 | `{"op": "input", "value"}` | The answer to a request for input. |
+| `{"op": "complete", "id", "code", "pos"}`, `{"op": "inspect", "id", "code", "pos"}` | Ask for the completions at the place `pos` of `code`, or for what is known of the name there. |
 
 | From the helper | Meaning |
 |---|---|
@@ -281,6 +284,8 @@ with `jupyter_client`, and then exchanges one JSON object for each line:
 | `{"ev": "done", "id", "status", "count"}` | The run ended: `ok`, `error` or `aborted`, with its count. |
 | `{"ev": "input_request", "prompt", "password"}` | The kernel asks for a line of input. |
 | `{"ev": "died", "reason"}` | The kernel stopped by itself, or could not be started. |
+| `{"ev": "completions", "id", "status", "matches", "start", "end", "types"}` | The answer to `complete`: the texts that can go in place of `code[start:end]`, and for each what the kernel says that it is. |
+| `{"ev": "inspection", "id", "status", "found", "text"}` | The answer to `inspect`: the kernel's text about the name, with its colours. |
 | `{"ev": "log", "text"}` | What the kernel wrote to its own standard output, which is not an output of a cell. |
 
 **A run.** The cell's outputs are cleared when its first output arrives, or
@@ -722,4 +727,55 @@ Not built in stage 4, and not verified:
 - **No busy mark in the terminal frontend** beyond `[*]` and the status
   bar's item, and no progress of a run.
 - **The smoke test does not start a real kernel**, because CI has none.
-- **Stage 5** (completion and help from the kernel) waits for ALG-42.
+
+### Stage 5: completion and help from the kernel
+
+Built in the popup of ALG-42 (doc/LSP.md 7), which that ticket merged first.
+
+- **`notebook.complete`** asks the kernel for the completions at the cursor,
+  with the text of the cell and the cursor's place in it. The list is in
+  the frame's popup, at the start of the part of the name that the kernel
+  says is replaced. Beside each candidate is what the kernel says that it
+  is, where it says. Typing narrows the list to the candidates that begin
+  with what is typed. `<down>`, `<up>`, `C-n` and `C-p` choose, `<return>`
+  and `<tab>` take the chosen one, and `<escape>`, `C-g` and any other
+  command close the list. Taking a candidate is one change for undo. The
+  candidate replaces the whole part that the kernel named, which may go on
+  after the cursor, to the end of the line at most.
+- **`notebook.help`** asks the kernel what it knows of the name at the
+  cursor and shows its text in a popup there, without the colours. Any
+  other command closes it. At most 40 lines are shown.
+- **A kernel that runs a cell is not asked.** It answers such a question
+  when the cell has run, so the command says that the kernel is busy. The
+  kernel counts as busy from the moment that a cell is sent to it, which is
+  a moment before it reports that it is. A question that is not answered
+  in five seconds is given up.
+- **No kernel is started by these commands.** A notebook that has none is
+  told that a run starts one.
+- **The answer is dropped if the text or the cursor changed** while the
+  kernel was asked.
+- A language server is not asked for a notebook. The notebook's mode is
+  not a mode that a server is listed for.
+
+Verified:
+
+- `tests/test_notebook_kernel.py` (8 more, 42 in all), with the fake helper
+  and answers recorded from a real kernel: a list narrowed and taken; a
+  completion that replaces part of a name, and the part after the cursor
+  too; the list closed by leaving the
+  name, by another command and by text that nothing matches; the help
+  text; a notebook with no kernel, the marker of a cell, a place that the
+  kernel has no answer for, and a busy kernel; a kernel that was sent a
+  cell and has not reported it yet; a question that is not answered.
+- The test with a real `ipykernel` also completes `os.getp` to `os.getpid`
+  and asks for its help. It was run here.
+
+Not built in stage 5, and not verified:
+
+- **No completion while typing.** The list opens when it is asked for.
+- **With several cursors** the candidate goes in at the primary cursor only.
+- **The popup was not looked at in a window for a notebook.** The smoke
+  test draws the same popup for a language server (ALG-42), and this stage
+  changes neither the frontend nor the protocol.
+- **A kernel that is not IPython** may answer with other places or no
+  kinds. The commands use only what the Jupyter protocol requires.

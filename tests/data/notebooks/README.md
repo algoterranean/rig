@@ -18,6 +18,8 @@ back with these files.
   start, a run with a stream and a result, a stream on both outputs, an
   error, an interrupt, a request for input, a display that is cleared, a
   restart, and a kernel that ends itself.  It is cut where the helper waited
-  for the engine, and the number of the kernel's process is taken out.
+  for the engine, and the number of the kernel's process is taken out.  Its
+  `asks` are the helper's answers to two requests for completions and one
+  for help, each with the code and the place that were asked about.
 - `fake_helper.py` answers the engine with those messages, so the tests of a
   run need no kernel.
