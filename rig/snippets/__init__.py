@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from rig import paths
+from rig import paths, project
 from rig.ownership import caller_module, ownership
 from rig.safeio import read_regular
 from rig.snippets import body as body_module
@@ -151,21 +151,6 @@ def _report(wrong: list[str]) -> None:
         editor.message(f"Snippets: {shown}", kind="warning")
 
 
-def project_root(buffer: Buffer) -> Path | None:
-    """The directory whose `.rig` holds what BUFFER's project adds: the one
-    that its settings came from, or else the root of its project."""
-    if buffer.project_file is not None:
-        return buffer.project_file.parent.parent
-    from rig.editor import _current  # pyright: ignore[reportPrivateUsage]
-
-    editor = _current.get(None)
-    if editor is None:
-        return None
-    workspace = editor.workspaces.of(buffer)
-    root = workspace.root if workspace is not None else None
-    return root if isinstance(root, Path) else None
-
-
 def _mode_names(buffer: Buffer) -> list[str]:
     """The names of BUFFER's major mode and of the modes it is derived from,
     nearest first."""
@@ -180,7 +165,7 @@ def _mode_names(buffer: Buffer) -> list[str]:
 
 def _table(buffer: Buffer) -> _Table:
     names = _mode_names(buffer)
-    root = project_root(buffer)
+    root = project.root_of(buffer)
     key = (tuple(names), root)
     table = _for_mode.get(key)
     if table is not None:

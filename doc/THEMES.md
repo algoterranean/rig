@@ -241,6 +241,7 @@ table is also the list of what a frontend must use.
 | `placeholder` | What an empty field says. | `fg-faint` |
 | `match`, `match-current` | Search. | bg `match-bg`; `bg` on `yellow` |
 | `bracket-match` | The other bracket. | bg `bg-raised`, bold |
+| `misspelled` (new) | A word that the dictionary does not have (`doc/TYPING.md` 5). | underlined in `error` |
 | `error`, `warning`, `added` | Marks and messages. | `error`, `warning`, `success` |
 | `info` (new) | A message that is neither. | `fg` |
 | `link` (new) | An address that can be followed. | `accent`, underlined |

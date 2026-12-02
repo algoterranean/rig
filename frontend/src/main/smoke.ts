@@ -2802,7 +2802,7 @@ export async function runSmoke(
       await shot("22-settings-project");
       check(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
-        s.on === "Project (sproj)" && s.rows.length === 11 && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        s.on === "Project (sproj)" && s.rows.length === 13 && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },

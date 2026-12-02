@@ -1381,6 +1381,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.project.root_of",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'Path | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.registers.Position",
    "kind": "class",
    "signature": "(marker: 'Marker') -> None",
@@ -1748,6 +1755,69 @@
    "name": "rig.snippets.trigger_before",
    "kind": "function",
    "signature": "(buffer: 'Buffer', pos: 'int') -> 'tuple[Snippet, int] | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.Speller",
+   "kind": "class",
+   "signature": "(dictionary: 'Dictionary | None', own: 'Iterable[str]' = ()) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.Speller.check",
+   "kind": "method",
+   "signature": "(self, word: 'str') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.Speller.suggest",
+   "kind": "method",
+   "signature": "(self, word: 'str') -> 'list[str]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.find",
+   "kind": "function",
+   "signature": "(language: 'str', extra: 'str' = '') -> 'Path | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.hunspell.Dictionary",
+   "kind": "class",
+   "signature": "(dic: 'str', aff: 'str' = '') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.hunspell.Dictionary.check",
+   "kind": "method",
+   "signature": "(self, word: 'str') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.hunspell.Dictionary.load",
+   "kind": "method",
+   "signature": "(cls, dic: 'Path', aff: 'Path | None' = None) -> 'Dictionary'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.hunspell.Dictionary.suggest",
+   "kind": "method",
+   "signature": "(self, word: 'str', limit: 'int' = 8) -> 'list[str]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.spell.words",
+   "kind": "function",
+   "signature": "(text: 'str') -> 'list[tuple[int, int, str]]'",
    "tier": "provisional",
    "since": "0.1"
   },

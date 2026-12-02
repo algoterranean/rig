@@ -110,6 +110,7 @@ placeholder = { fg = "fg-faint" }
 match = { bg = "match-bg" }
 "match-current" = { fg = "bg", bg = "yellow" }
 "bracket-match" = { bg = "bg-raised", weight = "bold" }
+misspelled = { underline = "error" }
 error = { fg = "error" }
 warning = { fg = "warning" }
 added = { fg = "success" }

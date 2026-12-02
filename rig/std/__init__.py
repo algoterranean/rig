@@ -39,6 +39,7 @@ from rig.std import (
     search,
     shell,
     snippets,
+    spell,
     structure,
     tabs,
     terminal,
@@ -84,6 +85,7 @@ __all__ = [
     "scale",
     "shell",
     "snippets",
+    "spell",
     "tabs",
     "terminal",
     "undotree",
@@ -140,6 +142,9 @@ _BINDINGS = {
     "C-c s i": "snippet.insert", "C-c s e": "snippet.expand",
     # completing a word from open text (std/words.py); a terminal sends C-/ as C-_
     "C-M-/": "complete_word", "C-M-_": "complete_word",
+    # spelling (std/spell.py)
+    "M-$": "spell.correct", "C-c $ n": "spell.next", "C-c $ p": "spell.previous",
+    "C-c $ a": "spell.add_word", "C-c $ A": "spell.add_word_to_project",
     # structure
     "C-M-f": "forward_expression", "C-M-b": "backward_expression", "C-M-u": "up_expression",
     "M-]": "goto_matching_bracket", "C-M-=": "shrink_selection",
@@ -308,6 +313,12 @@ MENU = [
     ("Tools/Merge Conflicts/Keep Theirs", "conflict.keep_theirs"),
     ("Tools/Merge Conflicts/Keep Both", "conflict.keep_both"),
     ("Tools/Merge Conflicts/Keep the Base", "conflict.keep_base"),
+    ("Tools/Spelling/Check Spelling Here", "spell_mode"),
+    ("Tools/Spelling/Next Misspelled Word", "spell.next"),
+    ("Tools/Spelling/Previous Misspelled Word", "spell.previous"),
+    ("Tools/Spelling/Correct…", "spell.correct"),
+    ("Tools/Spelling/Add to My Dictionary", "spell.add_word"),
+    ("Tools/Spelling/Add to the Project's Dictionary", "spell.add_word_to_project"),
     ("Tools/Extensions", "extensions.list"),
     ("Tools/Toggle Breakpoint", "debug.toggle_breakpoint"),
     ("Tools/Inspect Last Error", "debug.inspect"),
