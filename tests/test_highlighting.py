@@ -11,8 +11,9 @@ from langkit import faces
 
 from rig import modes
 from rig.modes import MarkupMode, ProgMode
-from rig.syntax.scan import CODE, scan_line
+from rig.syntax.scan import CODE, Scanner, scan_line
 from rig.syntax.table import Syntax
+from rig.text.buffer import Buffer
 
 
 @pytest.fixture
@@ -43,6 +44,26 @@ def test_a_one_character_quote_may_be_let_run_past_its_line() -> None:
     assert scan_line("x = `one", CODE, js).end == ("string", "`")
     assert scan_line('x = "one', CODE, js).end == CODE  # an ordinary quote ends with its line
     assert scan_line("two` + y", ("string", "`"), js).segments == [(0, 4, "string")]
+
+
+def test_a_barrier_ends_what_was_left_open_above_it() -> None:
+    table = Syntax(
+        quotes=('"""', '"'), line_comment="#", block_comment=("/*", "*/"), barrier="# =="
+    )
+    buffer = Buffer("t", 'a = """open\nstill\n# == next\nb = 1 /* open\n# == last\nc')
+    scanner = Scanner(buffer, table)
+    states = [scanner.state_at(n)[0] for n in range(1, 7)]
+    assert states == ["code", "string", "code", "code", "code", "code"]
+    assert scanner.kind_at(buffer.position(4, 8)) == "comment"
+    # Without one, the string runs to the end of the text.
+    plain = Scanner(buffer, replace(table, barrier=None))
+    assert [plain.state_at(n)[0] for n in range(1, 7)] == ["code"] + ["string"] * 5
+    # A line that becomes the barrier, and one that stops being it, change the lines after.
+    buffer.replace(buffer.line_start(2), buffer.line_end(2), "# == typed")
+    assert [scanner.state_at(n)[0] for n in range(1, 4)] == ["code", "code", "code"]
+    buffer.replace(buffer.line_start(2), buffer.line_end(2), "not one")
+    buffer.replace(buffer.line_start(3), buffer.line_start(3) + 1, "!")
+    assert [scanner.state_at(n)[0] for n in range(1, 5)] == ["code", "string", "string", "string"]
 
 
 def test_what_a_mode_can_say_of_its_words(made: list[str]) -> None:

@@ -1,8 +1,9 @@
 # Jupyter notebooks: shown, edited and run
 
-Status: stages 1 and 2 are built (ALG-44): a notebook is shown as cells with
-their outputs, and its cells can be changed as text and saved. Section 13
-says what was built and what was not.
+Status: stages 1 to 3 are built (ALG-44): a notebook is shown as cells with
+their outputs, its cells can be changed and saved, and there are commands
+for cells. Running is not built. Section 13 says what was built and what was
+not.
 
 The ticket: a Jupyter notebook (`*.ipynb`) opens as cells with their
 outputs, the cells can be edited, and a kernel runs them. VS Code's notebook
@@ -418,11 +419,8 @@ Verified:
 
 Not built in stage 1:
 
-- **The barrier in the syntax table** (section 6). A string that is left
-  open in one cell is coloured correctly, because each cell has its own
-  shadow. The scanner of the notebook buffer itself, which bracket matching
-  uses, still carries such a string into the next cell. This goes with
-  stage 3, where it starts to matter for editing.
+- **The barrier in the syntax table** (section 6) was left for stage 3,
+  which built it.
 - **`vscode.ipynb` was not saved by VS Code.** It was written by hand in the
   form that VS Code's serializer writes.
 - **Text in an output cannot be selected** (N8).
@@ -514,3 +512,56 @@ Not built in stage 2:
   a cell is put in above it, its `id` is another at the next save, and
   until then a comparison with the file shows its marker as changed. A
   cell command or a run gives such a cell a record and an `id` that stays.
+
+### Stage 3: editing cells
+
+Built as section 7 describes. These points add to it.
+
+- **Every cell command is one change of text**, so one undo takes it back.
+  The exception is the clearing of outputs, which changes no text: the
+  buffer becomes modified (`Buffer.touch`), and undo does not bring the
+  outputs back.
+- **A deleted cell goes to the kill ring** with its marker line. A yank
+  puts it back with its outputs, because the handle in the marker still has
+  its record.
+- **A new cell has the kind of the cell that the cursor is in**, and an
+  `id` of its own in a notebook of format 4.5 or later.
+- **A cell that changes kind keeps its record.** The outputs of a code cell
+  that is made Markdown are not drawn and not written. They are drawn again
+  if the cell is made code again before the buffer is killed.
+- **A cell command gives a marker to text that has none.** Text above the
+  first marker gets one, and a marker whose handle another cell has gets a
+  handle of its own.
+- **The mode of a notebook is made for its language** (`for_language`): one
+  class for each language, with that language's syntax table and options. A
+  new line in a code cell is indented as the language's mode indents it. In
+  a Markdown or raw cell it gets the indentation of the line before.
+- **The syntax table has a barrier** (`Syntax.barrier`): the scanner starts
+  again as code at a line that begins with the marker prefix. A string or a
+  comment that is left open in one cell does not reach the next, for
+  bracket matching and for the commands that ask what a position is in.
+- **The outline of a notebook is the headings of its Markdown cells.**
+- **Search, several cursors and undo needed no change**, because the
+  notebook is one buffer.
+
+Verified:
+
+- `tests/test_notebook_editing.py` (17), through `HeadlessUI`: each command
+  by its effect on the text and on the saved file; undo and yank of a cell;
+  the last and the only cell; the prompt for a kind; clearing; text with no
+  marker; indentation in each kind of cell; an open string; the outline; a
+  search that selects a word in three cells, typing at the three cursors,
+  and one undo.
+- `tests/test_highlighting.py` (1 more): the barrier in the scanner.
+- The whole Python suite was run, and the benchmark of key latency, because
+  the scanner is on that path.
+
+Not built in stage 3:
+
+- **Undo does not bring back outputs that were cleared.**
+- **A cell command acts on the cell of the primary cursor only**, whatever
+  number of cursors there is.
+- **No command copies a cell** or moves one by more than one place. The
+  text commands of a buffer do both.
+- **The Electron frontend was not changed**, so the smoke test was not run
+  for this stage.

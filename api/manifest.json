@@ -2090,7 +2090,7 @@
   {
    "name": "rig.syntax.table.Syntax",
    "kind": "class",
-   "signature": "(word_chars: 'str' = '_', symbol_chars: 'str' = '', symbol_start: 'bool' = False, brackets: 'tuple[tuple[str, str], ...]' = (('(', ')'), ('[', ']'), ('{', '}')), quotes: 'tuple[str, ...]' = ('\"', \"'\"), escape: 'str | None' = '\\\\', raw_quotes: 'tuple[str, ...]' = (), line_comment: 'str | None' = None, more_line_comments: 'tuple[str, ...]' = (), block_comment: 'tuple[str, str] | None' = None, nested_comments: 'bool' = False, comment_guard: 'str | None' = None, spaced_comments: 'bool' = False, escape_in_code: 'bool' = False, multiline_quotes: 'tuple[str, ...]' = (), comment_padding: 'str' = ' ', auto_pairs: 'tuple[tuple[str, str], ...] | None' = None) -> None",
+   "signature": "(word_chars: 'str' = '_', symbol_chars: 'str' = '', symbol_start: 'bool' = False, brackets: 'tuple[tuple[str, str], ...]' = (('(', ')'), ('[', ']'), ('{', '}')), quotes: 'tuple[str, ...]' = ('\"', \"'\"), escape: 'str | None' = '\\\\', raw_quotes: 'tuple[str, ...]' = (), line_comment: 'str | None' = None, more_line_comments: 'tuple[str, ...]' = (), block_comment: 'tuple[str, str] | None' = None, nested_comments: 'bool' = False, comment_guard: 'str | None' = None, spaced_comments: 'bool' = False, escape_in_code: 'bool' = False, multiline_quotes: 'tuple[str, ...]' = (), comment_padding: 'str' = ' ', auto_pairs: 'tuple[tuple[str, str], ...] | None' = None, barrier: 'str | None' = None) -> None",
    "tier": "provisional",
    "since": "0.1"
   },

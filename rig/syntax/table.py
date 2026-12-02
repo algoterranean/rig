@@ -44,6 +44,11 @@ class Syntax:
     multiline_quotes: tuple[str, ...] = ()
     comment_padding: str = " "
     auto_pairs: tuple[tuple[str, str], ...] | None = None  # default: brackets and quotes
+    # What a line begins with that ends everything left open above it: a
+    # string or a comment does not run past such a line.  The marker line of
+    # a notebook's cell is one (doc/NOTEBOOKS.md section 6), so that one cell
+    # cannot change what the scanner makes of the next.
+    barrier: str | None = None
 
     @provisional("0.1")
     def is_word(self, ch: str) -> bool:

@@ -541,6 +541,13 @@ class Buffer:
             data = codecs.BOM_UTF8 + data
         return data
 
+    def touch(self) -> None:
+        """Say that what a save would write has changed though the text has
+        not: the buffer is modified until it is saved.  A notebook does this
+        when the outputs of a cell change (doc/NOTEBOOKS.md section 4)."""
+        _owner.check()
+        self.tick += 1
+
     def text_of(self, data: bytes, *, learn: bool = False) -> str:
         """The text that this buffer would have for DATA, the bytes of a
         file: what is compared with the buffer, or put in it.  For most
@@ -731,7 +738,6 @@ class BufferList:
     def _visit_notebook(self, resolved: Path) -> Buffer | None:
         """A buffer that shows the notebook at RESOLVED as cells
         (doc/NOTEBOOKS.md), or None for a file that cannot be shown so."""
-        from rig import modes
         from rig.notebook import notebook as notebooks
 
         stamp = stamp_of(resolved)
@@ -749,9 +755,7 @@ class BufferList:
         if not found.document.faithful:
             notebooks.unfaithful(resolved)
         found.attach(buffer)
-        mode = modes.lookup("notebook")
-        if mode is not None:
-            buffer.set_mode(mode)
+        buffer.set_mode(found.mode())
         buffer_created.run(buffer, buffer=buffer)
         return buffer
 
