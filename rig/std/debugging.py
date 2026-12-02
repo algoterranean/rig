@@ -316,6 +316,12 @@ def _killed(buffer: Buffer) -> None:
     """A program does not go on with no buffer to stop it from: killing the
     output buffer of a session ends the session."""
     if buffer.name != OUTPUT:
+        if buffer.file is not None and breakpoints.limits_in(buffer):
+            # Its breakpoints go with it (ENGINE 10.7), and the adapter is
+            # told so, once the buffer is no longer among the buffers.  One
+            # that the adapter kept would stop the program at a line that
+            # shows no mark when the file is opened again.
+            _breakpoints_changed()
         return
     session = dap.session()
     writer = _writers().get(id(session)) if session is not None else None
@@ -729,11 +735,16 @@ async def debug_set_variable(value: str = "") -> None:
     if line is None or line.variable is None:
         raise RigError(f"Put the cursor on a variable's line in {STACK}")
     name = line.variable.name
+    # The prompt gives up the command lane, and the stepping keys work in
+    # it.  The line's reference is of this stop, and is not sent at another.
+    stop = session.stop_number
     if not value:
         value = await ed.minibuffer.read(f"Set {name} to: ", history="debug values")
     if not value.strip():
         raise RigError("No value given")
-    ed.message(f"{name} = {await session.set_variable(line.holder, name, value)}")
+    if dap.session() is not session:
+        raise RigError(f"{session.name} is no longer being debugged: nothing was set")
+    ed.message(f"{name} = {await session.set_variable(line.holder, name, value, stop)}")
 
 
 @command(name="debug.log")

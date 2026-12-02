@@ -187,6 +187,13 @@ class Session:
             return self.frames[self.selected]
         return None
 
+    @property
+    def stop_number(self) -> int:
+        """A number that is another one whenever the program stops or runs
+        on.  What the adapter said of one stop, such as the reference of a
+        variable, means nothing at another."""
+        return self._epoch
+
     def can(self, capability: str) -> bool:
         return self.capabilities.get(capability) is True
 
@@ -661,10 +668,16 @@ class Session:
         self.hooks.changed(self)
         return str(body.get("result", ""))
 
-    async def set_variable(self, holder: int, name: str, value: str) -> str:
+    async def set_variable(
+        self, holder: int, name: str, value: str, stop: int | None = None
+    ) -> str:
         """Give the variable NAME, which the scope or variable with the
-        reference HOLDER holds, the value that the text VALUE stands for."""
+        reference HOLDER holds, the value that the text VALUE stands for.
+        STOP is the `stop_number` at which HOLDER was read: at another stop
+        the reference is no longer that variable's, and nothing is set."""
         self._need_pause()
+        if stop is not None and stop != self._epoch:
+            raise DapError(f"{self.name} has moved on since {name} was shown: nothing was set")
         if not self.can("supportsSetVariable"):
             raise DapError(f"{self.adapter.name} cannot set a variable")
         body = await self.client.request(

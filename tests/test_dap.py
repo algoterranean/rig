@@ -641,6 +641,19 @@ def test_evaluating_and_setting_a_variable_in_the_program(
         {"variablesReference": 1, "name": "count", "value": "7"}
     ]
     wait(lambda: ui.message == "count = 7")
+    # A step while the value is being asked for: the reference that the
+    # line had is of a stop that is over, and it is not sent.
+    fake.set(after={"next": [stopped("step")]})
+    ui.eval(f"_goto(ed.frames[{ui.frame_id}].focus, 'count = 3')")
+    ui.keys("s")
+    assert (ui.prompt or "").startswith("Set count to:")
+    ui.keys("<f10>")
+    fake.wait_for("next")
+    paused_at(ui, 2)
+    ui.type("9")
+    ui.keys("<return>")
+    wait(lambda: ui.message == "this file has moved on since count was shown: nothing was set")
+    assert len(fake.received("setVariable")) == 1
     # On a line that is no variable's it says where to be.
     ui.eval(f"_goto(ed.frames[{ui.frame_id}].focus, 'Threads')")
     ui.call("debug.set_variable", "1")
@@ -708,10 +721,16 @@ def test_breakpoints_that_change_while_the_program_runs(
     ui.keys("<f9>")
     sent = fake.wait_for("setBreakpoints", 3)
     assert sent[2]["source"]["path"] == str(project / "other.txt") and sent[2]["breakpoints"] == []
+    # A buffer that is killed takes its breakpoints with it, and the adapter is told.
+    ui.keys("<f9>")
+    assert fake.wait_for("setBreakpoints", 4)[3]["breakpoints"] == [{"line": 5}]
+    ui.eval("ed.buffers.kill(_f.window.buffer)")
+    sent = fake.wait_for("setBreakpoints", 5)
+    assert sent[4]["source"]["path"] == str(project / "other.txt") and sent[4]["breakpoints"] == []
     # An edit moves a breakpoint, and saving sends where it is now.
     ui.eval(f"_b = ed.buffers.visit({prog!r}); _b.insert(0, 'zero\\n'); _b.save()")
-    sent = fake.wait_for("setBreakpoints", 4)
-    assert sent[3]["breakpoints"] == [{"line": 4}]
+    sent = fake.wait_for("setBreakpoints", 6)
+    assert sent[5]["source"]["path"] == prog and sent[5]["breakpoints"] == [{"line": 4}]
 
 
 def test_a_breakpoint_that_the_adapter_cannot_place_is_marked(

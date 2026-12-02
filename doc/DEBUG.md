@@ -457,6 +457,13 @@ found something that the design had not said.
 - That change let a frame be chosen while the variables of the first frame
   were still awaited, and the late answer then replaced the chosen frame's
   variables. Each fetch now has a number, and only the newest writes.
+- `debug.set_variable` kept the variable's reference across its prompt, in
+  which the stepping keys work. After a step the reference was of a stop
+  that was over. The stop's number is now read before the prompt, and
+  nothing is set at another stop.
+- A source buffer that was killed left its breakpoints in the adapter,
+  where no mark showed them. The adapter is now told that the file has
+  none.
 - A program on a terminal has a process group of its own, so it outlived a
   session whose adapter died or did not answer `disconnect`. The session
   now stops the terminal's program when it ends.
