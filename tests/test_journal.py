@@ -484,3 +484,33 @@ def test_stopping_waits_for_a_write_that_is_under_way(tmp_path: Path) -> None:
         assert texts(data) == {"untitled": "first second third"}
         (session,) = list((data / "journal").iterdir())
         assert sorted(p.name for p in session.iterdir()) == ["1.json", "lock"]
+
+
+def test_a_file_changed_while_the_question_was_open_is_not_lost(tmp_path: Path) -> None:
+    # The question gives up the command lane, so a file that it did not
+    # name can be changed before it is answered.
+    data = tmp_path / "data"
+    a, b = tmp_path / "a.txt", tmp_path / "b.txt"
+    with engine(data) as ui:
+        for file in (a, b):
+            file.write_text("x\n")
+            ui.open(file)
+        ui.eval("ed.show(ed.buffers.get('a.txt'), focus=True)")
+        ui.type("y")
+        ui.keys("C-x", "C-c")
+        assert (
+            ui.prompt is not None and "1 file has changes that are not saved: a.txt." in ui.prompt
+        )
+        ui.eval("ed.buffers.get('b.txt').insert(0, 'late ')")
+        ui.type("q")
+        ui.keys("<return>")
+        assert ui.message == "Not quitting: b.txt changed while the question was open"
+        # "Save all" saves it with the rest, and then the editor quits.
+        ui.keys("C-x", "C-c")
+        assert ui.prompt is not None and "2 files have changes" in ui.prompt
+        ui.eval("ed.buffers.get('b.txt').insert(0, 'later ')")
+        ui.client.notify("input.key", "s")
+        ui.client.notify("input.key", "<return>")
+        wait_for(lambda: stopped(ui))
+    assert a.read_text() == "yx\n" and b.read_text() == "later late x\n"
+    assert texts(data) == {}

@@ -265,7 +265,11 @@ class BufferSyntax:
                 else:
                     partner = None
                 if partner is not None:
-                    return tree.pos(partner.start_byte)
+                    found = tree.pos(partner.start_byte)
+                    # The tree has read all of every line, so its answer is
+                    # right across a line that is cut.  One that is beyond
+                    # the limit is still not given: no bracket there is matched.
+                    return None if self.beyond_limit(found) else found
             if ch not in pairs and ch not in closers:
                 return None
         return self.scanner.matching_bracket(pos)
@@ -437,3 +441,20 @@ def _tree_option_changed(value: Any, buffer: Any = None) -> None:
 
 
 options["tree_sitter"].on_change.add(_tree_option_changed)
+
+
+def _limit_option_changed(value: Any, buffer: Any = None) -> None:
+    """`long_line_limit` changed: what the scanner read of each line is of
+    the old limit, and so is what every view was sent (ENGINE 8.3)."""
+    from rig.editor import _current  # pyright: ignore[reportPrivateUsage]
+
+    editor = _current.get(None)
+    targets = [buffer] if buffer is not None else list(editor.buffers) if editor else []
+    for target in targets:
+        syntax = target.locals.get("_syntax")
+        if isinstance(syntax, BufferSyntax):
+            syntax.scanner.reset()
+        target.invalidate(0, len(target))
+
+
+options["long_line_limit"].on_change.add(_limit_option_changed)

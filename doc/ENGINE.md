@@ -653,7 +653,11 @@ across a restart (`rig/undostore.py`).
   after.
 - The tree is taken on the owner thread after a save. A worker thread
   hashes the file and writes the tree. The tree is not written if the
-  file's stamp is no longer the one that the save left.
+  file's stamp is no longer the one that the save left. A save that a
+  command makes can change the text itself (trailing whitespace is
+  trimmed), and the dispatcher records the selections of that group when
+  the command is over. The tree is therefore written at the end of the
+  command, with those selections.
 - On a visit, the stored tree is used only if the hash of the bytes that
   were read is the stored hash. A file that another program has changed
   since therefore starts with an empty tree, and the stored one is removed.
@@ -1840,9 +1844,13 @@ no limit) is therefore sent a piece at a time.
   scanner (5.9) reads only those characters, so the state that the next
   line starts in is the state at the limit.
 - Bracket matching stops at the limit as well. A bracket that is beyond the
-  limit in its line is not matched, and the search for a partner gives up
-  at a line that is cut, because a partner in the part that is not read
-  cannot be told from one that is missing.
+  limit in its line is not matched, and is not given as the partner of
+  another. The scanner's search for a partner gives up at a line that is
+  cut, because a partner in the part that is not read cannot be told from
+  one that is missing. A parse tree has read all of every line, so its
+  answer across a cut line is right and is given.
+- A change of `long_line_limit` discards what the scanner read and has
+  every view sent its lines again.
 - The user is told once for each buffer, in the frame that shows it, that
   the buffer has such lines and what follows from it.
 
@@ -2459,8 +2467,12 @@ journal keeps the text of every buffer with unsaved changes on disk.
   with no file is not asked about, because "save all" could not save it; the
   journal keeps it as before. "Save all" does not write over a file that
   changed on disk (11.2): the buffers that it could save are saved, the
-  others are named, and the editor does not quit. The `confirm_exit` option,
-  when off, restores quitting without a question.
+  others are named, and the editor does not quit. The question gives up the
+  command lane while it waits, so a file that it did not name can be changed
+  before the answer. The unsaved files are therefore listed again after the
+  answer: "save all" saves those, and "quit" does not quit if a file has
+  become unsaved meanwhile. The `confirm_exit` option, when off, restores
+  quitting without a question.
 - **Closing the last window** of the Electron frontend, and its Quit menu
   item, ask the same question. The main process holds the close back and
   asks the engine which buffers are unsaved (`engine.unsaved`). With none,
@@ -2577,7 +2589,10 @@ undo still holds, so they are not copied.
 - Two limits are applied after each copy. Copies older than `backup_days`
   (30) are removed. Then the oldest copies are removed until the total is
   at most `backup_megabytes` (200). A file that is larger than the total is
-  not copied, with one warning.
+  not copied, with one warning. Two engines share the store, so pruning
+  removes only the copies that it chose, and a file's directory only when
+  nothing is left in it: a copy that another engine made in the meantime
+  remains.
 - `files.restore_backup` asks which copy of the current file, newest first,
   and opens it in a comparison with the buffer: the copy at the left, the
   buffer at the right. Nothing is changed until the user takes text from

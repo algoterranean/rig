@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, cast
 from rig.options import Option
 from rig.stability import provisional
 from rig.text.buffer import Buffer, Stamp, after_save, buffer_created, stamp_of
-from rig.text.undo import Edit, UndoGroup, UndoLog
+from rig.text.undo import Edit, UndoGroup, UndoLog, invocation
 
 if TYPE_CHECKING:
     from rig.editor import Editor
@@ -130,6 +130,13 @@ def to_record(log: UndoLog, limit: int) -> dict[str, Any] | None:
     in what is kept of it.  A node is [parent, time, edits, selections
     before, selections after, the child that redo goes to]; the first is the
     root, and a parent comes before its children."""
+    found = taken(log, limit)
+    return found[0] if found is not None else None
+
+
+def taken(log: UndoLog, limit: int) -> tuple[dict[str, Any], list[UndoGroup]] | None:
+    """What `to_record` gives, and the groups that its nodes after the root
+    are of, in the same order."""
     top, kept = chosen(log, limit)
     if not kept:
         return None
@@ -158,7 +165,15 @@ def to_record(log: UndoLog, limit: int) -> dict[str, Any] | None:
                 branch(group),
             ]
         )
-    return {"format": FORMAT, "current": index[id(log.current)], "nodes": nodes}
+    return {"format": FORMAT, "current": index[id(log.current)], "nodes": nodes}, kept
+
+
+def refresh(record: dict[str, Any], groups: list[UndoGroup]) -> None:
+    """Put in RECORD the selections that GROUPS have now.  A group that a
+    command made has them only once that command is over."""
+    nodes: list[list[Any]] = record["nodes"]
+    for node, group in zip(nodes[1:], groups, strict=True):
+        node[3], node[4] = _selections(group.before), _selections(group.after)
 
 
 def _restored(saved: Any) -> Any:
@@ -293,6 +308,9 @@ class UndoStore:
         self._done: dict[Path, int] = {}
         # Decided and not yet done: by the stored file, (number, file, stamp, record).
         self._waiting: dict[Path, tuple[int, Path, Stamp, dict[str, Any] | None]] = {}
+        # Taken while a command was running, and not written until it is
+        # over: (the stored file, number, record, the groups of its nodes).
+        self._unsettled: list[tuple[Path, int, dict[str, Any], list[UndoGroup]]] = []
 
     def start(self) -> None:
         """Remove, in a worker thread, the trees that have not been used for long."""
@@ -309,14 +327,45 @@ class UndoStore:
             return
         if not editor.options.undo_persist:
             return
-        record = to_record(buffer.undo, int(editor.options.undo_persist_limit))
+        found = taken(buffer.undo, int(editor.options.undo_persist_limit))
+        record = found[0] if found is not None else None
         path = path_for(self.root, file)
-        self._waiting[path] = (next(self._order), file, stamp, record)
+        order = next(self._order)
+        self._waiting[path] = (order, file, stamp, record)
+        if found is not None and invocation.get() is not None and editor.loop is not None:
+            # A command is saving.  What it changed as it saved (trailing
+            # whitespace, say) is a group whose selections the dispatcher
+            # records when the command is over: `settle` writes it then.
+            self._unsettled.append((path, order, found[0], found[1]))
+            return
+        self._start(path)
+
+    def _start(self, path: Path) -> None:
+        editor = self.editor
         if editor.loop is None:
             self._flush(path)
             return
         work = editor.aguard("storing the undo history", editor.in_thread(self._flush, path))
         editor.keep_task(editor.loop.create_task(work))
+
+    def _refresh_unsettled(self) -> list[Path]:
+        """Bring the records that waited for a command up to date.  Returns
+        the stored files that are still to be written from them."""
+        unsettled, self._unsettled = self._unsettled, []
+        ready: list[Path] = []
+        for path, order, record, groups in unsettled:
+            waiting = self._waiting.get(path)
+            if waiting is not None and waiting[0] == order:  # not replaced by a later save
+                refresh(record, groups)
+                ready.append(path)
+        return ready
+
+    def settle(self) -> None:
+        """A command is over (the dispatcher says so, after it has recorded
+        the selections): write the trees that were taken while it ran."""
+        if self._unsettled:
+            for path in self._refresh_unsettled():
+                self._start(path)
 
     def _flush(self, path: Path) -> None:
         """Do the write that is waiting for PATH, if it has not been done."""
@@ -332,6 +381,7 @@ class UndoStore:
 
     def close(self) -> None:
         """The engine is stopping: do the writes that are still waiting."""
+        self._refresh_unsettled()
         for path in list(self._waiting):
             self._flush(path)
 

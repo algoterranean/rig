@@ -105,6 +105,16 @@ class Store:
     @provisional("0.1")
     def keep(self, file: Path, *, now: float | None = None) -> Copy:
         """Copy FILE as it is on disk now.  Raises OSError if that cannot be done."""
+        try:
+            return self._keep(file, now)
+        except FileNotFoundError:
+            if not file.exists():
+                raise
+            # Another engine removed the directory, which was empty, between
+            # its making here and the copy: it is made again.
+            return self._keep(file, now)
+
+    def _keep(self, file: Path, now: float | None) -> Copy:
         directory = self.directory(file)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         directory.mkdir(mode=0o700, exist_ok=True)
@@ -180,8 +190,29 @@ class Store:
                 copy.path.unlink()
         remaining = {copy.path.parent for copy in kept}
         for directory in {copy.path.parent for copy in removed} - remaining:
-            shutil.rmtree(directory, ignore_errors=True)  # only its note was left
+            self._remove_if_empty(directory)
         return removed
+
+    def _remove_if_empty(self, directory: Path) -> None:
+        """Remove DIRECTORY if only its note is left in it.  Another engine
+        shares the store and may have made a copy there since the copies
+        were listed: nothing but the note is removed, and the note is put
+        back if the directory turns out to hold something."""
+        note = directory / PATH
+        try:
+            text = note.read_bytes()
+        except OSError:
+            text = None
+        with contextlib.suppress(OSError):
+            note.unlink()
+        try:
+            directory.rmdir()  # which fails if anything is in it
+        except OSError:
+            if text is not None and directory.is_dir():
+                with contextlib.suppress(OSError):
+                    fd = os.open(note, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, "wb") as out:
+                        out.write(text)
 
 
 @provisional("0.1")

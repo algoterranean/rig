@@ -383,6 +383,35 @@ def test_undo_works_after_a_restart(tmp_path: Path) -> None:
         assert '+ "bbb"' in value(ui, "ed.buffers.get('*undo tree*').text")
 
 
+def test_what_a_save_changes_is_stored_with_its_cursors(tmp_path: Path) -> None:
+    # Trimming as the file is saved is an undo step of the saving command,
+    # and the dispatcher records its selections when the command is over.
+    data = tmp_path / "data"
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    with engine(data) as ui:
+        ui.eval("ed.options.trim_trailing_whitespace = True")
+        ui.open(file)
+        ui.keys("C-e")
+        ui.type("  ")
+        ui.keys("C-x", "C-s")
+        assert file.read_text() == "one\n"
+        stored = data / "undo"
+        deadline = time.monotonic() + 10
+        while not list(stored.glob("*.json")) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        nodes = json.loads(next(stored.glob("*.json")).read_text())["nodes"]
+        trim = nodes[-1]
+        assert trim[2] == [[3, "  ", ""]]
+        assert trim[3] == [[[5, 5]], 0] and trim[4] == [[[3, 3]], 0]
+        stop(ui)
+    with engine(data) as ui:
+        ui.open(file)
+        ui.keys("C-/")
+        assert value(ui, "ed.buffer.text") == "one  \n"
+        assert ui.cursors() == [(1, 5)]  # where the cursor was before the save trimmed
+
+
 def test_a_file_that_changed_since_starts_with_no_undo(tmp_path: Path) -> None:
     data = tmp_path / "data"
     file = tmp_path / "a.txt"

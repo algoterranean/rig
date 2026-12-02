@@ -206,6 +206,12 @@ class Scanner:
         """How many characters of a line are read: `long_line_limit`, or 0 for all."""
         return int(self.buffer.options.get("long_line_limit", 0))
 
+    def reset(self) -> None:
+        """Forget what was scanned: the limit changed, so the lines that
+        were cut are not the same ones, nor the states after them."""
+        self._states = [CODE]
+        self._lines.clear()
+
     def _head(self, line: int, limit: int) -> tuple[str, bool]:
         """(the text of LINE that is read, whether that is less than all of
         it).  The rest of a very long line is not looked at (ENGINE 8.3)."""

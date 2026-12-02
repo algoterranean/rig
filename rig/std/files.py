@@ -294,14 +294,24 @@ async def exit_engine() -> None:
         f"{what} changes that are not saved: {_named(unsaved)}. (s save all, q {leave}, c cancel) ",
         {"s": "save", "q": "quit"},
     )
-    if answer == "quit":
-        ed.stop()
-        return
-    if answer != "save":
+    if answer not in ("quit", "save"):
         ed.message("Not quitting")
         return
+    # The question gave up the command lane while it waited, so another
+    # window may have changed a file that it did not name.
+    now = unsaved_files()
+    if answer == "quit":
+        late = [buffer for buffer in now if buffer not in unsaved]
+        if late:
+            ed.message(
+                f"Not quitting: {_named(late)} changed while the question was open",
+                kind="warning",
+            )
+            return
+        ed.stop()
+        return
     kept: list[str] = []
-    for buffer in unsaved:
+    for buffer in now:
         if buffer.changed_on_disk():
             kept.append(f"{buffer.name} changed on disk")  # which `files.save` asks about
             continue

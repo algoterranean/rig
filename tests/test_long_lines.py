@@ -137,11 +137,12 @@ def test_spans_outside_the_piece_are_left_out_and_the_gutter_is_kept() -> None:
 # -- the scanner and the brackets ------------------------------------------------------
 
 
-def python(text: str, limit: int) -> Buffer:
+def python(text: str, limit: int, *, tree: bool = False) -> Buffer:
     b = Buffer("t.py", text)
     b.set_mode(PythonMode)
     b.option_values["long_line_limit"] = limit
-    b.option_values["tree_sitter"] = "off"
+    # "always": a grammar that would turn the interpreter lock on is loaded all the same.
+    b.option_values["tree_sitter"] = "always" if tree else "never"
     return b
 
 
@@ -176,6 +177,21 @@ def test_the_search_for_a_partner_gives_up_at_a_line_that_is_cut() -> None:
     assert c.syntax.matching_bracket(closer) is None
     assert python(c.text, 0).syntax.matching_bracket(closer) == c.text.rindex("(")
     assert c.syntax.scanner.enclosing_brackets(closer, closer) is None
+
+
+def test_a_parse_tree_does_not_give_a_partner_beyond_the_limit() -> None:
+    text = "f(" + "a" * 30 + ")\nx = (\n" + "b" * 30 + "\n)\n"
+    b = python(text, 20, tree=True)
+    if b.syntax.tree is None or b.syntax.tree.ensure() is None:
+        pytest.skip("the tree-sitter grammar for python does not load here")
+    # The closing bracket of the first line is beyond the limit of its line.
+    assert b.syntax.matching_bracket(1) is None
+    assert python(text, 0, tree=True).syntax.matching_bracket(1) == 32
+    # The tree has read all of the cut line that is between these two, so
+    # its answer is right and is given.
+    opener, closer = text.index("(", 34), text.rindex(")")
+    assert b.syntax.matching_bracket(opener) == closer
+    assert b.syntax.matching_bracket(closer) == opener
 
 
 # -- in a running engine ---------------------------------------------------------------
@@ -264,6 +280,26 @@ def test_a_line_that_is_shortened_is_sent_whole_again(ui: HeadlessUI, tmp_path: 
     ui.open(file)
     ui.eval("ed.buffer.delete(100, 3000)")
     assert shown(ui) == [(0, LONG[:100])]
+
+
+def test_a_change_of_the_limit_is_taken_up_by_what_was_scanned_and_sent(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "long.py"
+    body = "x = [" + "1, " * 200 + '"""'  # a string opens beyond the limit of 400
+    file.write_text(f"{body}\nstill = 'in the string'\n")
+    ui.open(file)
+    ui.eval("ed.buffer.options.tree_sitter = 'never'\n_s = ed.buffer.syntax.scanner")
+    assert value(ui, "(_s.line(1).cut, _s.state_at(2)[0])") == (True, "code")
+    assert len(shown(ui)) > 1 and shown(ui)[-1][0] is None
+    ui.eval("ed.options.long_line_limit = 0")
+    # The whole line is read now: it is not cut, and the next line is in its string.
+    assert value(ui, "(_s.line(1).cut, _s.state_at(2)[0])") == (False, "string")
+    assert "".join(text for offset, text in shown(ui) if offset is not None) == body
+    assert all(offset is not None for offset, _ in shown(ui))
+    ui.eval("ed.options.long_line_limit = 100")
+    assert value(ui, "(_s.line(1).cut, _s.state_at(2)[0])") == (True, "code")
+    assert shown(ui)[-1] == (None, f" [… {len(body) - 100:,} characters]")
 
 
 def test_no_limit(ui: HeadlessUI, tmp_path: Path) -> None:

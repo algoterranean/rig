@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from rig.backup import DAY, PATH, Store
+from rig.backup import DAY, PATH, Copy, Store
 from rig.testing import running_engine
 from rig.testing.headless import HeadlessUI
 from rig.text.buffer import stamp_of
@@ -94,6 +94,57 @@ def test_what_is_not_a_copy_is_left_alone(tmp_path: Path) -> None:
     (store.root / "note.txt").write_text("not a directory")
     assert store.everything() == [copy]
     assert store.prune(1, 200, now=NOW + 2 * DAY) == [copy]
+    # The directory is not emptied of what pruning did not choose to remove.
+    assert stray.read_text() == "half written"
+    assert (stray.parent / PATH).read_text() == f"{file}\n"
+
+
+def test_pruning_leaves_a_copy_that_another_engine_made_meanwhile(tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("old\n")
+    late: list[Copy] = []
+
+    class Shared(Store):
+        """A store in which a second engine makes a copy just after the copies were listed."""
+
+        def everything(self) -> list[Copy]:
+            found = super().everything()
+            if not late:
+                file.write_text("new\n")
+                late.append(Store(self.root).keep(file, now=NOW))
+            return found
+
+    store = Shared(tmp_path / "backups")
+    old = Store(store.root).keep(file, now=NOW - 40 * DAY)
+    assert store.prune(30, 200, now=NOW) == [old]
+    assert not old.path.exists()
+    assert late[0].path.read_text() == "new\n"  # within both limits, and still there
+    assert Store(store.root).copies(file) == late
+    assert (late[0].path.parent / PATH).read_text() == f"{file}\n"
+
+
+def test_a_copy_is_made_though_its_directory_was_removed_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = Store(tmp_path / "backups")
+    file = tmp_path / "a.txt"
+    file.write_text("one\n")
+    real = os.open
+    removed: list[Path] = []
+
+    def racing(path: Any, *args: Any, **kwargs: Any) -> int:
+        # Another engine prunes the directory, which is empty but for its
+        # note, just before the copy is written into it.
+        if str(path).endswith(".tmp") and not removed:
+            directory = Path(path).parent
+            (directory / PATH).unlink()
+            directory.rmdir()
+            removed.append(directory)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", racing)
+    copy = store.keep(file, now=NOW)
+    assert removed and copy.path.read_text() == "one\n"
 
 
 # -- what a save keeps -----------------------------------------------------------------
