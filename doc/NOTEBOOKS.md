@@ -1,8 +1,8 @@
 # Jupyter notebooks: shown, edited and run
 
-Status: stage 1 is built (ALG-44): a notebook is shown as cells with their
-outputs, and cannot be changed yet. Section 13 says what was built and what
-was not.
+Status: stages 1 and 2 are built (ALG-44): a notebook is shown as cells with
+their outputs, and its cells can be changed as text and saved. Section 13
+says what was built and what was not.
 
 The ticket: a Jupyter notebook (`*.ipynb`) opens as cells with their
 outputs, the cells can be edited, and a kernel runs them. VS Code's notebook
@@ -126,8 +126,8 @@ For a notebook it is the `Notebook` object, with two methods:
 | `planner()` | A function from bytes to a **plan**: the text, and the handle and JSON object of each cell. The function is pure, so the disk can be read in a worker thread. |
 | `adopt(plan)` | Take the records of a plan, when the buffer's text has been made the plan's. |
 
-These places read a file and compare or load it, and each now calls
-`buffer.text_of(data)`, which uses the format when there is one:
+These places read a file and compare or load it. Each now goes through the
+format when the buffer has one, most of them by `buffer.text_of(data)`:
 
 | Place | Without the hook |
 |---|---|
@@ -431,3 +431,86 @@ Not built in stage 1:
   each run and needs a way to forget a resource.
 - **JPEG and SVG outputs were tested for what is sent, not looked at** in
   the window. Only a PNG was.
+
+### Stage 2: saving
+
+Built as section 4 describes. These points add to it.
+
+- **The buffer can be changed and saved.** Cells are changed, made and
+  removed as text in this stage: a marker line that is typed starts a cell,
+  and one that is deleted joins two cells. The cell commands are stage 3.
+- **`Buffer.text_of(data, learn=False)`** is the one place that turns the
+  bytes of a file into the text that a buffer would show. `diff.with_file`,
+  the comparison that a save offers, `files.restore_backup` and the git
+  marks call it. With `learn` the notebook keeps a record for each cell that
+  it did not have, so that a cell taken from a backup has its outputs.
+- **A comparison with git is of cells** (`git.diff` of what is not staged).
+  A hunk cannot be chosen by the cursor in such a buffer, because git counts
+  the lines of the file. The command says so, and the hunks in the git panel
+  still work.
+- **After `git.discard` or a checkout** the buffer is made the file again as
+  cells, with the records of the file (`Notebook.reload`).
+- **Spaces at the ends of lines are never trimmed at a save**, whatever
+  `trim_trailing_whitespace` is for the buffer, the project or the mode.
+  Two of them break a line in Markdown, and trimming would change cells
+  that nobody edited. The format says so (`Notebook.trims`), and the hook
+  that trims at a save asks it.
+- **A comparison remembers the cells that only the other side has.**
+  `diff.with_file` and the comparisons with git call `text_of` with
+  `learn`, so a cell that is taken into the buffer from one of them comes
+  with its outputs, its metadata and its `id`.
+- **A buffer that was saved is the text of its file.** A cell that was
+  typed has no record, and its marker has no handle of its own. A save
+  gives it an `id` made from its place and its text. When the file is read
+  for a comparison, a cell with that `id` gets the marker that the buffer
+  has. A file that is read to be put in the buffer (a revert,
+  `git.discard`) gives every cell a handle and a record, as before.
+- **A cell without an `id` is matched by what the file last had.** The
+  notebook keeps the cells of the file in the file's order, each with its
+  kind and its text: as they were read, and after a save as they were
+  written (`Notebook.saved`, from an `after_save` hook). A cell of a file
+  is matched to these first. The text that the buffer has now is not
+  used, because two cells whose texts were exchanged would each be given
+  the other's outputs. A record that is kept for a deleted cell is used
+  only when no cell of the file matches.
+- **A file that is not faithful** gives a warning when it is opened: the
+  first save writes the whole file in the layout that was found.
+- **The recovery journal needed no change**, as designed. A test kills the
+  engine with a cell unsaved, recovers it in another engine, and saves: only
+  the typed line differs in the file.
+
+Verified:
+
+- `tests/test_notebook_saving.py` (21), through `HeadlessUI`: a change to a
+  cell saved, with only that line of the file changed; a save with no change
+  leaving the same bytes; cells typed in and deleted as text, and undo
+  bringing a cell back with its record; trailing spaces kept; a file that is
+  not faithful; JSON refused while there are unsaved changes; a revert of a
+  changed notebook; `diff.with_file`; the journal; the git marks; `git.diff`
+  and a hunk at the cursor; `git.discard`. Five were added for the review
+  of this stage: trimming when the buffer itself is set to trim; a cell
+  that only the file has, and one that only git has, taken from a
+  comparison with its outputs; a typed cell and a changed cell of a
+  notebook without ids that are no difference once saved. Two more are of
+  cells without ids whose texts were exchanged, before and after a save,
+  and two of cells with the same text: one deleted, and two that changed
+  places.
+- `tests/test_notebook_format.py` (1 more): records kept from a backup.
+- The whole Python suite was run.
+
+Not built in stage 2:
+
+- **`files.restore_backup` was not driven through its prompt** for a
+  notebook. What it calls is tested (`text_of` with `learn`).
+- **Project search reads files**, so a match in a notebook that is not open
+  is a line of JSON, and one in an open buffer with unsaved changes is a
+  line of a cell.
+- **The diff of what is staged** (`git.diff` with `staged`) is of JSON,
+  because neither side is the buffer.
+- **Saving a notebook under another name** writes a notebook, whatever the
+  name ends with.
+- **A typed cell has an `id` that depends on its place.** A cell that has
+  no record is saved with an `id` made from its place and its text. When
+  a cell is put in above it, its `id` is another at the next save, and
+  until then a comparison with the file shows its marker as changed. A
+  cell command or a run gives such a cell a record and an `id` that stays.

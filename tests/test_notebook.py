@@ -113,7 +113,7 @@ def line_of(ui: HeadlessUI, text: str) -> int:
 def test_a_notebook_opens_as_its_cells_and_not_as_json(ui: HeadlessUI, jupyter: Path) -> None:
     assert value(ui, "(ed.buffer.mode.name, ed.buffer.read_only, ed.buffer.modified)") == (
         "notebook",
-        True,
+        False,
         False,
     )
     lines = ui.lines_of(ui.view)
@@ -410,11 +410,7 @@ def test_a_notebook_that_changes_on_disk_is_read_again_as_cells(
     assert after[0] == before[0].replace("[1]", "[7]") and after[4:] == before[2:]
     assert after[3] == "new = 0" and after[2] not in before
     assert below_text(ui, 2) == ["1", "again"]
-    assert value(ui, "(ed.buffer.modified, ed.buffer.mode.name, ed.buffer.read_only)") == (
-        False,
-        "notebook",
-        True,
-    )
+    assert value(ui, "(ed.buffer.modified, ed.buffer.mode.name)") == (False, "notebook")
     assert value(ui, "ed.buffer.encoded()") == file.read_bytes()
 
 

@@ -160,6 +160,13 @@ async def _read(editor: Editor, buffer: Buffer, state: _State, request: int) -> 
     if state.request != request or not _alive(editor, buffer) or buffer.file != file:
         # Decided again since (the files changed, the option was set), or the buffer has gone.
         return
+    if text is not None and buffer.format is not None:
+        # The index holds the file, and the buffer holds what its format
+        # makes of the file (a notebook's cells): that is what is compared.
+        try:
+            text = buffer.text_of(text.encode("utf-8"))
+        except ValueError:
+            text = None  # what is in the index cannot be shown as the buffer is
     if text is None:
         _clear(editor, buffer, state)  # git does not track it
         return

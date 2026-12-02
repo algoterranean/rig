@@ -264,3 +264,24 @@ def test_the_handles_of_a_file_are_the_same_every_time_it_is_opened(tmp_path: Pa
     assert notebook.read(tmp_path / "a.ipynb", data)[1] == first
     other = notebook.read(tmp_path / "b.ipynb", data)[1]
     assert {c.handle for c in cells.parse(first)}.isdisjoint(c.handle for c in cells.parse(other))
+
+
+def test_what_is_read_to_be_taken_into_the_buffer_keeps_its_records(tmp_path: Path) -> None:
+    output = {"name": "stdout", "output_type": "stream", "text": "old\n"}
+    top = minimal([code("a", id="one")])
+    found, text = notebook.read(tmp_path / "n.ipynb", nbformat.write(top, Style()))
+    # A backup of the file has a cell that the notebook does not have now.
+    backup = nbformat.write(
+        minimal([code("a", id="one"), code("b", id="two", outputs=[output])]), Style()
+    )
+    assert len(found.records) == 1
+    assert (
+        found.decode(backup) != text and len(found.records) == 1
+    )  # only compared: nothing is kept
+    taken = found.decode(backup, learn=True)
+    assert len(found.records) == 2
+    # The text of that cell, taken into the buffer, is saved with the outputs that it had.
+    assert json.loads(found.encode(taken))["cells"][1]["outputs"] == [output]
+    assert found.encode(text) == nbformat.write(
+        top, Style()
+    )  # and the notebook's own file is as it was

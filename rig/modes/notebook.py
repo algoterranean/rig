@@ -24,6 +24,9 @@ class NotebookMode(Mode):
     label = "Notebook"
     interactive = False
     keymap = Keymap("notebook")
+    # Spaces at the end of a line are part of a cell: two of them break a
+    # line in Markdown, and taking them away changes cells that nobody edited.
+    defaults = {"trim_trailing_whitespace": False}
 
     def enable(self, buffer: Buffer) -> None:
         self.take_table(buffer)

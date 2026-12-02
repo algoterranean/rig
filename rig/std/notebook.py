@@ -10,7 +10,7 @@ from rig.notebook import render
 from rig.notebook.cells import Cell
 from rig.notebook.notebook import Notebook, Record
 from rig.std.media import reopen
-from rig.text.buffer import Buffer, buffer_killed
+from rig.text.buffer import Buffer, after_save, buffer_killed
 
 OUTPUT_BUFFER = "*notebook output*"
 
@@ -82,3 +82,10 @@ def _killed(buffer: Buffer) -> None:
     found = notebooks.of(buffer)
     if found is not None:
         found.detach()
+
+
+@after_save.add
+def _saved(buffer: Buffer) -> None:
+    found = notebooks.of(buffer)
+    if found is not None:
+        found.saved()

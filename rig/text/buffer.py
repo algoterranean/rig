@@ -546,6 +546,19 @@ class Buffer:
             data = codecs.BOM_UTF8 + data
         return data
 
+    def text_of(self, data: bytes, *, learn: bool = False) -> str:
+        """The text that this buffer would have for DATA, the bytes of a
+        file: what is compared with the buffer, or put in it.  For most
+        buffers it is the bytes decoded.  A buffer with a format (a notebook
+        shown as cells: doc/NOTEBOOKS.md section 4) has the format make it,
+        and with LEARN the format keeps what it read that is not text, for
+        text that is then taken into the buffer.
+
+        Raises ValueError if the buffer has a format that cannot read DATA."""
+        if self.format is not None:
+            return self.format.decode(data, learn=learn)
+        return decode(data)[0]
+
     @provisional("0.1")
     def save(self, path: Path | None = None) -> None:
         """Write the buffer to PATH, or to its file."""
@@ -737,9 +750,9 @@ class BufferList:
         buffer = Buffer(self._unique(resolved.name), text, file=resolved)
         buffer.newline = found.document.style.newline
         buffer.disk_stamp = stamp
-        # Changing and saving the cells is the next stage of ALG-44.
-        buffer.read_only = True
         self._buffers[buffer.name] = buffer
+        if not found.document.faithful:
+            notebooks.unfaithful(resolved)
         found.attach(buffer)
         mode = modes.lookup("notebook")
         if mode is not None:
