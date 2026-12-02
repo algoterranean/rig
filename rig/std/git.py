@@ -292,11 +292,12 @@ def _as_shown(buffer: Buffer, text: str) -> str:
     """TEXT, which git gave as a version of BUFFER's file, as BUFFER shows
     its file: a notebook that is shown as cells is compared as cells
     (doc/NOTEBOOKS.md section 4).  A version that cannot be shown so is
-    compared as the text that it is."""
+    compared as the text that it is.  A cell that only git's version has
+    is remembered with its outputs, because it may be taken into the buffer."""
     if buffer.format is None:
         return text
     try:
-        return buffer.text_of(text.encode("utf-8"))
+        return buffer.text_of(text.encode("utf-8"), learn=True)
     except ValueError:
         return text
 

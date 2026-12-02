@@ -410,3 +410,110 @@ def test_what_git_puts_back_is_read_as_cells(ui: HeadlessUI, repo: Path) -> None
     wait_for(lambda: value(ui, "ed.buffer.line_text(4)") == "x = 2", "the cell to be put back")
     assert value(ui, "(ed.buffer.mode.name, ed.buffer.modified)") == ("notebook", False)
     assert value(ui, "ed.buffer.encoded()") == (repo / "n.ipynb").read_bytes()
+
+
+# -- points from the review of this stage ---------------------------------------------------------
+
+NOTEBOOK = "__import__('rig.notebook.notebook').notebook.notebook.of(ed.buffer)"
+
+
+def test_spaces_at_the_ends_of_lines_are_kept_when_the_buffer_itself_is_set_to_trim(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "n.ipynb"
+    markdown = {
+        "cell_type": "markdown",
+        "id": "m",
+        "metadata": {},
+        "source": "a line that breaks  \nhere",
+    }
+    file.write_bytes(as_file([markdown, code("x = 1", "c")]))
+    ui.open(file)
+    # A setting of the buffer, as one of the project is, is over the mode's.
+    ui.eval("ed.buffer.options.trim_trailing_whitespace = True")
+    assert value(ui, "ed.buffer.options.trim_trailing_whitespace") is True
+    type_at(ui, 5, "0")
+    ui.call("files.save")
+    written = json.loads(file.read_bytes())["cells"]
+    assert written[0]["source"] == "a line that breaks  \nhere" and written[1]["source"] == "x = 10"
+
+
+def test_a_cell_that_only_the_file_has_keeps_its_outputs_when_it_is_taken_from_a_comparison(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "n.ipynb"
+    file.write_bytes(as_file([code("x = 1", "one")]))
+    ui.open(file)
+    # Another program adds a cell that has an output and metadata.
+    added = code("print(2)", "two", [stream("2\n")], 4)
+    added["metadata"] = {"tags": ["kept"]}
+    write(file, as_file([code("x = 1", "one"), added]))
+    ui.call("diff.with_file")
+    ui.idle()
+    old = value(ui, "_f.diff.old_buffer.text")
+    marker = next(line for line in old.split("\n")[2:] if line.startswith("# %% [code] "))
+    # The cell is taken into the buffer as text, as `diff.take` takes it.
+    ui.eval(
+        f"_n = _f.diff.new_buffer; _n.insert(len(_n), {chr(10) + marker + chr(10) + 'print(2)'!r})"
+    )
+    encoded = value(ui, "_f.diff.new_buffer.encoded().decode()")
+    assert json.loads(encoded)["cells"][1] == added
+
+
+def test_a_cell_that_only_git_has_keeps_its_outputs_when_it_is_compared(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    # The file has lost a cell that the index has, before it is opened.
+    write(repo / "n.ipynb", as_file([code("x = 2", "two"), code("y = 3", "three")]))
+    ui.call("project.add", str(repo))
+    ui.open(repo / "n.ipynb")
+    ui.call("git.diff", "n.ipynb")
+    ui.idle()
+    old = value(ui, "_f.diff.old_buffer.text")
+    marker = old.split("\n")[0]
+    assert marker.startswith("# %% [code] ") and old.split("\n")[1] == "print(1)"
+    ui.eval(f"_n = _f.diff.new_buffer; _n.insert(0, {marker + chr(10) + 'print(1)' + chr(10)!r})")
+    encoded = value(ui, "_f.diff.new_buffer.encoded().decode()")
+    assert json.loads(encoded)["cells"][0] == code("print(1)", "one", [stream("1\n")], 1)
+
+
+def test_a_cell_that_was_typed_and_saved_is_not_a_difference_from_the_file(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "n.ipynb"
+    file.write_bytes(as_file([code("x = 1", "one")]))
+    ui.open(file)
+    ui.eval("ed.buffer.insert(len(ed.buffer), '\\n# %% [code]\\ny = 2\\n# %% [markdown]\\nWords.')")
+    ui.call("files.save")
+    assert [cell["source"] for cell in json.loads(file.read_bytes())["cells"]] == [
+        "x = 1",
+        ["y = 2"],
+        ["Words."],
+    ]
+    # The buffer is what the file now says, marker for marker.
+    assert value(ui, "ed.buffer.text_of(ed.buffer.file.read_bytes()) == ed.buffer.text") is True
+    # A second save writes the same bytes: the cells keep the ids that they were given.
+    before = file.read_bytes()
+    type_at(ui, 2, "0")
+    ui.call("undo")
+    ui.call("files.save")
+    assert file.read_bytes() == before
+    ui.call("diff.with_file")
+    ui.idle()
+    assert "The two are the same" in ui.message
+
+
+def test_a_changed_cell_of_a_notebook_without_ids_is_not_a_difference_once_saved(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "n.ipynb"
+    cells = [code("x = 1", "one"), code("y = 2", "two")]
+    for cell in cells:
+        del cell["id"]
+    whole = {"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 2}
+    file.write_bytes((json.dumps(whole, indent=1, sort_keys=True) + "\n").encode())
+    ui.open(file)
+    type_at(ui, 2, "0")
+    ui.call("files.save")
+    assert json.loads(file.read_bytes())["cells"][0]["source"] == "x = 10"
+    assert value(ui, "ed.buffer.text_of(ed.buffer.file.read_bytes()) == ed.buffer.text") is True

@@ -157,7 +157,9 @@ def compare_with_file() -> None:
     if not buffer.file.is_file():
         raise RigError(f"{buffer.file} is not there to compare with")
     try:
-        text = buffer.text_of(buffer.file.read_bytes())
+        # With `learn`: a cell that only the file has may be taken into the
+        # buffer from this comparison, and must come with what it has there.
+        text = buffer.text_of(buffer.file.read_bytes(), learn=True)
     except ValueError as error:
         name = buffer.file.name
         raise RigError(f"{name} on disk cannot be compared with the buffer: {error}") from None

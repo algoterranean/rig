@@ -419,5 +419,7 @@ def trim_on_save(buffer: Buffer) -> None:
     away the space that the user has just typed."""
     if buffer.locals.get(autosave.SAVING):
         return
+    if not getattr(buffer.format, "trims", True):
+        return  # the format keeps those spaces: a notebook's Markdown cells
     if buffer.options.get("trim_trailing_whitespace", False):
         trim(buffer)

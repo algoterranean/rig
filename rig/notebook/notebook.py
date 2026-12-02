@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -96,22 +96,50 @@ class Plan:
     next: int  # the number of the next new handle
 
 
+def loose_id(tag: str, index: int, source: str) -> str:
+    """The `id` that a save gives a cell that has no record: the same at
+    every save while the cell's place and text are the same."""
+    seed = f"{tag}\0{index}\0{source}".encode("utf-8", "surrogatepass")
+    return hashlib.sha1(seed).hexdigest()[:8]
+
+
 def _plan(
-    document: Document, known: list[tuple[str, Any, str, str]], tag: str, number: int
+    document: Document,
+    known: list[tuple[str, Any, str, str]],
+    tag: str,
+    number: int,
+    current: Sequence[tuple[str, str, str]] = (),
+    loose: Sequence[tuple[int, str, str, str]] = (),
 ) -> Plan:
     """Give each cell of DOCUMENT a handle.  KNOWN is the records that there
     are, each (handle, id, kind, source).  A cell that has an `id` gets the
     handle of the record with that id.  A cell without one gets the handle of
     a record with the same kind and source.  Any other cell gets a new handle.
+
+    CURRENT is the cells of the buffer that have a record, each (handle,
+    kind, source) as the text has them now.  A cell without an `id` is
+    matched by these first, so that a cell that was changed and saved is
+    found again in what was saved.
+
+    LOOSE is the cells of the buffer that have no record, each (index, the
+    handle on its marker, kind, source).  A cell of the file that is one of
+    these as a save wrote it gets the same marker again and no record, so
+    that a buffer that was saved is the text of its file.
+
     This is a pure function, so that it can run in a worker thread."""
     by_id: dict[str, str] = {}
     by_text: dict[tuple[str, str], list[str]] = {}
     taken = {handle for handle, _, _, _ in known}
+    for handle, kind, source in current:
+        by_text.setdefault((kind, source), []).append(handle)
     for handle, ident, kind, source in known:
         if isinstance(ident, str):
             by_id.setdefault(ident, handle)
         else:
             by_text.setdefault((kind, source), []).append(handle)
+    with_ids = format_module.has_ids(document.top)
+    free_by_id = {loose_id(tag, index, source): index for index, _, _, source in loose}
+    free = {index: (marker, kind, source) for index, marker, kind, source in loose}
     used: set[str] = set()
     pairs: list[tuple[str, dict[str, Any]]] = []
     parts: list[tuple[str, str, str]] = []
@@ -125,6 +153,16 @@ def _plan(
         else:
             handle = next((h for h in by_text.get((kind, source), ()) if h not in used), None)
         if handle is None or handle in used:
+            # A cell of the buffer that has no record, as a save wrote it:
+            # with the id that the save gave it, or with its kind and text
+            # in a notebook that has no ids.
+            if isinstance(ident, str):
+                index = free_by_id.get(ident) if with_ids else None
+            else:
+                index = next((i for i, cell in free.items() if cell[1:] == (kind, source)), None)
+            if index is not None and free.get(index, ("", "", ""))[1:] == (kind, source):
+                parts.append((kind, free.pop(index)[0], source))
+                continue
             handle = f"{tag}.{number}"
             while handle in taken:
                 number += 1
@@ -140,6 +178,10 @@ class Notebook:
     # What the text of a buffer with this format is of its file.  A stored
     # undo history is of a text in one form (`rig/undostore.py`).
     form = "notebook"
+    # A save never takes the spaces from the ends of lines, whatever the
+    # options say: two of them break a line in Markdown, and taking them
+    # away changes cells that nobody edited (`rig/std/lines.py`).
+    trims = False
 
     def __init__(self, path: Path, document: Document) -> None:
         self.path = path
@@ -169,18 +211,32 @@ class Notebook:
             if found not in self.records:
                 return found
 
-    def planner(self) -> Callable[[bytes], Plan]:
+    def planner(self, *, loose: bool = False) -> Callable[[bytes], Plan]:
         """A function that reads the bytes of a file as this notebook would
         show them.  It touches nothing of the notebook's, so it may be called
-        in a worker thread.  It raises `NotANotebook`."""
+        in a worker thread.  It raises `NotANotebook`.
+
+        With LOOSE, a cell of the buffer that has no record keeps its marker
+        as it is, where the file has that cell as a save wrote it.  That is
+        for a comparison.  Without it every cell of the file gets a handle
+        and a record, which is for text that the buffer is to hold."""
         known = [
             (h, record.raw.get("id"), record.kind, record.source)
             for h, record in self.records.items()
         ]
+        current: list[tuple[str, str, str]] = []
+        free: list[tuple[int, str, str, str]] = []
+        if self.buffer is not None:
+            _, found, owners = self._parse()
+            for index, (cell, record) in enumerate(zip(found, owners, strict=True)):
+                if record is not None:
+                    current.append((cell.handle, cell.kind, cell.source))
+                elif loose and cell.marker:
+                    free.append((index, cell.handle, cell.kind, cell.source))
         tag, number = self.tag, self._next
 
         def plan(data: bytes) -> Plan:
-            return _plan(format_module.read(data), known, tag, number)
+            return _plan(format_module.read(data), known, tag, number, current, free)
 
         return plan
 
@@ -191,7 +247,7 @@ class Notebook:
         a record is kept for each cell that the notebook did not have, so
         that such a cell has its outputs when its text is taken into the
         buffer.  Raises `NotANotebook`."""
-        plan = self.planner()(data)
+        plan = self.planner(loose=True)(data)
         if learn:
             self.adopt(plan, new_only=True)
         return plan.text
@@ -268,8 +324,7 @@ class Notebook:
             if format_module.has_ids(self.top):
                 # A cell with no record has no id that is kept: it is given
                 # one that is the same at every save while its text is.
-                seed = f"{self.tag}\0{index}\0{cell.source}".encode("utf-8", "surrogatepass")
-                raw["id"] = hashlib.sha1(seed).hexdigest()[:8]
+                raw["id"] = loose_id(self.tag, index, cell.source)
         elif record.kind == cell.kind and record.source == cell.source:
             return record.raw
         else:

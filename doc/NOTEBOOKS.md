@@ -451,8 +451,22 @@ Built as section 4 describes. These points add to it.
 - **After `git.discard` or a checkout** the buffer is made the file again as
   cells, with the records of the file (`Notebook.reload`).
 - **Spaces at the ends of lines are never trimmed at a save**, whatever
-  `trim_trailing_whitespace` is. Two of them break a line in Markdown, and
-  trimming would change cells that nobody edited.
+  `trim_trailing_whitespace` is for the buffer, the project or the mode.
+  Two of them break a line in Markdown, and trimming would change cells
+  that nobody edited. The format says so (`Notebook.trims`), and the hook
+  that trims at a save asks it.
+- **A comparison remembers the cells that only the other side has.**
+  `diff.with_file` and the comparisons with git call `text_of` with
+  `learn`, so a cell that is taken into the buffer from one of them comes
+  with its outputs, its metadata and its `id`.
+- **A buffer that was saved is the text of its file.** A cell that was
+  typed has no record, and its marker has no handle of its own. A save
+  gives it an `id` made from its place and its text. When the file is read
+  for a comparison, a cell with that `id` gets the marker that the buffer
+  has. In a notebook without ids, a cell is also matched by the kind and
+  the text that it has in the buffer now. A file that is read to be put in
+  the buffer (a revert, `git.discard`) gives every cell a handle and a
+  record, as before.
 - **A file that is not faithful** gives a warning when it is opened: the
   first save writes the whole file in the layout that was found.
 - **The recovery journal needed no change**, as designed. A test kills the
@@ -461,13 +475,17 @@ Built as section 4 describes. These points add to it.
 
 Verified:
 
-- `tests/test_notebook_saving.py` (12), through `HeadlessUI`: a change to a
+- `tests/test_notebook_saving.py` (17), through `HeadlessUI`: a change to a
   cell saved, with only that line of the file changed; a save with no change
   leaving the same bytes; cells typed in and deleted as text, and undo
   bringing a cell back with its record; trailing spaces kept; a file that is
   not faithful; JSON refused while there are unsaved changes; a revert of a
   changed notebook; `diff.with_file`; the journal; the git marks; `git.diff`
-  and a hunk at the cursor; `git.discard`.
+  and a hunk at the cursor; `git.discard`. Five were added for the review
+  of this stage: trimming when the buffer itself is set to trim; a cell
+  that only the file has, and one that only git has, taken from a
+  comparison with its outputs; a typed cell and a changed cell of a
+  notebook without ids that are no difference once saved.
 - `tests/test_notebook_format.py` (1 more): records kept from a backup.
 - The whole Python suite was run.
 
