@@ -1058,6 +1058,153 @@ export async function runSmoke(
       await settle();
     }
 
+    // -- sticky scroll: the first lines of the enclosing scopes, pinned at the top (ALG-45) --
+    {
+      // A class from line 1 to line 73 that holds `area`, lines 2 to 62, and
+      // `edge`, lines 63 to 73, and lines after it to scroll into.
+      await control.eval(
+        `_stt = 'class Shape:\\n    def area(self):\\n' + ''.join(f'        a{n} = {n}\\n' for n in range(3, 63))` +
+          ` + '    def edge(self):\\n' + ''.join(f'        e{n} = {n}\\n' for n in range(64, 74))` +
+          ` + '\\n\\n' + ''.join(f'tail{n} = {n}\\n' for n in range(76, 200))\n` +
+          `_st = ed.buffers.new('sticky.py', _stt)\n_st.options.tree_sitter = 'never'\n_st.set_mode(_modes.lookup('python'))\n` +
+          `${win}.show(_st)\n${win}.selections.set([(0, 0)])`,
+      );
+      await settle();
+      interface Pinned {
+        lines: number[];
+        text: string[];
+        numbers: (string | null)[];
+        tops: number[]; // below the top of the view
+        heights: number[];
+        last: boolean[];
+        row: number; // the height of a line of the text
+        scrollTop: number;
+      }
+      const pinnedNow = () =>
+        js<Pinned>(
+          `(() => { const v = document.querySelector('.rig-window .rig-view'); const s = v.querySelector('.rig-scroller'); const top = s.getBoundingClientRect().top;
+            const rows = [...v.querySelectorAll('.rig-sticky-row')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+            const line = v.querySelector('.rig-lines .rig-line');
+            return { lines: rows.map((el) => Number(el.dataset.stickyLine)), text: rows.map((el) => el.querySelector('.rig-content').textContent),
+              numbers: rows.map((el) => el.querySelector('[data-kind="numbers"]')?.textContent ?? null),
+              tops: rows.map((el) => el.getBoundingClientRect().top - top), heights: rows.map((el) => el.getBoundingClientRect().height),
+              last: rows.map((el) => el.classList.contains('rig-sticky-last')), row: line ? line.getBoundingClientRect().height : 0, scrollTop: s.scrollTop }; })()`,
+        );
+      // Where a line of the text is drawn, below the top of the view; null if it has no element.
+      const lineTop = (line: number) =>
+        js<number | null>(
+          `(() => { const v = document.querySelector('.rig-window .rig-view'); const el = v.querySelector('.rig-lines .rig-line[data-line="${line}"]');
+            return el ? el.getBoundingClientRect().top - v.querySelector('.rig-scroller').getBoundingClientRect().top : null; })()`,
+        );
+      const scrollTo = async (pixels: number) => {
+        await js<void>(`document.querySelector('.rig-window .rig-view .rig-scroller').scrollTop = ${pixels}`);
+        await frames(3);
+        await settle();
+      };
+      const near = (a: number | null | undefined, b: number) => typeof a === "number" && Math.abs(a - b) <= 1.5;
+      const atTop = await pinnedNow();
+      const row = atTop.row;
+      check("sticky.nothing_is_pinned_at_the_top_of_the_text", atTop.lines.length === 0 && row > 0, atTop);
+
+      // Into the middle of `area`: the class and the method are pinned, and the cursor's line is in sight below them.
+      await control.eval(`${win}.selections.set([(_st.line_start(40),) * 2])\n${win}.reveal(None, 'center')`);
+      await settle();
+      const inside = await pinnedNow();
+      const cursorY = await lineTop(40);
+      check(
+        "sticky.the_first_lines_of_the_enclosing_scopes_are_pinned",
+        JSON.stringify(inside.lines) === "[1,2]" && JSON.stringify(inside.text) === '["class Shape:","    def area(self):"]' &&
+          JSON.stringify(inside.numbers) === '["1","2"]' && near(inside.tops[0], 0) && near(inside.tops[1], row) &&
+          near(inside.heights[0], row) && near(inside.heights[1], row) && JSON.stringify(inside.last) === "[false,true]" &&
+          cursorY !== null && cursorY >= 2 * row - 1.5,
+        { inside, cursorY },
+      );
+      await shot("8-sticky");
+
+      // `top` is directly below the pinned rows, and that line is the first that the engine is told is in view.
+      await control.eval(`${win}.reveal(_st.line_start(40), 'top')`);
+      await settle();
+      const topped = await lineTop(40);
+      const firstSeen = await pyText(`${win}.viewport[0]`);
+      check("sticky.a_line_revealed_at_the_top_is_below_the_pinned_rows", near(topped, 2 * row) && firstSeen === "40", { topped, row, firstSeen });
+      // The cursor goes up a line: the view scrolls a row, and the cursor is not under the pinned rows.
+      press("Up");
+      await settle();
+      const wentUp = { selections: (await ui()).selections, at: await lineTop(39), pinned: (await pinnedNow()).lines };
+      check(
+        "sticky.a_cursor_that_moves_up_is_not_left_under_them",
+        JSON.stringify(wentUp.selections) === "[[39,0,39,0]]" && near(wentUp.at, 2 * row) && JSON.stringify(wentUp.pinned) === "[1,2]",
+        wentUp,
+      );
+
+      // The last line of `area` is 12 pixels below the second slot's top: its row is pushed up by the line after it.
+      await scrollTo(61 * row - 12);
+      const pushed = await pinnedNow();
+      check(
+        "sticky.the_text_below_a_scope_pushes_its_row_out",
+        JSON.stringify(pushed.lines) === "[1,2]" && near(pushed.tops[0], 0) && near(pushed.tops[1], 61 * row - pushed.scrollTop) &&
+          (pushed.tops[1] as number) < row - 4 && (pushed.tops[1] as number) > 4,
+        pushed,
+      );
+      // `def edge` has gone under the second slot, and is pinned there.
+      await scrollTo(62 * row + 6);
+      const next = await pinnedNow();
+      check("sticky.the_next_scope_takes_the_slot", JSON.stringify(next.lines) === "[1,63]" && near(next.tops[1], row) && next.text[1] === "    def edge(self):", next);
+      // Past the end of the class, nothing is pinned.
+      await scrollTo(90 * row);
+      const past = await pinnedNow();
+      check("sticky.nothing_is_pinned_below_the_last_scope", past.lines.length === 0, past);
+
+      // A click on a pinned row goes to its line, at the name, and the place that was left can be gone back to.
+      await control.eval(`${win}.selections.set([(_st.line_start(50),) * 2])\n${win}.reveal(None, 'center')`);
+      await settle();
+      const before = await pinnedNow();
+      const target = await js<number[]>(
+        `(() => { const r = [...document.querySelectorAll('.rig-window .rig-view .rig-sticky-row')].find((el) => el.dataset.stickyLine === '2').querySelector('.rig-content').getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; })()`,
+      );
+      await mouseAt(target[0] as number, target[1] as number);
+      await settle();
+      const clicked = { before: before.lines, selections: (await ui()).selections, pinned: (await pinnedNow()).lines, at: await lineTop(2) };
+      await control.call("engine.call", "jump_back", []);
+      await settle();
+      const back = (await ui()).selections;
+      check(
+        "sticky.a_click_on_a_pinned_row_goes_to_its_line_and_leaves_a_jump",
+        JSON.stringify(clicked.before) === "[1,2]" && JSON.stringify(clicked.selections) === "[[2,8,2,8]]" && clicked.at !== null &&
+          !clicked.pinned.includes(2) && JSON.stringify(back) === "[[50,0,50,0]]",
+        { clicked, back },
+      );
+
+      // A drag that begins in the text and goes up over a pinned row goes on selecting: the
+      // point is the text under the row, and the view scrolls up to show where the drag has got to.
+      await control.eval(`${win}.selections.set([(_st.line_start(50),) * 2])\n${win}.reveal(_st.line_start(40), 'top')`);
+      await settle();
+      const from = await pointAt(mainId, 44, 10);
+      const over = await js<number[]>(
+        `(() => { const r = [...document.querySelectorAll('.rig-window .rig-view .rig-sticky-row')].find((el) => el.dataset.stickyLine === '2').querySelector('.rig-content').getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; })()`,
+      );
+      await dragFrom(from?.x ?? 0, from?.y ?? 0, over[0] as number, over[1] as number);
+      const dragged = (await ui()).selections[0] ?? [0, 0, 0, 0];
+      check(
+        "sticky.a_drag_from_the_text_goes_on_over_a_pinned_row",
+        from !== null && dragged[0] === 44 && dragged[1] === 10 && dragged[2] < 40 && dragged[2] > 2,
+        { from, over, dragged },
+      );
+
+      // With the option off nothing is pinned, and the first line in view is the one at the top.
+      await control.eval(`${win}.selections.set([(_st.line_start(40),) * 2])\n${win}.reveal(_st.line_start(40), 'top')`);
+      await settle();
+      await control.call("engine.call", "view.toggle_sticky_scroll", []);
+      await settle();
+      const off = { pinned: (await pinnedNow()).lines, first: await pyText(`${win}.viewport[0]`) };
+      await control.call("engine.call", "view.toggle_sticky_scroll", []);
+      await settle();
+      const on = (await pinnedNow()).lines;
+      check("sticky.the_option_turns_it_off", off.pinned.length === 0 && off.first === "38" && JSON.stringify(on) === "[1,2]", { off, on });
+      await control.eval(`${win}.show(_k)\ned.buffers.kill(_st)`);
+      await settle();
+    }
+
     // -- search: a box of its own over the corner of the window, not the message strip --
     await control.eval(`_k.replace(0, len(_k), 'alpha beta gamma\\nsecond line here\\nthird beta'); ${win}.selections.set([(0, 0)])`);
     await settle();
@@ -3010,9 +3157,9 @@ export async function runSmoke(
       await shot("22-settings-project");
       check(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
-        // The thirteen of how text is shown and typed, the names of its builds (ENGINE 11.4)
+        // The fifteen of how text is shown and typed, the names of its builds (ENGINE 11.4)
         // and of what it debugs (DEBUG.md 6), and whether it is formatted when it is saved (LSP.md 9.3).
-        s.on === "Project (sproj)" && s.rows.length === 16 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        s.on === "Project (sproj)" && s.rows.length === 18 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },

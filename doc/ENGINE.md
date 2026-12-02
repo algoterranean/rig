@@ -190,7 +190,7 @@ timestamp, to a file for debugging.
 | `input.key(key)` | notification | One key in canonical notation (4.7). |
 | `input.text(text)` | notification | Committed text from an input method. |
 | `input.paste(text, which)` | notification | A paste the frontend started itself: a menu item, a drop, a middle click. Handled by the `paste` command as one undo step. |
-| `input.mouse(button, action, clicks, mods, win, area, line, offset)` | notification | Mouse event. `action` is `press`, `release` or `drag`. `clicks` is 1, 2 or 3, counted by the UI, which knows the system's double-click interval; it becomes `<double-mouse-1>` and `<triple-mouse-1>`. The UI does the hit test and reports where it landed, not pixels: `area` is `"text"`, `"modeline"`, or `"gutter:<column>"`, with the buffer line and, in text, the offset. The engine turns it into a key such as `<mouse-1>`, `M-<drag-mouse-1>` or `<gutter-mouse-1>` and looks it up in the keymaps like any other, so click, drag, add-cursor-on-click and toggling a breakpoint in the gutter are ordinary commands. |
+| `input.mouse(button, action, clicks, mods, win, area, line, offset)` | notification | Mouse event. `action` is `press`, `release` or `drag`. `clicks` is 1, 2 or 3, counted by the UI, which knows the system's double-click interval; it becomes `<double-mouse-1>` and `<triple-mouse-1>`. The UI does the hit test and reports where it landed, not pixels: `area` is `"text"`, `"modeline"`, or `"gutter:<column>"`, with the buffer line and, in text, the offset. The engine turns it into a key such as `<mouse-1>`, `M-<drag-mouse-1>` or `<gutter-mouse-1>` and looks it up in the keymaps like any other, so click, drag, add-cursor-on-click and toggling a breakpoint in the gutter are ordinary commands. A press on a row that sticky scroll has pinned (4.3) has the area `"sticky"` and the line that the row shows, and is the key `<sticky-mouse-1>`. |
 | `input.drop(paths, win, line, offset)` | notification | Files were dropped on a view. Handled by the `drop` command. |
 | `input.hover(win, line, offset)` | notification | The pointer has rested on the text of a view for a while, at that line and offset. With `line` 0, it has moved away again. This is not input: no command runs. The engine runs the hook `mouse_hover`, and a language server's documentation for the place is shown in a popup (LSP.md 6). A UI without a pointer does not send it. |
 | `input.focus(gained)` | notification | Focus change. |
@@ -219,6 +219,7 @@ decides how it looks on screen.
 | `["lines", win, first, removed, lines]` | Splice: replace `removed` lines starting at line `first` with `lines`, which is either a list of lines or, when the frontend is not to hold them, just a count. See "What a frontend holds" below. |
 | `["held", win, first, last]` | Keep only lines `first` to `last` of what is held and forget the rest; `first` greater than `last` means forget everything. Sent when the view shows another buffer, jumps far away, or is holding far more than it needs. |
 | `["selections", win, primary, ranges, shape]` | Every selection in the window as `[anchor_line, anchor_offset, head_line, head_offset]`, in buffer order. The UI draws a cursor of the given shape (`block`, `bar`, `hollow`, `hidden`) at each head and highlights from anchor to head. `primary` is the index of the primary selection. Sent separately from `lines`, so moving or selecting does not re-send text. |
+| `["scopes", win, scopes]` | The scopes that sticky scroll pins rows for (below). Sent when they are different from the ones last sent. |
 | `["reveal", win, line, offset, align]` | Scroll so the position, normally the primary cursor, is visible. `align` is `nearest`, `center`, `top` or `bottom`, or `end` for the end of the text whatever line that is by then (`doc/TERMINAL.md` 6). |
 | `["modeline", win, runs, right]` | The window's status line. `right`, which may be left out, is runs drawn at its right-hand end; where the two do not both fit, `runs` is cut short. |
 | `["popup_show", items, selected, win, line, offset, more?]`, `["popup_hide"]` | A completion or menu popup anchored to a buffer position. The UI draws and places it. It is sent for the candidates of a prompt, with the prompt's view, and for a list that a command shows at a place in a view's text (`Frame.show_popup`, TYPING.md 4.3). `selected` is -1 when no item is highlighted. `more`, when it is sent, is a dict. Its `doc` is text to draw beside the list, such as the documentation of the highlighted item. With no items, `doc` is drawn alone at the place (LSP.md 7). |
@@ -254,6 +255,39 @@ in `layout.move` and `layout.scroll` (4.4). Line numbers are the buffer's
 throughout, so a `numbers` column shows a gap across a closed fold, as it
 should, and `selections`, `reveal` and `view.viewport` mean what they meant.
 The engine never puts a cursor on a hidden line.
+
+**Scopes, for sticky scroll.** A frontend pins the first line of each scope
+that encloses the top of the view (`doc/FRONTEND.md` 5.7). The engine does
+not know where a view is scrolled to within the lines that the frontend
+holds, so it sends the scopes and the frontend chooses. `win_info.sticky` is
+the largest number of rows to pin. It is absent when sticky scroll is off
+for the view, and no scopes are sent then.
+
+Each entry of `scopes` is `[first, last, depth, line]`:
+
+- `first` and `last` are the scope's first and last lines. The first is the
+  line that holds the scope's name, which for a decorated function is not
+  the line that the definition starts on.
+- `depth` is 1 for a scope that is inside no other.
+- `line` is line `first` as `[attrs, runs]`, built as a line of `lines` is.
+  It is sent here because `first` may lie outside the lines that the
+  frontend holds.
+
+The scopes are the symbols of the buffer (5.9) that cover more than one
+line, in the order of their first lines, an outer scope before the ones
+inside it. No two start on the same line. The event carries every scope
+that overlaps the held lines, so it has the scopes that enclose them too. A
+scope whose first line is inside a closed fold is left out.
+
+The event replaces what was sent before, and is sent in the batch that
+makes it true: with the `lines` of an edit that moves a scope, and with the
+`lines` that extend the held range. Between an edit and the next reading of
+the symbols, which waits until the typing has paused, the scopes keep their
+places by counting the lines that the edit added and removed, as the twists
+of the folds do. Sticky scroll is off for a view that shows a preview or a
+media file, for the sides of a comparison, and where the buffer's mode has
+no symbols. The options are `sticky_scroll` and `sticky_scroll_lines`, and
+the command `view.toggle_sticky_scroll` changes the first.
 
 **Blocks below a line.** A line's `attrs` may have `below`: a list of blocks
 that are drawn under the line's own rows, in order. They are how the outputs
@@ -420,7 +454,11 @@ the fold, and moving up from there arrives back at its first line. For the
 same reason `layout.scroll` never answers with a position on a hidden line.
 
 A page, for `layout.move`, is the number of whole rows of the default face
-that fit in the view, less one, so a row of context stays on screen. The
+that fit in the view, less one, so a row of context stays on screen. Rows
+that sticky scroll has pinned (4.3) cover text, and are taken off the page
+as well. For the same reason the first line of `layout.viewport` and of
+`view.viewport` is the first that is not under them, `reveal` shows a line
+below them, and `layout.scroll` counts a line under them as out of view. The
 goal is the frontend's own business: the engine stores what it is given and
 hands it back, and never interprets it.
 

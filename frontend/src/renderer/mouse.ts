@@ -56,7 +56,11 @@ export class Mouse {
   }
 
   private send(view: ViewElement, event: MouseEvent, action: string, button: number, clicks: number, modifiers: string): boolean {
-    const hit = view.hit(event.target instanceof Element ? event.target : null, event.clientX, event.clientY);
+    // A press on a row that sticky scroll has pinned is dealt with in `down`
+    // and never arrives here.  A drag or a release over one belongs to a
+    // drag that began in the text, and is at the text under the row: the
+    // engine then shows that line, so the view scrolls as the drag goes up.
+    const hit = view.hit(event.target instanceof Element ? event.target : null, event.clientX, event.clientY, true);
     if (!hit) return false;
     if (action === "drag") {
       // A drag that has not reached another position says nothing new.
@@ -142,6 +146,16 @@ export class Mouse {
     const modifiers = mods(event);
     // The operating system's double-click interval is known here, so the count is too.
     const pressed = view.hit(event.target instanceof Element ? event.target : null, event.clientX, event.clientY);
+    if (pressed?.area === "sticky") {
+      // A row that sticky scroll has pinned (FRONTEND 5.7).  The engine goes
+      // to its line, which moves the text under the pointer: the press and
+      // the release are sent together, and no drag is started.
+      if (button !== 1) return;
+      this.sent += 1;
+      this.rpc.notify("input.mouse", 1, "press", 1, modifiers, view.model.id, "sticky", pressed.line, 0);
+      this.rpc.notify("input.mouse", 1, "release", 1, modifiers, view.model.id, "sticky", pressed.line, 0);
+      return;
+    }
     if (!this.send(view, event, "press", button, Math.max(1, Math.min(3, event.detail)), modifiers)) return;
     // A drag that ends where it began is a click: nothing more to say.
     this.lastDrag = pressed ? `${view.model.id}:${pressed.line}:${pressed.offset}` : "";
@@ -183,7 +197,7 @@ export class Mouse {
     const paths = this.host.pathsOf(files);
     if (paths.length === 0) return;
     const view = event.target instanceof Element ? this.host.viewOf(event.target) : null;
-    const hit = view?.hit(event.target instanceof Element ? event.target : null, event.clientX, event.clientY);
+    const hit = view?.hit(event.target instanceof Element ? event.target : null, event.clientX, event.clientY, true);
     if (!view || !hit) return;
     this.drops += 1;
     this.rpc.notify("input.drop", paths, view.model.id, hit.line, hit.offset);

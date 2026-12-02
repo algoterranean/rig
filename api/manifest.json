@@ -2165,6 +2165,48 @@
    "since": "0.1"
   },
   {
+   "name": "rig.sticky.Scopes",
+   "kind": "class",
+   "signature": "(buffer: 'Buffer') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.sticky.Scopes.all",
+   "kind": "method",
+   "signature": "(self) -> 'list[Scope]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.sticky.Scopes.overlapping",
+   "kind": "method",
+   "signature": "(self, first: 'int', last: 'int') -> 'list[Scope]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.sticky.Scopes.refresh",
+   "kind": "method",
+   "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.sticky.limit",
+   "kind": "function",
+   "signature": "(view: 'View') -> 'int'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.sticky.of",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'Scopes'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.syntax.buffer.BufferSyntax",
    "kind": "class",
    "signature": "(buffer: 'Buffer') -> 'None'",

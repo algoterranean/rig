@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from rig import folding
+from rig import folding, outline, sticky
 from rig.commands import command
 from rig.editor import ed
 from rig.window import View
@@ -84,6 +84,25 @@ def select_line() -> None:
         end = buf.line_start(line + 1) if line < buf.line_count else buf.line_end(line)
         view.selections.keep_primary()
         view.selections.primary.select(buf.line_start(line), end)
+
+
+@command(name="mouse.sticky")
+def sticky_row() -> None:
+    """A press on a row that sticky scroll has pinned at the top of a
+    window: go to the line that the row shows, at the name that opens the
+    scope, and leave an entry in the jump list."""
+    frame = ed.frame
+    event: Any = frame.last_event if frame is not None else None
+    if frame is None or not isinstance(event, dict):
+        return
+    event = cast(dict[str, Any], event)
+    view = frame.views.get(int(event.get("view", -1)))
+    if view is None:
+        return
+    buf = view.buffer
+    line = max(1, min(buf.line_count, int(event.get("line", 1))))
+    frame.focus_view(view)
+    outline.go_to(view, sticky.name_on(buf, line))
 
 
 @command(name="mouse.gutter")

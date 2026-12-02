@@ -79,6 +79,42 @@ body {
   white-space: pre;
 }
 
+/* Sticky scroll (FRONTEND 5.7): the first line of each scope that encloses
+   the top of the view, pinned over the text.  The element is inside the
+   scroller and stays at its top, so the wheel over it scrolls the view. */
+.rig-sticky {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 3;
+}
+
+.rig-sticky-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  /* Laid out as a line of the text is. */
+  display: flex;
+  align-items: baseline;
+  box-sizing: border-box;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--rig-sticky, var(--rig-bg));
+}
+
+/* One row, cut at the edge and never wrapped. */
+.rig-sticky-row .rig-content {
+  white-space: pre;
+  overflow: hidden;
+}
+
+.rig-sticky-last {
+  box-shadow:
+    0 1px 0 var(--rig-border),
+    0 3px 6px -2px var(--rig-shadow);
+}
+
 /* An empty line still takes up a line. */
 .rig-content:empty::before {
   content: "\200b";

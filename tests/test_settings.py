@@ -287,8 +287,8 @@ def test_a_value_set_for_a_project_is_that_projects_only(tmp_path: Path) -> None
             "auto_indent", "auto_pair", "auto_snippets", "build_commands",
             "debug_configurations", "fill_column",
             "indent_with_tabs", "line_numbers", "lsp_format_on_save", "show_matching_bracket",
-            "spell_check", "spell_language", "tab_expands_snippets", "tab_width",
-            "trim_trailing_whitespace", "wrap",
+            "spell_check", "spell_language", "sticky_scroll", "sticky_scroll_lines",
+            "tab_expands_snippets", "tab_width", "trim_trailing_whitespace", "wrap",
         ]  # fmt: skip
         with pytest.raises(RemoteError, match="not a setting a project may set"):
             ui.client.call("settings.set", "project", "theme", "light")

@@ -14,6 +14,7 @@ const SOURCES: [string, string, "fg" | "bg"][] = [
   ["--rig-bg", "default", "bg"],
   ["--rig-fg", "default", "fg"],
   ["--rig-dim", "dim", "fg"],
+  ["--rig-sticky", "sticky", "bg"],
   ["--rig-placeholder", "placeholder", "fg"],
   ["--rig-link", "link", "fg"],
   ["--rig-info", "info", "fg"],

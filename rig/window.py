@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from rig import folding, vcs
+from rig import folding, sticky, vcs
 from rig.debug import status as debug_status
 from rig.display.faces import UI_FACES
 from rig.display.view import below_uses, build_line, piece_of, piece_start
@@ -130,6 +130,10 @@ class View:
         self._preview_actions: list[list[Any]] = []
         # The lines of the source that the frontend's preview shows, as last reported.
         self.preview_viewport: tuple[int, int] | None = None
+        # The scopes that the frontend has for sticky scroll (ENGINE 4.3), and
+        # the first lines of scopes as they were built, by line number.
+        self._sent_scopes: list[list[Any]] = []
+        self._scope_lines: dict[int, Any] = {}
         buffer.add_listener(self._on_change)
         frame.views[self.id] = self
 
@@ -158,6 +162,7 @@ class View:
         self.goal_x = None
         self._dirty = []
         self._pieces.clear()
+        self._scope_lines.clear()
         self._drop_held = self._held is not None
         self._held = None
         self._place_preview = True
@@ -326,6 +331,17 @@ class View:
             # cursor's is sent again; another starts from its beginning.
             self._pieces.clear()
         self._dirty = merge_dirty(self._dirty, *change.lines)
+        if self._scope_lines:
+            # The first lines of scopes that were built: one that the change
+            # touched is built again, and so is every one below a change that
+            # added or removed lines, which has another number now.
+            first, removed, inserted = change.lines
+            last = first + removed - 1 if removed == inserted else None
+            self._scope_lines = {
+                line: built
+                for line, built in self._scope_lines.items()
+                if line < first or (last is not None and line > last)
+            }
         self.frame.schedule_update()
 
     # -- geometry -----------------------------------------------------------
@@ -436,6 +452,9 @@ class View:
             "max_width": self.buffer.locals.get("max_width"),
             "tab_width": int(options.tab_width),
         }
+        pinned = sticky.limit(self)
+        if pinned:
+            info["sticky"] = pinned  # the most rows that sticky scroll pins (ENGINE 4.3)
         grid: Any = self.buffer.locals.get("grid")
         if grid is not None:
             # A grid of cells, such as a terminal's screen (doc/TERMINAL.md 6).
@@ -483,6 +502,8 @@ class View:
         self._sent_selections = None
         self._sent_modeline = None
         self._sent_preview = None
+        self._sent_scopes = []
+        self._scope_lines.clear()
         self._place_preview = True
         self._reveal = (min(top, self.buffer.line_count), 0, "top")
         if self.viewport is None:
@@ -544,23 +565,65 @@ class View:
             line = build_line(self.buffer, number, faces, providers, part=piece, limit=limit)
             if folds is not None:
                 folds.decorate(number, line, faces)
-            for run in line[1]:
-                if len(run) == 3:
-                    self.frame.use_face(run[2])
-                elif "image" in run[1]:
-                    self.frame.use_resource(run[1]["image"])
-            for mark in line[0].get("gutter", {}).values():
-                self.frame.use_face(mark[1])
-            if "face" in line[0]:
-                self.frame.use_face(line[0]["face"])
-            if "below" in line[0]:
-                used, resources = below_uses(line[0]["below"])
-                for face in used:
-                    self.frame.use_face(face)
-                for resource in resources:
-                    self.frame.use_resource(resource)
+            self._use(line)
             built.append(line)
         return built
+
+    def _use(self, line: Any) -> None:
+        """Have the frame define the faces and resources that LINE, as it was
+        built, is drawn with."""
+        for run in line[1]:
+            if len(run) == 3:
+                self.frame.use_face(run[2])
+            elif "image" in run[1]:
+                self.frame.use_resource(run[1]["image"])
+        for mark in line[0].get("gutter", {}).values():
+            self.frame.use_face(mark[1])
+        if "face" in line[0]:
+            self.frame.use_face(line[0]["face"])
+        if "below" in line[0]:
+            used, resources = below_uses(line[0]["below"])
+            for face in used:
+                self.frame.use_face(face)
+            for resource in resources:
+                self.frame.use_resource(resource)
+
+    def _scope_line(self, number: int) -> Any:
+        """Line NUMBER as the pinned row of a scope shows it (ENGINE 4.3): its
+        text and marks, without the blocks that are drawn below it.  Of a line
+        that is too long to send whole, the piece at its start."""
+        built = self._scope_lines.get(number)
+        if built is None:
+            buf = self.buffer
+            limit = int(buf.options.get("long_line_limit", 0))
+            piece = piece_of(buf, number, limit, 0) if limit > 0 else None
+            built = build_line(
+                buf, number, self.frame.editor.faces, buf.providers, part=piece, limit=limit
+            )
+            built[0].pop("below", None)
+            folds = folding.existing(buf)
+            if folds is not None:
+                folds.decorate(number, built, self.frame.editor.faces)
+            self._use(built)
+        return built
+
+    def _sync_scopes(self, events: list[Any]) -> None:
+        """Send the scopes that overlap the lines that the frontend holds, if
+        they are not the ones it has (ENGINE 4.3)."""
+        found: list[list[Any]] = []
+        lines: dict[int, Any] = {}
+        held = self._held
+        if held is not None and sticky.limit(self):
+            folds = folding.existing(self.buffer)
+            for first, last, depth in sticky.of(self.buffer).overlapping(*held):
+                if folds is not None and folds.hidden(first):
+                    continue  # its first line is inside a closed fold
+                lines[first] = self._scope_line(first)
+                found.append([first, last, depth, lines[first]])
+        self._scope_lines = lines  # only those of the scopes that are sent now
+        if found != self._sent_scopes:
+            events.append(["scopes", self.id, found])
+            self._sent_scopes = found
 
     def sync(self, events: list[Any]) -> None:
         """Append the events that bring the frontend's copy of this view up to date."""
@@ -588,6 +651,7 @@ class View:
             self._send_change(events, now - shift, old, new, now)
 
         self._fill(events, count)
+        self._sync_scopes(events)
 
         selections = [self.selection_ranges(), self.selections.primary_index, self.shape]
         if selections != self._sent_selections:

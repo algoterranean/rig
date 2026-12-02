@@ -39,7 +39,7 @@ computed: dict[str, Callable[[Any, str], Attrs]] = globals().get("computed", {})
 # (doc/THEMES.md 5.7): the text's own, then what is around it.
 UI_FACES = (
     "selection", "cursor", "gutter", "placeholder", "error", "warning", "added", "info",
-    "link", "dim",
+    "link", "dim", "sticky",
     "modeline", "modeline-bar",
     "metabar", "sidebar", "sidebar-heading", "statusbar", "tabbar", "tab", "tab-active",
     "hover", "list-selected", "input", "button", "accent", "chrome-border", "divider",
