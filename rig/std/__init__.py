@@ -16,6 +16,7 @@ from rig.std import (
     extensions,
     files,
     filetree,
+    folding,
     git,
     git_history,
     git_refs,
@@ -58,6 +59,7 @@ __all__ = [
     "extensions",
     "files",
     "filetree",
+    "folding",
     "git",
     "git_history",
     "git_refs",
@@ -138,6 +140,9 @@ _BINDINGS = {
     "M-<up>": "expand_selection", "M-<down>": "shrink_selection",
     "M-;": "toggle_comment", "s-/": "toggle_comment",
     "C-M-a": "start_of_definition", "C-M-e": "end_of_definition", "C-M-h": "select_definition",
+    # folding (std/folding.py)
+    "C-c f f": "fold.toggle", "C-c f c": "fold.close_all", "C-c f o": "fold.open_all",
+    "C-c f l": "fold.close_to_level", "C-c f s": "view.focus_outline",
     # the size of everything (std/scale.py)
     "C-=": "view.scale_up", "C--": "view.scale_down", "C-0": "view.scale_reset",
     "s-=": "view.scale_up", "s--": "view.scale_down", "s-0": "view.scale_reset",
@@ -174,6 +179,7 @@ _BINDINGS = {
     "C-c p n": "project.next", "C-c p b": "project.previous",
     "s-b": "view.toggle_details_sidebar", "s-,": "settings.open", "s-P": "execute_command",
     "s-p": "apropos.search",
+    "M-g i": "symbol.search", "s-O": "symbol.search",
     "s-E": "view.focus_files",
     # git
     "C-c g s": "git.stage", "C-c g u": "git.unstage", "C-c g c": "git.commit",
@@ -205,6 +211,7 @@ _BINDINGS = {
     "<mouse-1>": "mouse.set_cursor", "<drag-mouse-1>": "mouse.drag",
     "M-<mouse-1>": "mouse.add_cursor",
     "<double-mouse-1>": "mouse.select_word", "<triple-mouse-1>": "mouse.select_line",
+    "<gutter-mouse-1>": "mouse.gutter",
     # In a buffer drawn as a document (doc/PREVIEW.md).  These are here and
     # not in the document's own keys, so that a press reaches a window that
     # does not have the keyboard yet.

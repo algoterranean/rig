@@ -54,7 +54,7 @@ What each region holds is in `doc/WORKSPACE.md` (section 5). In short:
 | meta bar        | A field that searches everything; toggles for the sidebars.  |
 | project sidebar | The list of projects; click to switch.                       |
 | details sidebar | Split at half height: the file tree above, git status below. |
-| options sidebar | Nothing yet. The region exists and can be shown and hidden.  |
+| options sidebar | The outline: the symbols of the focused buffer, as a tree.   |
 | status bar      | Project, branch and tasks; messages; position, mode, encoding. |
 
 "Project" is the word in the interface. In engine code the class is

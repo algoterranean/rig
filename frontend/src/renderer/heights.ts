@@ -2,8 +2,10 @@
 //
 // Lines that have been laid out have a measured height.  Every other line is
 // assumed to have the estimate.  Measured heights are kept only for the held
-// range, in step with the model's array of held lines.
+// range, in step with the model's array of held lines.  A held line that is
+// hidden (inside a closed fold, ENGINE 4.3) has no height.
 
+import { isHidden } from "./folds.ts";
 import type { LineObserver, ViewModel } from "./model.ts";
 
 export class HeightIndex implements LineObserver {
@@ -47,6 +49,7 @@ export class HeightIndex implements LineObserver {
     const i = line - this.view.first;
     const old = this.heights[i];
     if (old === undefined || old === height) return false;
+    if (isHidden(this.view.lines[i])) return false; // it has no height to measure
     this.forget(old);
     this.heights[i] = height;
     this.measuredSum += height;
@@ -74,7 +77,9 @@ export class HeightIndex implements LineObserver {
   }
 
   isMeasured(line: number): boolean {
-    const h = this.heights[line - this.view.first];
+    const i = line - this.view.first;
+    if (isHidden(this.view.lines[i])) return true;
+    const h = this.heights[i];
     return h !== undefined && !Number.isNaN(h);
   }
 
@@ -86,6 +91,7 @@ export class HeightIndex implements LineObserver {
       let y = 0;
       for (let i = 0; i < this.heights.length; i++) {
         prefix[i] = y;
+        if (isHidden(this.view.lines[i])) continue;
         const h = this.heights[i] as number;
         y += Number.isNaN(h) ? this.estimate : h;
       }
@@ -96,7 +102,9 @@ export class HeightIndex implements LineObserver {
   }
 
   height(line: number): number {
-    const h = this.heights[line - this.view.first];
+    const i = line - this.view.first;
+    if (isHidden(this.view.lines[i])) return 0;
+    const h = this.heights[i];
     return h === undefined || Number.isNaN(h) ? this.estimate : h;
   }
 

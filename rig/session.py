@@ -23,6 +23,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from rig import folding
 from rig.git import SECTIONS as GIT_SECTIONS
 from rig.options import Option
 from rig.stability import provisional
@@ -74,6 +75,33 @@ def _place(view: Any, buffer: Buffer) -> list[int]:
     if selections is None:
         return [1, 0]
     return list(buffer.line_offset(selections.primary.head.pos))
+
+
+def _folds(buffer: Buffer) -> list[list[Any]]:
+    """BUFFER's closed folds as they are written: the first line, the last,
+    and the first line's text, by which the fold is known next time."""
+    folds = folding.existing(buffer)
+    if folds is None:
+        return []
+    return [[fold.first, fold.last, buffer.line_text(fold.first)] for fold in folds.closed]
+
+
+def _close_folds(buffer: Buffer, saved: list[Any]) -> None:
+    """Close the folds of BUFFER that SAVED says were closed.  One whose
+    first line has another text now, or whose last line the file no longer
+    has, is left open: the file was changed since, and what the fold would
+    hide is not what it hid."""
+    wanted: list[folding.Fold] = []
+    for entry in saved:
+        if not isinstance(entry, list) or len(cast(list[Any], entry)) != 3:
+            continue
+        first, last, text = cast(list[Any], entry)
+        if not isinstance(first, int) or not isinstance(last, int):
+            continue
+        if 1 <= first < last <= buffer.line_count and buffer.line_text(first) == text:
+            wanted.append(folding.Fold(first, last))
+    if wanted:
+        folding.of(buffer).close(wanted)
 
 
 @provisional("0.1")
@@ -164,17 +192,21 @@ class Session:
         index = {workspace.id: place for place, workspace in enumerate(workspaces)}
         projects: list[dict[str, Any]] = []
         for workspace in workspaces:
-            files = [str(b.file) for b in editor.workspaces.listed(workspace) if b.file is not None]
-            projects.append(
-                {
-                    "name": workspace.name,
-                    # None stands for the meta project, whose directory is where this user's is.
-                    "root": str(workspace.root) if not workspace.meta else None,
-                    "files": files[-MAX_FILES:],
-                    "folders": sorted(workspace.folders),
-                    "git_folded": sorted(workspace.git_folded),
-                }
-            )
+            listed = [b for b in editor.workspaces.listed(workspace) if b.file is not None]
+            files = [str(b.file) for b in listed]
+            project: dict[str, Any] = {
+                "name": workspace.name,
+                # None stands for the meta project, whose directory is where this user's is.
+                "root": str(workspace.root) if not workspace.meta else None,
+                "files": files[-MAX_FILES:],
+                "folders": sorted(workspace.folders),
+                "git_folded": sorted(workspace.git_folded),
+            }
+            # The closed folds of its files (ENGINE 5.9), for those that have any.
+            folds = {str(b.file): kept for b in listed[-MAX_FILES:] if (kept := _folds(b))}
+            if folds:
+                project["folds"] = folds
+            projects.append(project)
         frames: list[dict[str, Any]] = []
         for frame in editor.frames.values():
             arrangements = {
@@ -296,6 +328,12 @@ class Session:
         )
         for file in project.get("files", []):
             self._buffer(str(file), workspace)
+        saved: Any = project.get("folds")
+        if isinstance(saved, dict):
+            for file, folds in cast(dict[str, Any], saved).items():
+                buffer = editor.buffers.find_file(Path(str(file)))
+                if buffer is not None and isinstance(folds, list):
+                    _close_folds(buffer, cast(list[Any], folds))
         return workspace
 
     def _buffer(self, file: str, workspace: Workspace | None = None) -> Buffer | None:

@@ -245,6 +245,14 @@ marks (`gutter`, below). Each run is one of:
 The engine keeps every selection end on a grapheme cluster boundary (5.8),
 so a cursor is never placed inside a cluster.
 
+**Hidden lines.** A line inside a closed fold (5.9) is sent as
+`[{"hidden": true}, []]`: it has its place in the numbering and nothing to
+show. A frontend gives it no height, draws nothing for it, and steps over it
+in `layout.move` and `layout.scroll` (4.4). Line numbers are the buffer's
+throughout, so a `numbers` column shows a gap across a closed fold, as it
+should, and `selections`, `reveal` and `view.viewport` mean what they meant.
+The engine never puts a cursor on a hidden line.
+
 All offsets are in code points. A JavaScript frontend must convert to and
 from UTF-16 indices.
 
@@ -334,7 +342,11 @@ information. `win_info.gutter` is an ordered list of columns:
 - A wrapped line shows its gutter content on its first visual row only.
 
 On the engine side, marks come from spans that carry a `gutter` property
-(column, text, face, priority) and from decoration providers. If several
+(column, text, face, priority) and from decoration providers. The column
+`fold` is the engine's own: it holds a twist on each line that starts a
+range that can be folded, `▾` while it is open and `▸` while it is closed
+(5.9), and a press in it is the key `<gutter-mouse-1>` with the area
+`gutter:fold`. If several
 compete for one column on one line, the highest priority wins. Which columns
 a window has is the buffer-local option `gutter_columns`, a list of column
 ids that is `["numbers"]` by default; `line_numbers` is `off`, `absolute` or
@@ -381,6 +393,11 @@ always answers against the same text the engine has.
 
 Because commands are coroutines (D2), a geometry request is just an `await`
 and costs one local round trip.
+
+`layout.move` counts rows that are shown. A hidden line (4.3) has no rows:
+moving down from the first line of a closed fold arrives at the line after
+the fold, and moving up from there arrives back at its first line. For the
+same reason `layout.scroll` never answers with a position on a hidden line.
 
 A page, for `layout.move`, is the number of whole rows of the default face
 that fit in the view, less one, so a row of context stays on screen. The
@@ -903,6 +920,10 @@ class BufferSyntax:  # buf.syntax
     # named units: tree only; None without one
     def unit_at(self, pos: int, name: str) -> tuple[int, int] | None: ...
     def units(self, name: str, start: int, end: int) -> Iterator[tuple[int, int]]: ...
+
+    # the outline: tree if there is one, otherwise indentation and brackets
+    def folds(self) -> list[Fold]: ...
+    def symbols(self) -> list[Symbol]: ...
 ```
 
 | Question | With a tree | Without |
@@ -913,6 +934,8 @@ class BufferSyntax:  # buf.syntax
 | Enclosing range, for expand-selection | Parent node | Enclosing bracket pair, then the line, then the paragraph |
 | Expression forward or backward | Next or previous sibling node | A word, a string, or a bracketed group |
 | Function, class, parameter | `textobjects.scm` | None; commands that need it say the mode has no grammar |
+| Ranges that can be folded | `folds.scm` | Indentation, and brackets that open on one line and close on a later one |
+| Symbols: name, kind, range, parent | `textobjects.scm`, the definitions that capture a `@name` | A line that begins with one of the mode's `definers`, and the block under it |
 | Indentation for a line | `indents.scm` | Previous line's indentation, adjusted by bracket depth; a mode may override |
 | Comment delimiters, pairs to auto-close | Table | Table |
 
@@ -1073,6 +1096,258 @@ Markdown, SQL in a string) is not handled.
 - *Not done:* languages other than Python; a language embedded in another;
   `indents.scm`; highlighting inside f-string interpolations (they are shown
   as string).
+
+#### Folds and symbols (ALG-38)
+
+A function or a section can be folded away, and the functions, classes and
+headings of a buffer can be listed to jump to. Both are answers of
+`buf.syntax`, so that every mode has them and a parse tree only makes them
+better. What the workbench does with the symbols is in `doc/WORKSPACE.md`
+5.6, and the search of them is in `doc/SEARCH.md`.
+
+**Decisions.**
+
+| # | Decision | Reason |
+|---|---|---|
+| F1 | A hidden line keeps its place in the numbering. It is sent as a line with `hidden` set and no runs (4.3), and a frontend gives it no height. | Every event and request of the protocol counts buffer lines. Numbering the lines on show would put a translation in each of them, and the frontend would have to be sent the numbers that it now works out. |
+| F2 | Folds belong to the buffer, as spans do. Two windows on one buffer show the same folds. | A line is built from the buffer alone (8.3). Folds for each view would need a second set of lines for each view. |
+| F3 | Only closed folds are stored. The ranges that can be folded are worked out from the text when they are asked for. | A stored list of open ranges would go out of date with every edit. |
+| F4 | A cursor is never on a hidden line. Closing a fold moves a cursor that is inside it to the end of the fold's first line. A cursor that arrives inside a closed fold opens it. | A cursor that cannot be seen types into text that cannot be seen. |
+| F5 | Only vertical motion steps over a closed fold. Every other way of arriving in one opens it: a search, `goto_line`, a jump, a click in the outline, moving right off the end of the first line. | It is one rule, checked in one place, for commands that were written with no thought of folds. It is also what Vim does by default. |
+| F6 | An edit that touches a hidden line opens the fold. | The user must see what an edit changed. Undo is an edit. |
+| F7 | The outline is drawn by the frontend from an event, as the file tree and the git panel are. | It is a tree with rows to click and fold, which is a widget and not text. The terminal frontend has no sidebars, and it lists the same symbols in the search. |
+| F8 | Symbols and folds have one source for each buffer, which `buf.syntax` answers from. A language server (ALG-42) will replace the symbols while it is running and leave the folds alone. | A server's symbols are better than a query's, and they arrive late and can stop. Folds must answer at once, without a round trip, on every toggle. |
+
+**Where the folds are.** `buf.syntax.folds()` returns every range that can
+be folded, in the order of their first lines, an outer range before the
+ranges inside it:
+
+```python
+@dataclass(frozen=True)
+class Fold:
+    first: int  # the line that stays on show, from 1
+    last: int  # the last line hidden; always greater than `first`
+```
+
+| Source | The ranges |
+|---|---|
+| A parse tree with a `folds.scm` | Each node captured as `@fold` that covers more than one line, from its first line to its last. Where the node's last line begins with a closing token of the node itself (`}`, `)`, `end`), that line stays on show, so the range ends on the line before it. A match that also captures a `@fold.end` ends its range with that node, so that an `if` folds down to its `else` and not past it. Where several matches capture one node, the earliest `@fold.end` among them is used, and it is used before the node's own end: a `try` with a `rescue` and an `after` folds down to its `rescue`. The tree is used even where part of the code did not parse: the ranges of the rest are still right, and changing to indentation and back as a line is typed would make the twists flicker. |
+| No tree, or no `folds.scm` | A line followed by lines indented more deeply, down to the last of them. Blank lines inside the block are part of it, and blank lines after it are not. Also a bracket that opens on one line and closes on a later one, from the opening line to the line before the closing one. Brackets in strings and comments are not counted (the scanner's answer). |
+| A mode with headings | A heading's line, down to the line before the next heading of the same level or a higher one. Trailing blank lines stay on show. |
+
+Ranges that start on the same line are one range, the longest. A mode gives
+its headings with `Mode.headings(buffer)`, a list of `(line, level, title)`,
+which is empty by default. Markdown, Org, reStructuredText and LaTeX have
+one. Headings are used whether or not there is a tree, and code under a
+heading (a fence, say) is not folded on its own.
+
+**Where the symbols are.** `buf.syntax.symbols()` returns the symbols in the
+order of the text:
+
+```python
+@dataclass(frozen=True)
+class Symbol:
+    name: str
+    kind: str  # function, method, class, type, module, constant, variable, field, section, heading
+    start: int  # the whole definition, as positions
+    end: int
+    at: int  # where the name is: where a jump goes
+    parent: int | None  # the index, in the same list, of the symbol that this one is inside
+```
+
+| Source | The symbols |
+|---|---|
+| A parse tree with a `textobjects.scm` | Each match that captures both a unit and a `@name`. The unit's capture is the kind, the unit's node is the range, and the text of `@name` is the name. A unit that is matched twice with one name (a decorated definition and the definition inside it) is one symbol with the wider range. A `@function` whose parent is a `@class` is a `method`. A unit that its match also captures as `@clause` is one clause of a function that may have several: clauses of one name that follow one another are one symbol (Haskell, Erlang, Elixir). |
+| No tree | A line of code that has one of the mode's `definers` followed by a name. The range is the fold that starts on that line, or the line alone. The kind comes from the face that the definer gives the name: `function`, or `type` for anything else. |
+| A mode with headings | Each heading, with the kind `heading` and the range of its fold. |
+
+The parent of a symbol is the nearest symbol before it whose range holds it.
+The unit captures that can be symbols are `@function`, `@class`, `@type`,
+`@module`, `@constant`, `@variable`, `@field` and `@section`. This list is
+part of the fixed vocabulary of 5.9, so that "class" means the same in the
+outline of every language.
+
+**Closed folds.** `rig/folding.py` keeps, for each buffer, the folds that are
+closed: two markers each, at the start of the first line and the end of the
+last. Markers follow edits, so a closed fold stays on its text. From them it
+answers, for a line, whether the line is hidden and whether it is the first
+line of a closed fold. The answers are cached until the buffer or the folds
+change.
+
+**What is drawn.**
+
+- A hidden line is sent as `[{"hidden": true}, []]` and is not built.
+- The first line of a closed fold is built as usual, and then gets a run of
+  virtual text at its end, ` … ` in the face `dim`, and `▸` in the gutter
+  column `fold`.
+- A line that starts a range that can be folded, and is open, gets `▾` in
+  that column.
+- Closing or opening a fold marks its lines as changed, so they are sent
+  again like an edit. The count of lines does not change.
+- A window has the column `fold` when the option `fold_gutter` is on (it is
+  by default), the buffer's mode is for code or markup, and the buffer has
+  a gutter at all: one whose `gutter_columns` is empty, as a prompt's and a
+  preview's are, gets none. It is the last column on the left, next to the
+  text.
+- The lines that the engine fills in around the viewport (4.3) are counted
+  as lines on show, so that a long closed fold in view does not leave the
+  frontend without the text after it. A fold of very many lines costs one
+  short entry for each line it hides.
+
+The twists of open ranges need every range of the buffer. They are worked
+out when a window first shows the buffer, and again 0.3 seconds after the
+last edit. In between, they keep their lines by counting the lines that
+edits add and remove above them. A buffer of more than 50,000 lines gets
+twists only on its closed folds.
+
+A large file's first parse runs on another thread (5.9), and until it ends
+the tree gives no ranges. The twists and the outline wait for it, because
+reading the indentation of every line meanwhile would hold up the thread
+that the parse was taken off. Both are worked out when the tree arrives. A
+command that is given in that time, such as `fold.toggle` or
+`symbol.search`, does not wait, and goes by indentation and brackets.
+
+**Motion.** `layout.move` and `layout.scroll` step over hidden lines in the
+frontend (4.4). Where no frontend answers, the engine's own step by logical
+lines skips them. Before a view is brought up to date, a closed fold with
+the head of a selection on one of its hidden lines is opened (F4, F5). That
+is after every command, and after anything else that moves a cursor. An
+anchor on a hidden line opens nothing.
+
+**Commands.**
+
+| Command | Key | What it does |
+|---|---|---|
+| `fold.toggle` | `C-c f f` | Closes the innermost open range that holds the cursor's line, or opens the closed fold that the cursor is on. |
+| `fold.close_all` | `C-c f c` | Closes every range, the ranges inside others too. |
+| `fold.open_all` | `C-c f o` | Opens every closed fold. |
+| `fold.close_to_level` | `C-c f l` | With the prefix argument N (1 without one), closes every range that is N deep or deeper, and opens the ranges above that. `C-u 2 C-c f l` leaves each class open and its methods closed. |
+| `mouse.gutter` | `<gutter-mouse-1>` | In the column `fold`, toggles the range that starts on the line that was pressed. |
+| `symbol.search` | `M-g i`, `s-O` | Opens the search of everything narrowed to the buffer's symbols (`doc/SEARCH.md`). |
+
+`<gutter-mouse-1>` was the debugger's alone. `mouse.gutter` looks at the
+column that was pressed: `fold` toggles a fold, and any other column sets or
+removes a breakpoint as before (`debug.toggle_breakpoint_at_mouse`).
+
+**The session.** `session.json` keeps, for each project, the closed folds of
+its files: `"folds": {path: [[first, last, text], ...]}`, where `text` is the
+first line's text. A fold is closed again at startup only if its first line
+still has that text and its last line is still in the file. Folds are not
+kept for a buffer without a file.
+
+**A language server.** When ALG-42 lands, a running server's
+`textDocument/documentSymbol` replaces the answer of `symbols()` for its
+buffer, through `buffer.locals["symbols"]`, which `rig/outline.py` asks
+first. The kinds are mapped onto the ten above. Folds stay with the tree and
+the indentation (F8).
+
+**Limits.**
+
+- A command that works on whole lines (`move_line_down`, `duplicate_line`,
+  `sort_lines`) treats the first line of a closed fold as one line. It does
+  not carry the hidden lines with it.
+- Text that is copied from a selection across a closed fold includes the
+  hidden lines.
+- A fold is not part of undo: undoing an edit does not close a fold that the
+  edit opened.
+- Symbols and folds of a language inside another (a script in HTML, a fence
+  in Markdown) are not listed.
+
+**Stages.** Each ends in something that runs and is committed.
+
+1. `folds()` and `symbols()`: the fallback, the headings, the queries for
+   Python.
+2. Folding in the engine: the closed folds, hidden lines in `lines`, the
+   commands, motion, opening on a jump and on an edit, the session, the
+   terminal frontend.
+3. Folding in the Electron frontend: hidden lines, the twist, `layout.move`.
+4. The symbols in the search, and `symbol.search`.
+5. The outline in the options sidebar.
+6. `textobjects.scm` with names and `folds.scm` for the other pinned
+   grammars.
+
+**As built (stages 1 to 5).**
+
+- *Where things are.* `rig/syntax/outline.py` works out the folds and the
+  symbols, and `BufferSyntax.folds` and `symbols` keep the answer until the
+  text, the mode or the tree changes. `rig/modes/headings.py` reads the
+  headings of Markdown, Org, reStructuredText and LaTeX from their lines.
+  `rig/folding.py` keeps the closed folds and decorates lines;
+  `rig/std/folding.py` has the commands. `View._lines`, `View._fill` and
+  `View.info` in `rig/window.py` send hidden lines, count the margin in
+  lines on show, and add the column. In the Electron frontend `folds.ts`
+  has the counting of lines on show, and `heights.ts`, `view.ts` and
+  `geometry.ts` use it. The terminal frontend gives a hidden line no rows
+  (`monolayout.py`).
+- *A fold is opened by an edit that reaches one of its hidden lines*, where
+  a line is counted as it was numbered before the edit. Typing on the first
+  line leaves the fold closed. Joining the first line to the next opens it.
+- *The cursor is checked by a display preparer* of the buffer, which runs
+  before each view of it is brought up to date, and not by a hook after
+  commands. A cursor moved by a timer or by another frame is checked too.
+- *The twists of open ranges are worked out only for a buffer that a window
+  with the column shows.* A view with no gutter does not ask for them.
+- *Headings come from the lines in both cases.* A Markdown buffer with a
+  parse tree still takes its headings from `headings.markdown`, which
+  passes over fences and front matter. It does not read a heading inside a
+  quotation or a list item.
+- *Symbols without a tree need the mode's `definers`.* C has only `struct`,
+  `union` and `enum` there, so a C function is a symbol only with a tree.
+- *Cost.* `rig.tools.bench --keys 2000 --check` passes. A key in a
+  10,000-line Python buffer takes about 0.05 ms more than before (0.48 ms
+  against 0.43 ms at the median), which is the fold column's lookup for
+  each line that is built and the timer that is set again at each edit.
+- *Verification.* `tests/test_outline.py` (21 tests): the fallback's folds
+  and symbols for indented and bracketed text, and the four kinds of
+  heading. `tests/test_folding.py` (25 tests): the closed folds through
+  edits, and against a running engine the `lines` that a frontend is sent,
+  motion over a fold, `goto_line` and a search that open one, the levels,
+  the press on a twist, and a fold of 600 lines with the text after it
+  held. `tests/test_session.py` has one test of the folds that are kept.
+  `tests/test_tree_languages.py` has one test of Python's two queries.
+  `frontend/test/folds.test.ts` (7 tests): heights and counting with hidden
+  lines. The smoke test has five checks of folding in a real window.
+- *Stage 6: the other grammars.* Every grammar that a mode names has a
+  `folds.scm`, and all but HTML and XML have a `textobjects.scm` with
+  names: the 42 pinned grammars that are not a document's (Markdown,
+  reStructuredText and LaTeX take their headings from the mode), and
+  JavaScript, shell, Go and C from their packages. HTML and XML have
+  nothing that an outline would name, and fold at their elements. Each
+  query was written against the grammar built from its pin, with a sample
+  that parses without an error, and `tests/test_tree_languages.py` has one
+  test for each: the sample, and every fold and symbol that the two
+  queries give for it (47 tests with Python's and one of Elixir's clauses).
+- *What the queries capture.* In a language with braces, the brace-delimited
+  nodes fold, and the rule for a closing token leaves the `}` line on show.
+  In a language that ends a block with a word, the statements fold, with
+  `@fold.end` where an `else` or a `rescue` follows. In a data language the
+  named sections are symbols of the kind `section`: a TOML table, a
+  Makefile rule, a CSS rule set, a JSON or YAML key whose value is a
+  mapping or a sequence. The Lisps and Elixir tell a definition by the
+  word at its head, with `#any-of?` or `#match?`, because there a
+  definition is a call like any other.
+- *Limits of the queries*, each from its grammar:
+  - A shell or fish `if` has no node for its body. Its query lists the
+    kinds of statement that can end a body, so an `if` that ends with a
+    kind of statement that is not listed does not fold.
+  - Assembly has no node for a routine: a routine is its label's line, and
+    only block comments fold. A Dockerfile stage is its `FROM` line.
+  - An HTML `<script>` or `<style>`, and an XML element that holds only
+    text, hide their end tags when folded. So do a multi-line TOML string
+    and an SQL `CASE`, whose closing words are named nodes.
+  - A C or C++ function is found through its declarator, so the forms
+    that the queries list are the ones found: a function that returns a
+    value, a pointer, a pointer to a pointer, and in C++ a reference. One
+    that returns a pointer to a function is not listed.
+  - A class in Objective-C is listed twice, for its `@interface` and its
+    `@implementation`. A Go method is listed beside its type, not under it.
+  - A function of a Zig `struct` is a `function` under a `type`, and not a
+    `method`: a method is a function whose parent is a `class`.
+  - Every JSON key that holds an object or an array is a section, so the
+    outline of a large JSON file is long.
+  - `textobjects.scm` also answers `start_of_definition`, `end_of_definition`
+    and `select_definition`, which now go by the tree's functions and
+    classes in these languages where they went by unindented lines.
 
 ## 6. Options
 

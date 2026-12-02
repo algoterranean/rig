@@ -116,6 +116,8 @@ class MonoView:
             if 1 <= number <= self.model.line_count:
                 self.missing.add(number)
             return [Row(number, 0, [], 0, 0, True)]
+        if line[0].get("hidden"):
+            return []  # inside a closed fold (ENGINE 4.3): it has no rows
         cached = self._cache.get(number)
         text_width = self.text_width
         if cached is not None and cached[0] == id(line) and cached[1] == text_width:
@@ -187,6 +189,9 @@ class MonoView:
     def _clamp_top(self) -> None:
         m = self.model
         m.top_line = max(1, min(m.top_line, m.line_count))
+        # A hidden line cannot be the one at the top: the line that hides it is.
+        while m.top_line > 1 and not self.rows(m.top_line):
+            m.top_line -= 1
         m.top_row = max(0, min(m.top_row, len(self.rows(m.top_line)) - 1))
 
     def _step(self, line: int, row: int, count: int) -> tuple[int, int, int]:
@@ -195,19 +200,25 @@ class MonoView:
         while count > 0:
             if row + 1 < len(self.rows(line)):
                 row += 1
-            elif line < total:
-                line, row = line + 1, 0
             else:
-                break
+                # The next line that has rows: a hidden line has none.
+                below = line + 1
+                while below <= total and not self.rows(below):
+                    below += 1
+                if below > total:
+                    break
+                line, row = below, 0
             count -= 1
         while count < 0:
             if row > 0:
                 row -= 1
-            elif line > 1:
-                line -= 1
-                row = len(self.rows(line)) - 1
             else:
-                break
+                above = line - 1
+                while above >= 1 and not self.rows(above):
+                    above -= 1
+                if above < 1:
+                    break
+                line, row = above, len(self.rows(above)) - 1
             count += 1
         return line, row, count
 

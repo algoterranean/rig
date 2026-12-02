@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -472,3 +472,119 @@ def test_each_project_lists_its_open_buffers_and_meta_the_editors_own(
     assert value(ui, "(_f.workspace.name, _f.window.buffer.name)") == ("alpha", "*scratch*")
     own = [(b["name"], b["active"]) for b in ui.model.workspaces[0]["buffers"]]
     assert own == [("*scratch*", True), ("*messages*", False)]
+
+
+# -- the outline in the options sidebar (WORKSPACE 5.6, ALG-38) -----------------------------------
+
+OUTLINED = """\
+import os
+
+
+class Shape:
+    def area(self):
+        return 0
+
+    def draw(self):
+        pass
+
+
+def main():
+    return Shape()
+"""
+
+
+def wait_for(condition: Callable[[], bool], what: str = "it", timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"{what} did not happen")
+        time.sleep(0.02)
+
+
+def outlined(ui: HeadlessUI) -> list[list[Any]]:
+    ui.idle()
+    outline = ui.model.outline
+    return outline["symbols"] if outline is not None else []
+
+
+def test_the_outline_is_sent_while_the_options_sidebar_is_shown(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "shapes.py"
+    file.write_text(OUTLINED)
+    ui.eval("ed.options.tree_sitter = 'never'")
+    ui.open(file)
+    assert ui.model.outline is None  # the sidebar is hidden at first, and nothing is worked out
+    ui.call("view.toggle_options_sidebar")
+    outline = ui.model.outline
+    assert outline is not None
+    assert outline["view"] == ui.view.id and outline["name"] == "shapes.py"
+    # [name, kind, depth, first line, last line]
+    assert outline["symbols"] == [
+        ["Shape", "class", 0, 4, 9],
+        ["area", "method", 1, 5, 6],
+        ["draw", "method", 1, 8, 9],
+        ["main", "function", 0, 12, 13],
+    ]
+    ui.call("view.toggle_options_sidebar")
+    assert ui.model.outline is None
+
+
+def test_the_outline_follows_the_window_and_is_read_again_after_a_pause(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    file = tmp_path / "shapes.py"
+    file.write_text(OUTLINED)
+    notes = tmp_path / "notes.md"
+    notes.write_text("# One\n\ntext\n\n## Two\n\nmore\n")
+    ui.eval("ed.options.tree_sitter = 'never'")
+    ui.call("view.toggle_options_sidebar")
+    ui.open(file)
+    assert [row[0] for row in outlined(ui)] == ["Shape", "area", "draw", "main"]
+    ui.open(notes)
+    assert outlined(ui) == [["One", "heading", 0, 1, 7], ["Two", "heading", 1, 5, 7]]
+    ui.keys("C-x", "b")
+    ui.type("shapes.py")
+    ui.keys("<return>")
+    assert [row[0] for row in outlined(ui)] == ["Shape", "area", "draw", "main"]
+    # Something typed: the outline is as it was until the typing has paused.
+    ui.keys("M->")
+    ui.type("def last(): pass")
+    wait_for(lambda: [row[0] for row in outlined(ui)][-1] == "last", "reading the symbols again")
+    assert outlined(ui)[-1] == ["last", "function", 0, 14, 14]
+    # A buffer with no symbols has an outline with none.
+    ui.keys("C-x", "b")
+    ui.type("*scratch*")
+    ui.keys("<return>")
+    assert ui.model.outline is not None and ui.model.outline["symbols"] == []
+
+
+def test_choosing_a_row_of_the_outline_goes_to_the_symbol(ui: HeadlessUI, tmp_path: Path) -> None:
+    file = tmp_path / "shapes.py"
+    file.write_text(OUTLINED)
+    ui.eval("ed.options.tree_sitter = 'never'")
+    ui.open(file)
+    ui.call("view.toggle_options_sidebar")
+    ui.eval(f"_w = ed.frames[{ui.frame_id}].window")
+    ui.client.notify("ui.outline", 2, "draw")
+    ui.idle()
+    assert ui.cursors() == [(8, 8)]  # on the name
+    ui.keys("M-,")
+    assert ui.cursors() == [(1, 0)]  # the place that was left is in the jump list
+    # The text has changed since the outline was sent, and the symbols have
+    # not been read again: the row is found by what it reads.
+    ui.eval("_w.buffer.insert(0, 'def first(): pass\\n\\n')")
+    ui.client.notify("ui.outline", 3, "main")
+    ui.idle()
+    assert ui.cursors() == [(14, 4)]
+    # A row that is no longer there goes nowhere.
+    ui.client.notify("ui.outline", 9, "gone")
+    ui.idle()
+    assert ui.cursors() == [(14, 4)]
+
+
+def test_a_frontend_that_draws_no_workbench_is_sent_no_outline(tmp_path: Path) -> None:
+    with running_engine() as path, HeadlessUI(path, rows=10, cols=60) as plain:
+        plain.call("view.focus_outline")
+        assert "draws no sidebars" in plain.message
+        assert plain.model.outline is None

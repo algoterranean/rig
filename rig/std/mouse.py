@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from rig import folding
 from rig.commands import command
 from rig.editor import ed
 from rig.window import View
@@ -83,3 +84,26 @@ def select_line() -> None:
         end = buf.line_start(line + 1) if line < buf.line_count else buf.line_end(line)
         view.selections.keep_primary()
         view.selections.primary.select(buf.line_start(line), end)
+
+
+@command(name="mouse.gutter")
+async def gutter() -> None:
+    """A press in the gutter.  On the twist of a line that can be folded it
+    folds or unfolds what starts there; in any other column it sets or
+    removes a breakpoint on the line."""
+    frame = ed.frame
+    event: Any = frame.last_event if frame is not None else None
+    if frame is None or not isinstance(event, dict):
+        return
+    event = cast(dict[str, Any], event)
+    if event.get("area") != f"gutter:{folding.COLUMN}":
+        await ed.call("debug.toggle_breakpoint_at_mouse")
+        return
+    view = frame.views.get(int(event.get("view", -1)))
+    if view is None:
+        return
+    from rig.std.folding import toggle_line
+
+    buf = view.buffer
+    line = max(1, min(buf.line_count, int(event.get("line", 1))))
+    toggle_line(buf, line, starting=True)

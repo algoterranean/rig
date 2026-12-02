@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 # that have one.  The names are those of CLAUDE.md.
 REGIONS = ("meta", "project", "details", "options", "status")
 WIDTHS = {"project": 11.0, "details": 17.0, "options": 17.0}
-HIDDEN_AT_FIRST = ("options",)  # nothing is in it yet (WORKSPACE W8)
+HIDDEN_AT_FIRST = ("options",)  # the outline: asked for when it is wanted (WORKSPACE 5.6)
 MIN_WIDTH, MAX_WIDTH = 6.0, 60.0
 
 Option(
@@ -268,6 +268,13 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "git" not in frame.sent_workbench or git != frame.sent_workbench["git"]:
         body.append(["git", git])
         frame.sent_workbench["git"] = git
+    # The outline of the options sidebar, while that is shown (section 5.6).
+    from rig import outline
+
+    outlined = outline.stamp(frame)
+    if "outline" not in frame.sent_workbench or outlined != frame.sent_workbench["outline"]:
+        body.append(["outline", outline.describe(frame)])
+        frame.sent_workbench["outline"] = outlined
     status = describe_status(frame)
     if status != frame.sent_workbench.get("status"):
         body.append(["status", status[0], status[1]])

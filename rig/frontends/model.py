@@ -108,6 +108,7 @@ class FrameModel:
         self.status: tuple[list[dict[str, Any]], list[dict[str, Any]]] = ([], [])
         self.git: dict[str, Any] | None = None  # the project's repository, as last told
         self.files_changed = 0  # times told that file listings may be stale
+        self.outline: dict[str, Any] | None = None  # the symbols of the focused buffer
         self.settings: dict[str, Any] | None = (
             None  # the settings view's contents, while it is open
         )
@@ -217,6 +218,8 @@ class FrameModel:
                 self.git = args[0]
             elif name == "files_changed":
                 self.files_changed += 1
+            elif name == "outline":
+                self.outline = args[0]
             elif name == "settings":
                 self.settings = args[0]
             elif name == "focus":

@@ -11,6 +11,7 @@
 
 import { type FileEntry, FileTree } from "./filetree.ts";
 import { GitPanel } from "./gitpanel.ts";
+import { Outline } from "./outline.ts";
 import type { FrameModel, RegionState, StatusItem, WorkspaceInfo } from "./model.ts";
 
 export interface WorkbenchHost {
@@ -37,6 +38,8 @@ export interface WorkbenchHost {
   gitUnfolded(workspace: number, files: [string, string][]): void;
   /** Whether the engine is asking something in a prompt. */
   prompting(): boolean;
+  /** A row of the outline was chosen: the engine goes to that symbol. */
+  outline(index: number, name: string): void;
   /** The window's title bar is the meta bar, with the window's buttons at its left. */
   ownTitleBar: boolean;
 }
@@ -149,6 +152,8 @@ export class Workbench {
   readonly files: FileTree;
   /** The git panel, in the lower half. */
   readonly git: GitPanel;
+  /** The outline, in the options sidebar. */
+  readonly outline: Outline;
   private dragging: Sidebar | null = null;
 
   /** `main` is where the views go; `messages` is the message strip, which sits in the status bar. */
@@ -244,7 +249,14 @@ export class Workbench {
 
     const options = el("div", "rig-sidebar rig-options-sidebar", "Options sidebar");
     options.setAttribute("role", "complementary");
-    options.append(this.heading("Options"));
+    // It holds the outline: the symbols of the buffer in the focused window (WORKSPACE 5.6).
+    this.outline = new Outline({
+      choose: (index, name) => host.outline(index, name),
+      refocus: () => host.refocus(),
+    });
+    const outlineBody = el("div", "rig-pane-body rig-outline-body");
+    outlineBody.append(this.outline.element);
+    options.append(this.heading("Outline"), outlineBody);
 
     this.sidebars.set("project", project).set("details", details).set("options", options);
     for (const name of SIDEBARS) this.resizers.set(name, this.resizer(name));
@@ -341,6 +353,9 @@ export class Workbench {
     this.updateStatus(frame.statusLeft, frame.statusRight);
     this.updateFiles(frame);
     this.git.update(frame.git, frame.workspaces.find((w) => w.current) ?? null);
+    // The row that holds the cursor is marked from the cursor's line in the outlined window.
+    const outlined = frame.outline === null ? undefined : frame.views.get(frame.outline.view);
+    this.outline.update(frame.outline, outlined?.selections[outlined.primary]?.[2] ?? 0);
   }
 
   /** The file tree shows the current project, and reads it again when told it is stale. */
@@ -364,6 +379,13 @@ export class Workbench {
   focusGit(): void {
     this.files.setActive(false);
     this.git.setActive(true);
+  }
+
+  /** Give the keyboard to the outline (`view.focus_outline`). */
+  focusOutline(): void {
+    this.files.setActive(false);
+    this.git.setActive(false);
+    this.outline.setActive(true);
   }
 
   private updateRegions(regions: Record<string, RegionState>): void {
@@ -518,6 +540,7 @@ export class Workbench {
       git: rect(this.body.querySelector(".rig-git-pane") as Element),
       tree: this.files.snapshot(),
       gitPanel: this.git.snapshot(),
+      outline: this.outline.snapshot(),
       centre: this.centre.textContent,
       toggles: Object.fromEntries([...this.toggles].map(([name, button]) => [name, button.classList.contains("rig-on")])),
       projects: [...this.projectList.querySelectorAll(".rig-project")].map((row) => ({

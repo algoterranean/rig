@@ -36,12 +36,13 @@ if TYPE_CHECKING:
 # The kinds, in the order that breaks a tie (SEARCH 5).
 KINDS = (
     "project", "buffer", "file", "bookmark", "mode", "command", "local", "setting", "help", "key",
+    "symbol",
 )  # fmt: skip
 # What a line says an item is.
 LABELS = {
     "project": "project", "buffer": "buffer", "file": "file", "mode": "mode",
     "command": "command", "setting": "setting", "local": "local", "help": "help", "key": "key",
-    "bookmark": "bookmark",
+    "bookmark": "bookmark", "symbol": "symbol",
 }  # fmt: skip
 # A first character that narrows the search to these kinds (SEARCH 4).
 PREFIXES: dict[str, tuple[str, ...]] = {
@@ -52,6 +53,7 @@ PREFIXES: dict[str, tuple[str, ...]] = {
     "=": ("setting", "local"),
     "?": ("help",),
     "^": ("key",),
+    "$": ("symbol",),
 }
 # Searched when nothing narrows: help and keys would list most things thrice.
 GENERAL = ("project", "buffer", "file", "bookmark", "mode", "command", "setting", "local")
@@ -82,6 +84,10 @@ class Item:
     # More to match and not to show: what the other kinds' lines for the
     # same thing say of it, when this is the one line kept.
     also: str = field(default="", compare=False)
+    # Where it is among its kind, where the kind has an order of its own: a
+    # symbol's place in the text.  Things that match equally well are in
+    # this order.
+    position: int = field(default=0, compare=False)
 
     @property
     def identity(self) -> str:
@@ -173,7 +179,10 @@ def order(items: Iterable[Item], query: str, score: Callable[[Item], float]) -> 
             continue
         used = score(item)
         rank = KINDS.index(item.kind) if item.kind in KINDS else len(KINDS)
-        key = (0 if how == 0 else 1, -used, how, rank, len(item.text), item.text.casefold())
+        key = (
+            0 if how == 0 else 1, -used, how, rank, item.position, len(item.text),
+            item.text.casefold(),
+        )  # fmt: skip
         found.append((key, item))
     found.sort(key=lambda pair: pair[0])
     return [item for _, item in found]
@@ -562,6 +571,26 @@ def _keys(editor: Editor, frame: Frame) -> list[Item]:
             note = f"{name}  {item.summary}" if item is not None else name
             found[keys] = Item("key", keys, keys, note, name)
     return list(found.values())
+
+
+@source("symbol")
+def _symbols(editor: Editor, frame: Frame) -> list[Item]:
+    """The symbols of the buffer that the search is about (ENGINE 5.9)."""
+    from rig import outline
+
+    buffer: Buffer = subject(frame).buffer
+    symbols = outline.symbols_of(buffer)
+    return [
+        Item(
+            "symbol",
+            f"{buffer.name}\t{index}",
+            symbol.name,
+            outline.described(buffer, symbols, index),
+            (buffer.name, symbol.at),
+            position=index,
+        )
+        for index, symbol in enumerate(symbols)
+    ]
 
 
 # -- the search ------------------------------------------------------------------------------

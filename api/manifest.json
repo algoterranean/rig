@@ -4,7 +4,7 @@
   {
    "name": "rig.apropos.Item",
    "kind": "class",
-   "signature": "(kind: 'str', key: 'str', text: 'str', note: 'str' = '', data: 'Any' = None, same: 'str' = '', also: 'str' = '') -> None",
+   "signature": "(kind: 'str', key: 'str', text: 'str', note: 'str' = '', data: 'Any' = None, same: 'str' = '', also: 'str' = '', position: 'int' = 0) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -716,6 +716,104 @@
    "since": "0.1"
   },
   {
+   "name": "rig.folding.Folds",
+   "kind": "class",
+   "signature": "(buffer: 'Buffer') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.close",
+   "kind": "method",
+   "signature": "(self, folds: 'Iterable[Fold]') -> 'int'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.closed",
+   "kind": "property",
+   "signature": "(self) -> 'list[Fold]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.closed_at",
+   "kind": "method",
+   "signature": "(self, line: 'int') -> 'Fold | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.hidden",
+   "kind": "method",
+   "signature": "(self, line: 'int') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.open",
+   "kind": "method",
+   "signature": "(self, folds: 'Iterable[Fold]') -> 'int'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.open_all",
+   "kind": "method",
+   "signature": "(self) -> 'int'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.open_around",
+   "kind": "method",
+   "signature": "(self, line: 'int') -> 'int'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.refresh",
+   "kind": "method",
+   "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.starts",
+   "kind": "method",
+   "signature": "(self, line: 'int') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.Folds.step",
+   "kind": "method",
+   "signature": "(self, line: 'int', count: 'int') -> 'int'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.depths",
+   "kind": "function",
+   "signature": "(folds: 'Sequence[Fold]') -> 'list[int]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.fold_at",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer', line: 'int') -> 'Fold | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.folding.of",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'Folds'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.history.Histories",
    "kind": "class",
    "signature": "(editor: 'Editor', path: 'Path') -> 'None'",
@@ -1153,6 +1251,20 @@
    "name": "rig.options.alias",
    "kind": "function",
    "signature": "(old: 'str', new: 'str') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.outline.go_to",
+   "kind": "function",
+   "signature": "(view: 'View', pos: 'int') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.outline.symbols_of",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'list[Symbol]'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1696,6 +1808,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.syntax.buffer.BufferSyntax.folds",
+   "kind": "method",
+   "signature": "(self) -> 'list[Fold]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.syntax.buffer.BufferSyntax.indent_for",
    "kind": "method",
    "signature": "(self, line: 'int') -> 'int | None'",
@@ -1731,9 +1850,23 @@
    "since": "0.1"
   },
   {
+   "name": "rig.syntax.buffer.BufferSyntax.parsing",
+   "kind": "property",
+   "signature": "(self) -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.syntax.buffer.BufferSyntax.prev_word_start",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'int'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.syntax.buffer.BufferSyntax.symbols",
+   "kind": "method",
+   "signature": "(self) -> 'list[Symbol]'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1776,6 +1909,20 @@
    "name": "rig.syntax.buffer.BufferSyntax.word_at",
    "kind": "method",
    "signature": "(self, pos: 'int') -> 'tuple[int, int] | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.syntax.outline.Fold",
+   "kind": "class",
+   "signature": "(first: 'int', last: 'int') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.syntax.outline.Symbol",
+   "kind": "class",
+   "signature": "(name: 'str', kind: 'str', start: 'int', end: 'int', at: 'int', parent: 'int | None') -> None",
    "tier": "provisional",
    "since": "0.1"
   },

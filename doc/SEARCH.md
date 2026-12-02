@@ -49,6 +49,7 @@ were used recently or often come first.
 | local | What is this buffer's own: each option whose value here comes from the buffer, its mode or its project, and each of the buffer's local variables that is not private (a name with no `_` before it). The line says the value, and where it comes from. | An option is shown as a setting is. A variable is shown in the help buffer, with its value. |
 | help | The documentation of every command and option. | Shows it in the help buffer. |
 | key | Every key sequence bound where the cursor is, with the command it runs. | Runs the command. |
+| symbol | The symbols of the buffer that the search is about (ENGINE 5.9): its functions, classes and headings, each with its kind and its line. Listed in the order of the text until something is typed. | Puts the cursor on the symbol's name, leaving an entry in the jump list. |
 
 "Global variables" in the ticket are the options: this editor has no other
 kind of variable that is meant to be set. "Buffer-local variables" are the
@@ -65,8 +66,12 @@ options a buffer overrides and its `locals`.
 | `=` | settings, and what is local to the buffer |
 | `?` | help |
 | `^` | key bindings |
+| `$` | the buffer's symbols |
 
-Without one, every kind is searched but help and keys. No character narrows
+Without one, every kind is searched but help, keys and symbols.
+`symbol.search` (`M-g i`, `s-O`) opens the search with `$` typed already.
+A symbol that is chosen is not counted as a use (section 6): its place in
+the list is its place in the text. No character narrows
 the search to bookmarks: `bookmark.jump` lists them alone. A key binding is
 also found by a query that is written as a key is: one with a modifier and
 a hyphen (`C-x`, `M-`, `s-p`) or that starts with `<`.
@@ -113,6 +118,13 @@ for the view to search for when it opens (an addition; `doc/SETTINGS.md`).
 ## 9. What was built
 
 Built as above, with these details.
+
+- **The symbols of the buffer (ALG-38)** are a kind that only `$` searches.
+  `Item` has a `position`, which orders things that match equally well, so
+  that the symbols are in the order of the text until something is typed.
+  Choosing one calls `outline.go_to` and is not counted as a use.
+  `symbol.search` is `apropos.search` with `$` typed. The source and the
+  jump are in `rig/outline.py`; `tests/test_apropos.py` has four tests.
 
 - **Where things are.** `rig/apropos.py`: items, sources, matching,
   order, use. `rig/std/apropos.py`: the commands `apropos.search` and

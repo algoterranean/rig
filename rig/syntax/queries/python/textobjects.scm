@@ -1,10 +1,11 @@
 ; Named units for Python, written for Rig.
 ; A decorated definition is one unit, decorators included.
 
-(function_definition) @function
-(decorated_definition definition: (function_definition)) @function
-(class_definition) @class
-(decorated_definition definition: (class_definition)) @class
+; A definition that captures a @name is a symbol of the buffer (ENGINE 5.9).
+(function_definition name: (identifier) @name) @function
+(decorated_definition definition: (function_definition name: (identifier) @name)) @function
+(class_definition name: (identifier) @name) @class
+(decorated_definition definition: (class_definition name: (identifier) @name)) @class
 
 (parameters (_) @parameter)
 (lambda_parameters (_) @parameter)

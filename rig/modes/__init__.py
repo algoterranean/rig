@@ -113,6 +113,13 @@ class Mode:
         the mode has no such document.  A mode that has one overrides this."""
         return None
 
+    def headings(self, buffer: Buffer) -> list[tuple[int, int, str]]:
+        """The headings of BUFFER, which is in this mode, in order: each
+        the line it is on, its level from 1, and its text.  A mode for
+        documents has them; most modes have none.  The sections under them
+        are what can be folded, and they are the buffer's symbols (ENGINE 5.9)."""
+        return []
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         name = vars(cls).get("name")

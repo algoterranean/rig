@@ -7,7 +7,8 @@ from typing import Any
 
 from rig import markdown
 from rig.keymap import Keymap
-from rig.modes import MarkupMode
+from rig.modes import MarkupMode, headings
+from rig.text.buffer import Buffer
 
 _BULLET = (r"^\s*(?:[-*+]|\d+[.)])(?=\s)", "constant")  # the mark of an item in a list
 
@@ -47,6 +48,9 @@ class MarkdownMode(MarkupMode):
     def preview(self, text: str) -> list[dict[str, Any]] | None:
         return markdown.parse(text)
 
+    def headings(self, buffer: Buffer) -> list[tuple[int, int, str]]:
+        return headings.markdown(buffer.text.split("\n"))
+
 
 # The document that the text describes, in place of the text (doc/PREVIEW.md).
 assert MarkdownMode.keymap is not None
@@ -77,6 +81,9 @@ class RstMode(MarkupMode):
         _BULLET,
     )
 
+    def headings(self, buffer: Buffer) -> list[tuple[int, int, str]]:
+        return headings.rst(buffer.text.split("\n"))
+
 
 class LatexMode(MarkupMode):
     """Major mode for LaTeX and TeX."""
@@ -100,6 +107,9 @@ class LatexMode(MarkupMode):
         (r"^\s*@[A-Za-z]+(?=\s*\{)", "keyword"),  # an entry of a bibliography
         (r"#\d", "constant"),  # an argument of a macro
     )
+
+    def headings(self, buffer: Buffer) -> list[tuple[int, int, str]]:
+        return headings.latex(buffer.text.split("\n"))
 
 
 class BibtexMode(LatexMode):
@@ -136,3 +146,6 @@ class OrgMode(MarkupMode):
         (r"^\s*(?:[-+]|\d+[.)])(?=\s)", "constant"),  # an item of a list
         (r"(?<=\s):[\w@:]+:\s*$", "type"),  # tags at the end of a heading
     )
+
+    def headings(self, buffer: Buffer) -> list[tuple[int, int, str]]:
+        return headings.org(buffer.text.split("\n"))

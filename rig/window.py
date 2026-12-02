@@ -10,7 +10,7 @@ import time
 import weakref
 from typing import TYPE_CHECKING, Any
 
-from rig import vcs
+from rig import folding, vcs
 from rig.display.faces import UI_FACES
 from rig.display.view import build_line, piece_of, piece_start
 from rig.errors import FrontendGone, NoFrame, RigError, RpcError
@@ -348,8 +348,16 @@ class View:
         except RpcError, FrontendGone, NoFrame, TimeoutError, LookupError, TypeError, ValueError:
             # No usable answer: fall back to logical lines.
             page = self.viewport[2] if self.viewport else 20
+            lines = count * (page if unit == "page" else 1)
+            folds = folding.existing(buf)
             for s in selections:
-                s.forward_line(count * (page if unit == "page" else 1))
+                if folds is not None and folds.closed:
+                    # Lines inside a closed fold are not stepped onto.
+                    line = buf.line_of(s.head.pos)
+                    lines_on = folds.step(line, lines) - line
+                    s.forward_line(lines_on)
+                else:
+                    s.forward_line(lines)
             return
         for s, (pos, goal) in zip(selections, targets, strict=True):
             s.move_to(pos if buf.is_boundary(pos) else buf.prev_boundary(pos))
@@ -410,6 +418,12 @@ class View:
                                    "mode": options.line_numbers})  # fmt: skip
             else:
                 gutter.append({"id": column, "kind": "marks", "side": "left", "width": 1})
+        columns = options.gutter_columns
+        if columns and folding.COLUMN not in columns and folding.has_column(self.buffer):
+            # The twists of what can be folded, next to the text (ENGINE 5.9).
+            # A view that was given no gutter (a preview, a prompt) gets none.
+            gutter.append({"id": folding.COLUMN, "kind": "marks", "side": "left", "width": 1})
+            folding.of(self.buffer).watch()
         info: dict[str, Any] = {
             "name": self.buffer.name,
             "line_count": self.buffer.line_count,
@@ -516,11 +530,17 @@ class View:
     def _lines(self, first: int, last: int) -> list[Any]:
         faces = self.frame.editor.faces
         providers = self.buffer.providers
+        folds = folding.existing(self.buffer)
         limit = int(self.buffer.options.get("long_line_limit", 0))
         built: list[Any] = []
         for number in range(first, last + 1):
+            if folds is not None and folds.hidden(number):
+                built.append(folding.hidden_line())  # it has its number, and nothing to show
+                continue
             piece = self._piece(number, limit) if limit > 0 else None
             line = build_line(self.buffer, number, faces, providers, part=piece, limit=limit)
+            if folds is not None:
+                folds.decorate(number, line, faces)
             for run in line[1]:
                 if len(run) == 3:
                     self.frame.use_face(run[2])
@@ -626,6 +646,12 @@ class View:
         margin = max(2 * page, 40)
         want1 = max(1, min(v1, count) - margin)
         want2 = min(count, max(v2, v1) + margin)
+        folds = folding.existing(self.buffer)
+        if folds is not None and folds.closed:
+            # The margin is of lines on show: a long closed fold in it would
+            # otherwise leave the frontend without the text beyond the fold.
+            want1 = folds.step(max(1, min(v1, count)), -margin)
+            want2 = folds.step(min(count, max(v2, v1)), margin)
         if want2 < want1:
             return
         held = self._held

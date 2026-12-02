@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from rig import apropos
+from rig import apropos, outline
 from rig.apropos import Item
 from rig.commands import command
 from rig.completion import Candidate
@@ -82,6 +82,11 @@ async def choose(item: Item, view: Any = None) -> None:
         ed.show(ed.buffers.visit(str(data)), focus=True)
     elif kind == "bookmark":
         bookmarks.go(item.key)
+    elif kind == "symbol":
+        name, pos = data
+        if about.buffer.name != name:
+            raise RigError(f"The buffer {name} is no longer on show")
+        outline.go_to(about, int(pos))
     elif kind in ("command", "key"):
         await ed.call(str(data))
     elif kind == "setting":
@@ -122,7 +127,8 @@ async def search_everything(query: str = "") -> None:
     """Search everything: projects, files, buffers, commands, settings, help
     and keys.  Type to narrow, and choose one to open, run or view it.  A
     first character searches one kind: `>` commands, `@` projects, `/`
-    files, `#` buffers, `=` settings, `?` help, `^` keys."""
+    files, `#` buffers, `=` settings, `?` help, `^` keys, `$` the symbols
+    of the buffer."""
     frame = ed.frame
     if frame is None:
         raise RigError("No frame")
@@ -141,7 +147,7 @@ async def search_everything(query: str = "") -> None:
     )
     box.buffer.locals[_ABOUT] = view
     box.max_candidates = apropos.MAX_SHOWN
-    box.placeholder = "projects, files, buffers, commands, settings   > @ / # = ? ^ narrow"
+    box.placeholder = "projects, files, buffers, commands, settings   > @ / # = ? ^ $ narrow"
     frame.prompt(box)
     box.refresh_candidates()
     answer = box.answer()
@@ -159,12 +165,20 @@ async def search_everything(query: str = "") -> None:
         if typed.strip():
             raise RigError(f"Nothing matches {typed.strip()}")
         return
-    if not apropos.usage_of(current()).used(item):
+    # A symbol is not counted as a use: its place in the list is its place in the text.
+    if item.kind != "symbol" and not apropos.usage_of(current()).used(item):
         usage = apropos.usage_of(current())
         if not usage.failed:
             usage.failed = True
             ed.message(f"What was chosen could not be written to {usage.file}", kind="log")
     await choose(item, view)
+
+
+@command(name="symbol.search")
+async def search_symbols() -> None:
+    """Go to a symbol of the buffer: a function, a class, a heading.  This
+    is the search of everything, narrowed to the buffer's symbols."""
+    await search_everything("$")
 
 
 @command(name="apropos.forget")

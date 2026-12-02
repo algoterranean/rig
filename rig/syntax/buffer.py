@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 from rig.options import options
 from rig.stability import provisional
+from rig.syntax import outline
+from rig.syntax.outline import Fold, Symbol
 from rig.syntax.scan import Scanner
 from rig.syntax.table import DEFAULT, Syntax
 from rig.syntax.tree import BufferTree
@@ -96,6 +98,9 @@ class BufferSyntax:
         self._tree: BufferTree | None = None
         self._tree_looked_for = False
         self._scanner: Scanner | None = None
+        # The folds and the symbols, each with what they were worked out for.
+        self._folds: tuple[Any, list[Fold]] | None = None
+        self._symbols: tuple[Any, list[Symbol]] | None = None
 
     @property
     @provisional("0.1")
@@ -117,6 +122,17 @@ class BufferSyntax:
                         "the syntax table is used instead"
                     )
         return self._tree
+
+    @property
+    @provisional("0.1")
+    def parsing(self) -> bool:
+        """Whether the first parse of a large buffer is still running on
+        another thread.  Until it ends the tree answers nothing, and what is
+        asked is answered from the syntax table, which for the whole of a
+        large buffer is slow: what can wait for the tree should.  Everything
+        is drawn again when the tree arrives."""
+        tree = self.tree
+        return tree is not None and tree.parsing
 
     @provisional("0.1")
     def tree_state(self) -> tuple[str, str]:
@@ -419,6 +435,38 @@ class BufferSyntax:
             if capture == name:
                 by_end[b] = min(a, by_end.get(b, a))
         return sorted((a, b) for b, a in by_end.items())
+
+    # -- the outline: a tree's queries, or indentation, brackets and definers ----
+
+    def _outline_stamp(self) -> Any:
+        """What the folds and the symbols were worked out for: they are
+        worked out again when any of it is different."""
+        tree = self._tree
+        # A tree that is behind the text is parsed again when it is asked, so
+        # its generation says nothing until then: the tick says the text changed.
+        return (self.buffer.tick, type(self.buffer.mode), tree is not None and tree.generation)
+
+    @provisional("0.1")
+    def folds(self) -> list[Fold]:
+        """Every range that can be folded, in the order of their first
+        lines, an outer range before the ranges inside it."""
+        _ = self.tree  # looked for, so that the stamp says whether there is one
+        stamp = self._outline_stamp()
+        if self._folds is None or self._folds[0] != stamp:
+            found = outline.folds_of(self.buffer)
+            self._folds = (self._outline_stamp(), found)
+        return list(self._folds[1])
+
+    @provisional("0.1")
+    def symbols(self) -> list[Symbol]:
+        """The symbols, in the order of the text: functions, classes and
+        types of code, the headings of a document."""
+        _ = self.tree
+        stamp = self._outline_stamp()
+        if self._symbols is None or self._symbols[0] != stamp:
+            found = outline.symbols_of(self.buffer)
+            self._symbols = (self._outline_stamp(), found)
+        return list(self._symbols[1])
 
 
 def _note_once(text: str) -> None:

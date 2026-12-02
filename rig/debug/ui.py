@@ -61,7 +61,8 @@ for _key, _name in [
     DebugMode.keymap.bind(_key, _name)
     DebugBufferMode.keymap.bind(_key, _name)
 global_map.bind("<f9>", "debug.toggle_breakpoint")
-global_map.bind("<gutter-mouse-1>", "debug.toggle_breakpoint_at_mouse")
+# A press in the gutter is `mouse.gutter`'s, which runs this for every column
+# but the folds' (rig/std/mouse.py).
 
 
 def _debugger() -> Debugger:

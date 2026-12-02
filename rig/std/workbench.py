@@ -51,8 +51,20 @@ def toggle_details_sidebar() -> None:
 
 @command(name="view.toggle_options_sidebar")
 def toggle_options_sidebar() -> None:
-    """Show or hide the options sidebar, at the right."""
+    """Show or hide the options sidebar, at the right, which holds the
+    outline: the symbols of the buffer."""
     _toggle("options")
+
+
+@command(name="view.focus_outline")
+def focus_outline() -> None:
+    """Show the options sidebar and move the keyboard to the outline in it:
+    the symbols of the buffer.  Escape gives the keyboard back to the text."""
+    frame = _frame()
+    if frame.conn is None:
+        raise RigError("This frontend has no outline")
+    workbench.set_region(frame, "options", True)
+    frame.conn.notify("ui.focus", "outline")
 
 
 @command(name="view.toggle_status_bar")

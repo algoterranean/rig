@@ -990,6 +990,74 @@ export async function runSmoke(
     const mouseSent = (await js<{ mouse: { sent: number } }>("window.rigDebug.snapshot()")).mouse.sent;
     check("f4.mouse_events_sent", mouseSent >= 8, mouseSent);
 
+    // -- folding: a twist in the gutter, hidden lines, moving over a closed fold (ALG-38) --
+    {
+      await control.eval(
+        `from rig import modes as _modes\n` +
+          `_fo = ed.buffers.new('fold.py', 'import os\\n\\ndef f():\\n    a = 1\\n    b = 2\\n    return a + b\\n\\nx = f()\\n')\n` +
+          `_fo.options.tree_sitter = 'never'\n_fo.set_mode(_modes.lookup('python'))\n${win}.show(_fo)\n${win}.selections.set([(0, 0)])`,
+      );
+      await settle();
+      interface FoldRow { line: number; top: number; bottom: number; twist: string | null; number: string | null; text: string }
+      const foldRows = () =>
+        js<FoldRow[]>(
+          "[...document.querySelectorAll('.rig-window .rig-line')].map((el) => { const r = el.getBoundingClientRect(); return { line: Number(el.dataset.line), top: r.top, bottom: r.bottom, " +
+            "twist: el.querySelector('.rig-gutter-col[data-column=\"fold\"]')?.textContent ?? null, number: el.querySelector('[data-kind=\"numbers\"]')?.textContent ?? null, " +
+            "text: el.querySelector('.rig-content')?.textContent ?? '' }; })",
+        );
+      const rowOf = (rows: FoldRow[], line: number) => rows.find((row) => row.line === line);
+      const twistOf = async (line: number) =>
+        js<number[]>(
+          `(() => { const r = document.querySelector('.rig-window .rig-line[data-line="${line}"] .rig-gutter-col[data-column="fold"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+        );
+      let foldShown = await foldRows();
+      check(
+        "fold.a_twist_on_the_line_that_can_be_folded",
+        rowOf(foldShown, 3)?.twist === "▾" && rowOf(foldShown, 1)?.twist === "" && foldShown.length === 9,
+        foldShown.map((row) => [row.line, row.twist]),
+      );
+      let twist = await twistOf(3);
+      await mouseAt(twist[0] as number, twist[1] as number);
+      await settle();
+      foldShown = await foldRows();
+      const first = rowOf(foldShown, 3);
+      const after = rowOf(foldShown, 7);
+      check(
+        "fold.a_click_on_the_twist_hides_the_lines",
+        first?.twist === "▸" && first.text.includes("…") &&
+          !rowOf(foldShown, 4) && !rowOf(foldShown, 5) && !rowOf(foldShown, 6) &&
+          after !== undefined && Math.abs(after.top - first.bottom) <= 1 && first.number === "3" && after.number === "7",
+        foldShown,
+      );
+      check("fold.the_count_of_lines_is_the_buffers", (await view()).lineCount === 9, (await view()).lineCount);
+      await shot("8-fold-closed");
+      // Down from the fold's first line arrives at the line after the fold, and up comes back.
+      await control.eval(`${win}.selections.set([(_fo.line_start(3),) * 2])`);
+      await settle();
+      press("Down");
+      await settle();
+      const below = (await ui()).selections;
+      press("Up");
+      await settle();
+      const back = (await ui()).selections;
+      check(
+        "fold.down_and_up_step_over_a_closed_fold",
+        JSON.stringify(below) === "[[7,0,7,0]]" && JSON.stringify(back) === "[[3,0,3,0]]" && (await pyText("len(__import__('rig.folding').folding.of(_fo).closed)")) === "1",
+        { below, back },
+      );
+      twist = await twistOf(3);
+      await mouseAt(twist[0] as number, twist[1] as number);
+      await settle();
+      foldShown = await foldRows();
+      check(
+        "fold.a_second_click_shows_them_again",
+        rowOf(foldShown, 3)?.twist === "▾" && rowOf(foldShown, 5)?.text === "    b = 2" && foldShown.length === 9,
+        foldShown.map((row) => [row.line, row.twist, row.text]),
+      );
+      await control.eval(`${win}.show(_k)\ned.buffers.kill(_fo)`);
+      await settle();
+    }
+
     // -- search: a box of its own over the corner of the window, not the message strip --
     await control.eval(`_k.replace(0, len(_k), 'alpha beta gamma\\nsecond line here\\nthird beta'); ${win}.selections.set([(0, 0)])`);
     await settle();
@@ -2071,6 +2139,89 @@ export async function runSmoke(
             typedTo === "zeta.txt" && quiet && left.buffer === "'zeta.txt'" && !left.active && typedInText.includes("q"),
           { entered: entered.active, into, leaf, closed, typedTo, quiet, left, typedInText },
         );
+
+        // -- the outline in the options sidebar (WORKSPACE 5.6, ALG-38) --
+        {
+          interface OutlineRow { index: number; name: string; kind: string; letter: string; twist: string; current: boolean; selected: boolean; indent: number; rect: number[]; twistAt: number[] }
+          interface OutlineShown { active: boolean; hint: string | null; rows: OutlineRow[] }
+          const outlineShown = async () => (await js<{ workbench: { outline: OutlineShown; options: number[] | null } }>("window.rigDebug.snapshot()")).workbench;
+          const rowNamed = async (name: string) => (await outlineShown()).outline.rows.find((r) => r.name === name) as OutlineRow;
+          const marked = async () => (await outlineShown()).outline.rows.filter((r) => r.current).map((r) => r.name);
+          const wasShowing = await pyText("_wf.window.buffer.name");
+          await control.eval(
+            `from rig import modes as _modes\n` +
+              `_ob = ed.buffers.new('outline.py', 'import os\\n\\n\\nclass Shape:\\n    def area(self):\\n        return 0\\n\\n    def draw(self):\\n        pass\\n\\n\\ndef main():\\n    return Shape()\\n')\n` +
+              `_ob.options.tree_sitter = 'never'\n_ob.set_mode(_modes.lookup('python'))\n_wf.window.show(_ob)\n_wf.window.selections.set([(0, 0)])`,
+          );
+          await control.call("engine.call", "view.toggle_options_sidebar", []);
+          await settle();
+          const listed = await outlineShown();
+          const shape = listed.outline.rows[0];
+          const area = listed.outline.rows[1];
+          check(
+            "outline.lists_the_symbols_as_a_tree",
+            listed.options !== null && JSON.stringify(listed.outline.rows.map((r) => [r.name, r.letter])) === '[["Shape","C"],["area","m"],["draw","m"],["main","f"]]' &&
+              shape?.twist === "▾" && area?.twist === "" && (area?.indent ?? 0) > (shape?.indent ?? 0) && (await marked()).length === 0,
+            listed,
+          );
+          // The row of the symbol that holds the cursor is marked, and moving the cursor moves the mark.
+          await control.eval(`_wf.window.selections.set([(_ob.line_start(9),) * 2])`);
+          await settle();
+          const inDraw = await marked();
+          await shot("16d-outline");
+          // A click on a row goes to the symbol's name, and the window has the keyboard still.
+          const mainRow = await rowNamed("main");
+          await mouseAt((mainRow.rect[0] ?? 0) + (mainRow.rect[2] ?? 0) / 2, (mainRow.rect[1] ?? 0) + (mainRow.rect[3] ?? 0) / 2);
+          await settle();
+          const clicked = { selections: (await ui()).selections, marked: await marked(), focus: await pyText("_wf.focus is _wf.window") };
+          check(
+            "outline.the_row_of_the_cursor_is_marked_and_a_click_goes_to_a_symbol",
+            JSON.stringify(inDraw) === '["draw"]' && JSON.stringify(clicked.selections) === "[[12,4,12,4]]" && JSON.stringify(clicked.marked) === '["main"]' && clicked.focus === "True",
+            { inDraw, clicked },
+          );
+          // The twist of a row folds the rows under it; a symbol under a folded row marks that row.
+          let twistAt = (await rowNamed("Shape")).twistAt;
+          await mouseAt(twistAt[0] ?? 0, twistAt[1] ?? 0);
+          await control.eval(`_wf.window.selections.set([(_ob.line_start(9),) * 2])`);
+          await settle();
+          const foldedRows = (await outlineShown()).outline.rows.map((r) => [r.name, r.twist]);
+          const markedFolded = await marked();
+          twistAt = (await rowNamed("Shape")).twistAt;
+          await mouseAt(twistAt[0] ?? 0, twistAt[1] ?? 0);
+          await frames(4);
+          const unfolded = (await outlineShown()).outline.rows.map((r) => r.name);
+          check(
+            "outline.a_twist_folds_the_rows_under_it",
+            JSON.stringify(foldedRows) === '[["Shape","▸"],["main",""]]' && JSON.stringify(markedFolded) === '["Shape"]' && JSON.stringify(unfolded) === '["Shape","area","draw","main"]',
+            { foldedRows, markedFolded, unfolded },
+          );
+          // With the keyboard: the arrows move over the rows and return goes to one, and the engine hears no key.
+          // The sidebar is hidden first: the command shows it, and the keyboard
+          // is the outline's once the symbols have arrived, which is after the command.
+          await control.call("engine.call", "view.toggle_options_sidebar", []);
+          await settle();
+          const keysBefore = await sentKeys();
+          await control.call("engine.call", "view.focus_outline", []);
+          await settle();
+          const entered = await outlineShown();
+          await treeKey("Up");
+          const moved = (await outlineShown()).outline.rows.find((r) => r.selected)?.name;
+          await treeKey("Return");
+          await frames(4);
+          await settle();
+          const went = { selections: (await ui()).selections, active: (await outlineShown()).outline.active, quiet: (await sentKeys()) === keysBefore };
+          check(
+            "outline.the_keyboard_moves_over_the_rows_and_return_goes_to_one",
+            entered.options !== null && entered.outline.active && entered.outline.rows.find((r) => r.selected)?.name === "draw" && moved === "area" &&
+              JSON.stringify(went.selections) === "[[5,8,5,8]]" && !went.active && went.quiet,
+            { entered: entered.outline.active, moved, went },
+          );
+          await control.call("engine.call", "view.toggle_options_sidebar", []);
+          await control.eval(`_wf.window.show(ed.buffers.get(${wasShowing}))\ned.buffers.kill(_ob)`);
+          await settle();
+          const hiddenAgain = await outlineShown();
+          check("outline.goes_with_the_sidebar", hiddenAgain.options === null && hiddenAgain.outline.rows.length === 0, hiddenAgain);
+        }
 
         // Each project has its own tree, and comes back with the folders it had open.
         await control.call("engine.call", "project.switch", ["beta"]);

@@ -455,6 +455,3377 @@ def test_python_from_a_grammar_built_here() -> None:
     ]  # fmt: skip
 
 
+# -- folds and symbols (ALG-38) -------------------------------------------------------------------
+
+OUTLINE_SCRIPT = """
+import json, sys
+import rig.editor
+from rig import modes
+from rig.text.buffer import Buffer
+
+mode, text = sys.argv[1], sys.stdin.read()
+buffer = Buffer("sample", text)
+buffer.options.tree_sitter = "always"
+buffer.set_mode(modes.lookup(mode))
+tree = buffer.syntax.tree
+from rig.syntax import outline
+folds = outline.tree_folds(buffer, tree) if tree is not None else None
+symbols = outline.tree_symbols(buffer, tree) if tree is not None else None
+print(json.dumps({
+    "tree": tree is not None,
+    "folds": None if folds is None else [[f.first, f.last] for f in folds],
+    "symbols": None if symbols is None else [
+        [s.name, s.kind, buffer.line_of(s.start), buffer.line_of(s.end), buffer.line_of(s.at), s.parent]
+        for s in symbols
+    ],
+}))
+"""
+
+
+def outline_of(
+    mode: str, grammar: str, text: str
+) -> tuple[list[list[int]], list[list[Any]] | None]:
+    """What the queries `folds.scm` and `textobjects.scm` of GRAMMAR give
+    for TEXT: the ranges that can be folded as [first line, last line], and
+    the symbols as [name, kind, first line, last line, the name's line, the
+    index of its parent].  The symbols are None for a grammar that has no
+    `textobjects.scm`: a language with nothing that has a name."""
+    needs(grammar)
+    done = subprocess.run(
+        [sys.executable, "-c", OUTLINE_SCRIPT, mode], input=text, text=True, capture_output=True,
+        env={**os.environ, "PYTHON_GIL": "0"}, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr[-2000:]
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    assert result["tree"] is True
+    assert result["folds"] is not None, f"{grammar} has no folds.scm that compiles"
+    return result["folds"], result["symbols"]
+
+
+def test_python_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "python",
+        "python",
+        """\
+import os
+
+@decorate
+class A:
+    \"\"\"Doc
+    string.\"\"\"
+
+    def f(self, a,
+          b):
+        if a:
+            return [
+                1,
+            ]
+        else:
+            return 2
+
+    def g(self):
+        pass
+
+
+def top():
+    try:
+        x = {
+            "a": 1,
+        }
+    except E:
+        pass
+    return x
+""",
+    )
+    assert folds == [
+        [4, 18],  # the class, from its own line and not its decorator's
+        [5, 6],  # a string of more than one line
+        [8, 15],  # a function; its parameters start on the same line
+        [10, 13],  # an `if`, down to its `else` and not past it
+        [11, 12],  # the closing bracket's line stays on show
+        [14, 15],
+        [17, 18],
+        [21, 28],
+        [22, 25],  # a `try`, down to its `except`
+        [23, 24],
+        [26, 27],
+    ]
+    assert symbols == [
+        ["A", "class", 3, 18, 4, None],  # with its decorator
+        ["f", "method", 8, 15, 8, 0],
+        ["g", "method", 17, 18, 17, 0],
+        ["top", "function", 21, 28, 21, None],
+    ]
+
+
+# The other grammars, one test each: a sample, and all that its two queries give.
+
+
+def test_asm_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "asm",
+        "asm",
+        """\
+.section .data
+; A small x86-64 program.
+; It prints a line and exits.
+msg:
+    .asciz "hello"
+count:
+    .long 3
+
+.section .text
+.globl main
+
+main:
+    push rbp
+    mov rbp, rsp
+    lea rdi, [rip + msg]
+    call puts
+    cmp rax, 0
+    je .Lzero
+    add rax, 1
+    jmp .Lout
+.Lzero:
+    xor rax, rax
+.Lout:
+    pop rbp
+    ret
+
+/* A helper that returns zero.
+   It touches no memory. */
+helper:
+    mov rax, 0x1F
+    ; return to the caller
+    ret
+
+; the entry for the loader
+_start:
+    call main
+    jmp .Ldone
+.Ldone:
+    ret
+""",
+    )
+    assert folds == [
+        [27, 28],  # a block comment: the only fold the grammar allows
+    ]
+    assert symbols == [
+        ["main", "function", 12, 12, 12, None],  # the label line only: no node for the routine
+        ["helper", "function", 29, 29, 29, None],  # no symbol for msg, count or .L labels
+        ["_start", "function", 35, 35, 35, None],
+    ]
+
+
+def test_bash_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "shell",
+        "bash",
+        """\
+#!/bin/bash
+# Back up a directory.
+
+readonly LIMIT=10
+
+usage() {
+  echo "usage: backup DIR"
+  exit 1
+}
+
+function backup {
+  local dir=$1
+  if [ -z "$dir" ]; then
+    usage
+  elif [ ! -d "$dir" ]; then
+    echo "no such directory"
+  else
+    tar -czf "$dir.tar.gz" "$dir"
+  fi
+
+  for f in "$dir"/*; do
+    echo "$f"
+  done
+
+  while read -r line; do
+    echo "$line"
+  done < list.txt
+
+  case "$1" in
+    -v)
+      echo verbose
+      ;;
+    *)
+      echo quiet
+      ;;
+  esac
+}
+
+cat <<EOT
+Backup finished
+at $(date)
+EOT
+
+backup "$@"
+""",
+    )
+    assert folds == [
+        [6, 8],
+        [11, 36],
+        [13, 14],  # an `if`, down to its `elif`
+        [15, 16],  # an `elif`, down to its `else`
+        [17, 18],
+        [21, 22],  # a loop: the `done` stays on show
+        [25, 26],
+        [29, 35],
+        [30, 31],  # a `case` branch: the `;;` stays on show
+        [33, 34],
+        [39, 41],  # a here-document: its delimiter stays on show
+    ]
+    assert symbols == [
+        ["LIMIT", "constant", 4, 4, 4, None],  # a top-level `readonly`
+        ["usage", "function", 6, 9, 6, None],
+        ["backup", "function", 11, 37, 11, None],
+    ]
+
+
+def test_c_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "c",
+        "c",
+        """\
+#include <stdio.h>
+
+/* A shape. */
+struct shape {
+    int w;
+    int h;
+};
+
+enum kind {
+    ROUND,
+    SQUARE,
+};
+
+typedef struct {
+    int x;
+    int y;
+} point_t;
+
+typedef unsigned int id_t;
+
+static const int MAX = 5;
+
+static int area(const struct shape *s)
+{
+    if (s->w > 0) {
+        return s->w * s->h;
+    } else {
+        return 0;
+    }
+}
+
+static char *name_of(int kind)
+{
+    return kind == ROUND ? "round" : "square";
+}
+
+int main(void)
+{
+    int sizes[] = {
+        1, 2, 3,
+    };
+    printf("%d %d", area(NULL),
+           sizes[0]);
+    return 0;
+}
+""",
+    )
+    assert folds == [
+        [4, 6],
+        [9, 11],
+        [14, 16],
+        [24, 29],
+        [25, 26],  # an `if` block; the `else` block folds on its own
+        [27, 28],
+        [33, 34],
+        [38, 44],
+        [39, 40],
+        [42, 43],  # a call's arguments over several lines
+    ]
+    assert symbols == [
+        ["shape", "type", 4, 7, 4, None],
+        ["kind", "type", 9, 12, 9, None],
+        ["point_t", "type", 14, 17, 17, None],  # a typedef of an anonymous struct
+        ["id_t", "type", 19, 19, 19, None],  # a typedef of another type
+        ["MAX", "constant", 21, 21, 21, None],  # a `const` at the top level
+        ["area", "function", 23, 30, 23, None],
+        ["name_of", "function", 32, 35, 32, None],  # a function that returns a pointer
+        ["main", "function", 37, 45, 37, None],
+    ]
+
+
+def test_cpp_functions_that_return_pointers_and_references_are_symbols() -> None:
+    _, symbols = outline_of(
+        "cpp",
+        "cpp",
+        """\
+char *name() {
+  return 0;
+}
+Widget &current() {
+  return w;
+}
+char **argv_of() {
+  return 0;
+}
+template <typename T>
+T *make() {
+  return new T;
+}
+const char *Widget::label() const {
+  return 0;
+}
+Widget &&moved() {
+  return w;
+}
+Node *&slot() {
+  return s;
+}
+""",
+    )
+    assert symbols is not None
+    assert [(name, kind, first, last) for name, kind, first, last, _, _ in symbols] == [
+        ("name", "function", 1, 3),
+        ("current", "function", 4, 6),
+        ("argv_of", "function", 7, 9),
+        ("make", "function", 10, 13),  # with its template line
+        ("Widget::label", "function", 14, 16),
+        ("moved", "function", 17, 19),
+        ("slot", "function", 20, 22),
+    ]
+
+
+def test_c_sharp_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "csharp",
+        "c_sharp",
+        """\
+using System;
+using System.Collections.Generic;
+
+namespace Geom
+{
+    public enum Kind { Round, Square }
+
+    public struct Point
+    {
+        public int X;
+        public int Y;
+    }
+
+    public class Shape
+    {
+        private const int Limit = 10;
+        public int Width { get; set; }
+
+        public Shape(int w)
+        {
+            Width = w;
+        }
+
+        public int Area()
+        {
+            if (Width > 0) {
+                return Width * Limit;
+            } else {
+                return 0;
+            }
+        }
+    }
+
+    public static class Program
+    {
+        public static void Main()
+        {
+            var items = new List<int> {
+                1,
+                2,
+            };
+            Console.WriteLine(items.Count);
+        }
+    }
+}
+""",
+    )
+    assert folds == [
+        [5, 44],  # a namespace body
+        [9, 11],
+        [15, 31],
+        [20, 21],
+        [25, 30],
+        [26, 27],  # an `if` body, down to the `} else {` line
+        [28, 29],
+        [35, 43],
+        [37, 42],
+        [38, 40],
+    ]
+    assert symbols == [
+        ["Geom", "module", 4, 45, 4, None],  # a namespace
+        ["Kind", "type", 6, 6, 6, 0],  # an enum on one line
+        ["Point", "type", 8, 12, 8, 0],
+        ["Shape", "class", 14, 32, 14, 0],
+        ["Limit", "constant", 16, 16, 16, 3],  # a field with the `const` modifier
+        ["Width", "field", 17, 17, 17, 3],  # a property is a field
+        ["Shape", "method", 19, 22, 19, 3],  # a constructor is a method
+        ["Area", "method", 24, 31, 24, 3],
+        ["Program", "class", 34, 44, 34, 0],
+        ["Main", "method", 36, 43, 36, 8],
+    ]
+
+
+def test_clojure_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "clojure",
+        "clojure",
+        """\
+(ns shapes.core
+  (:require [clojure.string :as str]))
+
+(def limit 10)
+
+(defrecord Shape [name size])
+
+(defprotocol Area
+  (area [shape])
+  (describe [shape]))
+
+(defn clamp
+  "Limit X to the limit."
+  [x]
+  (if (> x limit)
+    limit
+    x))
+
+(defmulti scale :kind)
+
+(defmacro twice [expr]
+  `(do ~expr ~expr))
+
+(extend-type Shape
+  Area
+  (area [s]
+    (* (:size s) (:size s)))
+  (describe [s]
+    (str (:name s))))
+
+(defn -main [& args]
+  (let [shapes [(->Shape "a" 1)
+                (->Shape "b" 2)]]
+    (doseq [s shapes]
+      (println (area s)))))
+""",
+    )
+    assert folds == [
+        [1, 2],  # every multi-line list folds
+        [8, 10],
+        [12, 17],
+        [15, 17],  # an `if`
+        [21, 22],
+        [24, 29],
+        [26, 27],
+        [28, 29],
+        [31, 35],
+        [32, 35],
+        [34, 35],
+    ]
+    assert symbols == [
+        ["shapes.core", "module", 1, 2, 1, None],  # `ns`, the form only
+        ["limit", "variable", 4, 4, 4, None],  # `def` is a variable
+        ["Shape", "type", 6, 6, 6, None],  # `defrecord`
+        ["Area", "class", 8, 10, 8, None],  # `defprotocol`: its signatures are methods
+        ["area", "method", 9, 9, 9, 3],
+        ["describe", "method", 10, 10, 10, 3],
+        ["clamp", "function", 12, 17, 12, None],
+        ["scale", "function", 19, 19, 19, None],  # `defmulti`
+        ["twice", "function", 21, 22, 21, None],
+        ["Shape", "class", 24, 29, 24, None],  # `extend-type`, named for the type
+        ["area", "method", 26, 27, 26, 9],  # an implementation in `extend-type`
+        ["describe", "method", 28, 29, 28, 9],
+        ["-main", "function", 31, 35, 31, None],
+    ]
+
+
+def test_cmake_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "cmake",
+        "cmake",
+        """\
+cmake_minimum_required(VERSION 3.20)
+project(rig LANGUAGES CXX)
+
+set(SOURCES
+  src/main.cpp
+  src/util.cpp
+)
+
+function(add_tool name)
+  add_executable(${name} src/${name}.cpp)
+  target_link_libraries(${name} PRIVATE rig)
+endfunction()
+
+macro(use_warnings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4)
+  elseif(APPLE)
+    target_compile_options(${target} PRIVATE -Wall)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra)
+  endif()
+endmacro()
+
+add_library(rig ${SOURCES})
+use_warnings(rig)
+
+foreach(tool IN ITEMS fmt lint)
+  add_tool(${tool})
+endforeach()
+
+#[[ A block comment
+   over two lines. ]]
+install(TARGETS rig)
+""",
+    )
+    assert folds == [
+        [4, 6],  # a command with its arguments over several lines
+        [9, 11],
+        [14, 21],  # a macro: the endmacro line stays on show
+        [15, 16],  # an if, down to its elseif
+        [17, 18],  # an elseif
+        [19, 20],  # an else
+        [27, 28],
+        [31, 32],  # a bracket comment
+    ]
+    assert symbols == [
+        ["add_tool", "function", 9, 12, 9, None],  # named by its first argument
+        ["use_warnings", "function", 14, 22, 14, None],
+    ]
+
+
+def test_commonlisp_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "common-lisp",
+        "commonlisp",
+        """\
+;;;; Shapes and their areas.
+(defpackage :shapes
+  (:use :cl)
+  (:export #:area))
+
+(in-package :shapes)
+
+(defvar *limit* 10
+  "The largest size.")
+
+(defconstant +pi+ 3.14)
+
+#| A block
+   comment. |#
+
+(defstruct shape
+  name
+  (size 0))
+
+(defclass circle ()
+  ((radius :initarg :radius :accessor radius)
+   (name :initarg :name)))
+
+(defgeneric area (s)
+  (:documentation "The area of S."))
+
+(defmethod area ((s circle))
+  (* +pi+ (radius s) (radius s)))
+
+(defun clamp (x)
+  (if (> x *limit*)
+      *limit*
+      x))
+
+(defmacro twice (expr)
+  `(progn ,expr ,expr))
+
+(defun main ()
+  (let ((shapes (list (make-shape :name "a" :size 1)
+                      (make-shape :name "b" :size 2))))
+    (dolist (s shapes)
+      (print (shape-size s)))))
+""",
+    )
+    assert folds == [
+        [2, 4],  # every multi-line list folds
+        [8, 9],
+        [13, 14],  # a block comment
+        [16, 18],
+        [20, 22],
+        [21, 22],
+        [24, 25],  # the grammar's `defun` node covers `defgeneric`
+        [27, 28],
+        [30, 33],
+        [31, 33],
+        [35, 36],
+        [38, 42],
+        [39, 42],
+        [41, 42],
+    ]
+    assert symbols == [
+        ["shapes", "module", 2, 4, 2, None],  # `defpackage`, named by its keyword
+        ["*limit*", "variable", 8, 9, 8, None],  # `defvar`
+        ["+pi+", "constant", 11, 11, 11, None],  # `defconstant`
+        ["shape", "type", 16, 18, 16, None],  # `defstruct`
+        ["circle", "class", 20, 22, 20, None],  # `defclass`
+        ["area", "function", 24, 25, 24, None],
+        ["area", "function", 27, 28, 27, None],  # `defmethod`
+        ["clamp", "function", 30, 33, 30, None],
+        ["twice", "function", 35, 36, 35, None],
+        ["main", "function", 38, 42, 38, None],
+    ]
+
+
+def test_cpp_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "cpp",
+        "cpp",
+        """\
+#include <vector>
+
+namespace geom {
+const int kLimit = 10;
+enum class Kind { Round, Square };
+
+struct Point {
+    int x;
+    int y;
+};
+
+class Shape {
+public:
+    static const int kSides = 4;
+    Shape(int w, int h) : w_(w), h_(h) {}
+    int area() const {
+        if (w_ > 0) {
+            return w_ * h_;
+        } else {
+            return 0;
+        }
+    }
+private:
+    int w_;
+    int h_;
+};
+
+template <typename T>
+T clamp(T v) {
+    return v < kLimit ? v : kLimit;
+}
+
+}  // namespace geom
+
+using Id = int;
+
+int main() {
+    std::vector<int> items = {
+        1,
+        2,
+    };
+    /* a block
+       comment */
+    return geom::clamp(items.size());
+}
+""",
+    )
+    assert folds == [
+        [3, 32],  # a namespace body, down to the line before its closing brace
+        [7, 9],
+        [12, 25],
+        [16, 21],
+        [17, 18],  # an `if` body, down to the `} else {` line
+        [19, 20],
+        [29, 30],
+        [37, 44],
+        [38, 40],
+        [42, 43],  # a block comment
+    ]
+    assert symbols == [
+        ["geom", "module", 3, 33, 3, None],  # a namespace
+        ["kLimit", "constant", 4, 4, 4, 0],
+        ["Kind", "type", 5, 5, 5, 0],
+        ["Point", "type", 7, 10, 7, 0],
+        ["Shape", "class", 12, 26, 12, 0],
+        ["kSides", "constant", 14, 14, 14, 4],  # a constant in a class
+        ["Shape", "method", 15, 15, 15, 4],  # a constructor is a method
+        ["area", "method", 16, 22, 16, 4],
+        ["clamp", "function", 28, 31, 29, 0],  # a template is one unit with its function
+        ["Id", "type", 35, 35, 35, None],
+        ["main", "function", 37, 45, 37, None],
+    ]
+
+
+def test_css_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "css",
+        "css",
+        """\
+@charset "utf-8";
+@import url("base.css");
+
+/* The page:
+   its variables. */
+:root {
+  --gap: 8px;
+  --accent: #36c;
+}
+
+body,
+html {
+  margin: 0;
+  font-family: "Helvetica Neue", Arial,
+    sans-serif;
+}
+
+.card > .title:hover {
+  color: var(--accent);
+  padding: calc(var(--gap) * 2);
+}
+
+@media (max-width: 600px) {
+  .card {
+    display: block;
+  }
+
+  #nav li a {
+    color: red;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@font-face {
+  font-family: "Mono";
+  src: url("mono.woff");
+}
+""",
+    )
+    assert folds == [
+        [4, 5],  # a multi-line comment
+        [6, 8],
+        [11, 15],  # a rule set folds from its first selector
+        [14, 15],  # a declaration over two lines
+        [18, 20],
+        [23, 30],  # an `@media` block
+        [24, 25],  # a rule set inside it
+        [28, 29],
+        [33, 39],
+        [34, 35],
+        [37, 38],
+        [42, 44],
+    ]
+    assert symbols == [
+        [":root", "section", 6, 9, 6, None],
+        ["body, html", "section", 11, 16, 11, None],  # named for its selectors
+        [".card > .title:hover", "section", 18, 21, 18, None],
+        [".card", "section", 24, 26, 24, None],
+        ["#nav li a", "section", 28, 30, 28, None],  # inside `@media`, which is not a symbol
+        ["fade", "section", 33, 40, 33, None],  # `@keyframes`
+    ]
+
+
+def test_diff_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "diff",
+        "diff",
+        """\
+diff --git a/src/app.py b/src/app.py
+index 3b18e51..a4f2c07 100644
+--- a/src/app.py
++++ b/src/app.py
+@@ -1,7 +1,8 @@
+ import os
++import sys
+ }
+ def main():
+-    print("hello")
++    print("hello, world")
+     return 0
+ }
+@@ -20,6 +21,7 @@ def helper():
+     x = 1
+     y = 2
++    z = 3
+     return x + y
+ }
+ # end
+diff --git a/README.md b/README.md
+index 1111111..2222222 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,3 @@
+ # Rig
+-An editor.
++A Python-native editor.
+ }
+""",
+    )
+    assert folds == [
+        [1, 20],  # a file's block, down to the line before the next file's
+        [5, 13],  # a hunk
+        [14, 20],
+        [21, 29],
+        [25, 29],
+    ]
+    assert symbols == [
+        ["b/src/app.py", "section", 1, 21, 4, None],  # named by the +++ path, which is on line 4
+        ["b/README.md", "section", 21, 30, 24, None],
+    ]
+
+
+def test_dockerfile_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "dockerfile",
+        "dockerfile",
+        r"""# syntax=docker/dockerfile:1
+ARG PYTHON=3.13
+
+FROM python:${PYTHON} AS build
+WORKDIR /src
+COPY pyproject.toml ./
+RUN pip install --upgrade pip && \
+    pip wheel --wheel-dir /wheels . && \
+    echo done
+COPY . .
+
+FROM python:${PYTHON}-slim AS runtime
+ENV APP_HOME=/app \
+    APP_PORT=8080
+WORKDIR $APP_HOME
+COPY --from=build /wheels /wheels
+RUN <<SCRIPT
+set -e
+pip install /wheels/*.whl
+rm -rf /wheels
+SCRIPT
+HEALTHCHECK --interval=30s \
+    CMD curl -f http://localhost:8080/ || exit 1
+EXPOSE 8080
+CMD ["python", "-m", "rig"]
+""",
+    )
+    assert folds == [
+        [7, 9],  # a RUN continued with backslashes
+        [13, 14],
+        [17, 21],  # a RUN with a here-document
+        [22, 23],
+    ]
+    assert symbols == [
+        ["build", "section", 4, 4, 4, None],  # a stage: only its FROM line (no node for more)
+        ["runtime", "section", 12, 12, 12, None],  # no symbol for a stage without AS
+    ]
+
+
+def test_elisp_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "emacs-lisp",
+        "elisp",
+        """\
+;;; shapes.el --- Shapes and their areas  -*- lexical-binding: t -*-
+
+(require 'cl-lib)
+
+(defgroup shapes nil
+  "Shapes."
+  :group 'tools)
+
+(defvar shapes-limit 10
+  "The largest size.")
+
+(defconst shapes-pi 3.14)
+
+(defcustom shapes-name "none"
+  "The default name."
+  :type 'string)
+
+(cl-defstruct shape
+  name
+  (size 0))
+
+(defun shapes-clamp (x)
+  "Limit X to the limit."
+  (if (> x shapes-limit)
+      shapes-limit
+    x))
+
+(defmacro shapes-twice (expr)
+  `(progn ,expr ,expr))
+
+(cl-defun shapes-area (s)
+  (cond
+   ((eq (shape-name s) 'round)
+    (* shapes-pi (shape-size s)))
+   (t
+    (* (shape-size s) (shape-size s)))))
+
+(defun shapes-main ()
+  (let ((shapes (list (make-shape :name "a" :size 1)
+                      (make-shape :name "b" :size 2))))
+    (dolist (s shapes)
+      (message "%d" (shapes-area s)))))
+
+(provide 'shapes)
+""",
+    )
+    assert folds == [
+        [5, 7],  # every multi-line list folds
+        [9, 10],  # a `defvar` is a special form of the grammar
+        [14, 16],
+        [18, 20],
+        [22, 26],
+        [24, 26],
+        [28, 29],
+        [31, 36],
+        [32, 36],
+        [33, 34],
+        [35, 36],
+        [38, 42],
+        [39, 42],
+        [41, 42],
+    ]
+    assert symbols == [
+        ["shapes", "variable", 5, 7, 5, None],  # `defgroup`
+        ["shapes-limit", "variable", 9, 10, 9, None],  # `defvar`
+        ["shapes-pi", "constant", 12, 12, 12, None],  # `defconst`
+        ["shapes-name", "variable", 14, 16, 14, None],
+        ["shape", "type", 18, 20, 18, None],  # `cl-defstruct`
+        ["shapes-clamp", "function", 22, 26, 22, None],  # `defun`, the grammar's own node
+        ["shapes-twice", "function", 28, 29, 28, None],
+        ["shapes-area", "function", 31, 36, 31, None],  # `cl-defun`, found by its head symbol
+        ["shapes-main", "function", 38, 42, 38, None],
+    ]
+
+
+def test_elixir_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "elixir",
+        "elixir",
+        """\
+defmodule Shapes do
+  defstruct [:name, :size]
+
+  @type t :: %__MODULE__{name: atom()}
+
+  defmodule Util do
+    def clamp(x) do
+      if x > 10 do
+        10
+      else
+        x
+      end
+    end
+  end
+
+  def area(%{name: :round, size: s}) do
+    3.14 * s * s
+  end
+
+  defmacro square(s), do: s * s
+
+  defp describe(shape) do
+    case shape do
+      :round -> "round"
+      _ -> "other"
+    end
+  end
+
+  defprotocol Sized do
+    def size(shape)
+  end
+
+  def all do
+    shapes = [
+      %{name: :round, size: 1},
+      %{name: :square, size: 2}
+    ]
+
+    Enum.map(shapes, &describe/1)
+  end
+end
+""",
+    )
+    assert folds == [
+        [1, 40],  # a `do` block folds down to the line before its `end`
+        [6, 13],
+        [7, 12],
+        [8, 9],  # an `if`, down to its `else`
+        [10, 11],  # an `else` block
+        [16, 17],
+        [22, 26],
+        [23, 25],
+        [29, 30],
+        [33, 39],
+        [34, 36],
+    ]
+    assert symbols == [
+        ["Shapes", "module", 1, 41, 1, None],
+        ["t", "type", 4, 4, 4, 0],
+        ["Util", "module", 6, 14, 6, 0],
+        ["clamp", "function", 7, 13, 7, 2],
+        ["area", "function", 16, 18, 16, 0],
+        ["square", "function", 20, 20, 20, 0],
+        ["describe", "function", 22, 27, 22, 0],
+        ["Sized", "class", 29, 31, 29, 0],
+        ["size", "method", 30, 30, 30, 7],
+        ["all", "function", 33, 40, 33, 0],
+    ]
+
+
+def test_elixir_clauses_of_one_function_are_one_symbol() -> None:
+    _, symbols = outline_of(
+        "elixir",
+        "elixir",
+        "defmodule M do\n  def f(0), do: 0\n  def f(n), do: n\n\n  def g(x), do: x\nend\n",
+    )
+    assert symbols == [
+        ["M", "module", 1, 6, 1, None],
+        ["f", "function", 2, 3, 2, 0],  # two clauses that follow one another
+        ["g", "function", 5, 5, 5, 0],
+    ]
+
+
+def test_elixir_a_block_folds_whatever_its_last_expression_is_called() -> None:
+    folds, _ = outline_of(
+        "elixir",
+        "elixir",
+        """\
+defmodule Work do
+  def run(job) do
+    before_work(job)
+    after_work()
+  end
+
+  def safe(job) do
+    try do
+      run(job)
+      else_case(job)
+    rescue
+      error ->
+        log(error)
+    after
+      rescue_all()
+      cleanup()
+    end
+  end
+end
+""",
+    )
+    assert folds == [
+        [1, 18],
+        [2, 4],  # its last line is a call whose name starts as `after` does
+        [7, 17],
+        [8, 10],  # down to the first of the two parts, and not to the second
+        [11, 13],
+        [12, 13],
+        [14, 16],
+    ]
+
+
+def test_erlang_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "erlang",
+        "erlang",
+        """\
+-module(shapes).
+-export([area/1, describe/1, main/0]).
+
+-record(shape, {name, size}).
+
+-type kind() :: round | square.
+
+-define(LIMIT, 10).
+
+%% The area of a shape.
+area(#shape{name = round, size = S}) ->
+    3.14 * S * S;
+area(#shape{size = S}) ->
+    S * S.
+
+describe(Shape) ->
+    case Shape#shape.name of
+        round ->
+            "round";
+        _ ->
+            "other"
+    end.
+
+clamp(X) when X > ?LIMIT ->
+    ?LIMIT;
+clamp(X) ->
+    X.
+
+main() ->
+    Shapes = [
+        #shape{name = round, size = 1},
+        #shape{name = square, size = 2}
+    ],
+    F = fun(S) -> area(S) end,
+    if
+        length(Shapes) > 1 ->
+            lists:map(F, Shapes);
+        true ->
+            []
+    end.
+""",
+    )
+    assert folds == [
+        [11, 12],  # a clause is a `fun_decl` of its own
+        [13, 14],
+        [16, 22],
+        [17, 21],  # a `case`: the `end` line stays on show
+        [18, 19],
+        [20, 21],
+        [24, 25],
+        [26, 27],
+        [29, 40],
+        [30, 32],
+        [35, 39],  # an `if` expression
+        [36, 37],
+        [38, 39],
+    ]
+    assert symbols == [
+        ["shape", "type", 4, 4, 4, None],
+        ["kind", "type", 6, 6, 6, None],
+        ["LIMIT", "constant", 8, 8, 8, None],
+        ["area", "function", 11, 14, 11, None],  # two clauses, and one symbol
+        ["describe", "function", 16, 22, 16, None],
+        ["clamp", "function", 24, 27, 24, None],
+        ["main", "function", 29, 40, 29, None],
+    ]
+
+
+def test_fish_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "fish",
+        "fish",
+        """\
+# Helpers for a project.
+set -gx PROJECT_ROOT $HOME/src/project
+set -l names round square
+
+function describe --description 'Print a shape'
+    set -l shape $argv[1]
+    if test -z "$shape"
+        echo "no shape"
+        return 1
+    else if test "$shape" = round
+        echo "round"
+    else
+        echo $shape
+    end
+end
+
+function fish_greeting
+    echo "hello"
+end
+
+for name in $names
+    describe $name
+end
+
+while true
+    break
+end
+
+switch $argv[1]
+    case start
+        echo "starting"
+    case stop
+        echo "stopping"
+    case '*'
+        echo "unknown"
+end
+
+begin
+    set -l tmp (mktemp)
+    echo $tmp
+end
+""",
+    )
+    assert folds == [
+        [5, 14],  # the closing `end` stays on show
+        [7, 9],  # an `if` folds down to its `else if`
+        [10, 11],  # an `else if`, down to its `else`
+        [12, 13],
+        [17, 18],
+        [21, 22],
+        [25, 26],
+        [29, 35],  # a `switch`
+        [30, 31],  # a `case`
+        [32, 33],
+        [34, 35],
+        [38, 40],  # a `begin` block
+    ]
+    assert symbols == [
+        ["describe", "function", 5, 15, 5, None],  # a function has no braces: `end` closes it
+        ["fish_greeting", "function", 17, 19, 17, None],
+    ]
+
+
+def test_go_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "go",
+        "go",
+        """\
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+const Limit = 10
+
+// Shape has an area.
+type Shape interface {
+	Area() int
+}
+
+type Rect struct {
+	W, H int
+}
+
+type ID int
+
+func (r Rect) Area() int {
+	if r.W > 0 {
+		return r.W * r.H
+	} else {
+		return 0
+	}
+}
+
+func clamp(x int) int {
+	switch {
+	case x > Limit:
+		return Limit
+	default:
+		return x
+	}
+}
+
+func main() {
+	shapes := []Shape{
+		Rect{W: 1, H: 2},
+	}
+	fmt.Println(len(shapes), os.Args)
+}
+""",
+    )
+    assert folds == [
+        [3, 5],  # an import group
+        [11, 12],  # an interface's methods
+        [15, 16],
+        [21, 26],
+        [22, 23],  # an `if` block; the `else` block folds on its own
+        [24, 25],
+        [29, 35],
+        [30, 34],
+        [31, 32],
+        [33, 34],
+        [38, 42],
+        [39, 40],
+    ]
+    assert symbols == [
+        ["Limit", "constant", 8, 8, 8, None],
+        ["Shape", "class", 11, 13, 11, None],  # an interface is a class
+        ["Rect", "type", 15, 17, 15, None],  # a struct is a type
+        ["ID", "type", 19, 19, 19, None],
+        ["Area", "function", 21, 27, 21, None],  # a method: a function beside its type
+        ["clamp", "function", 29, 36, 29, None],
+        ["main", "function", 38, 43, 38, None],
+    ]
+
+
+def test_graphql_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "graphql",
+        "graphql",
+        """\
+# Schema and queries for the shop.
+directive @cached(ttl: Int = 60) on FIELD_DEFINITION
+
+interface Node {
+  id: ID!
+}
+
+type User implements Node {
+  id: ID!
+  name: String!
+  orders(first: Int = 10, after: String): [Order!]!
+}
+
+enum Status {
+  OPEN
+  SHIPPED
+}
+
+input OrderFilter {
+  status: Status
+  minTotal: Float
+}
+
+type Order implements Node {
+  id: ID!
+  status: Status!
+  total: Float
+}
+
+union Result = User | Order
+
+scalar Date
+
+extend type Query {
+  me: User
+}
+
+query GetUser($id: ID!, $first: Int = 5) {
+  user(id: $id) {
+    ...UserFields
+    orders(first: $first) {
+      id
+    }
+  }
+}
+
+fragment UserFields on User {
+  id
+  name
+}
+""",
+    )
+    assert folds == [
+        [4, 5],  # a type's fields: the closing brace stays on show
+        [8, 11],
+        [14, 16],
+        [19, 21],
+        [24, 27],
+        [34, 35],
+        [38, 44],  # a selection set, and the ones inside it
+        [39, 43],
+        [41, 42],
+        [47, 49],
+    ]
+    assert symbols == [
+        ["Node", "type", 4, 6, 4, None],
+        ["User", "type", 8, 12, 8, None],
+        ["Status", "type", 14, 17, 14, None],
+        ["OrderFilter", "type", 19, 22, 19, None],
+        ["Order", "type", 24, 28, 24, None],
+        ["Result", "type", 30, 30, 30, None],  # a union on one line
+        ["Date", "type", 32, 32, 32, None],
+        ["Query", "type", 34, 36, 34, None],  # extend type
+        ["GetUser", "function", 38, 45, 38, None],  # an operation is a function
+        ["UserFields", "type", 47, 50, 47, None],  # a fragment is a type
+    ]
+
+
+def test_haskell_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "haskell",
+        "haskell",
+        """\
+module Shapes where
+
+import Data.List (sortBy)
+
+-- | A shape.
+data Shape
+  = Circle Double
+  | Square Double
+  deriving (Show, Eq)
+
+newtype Name = Name String
+
+type Area = Double
+
+class HasArea a where
+  area :: a -> Double
+
+instance HasArea Shape where
+  area (Circle r) = pi * r * r
+  area (Square s) = s * s
+
+sign :: Int -> Int
+sign 0 = 0
+sign n =
+  if n > 0
+    then 1
+    else -1
+
+describe :: Shape -> String
+describe s = case s of
+  Circle _ -> "round"
+  Square _ -> "square"
+
+main :: IO ()
+main = do
+  let shapes =
+        [ Circle 1
+        , Square 2
+        ]
+  mapM_ (putStrLn . describe) shapes
+""",
+    )
+    assert folds == [
+        [6, 9],
+        [15, 16],
+        [18, 20],
+        [24, 27],
+        [25, 27],  # an `if`, with its `then` and `else`
+        [30, 32],
+        [35, 40],
+        [36, 39],
+        [37, 38],
+    ]
+    assert symbols == [
+        ["Shape", "type", 6, 9, 6, None],
+        ["Name", "type", 11, 11, 11, None],
+        ["Area", "type", 13, 13, 13, None],
+        ["HasArea", "class", 15, 16, 15, None],
+        ["area", "method", 16, 16, 16, 3],
+        ["Shape", "class", 18, 20, 18, None],
+        ["area", "method", 19, 20, 19, 5],
+        ["sign", "function", 23, 27, 23, None],  # three equations, and one symbol
+        ["describe", "function", 30, 32, 30, None],
+        ["main", "function", 35, 40, 35, None],
+    ]
+
+
+def test_html_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "html",
+        "html",
+        """\
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Notes</title>
+  <style>
+    body {
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <!-- The page:
+       a list and a form. -->
+  <div id="main" class="wide">
+    <h1>Notes</h1>
+    <ul>
+      <li>One</li>
+      <li>Two</li>
+    </ul>
+    <form action="/save"
+          method="post">
+      <input type="text" name="q">
+      <textarea name="body">
+Some
+text
+      </textarea>
+      <button type="submit">Save</button>
+    </form>
+  </div>
+  <script>
+    function go() {
+      return 1;
+    }
+  </script>
+</body>
+</html>
+""",
+    )
+    assert folds == [
+        [2, 36],  # an element folds down to its last child: `</html>` stays on show
+        [3, 10],
+        [6, 10],  # but a `<style>` hides its end tag: the text ends on that line
+        [12, 35],
+        [13, 14],  # a comment
+        [15, 29],
+        [17, 19],
+        [21, 28],  # a start tag over two lines
+        [24, 26],
+        [31, 35],
+    ]
+    assert symbols is None
+
+
+def test_java_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "java",
+        "java",
+        """\
+package geom;
+
+import java.util.List;
+
+/**
+ * A shape.
+ */
+public class Shape {
+    private static final int LIMIT = 10;
+    private int width;
+
+    public Shape(int w) {
+        this.width = w;
+    }
+
+    public int area() {
+        if (width > 0) {
+            return width * LIMIT;
+        } else {
+            return 0;
+        }
+    }
+
+    public static void main(String[] args) {
+        List<Integer> items = List.of(
+            1,
+            2
+        );
+        System.out.println(items.size());
+    }
+}
+
+interface Area {
+    int area();
+}
+
+enum Kind {
+    ROUND,
+    SQUARE
+}
+
+record Point(int x, int y) {
+}
+""",
+    )
+    assert folds == [
+        [5, 7],  # a block comment
+        [8, 30],
+        [12, 13],
+        [16, 21],
+        [17, 18],  # an `if` body, down to the `} else {` line
+        [19, 20],
+        [24, 29],
+        [25, 27],
+        [33, 34],
+        [37, 39],
+    ]
+    assert symbols == [
+        ["geom", "module", 1, 1, 1, None],  # a package
+        ["Shape", "class", 8, 31, 8, None],
+        ["LIMIT", "constant", 9, 9, 9, 1],  # a `static final` field
+        ["Shape", "method", 12, 14, 12, 1],
+        ["area", "method", 16, 22, 16, 1],
+        ["main", "method", 24, 30, 24, 1],
+        ["Area", "class", 33, 35, 33, None],  # an interface
+        ["area", "method", 34, 34, 34, 6],
+        ["Kind", "type", 37, 40, 37, None],
+        ["Point", "type", 42, 43, 42, None],  # a record
+    ]
+
+
+def test_javascript_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "javascript",
+        "javascript",
+        """\
+import { readFile } from "fs";
+
+/* A point on a plane. */
+class Point {
+  static ORIGIN = new Point(0, 0);
+
+  scale = (k) => {
+    return new Point(this.x * k, this.y * k);
+  };
+
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+  }
+
+  get length() {
+    if (this.x === 0) {
+      return Math.abs(this.y);
+    } else {
+      return Math.hypot(this.x, this.y);
+    }
+  }
+}
+
+const LIMIT = 10;
+
+const double = (n) => {
+  return n * 2;
+};
+
+function* ids() {
+  yield 1;
+}
+
+async function load(path) {
+  const config = {
+    name: path,
+    retries: [1, 2, 3],
+  };
+  return readFile(path, config);
+}
+
+export default Point;
+""",
+    )
+    assert folds == [
+        [4, 22],
+        [7, 8],  # an arrow function in a class field
+        [11, 13],
+        [16, 21],
+        [17, 18],  # an `if`, down to its `else`
+        [19, 20],
+        [27, 28],
+        [31, 32],
+        [35, 40],
+        [36, 38],
+    ]
+    assert symbols == [
+        ["Point", "class", 4, 23, 4, None],
+        ["ORIGIN", "constant", 5, 5, 5, 0],  # a static field
+        ["scale", "method", 7, 9, 7, 0],  # an arrow function in a class field
+        ["constructor", "method", 11, 14, 11, 0],
+        ["length", "method", 16, 22, 16, 0],
+        ["LIMIT", "constant", 25, 25, 25, None],
+        ["double", "function", 27, 29, 27, None],  # an arrow function in a `const`
+        ["ids", "function", 31, 33, 31, None],
+        ["load", "function", 35, 41, 35, None],
+    ]
+
+
+def test_json_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "json",
+        "json",
+        """\
+{
+  "name": "rig",
+  "version": "1.2.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "dependencies": {
+    "left-pad": "^1.3.0",
+    "lodash": {
+      "version": "4.17.21",
+      "tags": ["a", "b"]
+    }
+  },
+  "matrix": [
+    {
+      "os": "linux",
+      "node": [18, 20]
+    },
+    {
+      "os": "mac",
+      "node": []
+    }
+  ],
+  "empty": {},
+  "note": null
+}
+""",
+    )
+    assert folds == [
+        [5, 7],  # an object: the root object, the whole file, has no fold
+        [9, 11],  # an array
+        [13, 18],
+        [15, 17],
+        [20, 28],
+        [21, 23],  # an object that is an element of an array
+        [25, 27],
+    ]
+    assert symbols == [
+        ["scripts", "section", 5, 8, 5, None],
+        ["files", "section", 9, 12, 9, None],
+        ["dependencies", "section", 13, 19, 13, None],  # a key whose value is an object
+        ["lodash", "section", 15, 18, 15, 2],  # a section inside a section
+        ["tags", "section", 17, 17, 17, 3],
+        ["matrix", "section", 20, 29, 20, None],
+        ["node", "section", 23, 23, 23, 5],  # a section on one line
+        ["node", "section", 27, 27, 27, 5],
+        ["empty", "section", 30, 30, 30, None],  # `{}` is an object too
+    ]
+
+
+def test_julia_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "julia",
+        "julia",
+        """\
+module Geometry
+
+const LIMIT = 10
+
+abstract type Figure end
+
+struct Shape <: Figure
+    w::Int
+    h::Int
+end
+
+function area(s::Shape)
+    if s.w > 0
+        return s.w * s.h
+    elseif s.h > 0
+        return 0
+    else
+        return -1
+    end
+end
+
+clamp(x) = min(x, LIMIT)
+
+macro twice(ex)
+    return :($ex; $ex)
+end
+
+function describe(names)
+    items = [
+        "round",
+        "square",
+    ]
+    for name in names
+        println(name)
+    end
+    try
+        println(join(items, ", "))
+    catch e
+        println(e)
+    end
+end
+
+end
+""",
+    )
+    assert folds == [
+        [1, 42],  # a module; the closing `end` stays on show
+        [7, 9],
+        [12, 19],
+        [13, 14],  # an `if` folds down to its `elseif`
+        [15, 16],  # an `elseif`, down to its `else`
+        [17, 18],
+        [24, 25],
+        [28, 40],
+        [29, 31],  # an array over several lines
+        [33, 34],
+        [36, 37],  # a `try`, down to its `catch`
+        [38, 39],
+    ]
+    assert symbols == [
+        ["Geometry", "module", 1, 43, 1, None],
+        ["LIMIT", "constant", 3, 3, 3, 0],  # a `const` in a module
+        ["Figure", "type", 5, 5, 5, 0],  # an abstract type
+        ["Shape", "type", 7, 10, 7, 0],  # a struct is a type; its name comes before `<:`
+        ["area", "function", 12, 20, 12, 0],  # no classes in Julia: never a method
+        ["clamp", "function", 22, 22, 22, 0],  # the short form of a function
+        ["twice", "function", 24, 26, 24, 0],  # a macro
+        ["describe", "function", 28, 41, 28, 0],
+    ]
+
+
+def test_kotlin_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "kotlin",
+        "kotlin",
+        """\
+package geom
+
+import kotlin.math.max
+
+const val LIMIT = 10
+
+enum class Kind {
+    ROUND,
+    SQUARE
+}
+
+interface Area {
+    fun area(): Int
+}
+
+data class Point(val x: Int, val y: Int)
+
+class Shape(val width: Int) : Area {
+    val height = 2
+
+    override fun area(): Int {
+        if (width > 0) {
+            return width * height
+        } else {
+            return 0
+        }
+    }
+
+    companion object {
+        fun unit(): Shape = Shape(1)
+    }
+}
+
+object Registry {
+    val items = mutableListOf(
+        1,
+        2,
+    )
+}
+
+fun main() {
+    println(max(1, 2))
+}
+""",
+    )
+    assert folds == [
+        [7, 9],
+        [12, 13],
+        [18, 31],
+        [21, 26],
+        [22, 23],  # an `if` body, down to the `} else {` line
+        [24, 25],
+        [29, 30],  # a companion object body
+        [34, 38],
+        [35, 37],
+        [41, 42],
+    ]
+    assert symbols == [
+        ["geom", "module", 1, 1, 1, None],  # a package
+        ["LIMIT", "constant", 5, 5, 5, None],  # a `const val`
+        ["Kind", "type", 7, 10, 7, None],  # an enum class is a type
+        ["Area", "class", 12, 14, 12, None],  # an interface
+        ["area", "method", 13, 13, 13, 3],
+        ["Point", "class", 16, 16, 16, None],  # a data class
+        ["Shape", "class", 18, 32, 18, None],
+        ["area", "method", 21, 27, 21, 6],
+        ["unit", "method", 30, 30, 30, 6],  # a function in a companion object
+        ["Registry", "class", 34, 39, 34, None],
+        ["main", "function", 41, 43, 41, None],
+    ]
+
+
+def test_lua_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "lua",
+        "lua",
+        """\
+local json = require("json")
+
+local LIMIT = 10
+
+local Shape = {}
+Shape.__index = Shape
+
+function Shape.new(w, h)
+  local self = setmetatable({}, Shape)
+  self.w = w
+  self.h = h
+  return self
+end
+
+function Shape:area()
+  if self.w > 0 then
+    return self.w * self.h
+  elseif self.h > 0 then
+    return 0
+  else
+    return -1
+  end
+end
+
+local function describe(shape)
+  local names = {
+    "round",
+    "square",
+  }
+  for _, name in ipairs(names) do
+    print(name)
+  end
+  return table.concat(names, ", ")
+end
+
+local clamp = function(x)
+  return math.min(x, LIMIT)
+end
+
+return Shape
+""",
+    )
+    assert folds == [
+        [8, 12],  # the closing `end` stays on show
+        [15, 22],
+        [16, 17],  # an `if` folds down to its `elseif`
+        [18, 19],  # an `elseif`, down to its `else`
+        [20, 21],
+        [25, 33],
+        [26, 28],  # a table over several lines
+        [30, 31],
+        [36, 37],
+    ]
+    assert symbols == [
+        ["Shape.new", "function", 8, 13, 8, None],  # a function in a table is named with the table
+        ["Shape:area", "function", 15, 23, 15, None],  # a method defined with a colon
+        ["describe", "function", 25, 34, 25, None],
+        ["clamp", "function", 36, 38, 36, None],  # a function value assigned to a local name
+    ]
+
+
+def test_make_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "makefile",
+        "make",
+        r"""# Build the project.
+CC := gcc
+CFLAGS := -O2 -Wall
+
+SRCS := main.c util.c \
+	parse.c \
+	emit.c
+
+define compile
+	$(CC) $(CFLAGS) -c $(1) -o $(2)
+	@echo built $(2)
+endef
+
+all: prog docs
+
+prog: $(SRCS:.c=.o)
+	$(CC) -o $@ $^
+
+%.o: %.c
+	$(call compile,$<,$@)
+
+docs:
+ifeq ($(DOCS),yes)
+	doxygen
+else
+	@echo no docs
+endif
+
+clean:
+	rm -f prog *.o
+
+.PHONY: all clean docs
+""",
+    )
+    assert folds == [
+        [5, 7],  # a value continued with backslashes
+        [9, 11],  # a define: the endef line stays on show
+        [16, 17],
+        [19, 20],
+        [22, 27],  # a rule that ends in a conditional, down to its endif
+        [23, 26],  # a conditional, down to the line before endif
+        [25, 26],  # an else
+        [29, 30],
+    ]
+    assert symbols == [
+        ["compile", "function", 9, 14, 9, None],  # a define is a function
+        ["all", "section", 14, 16, 14, None],
+        ["prog", "section", 16, 19, 16, None],
+        ["%.o", "section", 19, 22, 19, None],
+        ["docs", "section", 22, 29, 22, None],
+        ["clean", "section", 29, 32, 29, None],
+        [".PHONY", "section", 32, 33, 32, None],  # every rule is a section, named by its targets
+    ]
+
+
+def test_objc_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "objc",
+        "objc",
+        """\
+#import <Foundation/Foundation.h>
+
+static const int LIMIT = 10;
+typedef struct {
+    int x;
+    int y;
+} Point;
+enum Kind {
+    KindRound,
+    KindSquare,
+};
+
+@protocol Area <NSObject>
+- (int)area;
+@end
+
+@interface Shape : NSObject
+@property (nonatomic) int width;
+- (instancetype)initWithWidth:(int)w;
+@end
+
+@implementation Shape
+- (instancetype)initWithWidth:(int)w {
+    self = [super init];
+    if (self) {
+        _width = w;
+    } else {
+        return nil;
+    }
+    return self;
+}
+
++ (int)clamp:(int)v {
+    return v < LIMIT ? v : LIMIT;
+}
+
+@end
+
+int main(void) {
+    NSArray *items = @[
+        @"one",
+        @"two",
+    ];
+    return (int)[items count];
+}
+""",
+    )
+    assert folds == [
+        [4, 6],
+        [8, 10],
+        [13, 14],
+        [17, 19],
+        [22, 36],  # an implementation, down to the line before its `@end`
+        [23, 30],
+        [25, 26],  # an `if` body, down to the `} else {` line
+        [27, 28],
+        [33, 34],
+        [39, 44],
+        [40, 42],
+    ]
+    assert symbols == [
+        ["LIMIT", "constant", 3, 3, 3, None],  # a `const` at the top level
+        ["Point", "type", 4, 7, 7, None],  # named by its typedef
+        ["Kind", "type", 8, 11, 8, None],
+        ["Area", "class", 13, 15, 13, None],  # a protocol
+        ["area", "method", 14, 14, 14, 3],  # a method declaration in a protocol
+        ["Shape", "class", 17, 20, 17, None],
+        ["width", "field", 18, 18, 18, 5],  # a property
+        ["initWithWidth", "method", 19, 19, 19, 5],
+        ["Shape", "class", 22, 37, 22, None],
+        ["initWithWidth", "method", 23, 31, 23, 8],  # named for the first part of its selector
+        ["clamp", "method", 33, 35, 33, 8],  # a class method
+        ["main", "function", 39, 45, 39, None],
+    ]
+
+
+def test_ocaml_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "ocaml",
+        "ocaml",
+        """\
+(* Shapes and their areas. *)
+open Printf
+
+type kind =
+  | Round
+  | Square
+
+type shape = { name : string; size : float }
+
+module Util = struct
+  let limit = 10
+
+  let clamp x =
+    if x > limit then limit
+    else x
+end
+
+module type Area = sig
+  val area : shape -> float
+end
+
+class counter = object
+  val mutable n = 0
+  method incr = n <- n + 1
+end
+
+let area s =
+  match s.name with
+  | "round" -> 3.14 *. s.size *. s.size
+  | _ -> s.size *. s.size
+
+let rec fact n =
+  if n <= 1 then 1
+  else
+    n * fact (n - 1)
+
+let () =
+  let shapes = [
+    { name = "round"; size = 1.0 };
+  ] in
+  List.iter (fun s -> printf "%f" (area s)) shapes
+""",
+    )
+    assert folds == [
+        [4, 6],
+        [10, 15],  # `struct` .. `end`: the `end` line stays on show
+        [13, 15],
+        [18, 19],
+        [22, 24],
+        [27, 30],
+        [28, 30],
+        [32, 35],
+        [34, 35],  # an `else` clause folds by itself
+        [37, 41],
+        [38, 41],
+    ]
+    assert symbols == [
+        ["kind", "type", 4, 6, 4, None],  # a variant type
+        ["shape", "type", 8, 8, 8, None],
+        ["Util", "module", 10, 16, 10, None],  # a module
+        ["clamp", "function", 13, 15, 13, 2],
+        ["Area", "module", 18, 20, 18, None],
+        ["area", "function", 19, 19, 19, 4],  # a `val` of a signature
+        ["counter", "class", 22, 25, 22, None],
+        ["incr", "method", 24, 24, 24, 6],  # a method of a class
+        ["area", "function", 27, 30, 27, None],
+        ["fact", "function", 32, 35, 32, None],
+    ]
+
+
+def test_perl_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "perl",
+        "perl",
+        r"""use strict;
+use warnings;
+
+package Shape;
+
+use constant SIDES => 4;
+
+sub new {
+    my ($class, $w, $h) = @_;
+    my $self = { w => $w, h => $h };
+    return bless $self, $class;
+}
+
+sub area {
+    my ($self) = @_;
+    if ($self->{w} > 0) {
+        return $self->{w} * $self->{h};
+    } elsif ($self->{h} > 0) {
+        return 0;
+    } else {
+        return -1;
+    }
+}
+
+package main;
+
+sub describe {
+    my @names = (
+        "round",
+        "square",
+    );
+    foreach my $name (@names) {
+        print "$name";
+    }
+    return join(", ", @names);
+}
+
+print describe(), "\n";
+""",
+    )
+    assert folds == [
+        [8, 11],
+        [14, 22],
+        [16, 17],  # an `if` block, down to the `} elsif` line
+        [18, 19],  # an `elsif` block
+        [20, 21],  # an `else` block
+        [27, 35],
+        [28, 30],  # a multi-line list in parentheses
+        [32, 33],
+    ]
+    assert symbols == [
+        ["Shape", "module", 4, 4, 4, None],  # `package Foo;` has no block, so its range is its line
+        ["new", "function", 8, 12, 8, None],  # a sub of a package is a function, not a method
+        ["area", "function", 14, 23, 14, None],
+        ["main", "module", 25, 25, 25, None],
+        ["describe", "function", 27, 36, 27, None],
+    ]
+
+
+def test_php_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "php",
+        "php",
+        """\
+<?php
+
+namespace Geometry;
+
+use InvalidArgumentException;
+
+const LIMIT = 10;
+
+interface Area
+{
+    public function area(): int;
+}
+
+class Shape implements Area
+{
+    const SIDES = 4;
+
+    public function __construct(private int $w, private int $h)
+    {
+    }
+
+    public function area(): int
+    {
+        if ($this->w > 0) {
+            return $this->w * $this->h;
+        } else {
+            return 0;
+        }
+    }
+}
+
+function describe(Shape $shape): string
+{
+    $names = [
+        "round",
+        "square",
+    ];
+    return implode(", ", $names);
+}
+""",
+    )
+    assert folds == [
+        [10, 11],  # an interface's body
+        [15, 29],
+        [23, 28],
+        [24, 25],  # an `if` body: the braces stay on show
+        [26, 27],
+        [33, 38],
+        [34, 36],
+    ]
+    assert symbols == [
+        ["Geometry", "module", 3, 3, 3, None],  # a namespace without a body covers one line
+        ["LIMIT", "constant", 7, 7, 7, None],  # a top-level `const`
+        ["Area", "class", 9, 12, 9, None],
+        ["area", "method", 11, 11, 11, 2],
+        ["Shape", "class", 14, 30, 14, None],
+        ["SIDES", "constant", 16, 16, 16, 4],  # a class constant
+        ["__construct", "method", 18, 20, 18, 4],
+        ["area", "method", 22, 29, 22, 4],
+        ["describe", "function", 32, 39, 32, None],
+    ]
+
+
+def test_powershell_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "powershell",
+        "powershell",
+        """\
+enum Kind {
+    Round
+    Square
+}
+
+class Shape {
+    [int] $Width
+    [int] $Height
+
+    Shape([int] $w, [int] $h) {
+        $this.Width = $w
+        $this.Height = $h
+    }
+
+    [int] Area() {
+        if ($this.Width -gt 0) {
+            return $this.Width * $this.Height
+        } elseif ($this.Height -gt 0) {
+            return 0
+        } else {
+            return -1
+        }
+    }
+}
+
+function Get-Description {
+    param(
+        [string] $Name,
+        [int] $Count = 1
+    )
+    $names = @(
+        "round",
+        "square"
+    )
+    foreach ($item in $names) {
+        Write-Output $item
+    }
+    try {
+        Write-Output $Name
+    } catch {
+        Write-Error $_
+    }
+}
+""",
+    )
+    assert folds == [
+        [1, 3],  # an enum
+        [6, 23],  # a class body
+        [10, 12],  # a constructor: the closing brace stays on show
+        [15, 22],
+        [16, 17],  # an `if` block, down to the `} elseif` line
+        [18, 19],  # an `elseif` block
+        [20, 21],  # an `else` block
+        [26, 42],
+        [27, 29],  # a `param` block
+        [31, 33],  # an array over several lines
+        [35, 36],
+        [38, 39],  # a `try` block, down to the `} catch` line
+        [40, 41],
+    ]
+    assert symbols == [
+        ["Kind", "type", 1, 4, 1, None],
+        ["Shape", "class", 6, 24, 6, None],
+        ["Shape", "method", 10, 13, 10, 1],  # a constructor is a method named for its class
+        ["Area", "method", 15, 23, 15, 1],
+        ["Get-Description", "function", 26, 43, 26, None],  # a function: its name has a hyphen
+    ]
+
+
+def test_r_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "r",
+        "r",
+        """\
+library(stats)
+
+LIMIT <- 10
+
+area <- function(w, h) {
+  w * h
+}
+
+describe = function(shape) {
+  if (shape$w > 0) {
+    print("wide")
+  } else if (shape$h > 0) {
+    print("tall")
+  } else {
+    print("flat")
+  }
+  names <- c(
+    "round",
+    "square"
+  )
+  for (name in names) {
+    print(name)
+  }
+  while (TRUE) {
+    break
+  }
+  invisible(names)
+}
+
+make_shape <- function(
+    w,
+    h
+) {
+  list(w = w, h = h)
+}
+
+setClass("Shape", representation(w = "numeric"))
+
+clamp <- function(x) min(x, LIMIT)
+""",
+    )
+    assert folds == [
+        [5, 6],
+        [9, 27],
+        [10, 11],  # an `if` folds down to its `else`: the `}` before it stays on show
+        [12, 13],
+        [14, 15],
+        [17, 19],  # a call over several lines
+        [21, 22],
+        [24, 25],
+        [30, 32],  # a parameter list
+        [33, 34],  # a function body
+    ]
+    assert symbols == [
+        ["area", "function", 5, 7, 5, None],  # the unit is the whole assignment
+        ["describe", "function", 9, 28, 9, None],  # an assignment with `=` is a symbol too
+        ["make_shape", "function", 30, 35, 30, None],
+        ["clamp", "function", 39, 39, 39, None],  # a function with no braces
+    ]
+
+
+def test_ruby_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "ruby",
+        "ruby",
+        """\
+require "json"
+
+# A shape.
+module Geometry
+  LIMIT = 10
+
+  class Shape
+    attr_reader :w, :h
+
+    def initialize(w, h)
+      @w = w
+      @h = h
+    end
+
+    def area
+      if @w > 0
+        @w * @h
+      elsif @h > 0
+        0
+      else
+        -1
+      end
+    end
+
+    def self.unit
+      new(1, 1)
+    end
+  end
+end
+
+def describe(shape)
+  names = [
+    "round",
+    "square",
+  ]
+  begin
+    puts names.join(", ")
+  rescue StandardError => e
+    puts e.message
+  end
+  shape.each do |item|
+    puts item
+  end
+end
+""",
+    )
+    assert folds == [
+        [4, 28],
+        [7, 27],
+        [10, 12],
+        [15, 22],
+        [16, 17],  # an `if` folds down to its `elsif`
+        [18, 19],  # an `elsif`, down to its `else`
+        [20, 21],
+        [25, 26],
+        [31, 43],
+        [32, 34],
+        [36, 37],  # a `begin` folds down to its `rescue`
+        [38, 39],
+        [41, 42],  # a `do` block
+    ]
+    assert symbols == [
+        ["Geometry", "module", 4, 29, 4, None],
+        ["LIMIT", "constant", 5, 5, 5, 0],  # a constant assigned in a module
+        ["Shape", "class", 7, 28, 7, 0],
+        ["initialize", "method", 10, 13, 10, 2],
+        ["area", "method", 15, 23, 15, 2],
+        ["unit", "method", 25, 27, 25, 2],  # a `def self.` method
+        ["describe", "function", 31, 44, 31, None],
+    ]
+
+
+def test_rust_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "rust",
+        "rust",
+        """\
+use std::fmt;
+
+/// A shape.
+pub struct Shape {
+    w: u32,
+    h: u32,
+}
+
+enum Kind {
+    Round,
+    Square,
+}
+
+pub trait Area {
+    fn area(&self) -> u32;
+}
+
+impl Area for Shape {
+    fn area(&self) -> u32 {
+        if self.w > 0 {
+            self.w * self.h
+        } else {
+            0
+        }
+    }
+}
+
+mod util {
+    pub const LIMIT: u32 = 10;
+
+    pub fn clamp(x: u32) -> u32 {
+        match x {
+            0 => 1,
+            _ => x.min(LIMIT),
+        }
+    }
+}
+
+fn main() {
+    let shapes = vec![
+        Shape { w: 1, h: 2 },
+    ];
+    println!("{}", shapes.len());
+}
+""",
+    )
+    assert folds == [
+        [4, 6],  # a struct's fields: the closing brace's line stays on show
+        [9, 11],
+        [14, 15],
+        [18, 25],
+        [19, 24],
+        [20, 21],  # an `if`, down to its `else`
+        [22, 23],
+        [28, 36],
+        [31, 35],
+        [32, 34],
+        [39, 43],
+        [40, 41],  # a macro's arguments over several lines
+    ]
+    assert symbols == [
+        ["Shape", "type", 4, 7, 4, None],
+        ["Kind", "type", 9, 12, 9, None],
+        ["Area", "class", 14, 16, 14, None],
+        ["area", "method", 15, 15, 15, 2],
+        ["Shape", "class", 18, 26, 18, None],  # an `impl`, named for its type
+        ["area", "method", 19, 25, 19, 4],
+        ["util", "module", 28, 37, 28, None],
+        ["LIMIT", "constant", 29, 29, 29, 6],
+        ["clamp", "function", 31, 36, 31, 6],
+        ["main", "function", 39, 44, 39, None],
+    ]
+
+
+def test_scala_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "scala",
+        "scala",
+        """\
+package geom
+
+import scala.collection.mutable
+
+trait Area {
+  def area: Int
+}
+
+sealed trait Kind
+case object Round extends Kind
+case class Point(x: Int, y: Int)
+
+class Shape(val width: Int) extends Area {
+  val Limit = 10
+  var count = 0
+  type Id = Int
+
+  def area: Int = {
+    if (width > 0) {
+      width * Limit
+    } else {
+      0
+    }
+  }
+
+  def label(n: Int): String = n match {
+    case 0 => "zero"
+    case _ => "many"
+  }
+}
+
+object Registry {
+  val items = List(
+    1,
+    2,
+  )
+
+  def main(args: Array[String]): Unit = {
+    println(items.size)
+  }
+}
+
+enum Color {
+  case Red, Green
+}
+""",
+    )
+    assert folds == [
+        [5, 6],
+        [13, 29],
+        [18, 23],
+        [19, 20],  # an `if` body, down to the `} else {` line
+        [21, 22],
+        [26, 28],  # the cases of a `match`
+        [32, 40],
+        [33, 35],
+        [38, 39],
+        [43, 44],
+    ]
+    assert symbols == [
+        ["geom", "module", 1, 1, 1, None],  # a package
+        ["Area", "class", 5, 7, 5, None],  # a trait
+        ["area", "method", 6, 6, 6, 1],
+        ["Kind", "class", 9, 9, 9, None],
+        ["Round", "class", 10, 10, 10, None],  # an object
+        ["Point", "class", 11, 11, 11, None],
+        ["Shape", "class", 13, 30, 13, None],
+        ["Id", "type", 16, 16, 16, 6],  # a type alias
+        ["area", "method", 18, 24, 18, 6],
+        ["label", "method", 26, 29, 26, 6],
+        ["Registry", "class", 32, 41, 32, None],
+        ["items", "constant", 33, 36, 33, 10],  # a `val` in an object
+        ["main", "method", 38, 40, 38, 10],
+        ["Color", "type", 43, 45, 43, None],  # a Scala 3 enum
+    ]
+
+
+def test_scheme_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "scheme",
+        "scheme",
+        """\
+;;; Shapes and their areas.
+(define-library (shapes)
+  (export area)
+  (import (scheme base))
+  (begin
+    (define limit 10)))
+
+#| A block
+   comment. |#
+
+(define pi 3.14)
+
+(define-record-type shape
+  (make-shape name size)
+  shape?
+  (name shape-name)
+  (size shape-size))
+
+(define (clamp x)
+  (if (> x limit)
+      limit
+      x))
+
+(define-syntax twice
+  (syntax-rules ()
+    ((_ expr) (begin expr expr))))
+
+(define (area s)
+  (cond
+    ((eq? (shape-name s) 'round)
+     (* pi (shape-size s) (shape-size s)))
+    (else
+     (* (shape-size s) (shape-size s)))))
+
+(define (main)
+  (let ((shapes (list (make-shape 'round 1)
+                      (make-shape 'square 2))))
+    (for-each (lambda (s) (display (area s))) shapes)))
+""",
+    )
+    assert folds == [
+        [2, 6],  # every multi-line list folds
+        [5, 6],
+        [8, 9],  # a block comment
+        [13, 17],
+        [19, 22],
+        [20, 22],
+        [24, 26],
+        [25, 26],
+        [28, 33],
+        [29, 33],
+        [30, 31],  # a `cond` clause
+        [32, 33],
+        [35, 38],
+        [36, 38],
+    ]
+    assert symbols == [
+        ["shapes", "module", 2, 6, 2, None],  # `define-library`
+        ["pi", "variable", 11, 11, 11, None],  # `(define name value)`
+        ["shape", "type", 13, 17, 13, None],  # `define-record-type`
+        ["clamp", "function", 19, 22, 19, None],  # `(define (name args) ...)`
+        ["twice", "function", 24, 26, 24, None],  # `define-syntax`
+        ["area", "function", 28, 33, 28, None],
+        ["main", "function", 35, 38, 35, None],
+    ]
+
+
+def test_scss_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "scss",
+        "scss",
+        """\
+$gap: 8px;
+$sizes: 4px, 8px,
+  16px;
+
+@mixin card($pad: $gap) {
+  padding: $pad;
+  @if $pad > 10px {
+    margin: 0;
+  } @else {
+    margin: $pad;
+  }
+}
+
+@function double($n) {
+  @return $n * 2;
+}
+
+%base {
+  color: black;
+}
+
+.card {
+  @include card(4px);
+  width: double(10px);
+
+  &:hover {
+    color: lighten(red, 10%);
+  }
+
+  .title {
+    font-size: 12px;
+  }
+}
+
+@each $s in $sizes {
+  .pad-#{$s} {
+    padding: $s;
+  }
+}
+
+@media (min-width: 600px) {
+  .card {
+    float: left;
+  }
+}
+""",
+    )
+    assert folds == [
+        [2, 3],
+        [5, 11],
+        [7, 8],
+        [9, 10],
+        [14, 15],
+        [18, 19],
+        [22, 32],
+        [26, 27],
+        [30, 31],
+        [35, 38],
+        [36, 37],
+        [41, 44],
+        [42, 43],
+    ]
+    assert symbols == [
+        ["card", "function", 5, 12, 5, None],
+        ["double", "function", 14, 16, 14, None],
+        ["%base", "section", 18, 20, 18, None],
+        [".card", "section", 22, 33, 22, None],
+        ["&:hover", "section", 26, 28, 26, 3],
+        [".title", "section", 30, 32, 30, 3],
+        [".pad-#{$s}", "section", 36, 38, 36, None],  # inside an `@each`: that is not a symbol
+        [".card", "section", 42, 44, 42, None],
+    ]
+
+
+def test_sql_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "sql",
+        "sql",
+        """\
+-- Schema for the shop.
+CREATE TABLE customers (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE
+);
+
+CREATE TABLE orders (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER REFERENCES customers (id),
+    total NUMERIC(10, 2) DEFAULT 0
+);
+
+CREATE VIEW big_orders AS
+SELECT o.id, c.name, o.total
+FROM orders o
+JOIN customers c ON c.id = o.customer_id
+WHERE o.total > 1000;
+
+CREATE FUNCTION order_count(cid INTEGER) RETURNS INTEGER AS $$
+    SELECT COUNT(*) FROM orders WHERE customer_id = cid;
+$$ LANGUAGE sql;
+
+INSERT INTO customers (id, name, email)
+VALUES (1, 'Ada', 'ada@example.com'),
+       (2, 'Grace', 'grace@example.com');
+
+SELECT name,
+       CASE WHEN total > 100 THEN 'big'
+            ELSE 'small'
+       END AS size
+FROM big_orders;
+""",
+    )
+    assert folds == [
+        [2, 5],  # a column list: the line with the closing parenthesis stays on show
+        [8, 11],
+        [14, 18],  # a statement
+        [20, 22],
+        [24, 26],
+        [28, 32],
+        [29, 31],  # a CASE inside a SELECT
+    ]
+    assert symbols == [
+        ["customers", "type", 2, 6, 2, None],  # a table is a type
+        ["orders", "type", 8, 12, 8, None],
+        ["big_orders", "type", 14, 18, 14, None],  # a view too
+        ["order_count", "function", 20, 22, 20, None],
+    ]
+
+
+def test_swift_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "swift",
+        "swift",
+        """\
+let limit = 10
+enum Kind {
+    case round
+    case square
+}
+
+struct Point {
+    var x: Int
+    var y: Int
+}
+
+protocol Area {
+    func area() -> Int
+}
+
+class Shape: Area {
+    static let sides = 4
+    var width: Int
+
+    init(width: Int) {
+        self.width = width
+    }
+
+    func area() -> Int {
+        if width > 0 {
+            return width * limit
+        } else {
+            return 0
+        }
+    }
+}
+
+extension Shape {
+    func describe() -> String {
+        return "shape"
+    }
+}
+
+func main() {
+    let items = [
+        1,
+        2,
+    ]
+    print(items.count)
+}
+""",
+    )
+    assert folds == [
+        [2, 4],
+        [7, 9],
+        [12, 13],
+        [16, 30],
+        [20, 21],
+        [24, 29],
+        [25, 26],  # an `if` body, down to the `} else {` line
+        [27, 28],  # an `else` branch, from the `else`
+        [33, 36],
+        [34, 35],
+        [39, 44],
+        [40, 42],
+    ]
+    assert symbols == [
+        ["limit", "constant", 1, 1, 1, None],  # a top-level `let`
+        ["Kind", "type", 2, 5, 2, None],  # an enum is a type
+        ["Point", "type", 7, 10, 7, None],
+        ["Area", "class", 12, 14, 12, None],  # a protocol
+        ["area", "method", 13, 13, 13, 3],
+        ["Shape", "class", 16, 31, 16, None],
+        ["sides", "constant", 17, 17, 17, 5],  # a `static let` in a type
+        ["init", "method", 20, 22, 20, 5],  # an initializer
+        ["area", "method", 24, 30, 24, 5],
+        ["Shape", "class", 33, 37, 33, None],  # an extension is a class
+        ["describe", "method", 34, 36, 34, 9],
+        ["main", "function", 39, 45, 39, None],
+    ]
+
+
+def test_toml_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "toml",
+        "toml",
+        """\
+# Project settings.
+title = "Rig"
+version = "0.1.0"
+
+[package]
+name = "rig"
+authors = [
+  "Ada",
+  "Grace",
+]
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dependencies.tokio]
+version = "1"
+features = [
+  "rt",
+  "macros",
+]
+
+[[bin]]
+name = "rig"
+path = "src/main.rs"
+
+[[bin]]
+name = "rig-tool"
+path = "src/tool.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+notes = '''
+Built for speed.
+Not for size.
+'''
+""",
+    )
+    assert folds == [
+        [5, 12],  # a table, with the blank line after it
+        [7, 9],
+        [13, 15],
+        [16, 22],
+        [18, 20],
+        [23, 26],
+        [27, 30],
+        [31, 37],
+        [34, 37],  # a multi-line string: no node for its closing quotes
+    ]
+    assert symbols == [
+        ["package", "section", 5, 13, 5, None],
+        ["dependencies", "section", 13, 16, 13, None],
+        ["dependencies.tokio", "section", 16, 23, 16, None],
+        ["bin", "section", 23, 27, 23, None],  # an array of tables
+        ["bin", "section", 27, 31, 27, None],  # an array of tables
+        ["profile.release", "section", 31, 38, 31, None],  # a dotted header: the whole key
+    ]
+
+
+def test_tsx_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "tsx",
+        "tsx",
+        """\
+import React from "react";
+
+interface Props {
+  title: string;
+  items: string[];
+}
+
+type State = { count: number };
+
+export const MAX = 3;
+
+export function List({ title, items }: Props) {
+  if (items.length === 0) {
+    return <p>Nothing</p>;
+  } else {
+    return (
+      <ul className="list">
+        <li>{title}</li>
+        {items.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ul>
+    );
+  }
+}
+
+export const Counter = ({ title }: Props) => {
+  const [n, setN] = React.useState(0);
+  return (
+    <button
+      onClick={() => setN(n + 1)}
+      disabled={n >= MAX}
+    >
+      {title}
+    </button>
+  );
+};
+
+export class Box extends React.Component<Props, State> {
+  state: State = { count: 0 };
+
+  render() {
+    return <div>{this.props.title}</div>;
+  }
+}
+""",
+    )
+    assert folds == [
+        [3, 5],
+        [12, 24],
+        [13, 14],
+        [15, 23],
+        [16, 22],  # a parenthesised `return`
+        [17, 21],  # a JSX element: its closing tag stays on show
+        [19, 21],
+        [27, 36],
+        [29, 35],
+        [30, 34],  # an element with its attributes on several lines
+        [39, 44],
+        [42, 43],
+    ]
+    assert symbols == [
+        ["Props", "class", 3, 6, 3, None],  # an interface
+        ["State", "type", 8, 8, 8, None],
+        ["MAX", "constant", 10, 10, 10, None],
+        ["List", "function", 12, 25, 12, None],
+        ["Counter", "function", 27, 37, 27, None],  # an arrow function kept in a `const`
+        ["Box", "class", 39, 45, 39, None],
+        ["render", "method", 42, 44, 42, 5],
+    ]
+
+
+def test_typescript_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "typescript",
+        "typescript",
+        """\
+/** A point. */
+export interface Point {
+  area(): number;
+}
+type Id = string | number;
+enum Color {
+  Red,
+  Green,
+}
+export const LIMIT = 10;
+
+export class Shape {
+  static readonly SIDES = 4;
+  constructor(private name: string) {}
+
+  area(w: number, h: number): number {
+    if (w > 0) {
+      return w * h;
+    } else {
+      return 0;
+    }
+  }
+
+  scale = (k: number): number => {
+    return k * 2;
+  };
+}
+
+namespace Util {
+  export function clamp(x: number): number {
+    return Math.min(x, LIMIT);
+  }
+}
+
+const run = function (items: string[]) {
+  const opts = {
+    a: 1,
+    b: [1, 2],
+  };
+  return items.map((s) => s + opts.a);
+};
+
+function main(): void {
+  console.log(run(["a"]));
+}
+""",
+    )
+    assert folds == [
+        [2, 3],  # an interface body
+        [6, 8],
+        [12, 26],
+        [16, 21],  # a method: its closing brace stays on show
+        [17, 18],  # an `if` block: the `} else {` line stays on show
+        [19, 20],
+        [24, 25],
+        [29, 32],
+        [30, 31],
+        [35, 40],
+        [36, 38],
+        [43, 44],
+    ]
+    assert symbols == [
+        ["Point", "class", 2, 4, 2, None],
+        ["area", "method", 3, 3, 3, 0],  # a signature in an interface
+        ["Id", "type", 5, 5, 5, None],
+        ["Color", "type", 6, 9, 6, None],
+        ["LIMIT", "constant", 10, 10, 10, None],  # a top-level `const`, not a function
+        ["Shape", "class", 12, 27, 12, None],
+        ["SIDES", "constant", 13, 13, 13, 5],  # `static readonly`
+        ["constructor", "method", 14, 14, 14, 5],
+        ["area", "method", 16, 22, 16, 5],
+        ["scale", "method", 24, 26, 24, 5],  # an arrow function in a class field
+        ["Util", "module", 29, 33, 29, None],
+        ["clamp", "function", 30, 32, 30, 10],  # in a namespace: not a method
+        ["run", "function", 35, 41, 35, None],  # a function expression kept in a `const`
+        ["main", "function", 43, 45, 43, None],
+    ]
+
+
+def test_xml_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "xml",
+        "xml",
+        """\
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE catalog SYSTEM "catalog.dtd">
+<!-- A small catalog:
+     books and a note. -->
+<catalog xmlns="http://example.com/ns"
+         version="2">
+  <book id="b1" lang="en">
+    <title>Trees</title>
+    <author>
+      <name>A. Writer</name>
+    </author>
+    <price currency="USD">12.50</price>
+    <blurb><![CDATA[
+      Some <b>text</b> that
+      is not parsed.
+    ]]></blurb>
+  </book>
+  <book id="b2" lang="fr">
+    <title>Arbres</title>
+    <empty/>
+    <note>
+      Text over
+      several lines.
+    </note>
+  </book>
+  <?render fast?>
+</catalog>
+""",
+    )
+    assert folds == [
+        [3, 4],  # a comment
+        [5, 26],  # the root: it ends at its last child, so `</catalog>` stays on show
+        [7, 16],
+        [9, 10],
+        [13, 16],  # an element that holds only text hides its end tag too
+        [18, 24],
+        [21, 24],  # so does this one
+    ]
+    assert symbols is None
+
+
+def test_yaml_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "yaml",
+        "yaml",
+        """\
+# Settings for the service.
+name: rig
+version: "1.2"
+debug: false
+
+server:
+  host: localhost
+  ports:
+    - 80
+    - 443
+  tls:
+    enabled: true
+    cert: /etc/cert.pem
+
+jobs:
+  - name: build
+    steps:
+      - run: make
+      - run: make test
+  - name: deploy
+    needs: [build]
+    env: { A: 1, B: 2 }
+
+tags:
+- a
+- b
+
+note: |
+  A block of text
+  over lines.
+
+empty: {}
+""",
+    )
+    assert folds == [
+        [6, 13],  # a key folds with the block under it
+        [8, 10],
+        [11, 13],
+        [15, 22],
+        [16, 19],  # an item of a sequence
+        [17, 19],
+        [20, 22],
+        [24, 26],
+        [28, 30],  # a block scalar folds, but is not a symbol
+    ]
+    assert symbols == [
+        ["server", "section", 6, 13, 6, None],
+        ["ports", "section", 8, 10, 8, 0],  # a key whose value is a sequence
+        ["tls", "section", 11, 13, 11, 0],
+        ["jobs", "section", 15, 22, 15, None],
+        ["steps", "section", 17, 19, 17, 3],
+        ["needs", "section", 21, 21, 21, 3],  # a flow sequence
+        ["env", "section", 22, 22, 22, 3],  # a flow mapping
+        ["tags", "section", 24, 26, 24, None],  # a sequence that is not indented
+        ["empty", "section", 32, 32, 32, None],
+    ]
+
+
+def test_zig_folds_and_symbols() -> None:
+    folds, symbols = outline_of(
+        "zig",
+        "zig",
+        """\
+const std = @import("std");
+pub const limit: u32 = 10;
+
+pub const Kind = enum {
+    round,
+    square,
+};
+
+const Point = struct {
+    x: u32,
+    y: u32,
+
+    pub fn area(self: Point) u32 {
+        if (self.x > 0) {
+            return self.x * self.y;
+        } else {
+            return 0;
+        }
+    }
+};
+
+const Result = union(enum) { ok: u32, err: u8 };
+
+fn clamp(v: u32) u32 {
+    return switch (v) {
+        0 => 1,
+        else => @min(v, limit),
+    };
+}
+
+pub fn main() void {
+    const items = [_]u32{
+        1,
+        2,
+    };
+    for (items) |item| {
+        std.debug.print("{}", .{item});
+    }
+}
+
+test "clamp" {
+    _ = clamp(3);
+}
+""",
+    )
+    assert folds == [
+        [4, 6],
+        [9, 19],
+        [13, 18],
+        [14, 15],  # an `if` body, down to the `} else {` line
+        [16, 17],
+        [24, 28],
+        [25, 27],  # the cases of a `switch`
+        [31, 38],
+        [32, 34],
+        [36, 37],
+        [41, 42],
+    ]
+    assert symbols == [
+        ["limit", "constant", 2, 2, 2, None],  # a `const` with a type
+        ["Kind", "type", 4, 7, 4, None],  # a type is a constant that holds an `enum`
+        ["Point", "type", 9, 20, 9, None],
+        ["area", "function", 13, 19, 13, 2],  # a function in a struct, which is a type here
+        ["Result", "type", 22, 22, 22, None],  # a union
+        ["clamp", "function", 24, 29, 24, None],
+        ["main", "function", 31, 39, 31, None],
+        ["clamp", "function", 41, 43, 41, None],  # a `test` is named by its string
+    ]
+
+
 # -- one language inside another ------------------------------------------------------------------
 
 
