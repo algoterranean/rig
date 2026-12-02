@@ -1297,6 +1297,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.output.Writer.note",
+   "kind": "method",
+   "signature": "(self, text: 'str') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.output.Writer.write",
    "kind": "method",
    "signature": "(self, text: 'str') -> 'None'",
@@ -1314,6 +1321,13 @@
    "name": "rig.output.find_places",
    "kind": "function",
    "signature": "(line: 'str', table: 'Iterable[Pattern] | None' = None) -> 'list[Place]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.forget_colours",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

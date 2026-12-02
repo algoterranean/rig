@@ -11,6 +11,7 @@ from rig.keymap import Keymap
 from rig.live import run as live
 from rig.output import Writer
 from rig.proc import Process, shell_argv
+from rig.text.buffer import Buffer, buffer_killed
 
 OUTPUT = "*shell output*"
 
@@ -26,6 +27,17 @@ class ProcessMode(live.SpecialMode):
 assert ProcessMode.keymap is not None
 ProcessMode.keymap.bind("C-c C-c", "process.interrupt")
 ProcessMode.keymap.bind("C-c C-k", "process.kill")
+
+
+def _killed(buffer: Buffer) -> None:
+    """A program does not go on with no buffer to stop it from: killing the
+    buffer of one that is running kills it."""
+    found: Any = buffer.locals.get("process")
+    if isinstance(buffer.mode, ProcessMode) and isinstance(found, Process) and found.running:
+        found.kill()
+
+
+buffer_killed.add(_killed)
 
 
 def _process() -> Process:
@@ -61,7 +73,8 @@ def shell_command(
     writer = Writer(buffer, cwd)
 
     def finished(process: Process) -> None:
-        writer.close()
+        if ed.buffers.get(buffer.name) is buffer and buffer.locals.get("process") is process:
+            writer.close()
         status = process.returncode
         if process.error is not None:
             ed.message(f"Could not run the shell: {process.error}", kind="error")

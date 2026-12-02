@@ -319,3 +319,30 @@ def test_only_so_many_places_are_made_links(writer: Client) -> None:
 def test_a_new_writer_takes_the_place_of_the_last_one(writer: Client) -> None:
     writer.eval("_w.write('\\x1b[31mred\\x1b[0m\\n'); _w2 = Writer(_b, '/')")
     assert value(writer, "[p.__self__ is _w2 for p in _b.providers]") == [True]
+
+
+def test_a_file_that_is_made_later_is_linked_from_then_on(writer: Client, tmp_path: Path) -> None:
+    writer.eval("_w.write('made.py:1: not there yet\\n')")
+    assert value(writer, "_w.places") == 0
+    (tmp_path.resolve() / "made.py").write_text("x\n")
+    writer.eval("_w.write('made.py:1: there now\\n')")
+    assert value(writer, "(_w.places, [l[0] for l in " + LINKS + "])") == (1, ["made.py:1"])
+
+
+def test_a_note_is_not_searched_and_keeps_the_colours_where_they_are(writer: Client) -> None:
+    writer.eval(
+        "_limit = ed.options.process_output_limit\n"
+        "ed.options.process_output_limit = 1000\n"
+        "try:\n"
+        "    for _i in range(48):\n"
+        "        _w.write(f'\\x1b[31m{_i:03}\\x1b[0m ' + 'x' * 20 + '\\n')\n"
+        "    _before = len(_b)\n"
+        "    _w.note('a.py:1: said by the editor ' + 'y' * 100 + '\\n')\n"
+        "finally:\n"
+        "    ed.options.process_output_limit = _limit"
+    )
+    # The note took the buffer past the limit, so the oldest lines went.
+    assert value(writer, "len(_b) < _before")
+    lines = value(writer, "_b.text").splitlines()
+    assert value(writer, COLOURS) == [(line[:3], "term:1::0") for line in lines[:-1]]
+    assert value(writer, "(_w.places, len(_b.layer('results')))") == (0, 0)

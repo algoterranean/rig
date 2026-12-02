@@ -2925,7 +2925,9 @@ spawned program.
 - **Places.** When a line is complete, each pattern is tried on it, in the
   order of the list. A match gives a file, a line and perhaps a column. A
   relative file is resolved against `cwd`, the directory that the program
-  was started in. If the file exists, the matched text becomes a span in
+  was started in. A file that does not exist is looked for again at each
+  later mention, because a step of the build may create it. If the file
+  exists, the matched text becomes a span in
   the layer `results` with the face `link`, `jump=(file, line, column)` and
   `result=True`. A match that overlaps an earlier match of the same line is
   dropped. A line of more than 2000 characters is not searched.
@@ -2954,10 +2956,15 @@ it can be evaluated twice.
   name runs the line of that name.
 - `build.again` runs the last line of this project without asking. With no
   last line it does what `build.run` does. `g` in a build's buffer is
-  `build.again`.
+  `build.again`, and there it runs that buffer's build again for that
+  build's project, whichever project the buffer is shown in.
 - `build.stop` kills the build of this project, from any window. In the
   build's buffer `C-c C-c` interrupts it and `C-c C-k` kills it, as in
   `*shell output*`.
+- A running build is found by its project and not by the name of its
+  buffer, so it can be stopped after the project is renamed. Killing the
+  buffer of a running program kills the program, for a build and for
+  `shell_command` alike.
 - The directory is the root of the frame's project. In the `meta` project
   it is the directory of the file being edited, and the project's own
   directory when the buffer has no file.
@@ -2978,7 +2985,9 @@ it can be evaluated twice.
   this, and the handle has the `task`.
 - **The end.** A last line in the buffer and a message say how the build
   ended (finished, exited with a status, stopped by a signal, could not be
-  run) and how many places were found.
+  run) and how many places were found. The line is added with
+  `writer.note`, which adds text of the editor's own: it is not searched
+  for places, and the writer counts what it makes the buffer drop.
 - The last command line of a project is kept in its `Workspace` and in the
   session.
 
@@ -2995,10 +3004,15 @@ It is the one option that a project may set whose value can be run, so it
 is treated differently from the rest (B8). The table of the user's own
 settings is trusted. The table of the project is read from the file each
 time `build.run` asks, and its names are offered with the line beside each.
-The first time one is chosen, the prompt shows the whole line and the file
-that it is from, and the build starts only on `y`. The answer is kept in
-`trusted-commands.json` in the data directory, by the root, the name and
-the line, so the question comes again only if the line changes. A name of
+The first time one is chosen, the whole line is written to the build's
+buffer, between two rules, with the file that it is from, and the prompt
+asks whether to run what the buffer shows. The build starts only on `y`. A
+prompt has one line and cuts what does not fit, so a long line could hide
+its end there: the buffer wraps and scrolls. A character that would not be
+seen, such as a tab or a zero-width space, is written as its escape. The
+answer is kept in `trusted-commands.json` in the data directory, by the
+root, the name and the line, so the question comes again only if the line
+changes. A name of
 the project hides the same name of the user. Nothing in the file is run by
 opening the project, and `build.again` runs only a line that `build.run`
 has run.
@@ -3017,15 +3031,18 @@ recursive `make` enters. Diagnostics from a language server are ALG-42.
 colour sequences, each sequence that is removed, a sequence cut at every
 position, carriage return and backspace, a recorded line of each tool in
 the table above, lines that name no place, adding a pattern, and resolving
-a file. It has 6 tests of the writer in a buffer of a running engine: the
+a file. It has 8 tests of the writer in a buffer of a running engine: the
 links, the last line, a line that is started again, the limit of
-`process_output_limit` with its links and colours, and
-`output_place_limit`. `tests/test_build.py` has 9 tests that run a real
-small program through a running engine: the directory, the links, going
-through the places, the task in the status bar, a build that is killed and
-one that is interrupted, the default line, each value of `build_save`, a
-named line of a project with each answer, a search and a build sharing the
-two commands, and `shell_command`. `npm run smoke` runs one build, checks
+`process_output_limit` with its links and colours, `output_place_limit`, a
+file that is made after it is first named, and a note that makes the
+buffer drop text. `tests/test_build.py` has 12 tests that run a real small
+program through a running engine: the directory, the links, going through
+the places, the task in the status bar, a build that is killed and one
+that is interrupted, the default line, each value of `build_save`, a named
+line of a project with each answer, a long line that is asked about, a
+build whose buffer is killed or whose project is renamed, `g` in the
+buffer of another project's build, a search and a build sharing the two
+commands, and `shell_command`. `npm run smoke` runs one build, checks
 that its output is in the bottom panel with the colours of the line and of
 the link, and follows the link with a double click.
 

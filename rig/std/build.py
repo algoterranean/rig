@@ -21,16 +21,18 @@ from rig.completion import Candidate, FunctionCompleter, rank
 from rig.editor import ed
 from rig.errors import RigError
 from rig.keymap import Keymap
+from rig.live import keep
 from rig.live import run as live
 from rig.options import Option
-from rig.output import Writer
-from rig.proc import Process, append_output, shell_argv
+from rig.output import Writer, forget_colours
+from rig.proc import Process, shell_argv
 from rig.std import files
 from rig.std.shell import ProcessMode
 from rig.text.buffer import Buffer
 from rig.workspace import Workspace
 
 TRUSTED = "trusted-commands.json"  # in the data directory
+RULE = "-" * 40  # above and below a command line that is asked about
 FORMAT = 1
 
 
@@ -78,8 +80,10 @@ BuildMode.keymap.bind("g", "build.again")
 class Build:
     """One build, while it runs and after."""
 
+    workspace: Workspace  # the project it is the build of, in whichever one its buffer is shown
     root: Path
     line: str
+    buffer: Buffer
     writer: Writer
     process: Process | None = None
     started: float = field(default_factory=time.monotonic)
@@ -171,8 +175,11 @@ def named_lines(root: Path) -> dict[str, Named]:
     return found
 
 
-def _buffer_name(workspace: Workspace) -> str:
-    return f"*build: {workspace.name}*"
+def _builds() -> dict[int, Build]:
+    """The last build of each project, by the project's id.  A build is
+    found here and not by its buffer's name: the buffer may be killed and
+    the project renamed while the program runs."""
+    return keep("builds", dict[int, Build])
 
 
 def _state(buffer: Buffer | None) -> Build | None:
@@ -180,12 +187,85 @@ def _state(buffer: Buffer | None) -> Build | None:
     return found if isinstance(found, Build) else None
 
 
+def _alive(buffer: Buffer) -> bool:
+    return ed.buffers.get(buffer.name) is buffer
+
+
+def _buffer_name(workspace: Workspace) -> str:
+    """The name of the buffer for WORKSPACE's builds: the one it has, or one
+    that no other project's build has."""
+    last = _builds().get(workspace.id)
+    if last is not None and _alive(last.buffer) and _state(last.buffer) is last:
+        return last.buffer.name
+    name = f"*build: {workspace.name}*"
+    number = 1
+    while True:
+        other = _state(ed.buffers.get(name))
+        if other is None or other.workspace is workspace:
+            return name
+        number += 1  # a project that was renamed has a buffer of this name
+        name = f"*build: {workspace.name}<{number}>*"
+
+
 def _running(workspace: Workspace) -> Build | None:
     """The build of WORKSPACE that has not ended, if there is one."""
-    state = _state(ed.buffers.get(_buffer_name(workspace)))
+    state = _builds().get(workspace.id)
     if state is not None and state.process is not None and state.process.running:
         return state
     return None
+
+
+def _refuse_if_running(workspace: Workspace) -> None:
+    state = _running(workspace)
+    if state is not None:
+        raise RigError(f"A build is still running in {state.buffer.name}; build.stop kills it")
+
+
+def _empty_buffer(workspace: Workspace) -> Buffer:
+    """The buffer for WORKSPACE's builds, with nothing in it."""
+    buffer = live.special_buffer(_buffer_name(workspace), BuildMode)
+    forget_colours(buffer)
+    buffer.locals.pop("build", None)
+    buffer.locals.pop("process", None)
+    return buffer
+
+
+def _visible(line: str) -> str:
+    """LINE with every character that would not be seen written as its
+    escape, so that what is agreed to is all of what is run."""
+    return "".join(
+        ch if ch.isprintable() or ch == "\n" else ch.encode("unicode_escape").decode("ascii")
+        for ch in line
+    )
+
+
+async def _agreed(workspace: Workspace, root: Path, name: str, line: str, file: Path) -> bool:
+    """Whether the user lets LINE, which FILE of a project names NAME, be
+    run.  A line from the project's directory is code from there, and is run
+    only once the user has seen all of it (EXTENSIONS 8.1).  A prompt shows
+    one line and cuts what does not fit, so the line is shown in the build's
+    buffer, which wraps and scrolls, and the prompt only asks."""
+    if _trusted().get(str(root), {}).get(name) == line:
+        return True
+    buffer = _empty_buffer(workspace)
+    buffer.insert(
+        0,
+        f"{paths.abbreviate(file)} names this command line {name!r}.\n"
+        f"It has not been run from here before. All of it is between the two rules.\n"
+        f"{RULE}\n{_visible(line)}\n{RULE}\n",
+    )
+    live.finish_special(buffer)
+    buffer.options.wrap = True
+    view = ed.show(buffer, "output")
+    view.selections.set([(0, 0)])
+    answer = await files.choice(
+        f"Run the command line {name!r} that {buffer.name} shows? (y yes, n no) ", {"y": "yes"}
+    )
+    if answer != "yes":
+        ed.message("Not built")
+        return False
+    _trust(root, name, line)
+    return True
 
 
 async def _save_first(workspace: Workspace) -> bool:
@@ -226,34 +306,24 @@ async def _start(
 ) -> None:
     """Run LINE in ROOT as the build of WORKSPACE.  NAME is the name it was
     chosen by, and FILE the project's settings file if the line is from it."""
-    if file is not None and _trusted().get(str(root), {}).get(name) != line:
-        # A line from the project's directory is code from there: it is run
-        # only once the user has seen it (EXTENSIONS 8.1).
-        answer = await files.choice(
-            f"{paths.abbreviate(file)} names this command line {name!r}: {line}  "
-            "Run it? (y yes, n no) ",
-            {"y": "yes"},
-        )
-        if answer != "yes":
-            ed.message("Not built")
-            return
-        _trust(root, name, line)
+    _refuse_if_running(workspace)
+    if file is not None and not await _agreed(workspace, root, name, line, file):
+        return
     if not await _save_first(workspace):
         return
-    if _running(workspace) is not None:
-        # Asked again here: a question above gave up the command lane.
-        raise RigError(
-            f"A build is still running in {_buffer_name(workspace)}; build.stop kills it"
-        )
-    buffer = live.special_buffer(_buffer_name(workspace), BuildMode)
+    _refuse_if_running(workspace)  # again: a question above gave up the command lane
+    buffer = _empty_buffer(workspace)
     buffer.insert(0, f"{paths.abbreviate(root)}\n$ {line}\n")
     live.finish_special(buffer)
-    state = Build(root, line, Writer(buffer, root))
+    state = Build(workspace, root, line, buffer, Writer(buffer, root))
     buffer.locals["build"] = state
+    _builds()[workspace.id] = state
     workspace.build_line = line
     results.use(buffer)
 
     def output(text: str) -> None:
+        if not _alive(buffer):
+            return  # killed, and the program with it: what it still writes goes nowhere
         state.writer.write(text)
         task = state.process.task if state.process is not None else None
         if task is not None and state.writer.places:
@@ -261,7 +331,9 @@ async def _start(
 
     def finished(process: Process) -> None:
         writer = state.writer
-        writer.close()
+        shown = _alive(buffer) and _state(buffer) is state
+        if shown:
+            writer.close()
         status = process.returncode
         if process.error is not None:
             how = "could not be run"
@@ -276,9 +348,9 @@ async def _start(
         if writer.places > limit:
             found += f", of which the first {limit} are links"
         seconds = time.monotonic() - state.started
-        if _state(buffer) is state:
-            last = f"\nBuild {how} after {seconds:.1f} seconds: {found}.\n"
-            append_output(writer.editor, buffer, last)
+        if shown:
+            # Through the writer, which keeps count of the text that is dropped.
+            writer.note(f"\nBuild {how} after {seconds:.1f} seconds: {found}.\n")
         ed.message(f"Build {how}: {found}.", kind="info" if status == 0 else "warning")
 
     state.process = ed.spawn(
@@ -308,10 +380,7 @@ async def build_run(line: str = "") -> None:
     was run for this project is run again.  A name from the option
     `build_commands` runs the line of that name."""
     workspace, root = _where()
-    if _running(workspace) is not None:
-        raise RigError(
-            f"A build is still running in {_buffer_name(workspace)}; build.stop kills it"
-        )
+    _refuse_if_running(workspace)
     named = named_lines(root)
     last = str(workspace.build_line)
     if not line:
@@ -326,26 +395,39 @@ async def build_run(line: str = "") -> None:
         await _start(workspace, root, line)
 
 
+def _here() -> Build | None:
+    """The build whose buffer the command is run in, if it is run in one
+    and that build's project is still a project."""
+    state = _state(ed.buffer)
+    if state is not None and any(state.workspace is found for found in ed.workspaces):
+        return state
+    return None
+
+
 @command(name="build.again")
 async def build_again() -> None:
     """Run the last build of this project again, without asking for the
-    command line."""
-    here = _state(ed.buffer)
-    workspace, root = _where()
+    command line.  In a build's buffer it is that build which is run again,
+    for its own project, whichever project the buffer is shown in."""
+    here = _here()
     if here is not None:
-        root = here.root  # in a build's buffer: that build
-    line = here.line if here is not None else str(workspace.build_line)
-    if not line:
+        await _start(here.workspace, here.root, here.line)
+        return
+    workspace, root = _where()
+    if not workspace.build_line:
         await ed.call("build.run")
         return
-    await _start(workspace, root, line)
+    await _start(workspace, root, str(workspace.build_line))
 
 
 @command(name="build.stop")
 def build_stop() -> None:
-    """Kill the build of this project that is running."""
+    """Kill the build of this project that is running; in a build's buffer,
+    that build."""
+    here = _here()
     frame = ed.frame
-    state = _running(frame.workspace) if frame is not None else None
+    workspace = here.workspace if here is not None else frame.workspace if frame else None
+    state = _running(workspace) if workspace is not None else None
     if state is None or state.process is None:
         raise RigError("No build is running in this project")
     state.process.kill()

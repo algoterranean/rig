@@ -216,6 +216,17 @@ def resolve(file: str, cwd: str | Path) -> str:
 
 
 @provisional("0.1")
+def forget_colours(buffer: Buffer) -> None:
+    """Take from BUFFER the colours that a `Writer` gave its text.  For a
+    buffer of output that is emptied and written to by other means."""
+    buffer.providers[:] = [
+        provider
+        for provider in buffer.providers
+        if not isinstance(getattr(provider, "__self__", None), Writer)
+    ]
+
+
+@provisional("0.1")
 class Writer:
     """Adds a program's output to the end of BUFFER as it arrives.
 
@@ -239,7 +250,7 @@ class Writer:
         self.cwd = str(cwd) if cwd is not None else os.getcwd()
         self.places = 0
         self._exists = exists if exists is not None else os.path.isfile
-        self._known: dict[str, str | None] = {}  # a file as written, to its path if it exists
+        self._known: dict[str, str] = {}  # a file as written, to its path, once it is found
         self._ansi = Ansi()
         self._returned = False  # a carriage return came, and nothing after it yet
         # The coloured runs, in order.  A position here is one of the whole
@@ -249,12 +260,7 @@ class Writer:
         self._ends: list[int] = []
         self._faces: list[str] = []
         self._names: dict[Attr, str] = {}
-        # The buffer may have had another program's output, and its colours.
-        buffer.providers[:] = [
-            provider
-            for provider in buffer.providers
-            if not isinstance(getattr(provider, "__self__", None), Writer)
-        ]
+        forget_colours(buffer)  # it may have had another program's output
         buffer.providers.append(self.colours)
 
     @provisional("0.1")
@@ -286,6 +292,13 @@ class Writer:
         if buffer.line_start(buffer.line_count) < len(buffer):
             self._add("\n", [])
 
+    @provisional("0.1")
+    def note(self, text: str) -> None:
+        """Add TEXT that is the editor's own and not the program's, such as
+        a last line that says how the program ended.  Nothing in it is taken
+        as an escape sequence or as a place."""
+        self._add(text, [], link=False)
+
     def colours(self, buffer: Buffer, start: int, end: int) -> Iterable[tuple[int, int, str, int]]:
         """The decoration provider of the buffer (ENGINE 5.4): the runs of
         colour between START and END."""
@@ -298,7 +311,7 @@ class Writer:
 
     # -- the parts of it -------------------------------------------------------
 
-    def _add(self, text: str, runs: list[tuple[int, int, Attr]]) -> None:
+    def _add(self, text: str, runs: list[tuple[int, int, Attr]], *, link: bool = True) -> None:
         from rig.proc import append_output
 
         if not text:
@@ -313,7 +326,7 @@ class Writer:
         if dropped:
             gone = bisect.bisect_right(self._ends, self._dropped)
             del self._starts[:gone], self._ends[:gone], self._faces[:gone]
-        if "\n" in text:
+        if link and "\n" in text:
             self._link(max(0, unfinished - dropped), buffer.line_start(buffer.line_count))
 
     def _run(self, start: int, end: int, attr: Attr) -> None:
@@ -351,13 +364,18 @@ class Writer:
             self._ends[-1] = at
 
     def _path(self, file: str) -> str | None:
-        """The path of FILE as the output wrote it, if there is such a file."""
-        if file not in self._known:
+        """The path of FILE as the output wrote it, if there is such a file.
+        A file that is not there is looked for again the next time: a later
+        step of a build may make it."""
+        known = self._known.get(file)
+        if known is None:
+            path = resolve(file, self.cwd)
+            if not self._exists(path):
+                return None
             if len(self._known) > 4096:
                 self._known.clear()
-            path = resolve(file, self.cwd)
-            self._known[file] = path if self._exists(path) else None
-        return self._known[file]
+            known = self._known[file] = path
+        return known
 
     def _link(self, start: int, end: int) -> None:
         """Make links of the places in the whole lines from START to END."""

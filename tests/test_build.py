@@ -277,12 +277,14 @@ def test_a_named_line_of_the_project_is_asked_about_before_its_first_run(
     assert ui.candidates() == ["lint", "test"]
     ui.type("test")
     ui.keys("<return>")
-    assert ui.prompt_label().endswith(
-        "settings.toml names this command line 'test': echo from the project  "
-        "Run it? (y yes, n no) "
+    assert (
+        ui.prompt_label() == "Run the command line 'test' that *build: alpha* shows? (y yes, n no) "
     )
+    shown = value(ui, f"{BUILD}.text")
+    assert shown.splitlines()[0].endswith("settings.toml names this command line 'test'.")
+    assert f"\n{'-' * 40}\necho from the project\n{'-' * 40}\n" in shown
     answer(ui, "n")
-    assert ui.message == "Not built" and value(ui, f"{BUILD} is None")
+    assert ui.message == "Not built" and value(ui, f"{BUILD}.locals.get('build')") is None
     ask(ui, "test")
     answer(ui, "y")
     assert finished(ui).splitlines()[1:3] == ["$ echo from the project", "from the project"]
@@ -293,7 +295,8 @@ def test_a_named_line_of_the_project_is_asked_about_before_its_first_run(
     assert ui.prompt is None and finished(ui).splitlines()[2] == "from the project"
     settings.write_text('[options]\nbuild_commands = { test = "echo changed" }\n')
     ask(ui, "test")
-    assert "'test': echo changed  Run it?" in ui.prompt_label()
+    assert ui.prompt_label().startswith("Run the command line 'test' that")
+    assert "\necho changed\n" in value(ui, f"{BUILD}.text")
     answer(ui, "n")
     # The user's own are run without a question.
     ask(ui, "lint")
@@ -337,3 +340,69 @@ def test_a_shell_command_has_the_links_and_does_not_take_the_results(
     assert place(ui) == ("a.py", 3, 0)
     ui.keys("M-g", "n")
     assert ui.message == "No more results"  # the shell's list now, which has the one
+
+
+def test_all_of_a_line_that_is_asked_about_is_shown(ui: HeadlessUI, project: Path) -> None:
+    # A line too long for a prompt, whose end is what matters, with a
+    # character in it that a display would not show.
+    line = "echo " + "harmless " * 40 + "; touch owned\\u200b; echo \\t done"
+    settings = project / ".rig" / "settings.toml"
+    settings.parent.mkdir()
+    settings.write_text(f'[options]\nbuild_commands = {{ test = "{line}" }}\n')
+    ask(ui, "test")
+    label = ui.prompt_label()
+    assert len(label) < 80 and "harmless" not in label  # the prompt has room for its answer
+    shown = value(ui, f"{BUILD}.text")
+    assert "harmless " * 40 + "; touch owned\\u200b; echo \\t done\n" in shown
+    assert value(
+        ui, f"({BUILD}.options.wrap, any(v.buffer is {BUILD} for v in _f.views.values()))"
+    ) == (
+        True,
+        True,
+    )
+    answer(ui, "n")
+    assert not (project / "owned\u200b").exists()
+
+
+def test_a_build_whose_buffer_is_killed_or_whose_project_is_renamed_can_be_stopped(
+    ui: HeadlessUI,
+) -> None:
+    ui.call("build.run", f"{PY} slow.py")
+    until(ui, lambda: "a.py:3:1" in value(ui, f"{BUILD}.text"))
+    ui.eval("ed.workspaces.rename(_f.workspace, 'renamed')")
+    ui.keys("C-c", "b", "a")
+    assert "A build is still running in *build: alpha*" in ui.message
+    ui.keys("C-c", "b", "k")
+    finished(ui)
+    assert ui.message == "Build was stopped by signal 9: 1 place found."
+    # Killing the buffer of a running build kills the build.
+    ui.call("build.run", f"{PY} slow.py")
+    until(ui, lambda: "a.py:3:1" in value(ui, f"{BUILD}.text"))
+    ui.eval(f"_p = {BUILD}.locals['process']; ed.buffers.kill({BUILD})")
+    until(ui, lambda: not value(ui, "_p.running"))
+    ui.idle()
+    assert ui.message == "Build was stopped by signal 9: 1 place found."
+    ui.keys("C-c", "b", "k")
+    assert ui.message == "No build is running in this project"
+
+
+def test_again_in_a_builds_buffer_is_for_that_builds_project(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    build(ui, "echo of alpha; pwd")
+    beta = (tmp_path / "beta").resolve()
+    beta.mkdir()
+    (beta / "b.txt").write_text("x")
+    ui.call("project.add", str(beta))
+    ui.open(beta / "b.txt")
+    ui.eval("_f.window.buffer.insert(0, 'unsaved ')")
+    assert value(ui, "_f.workspace.name") == "beta"
+    # Alpha's build, shown while beta is the project, and run again from there.
+    ui.eval(f"ed.show({BUILD}, 'output', focus=True)")
+    ui.keys("g")
+    assert ui.prompt is None  # beta's unsaved file is not this build's to ask about
+    text = finished(ui)
+    assert text.splitlines()[1:4] == ["$ echo of alpha; pwd", "of alpha", str(project)]
+    assert value(ui, "[w.build_line for w in ed.workspaces][1:]") == ["echo of alpha; pwd", ""]
+    assert value(ui, "ed.buffers.get('*build: beta*')") is None
+    assert (beta / "b.txt").read_text() == "x"
