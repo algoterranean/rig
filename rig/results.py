@@ -57,7 +57,10 @@ def results(buffer: Buffer) -> list[Span]:
 
 
 def visited(buffer: Buffer, span: Span) -> None:
-    """SPAN is the result that was gone to last: the next is the one after it."""
+    """SPAN is the result that was gone to last: the next is the one after
+    it.  Its buffer is the results buffer from now on, if another was: a
+    link followed by hand in an older list brings that list back."""
+    _kept()["buffer"] = buffer
     buffer.locals["result_at"] = span
     mark = buffer.layer(CURRENT)
     mark.clear()

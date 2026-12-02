@@ -309,6 +309,11 @@ fill_column = 88
   execute must not opt in. Extensions make the same judgement for their own
   options, and `rig ext check` flags a `project=True` option whose type
   is a path or a command.
+- **One exception, which asks.** `build_commands` holds command lines by
+  name, and a project may set it. The file still runs nothing. A line from
+  it is run only when the user chooses its name in `build.run`, and the
+  first time the user is shown the whole line in a buffer and must agree. A line that
+  is changed later is asked about again (`doc/ENGINE.md` 11.4, B8).
 - **Everything else is ignored**, with one message per file naming the keys
   that were skipped. The file cannot bind keys, name commands, add hooks or
   load extensions.

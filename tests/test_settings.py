@@ -279,12 +279,14 @@ def test_a_value_set_for_a_project_is_that_projects_only(tmp_path: Path) -> None
         widths = "{b.file.parent.name: b.options.tab_width for b in ed.buffers if b.file and b.file.name == 'a.txt'}"
         assert value(ui, widths) == {"proj": 2, "other": 5}
         assert entry(ui, "tab_width")["values"] == {"user": 5, "project": 2}
-        # A project may set how its text is shown, typed and formatted, and nothing else.
+        # A project may set how its text is shown, typed and formatted, and
+        # nothing else but the names of its builds, whose lines are run only
+        # once the user has agreed to each (ENGINE 11.4).
         assert [e["name"] for e in described["settings"] if e["project"]] == [
-            "auto_indent", "auto_pair", "auto_snippets", "fill_column", "indent_with_tabs",
-            "line_numbers", "lsp_format_on_save", "show_matching_bracket", "spell_check",
-            "spell_language",
-            "tab_expands_snippets", "tab_width", "trim_trailing_whitespace", "wrap",
+            "auto_indent", "auto_pair", "auto_snippets", "build_commands", "fill_column",
+            "indent_with_tabs", "line_numbers", "lsp_format_on_save", "show_matching_bracket",
+            "spell_check", "spell_language", "tab_expands_snippets", "tab_width",
+            "trim_trailing_whitespace", "wrap",
         ]  # fmt: skip
         with pytest.raises(RemoteError, match="not a setting a project may set"):
             ui.client.call("settings.set", "project", "theme", "light")

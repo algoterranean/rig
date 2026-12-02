@@ -452,7 +452,7 @@
   {
    "name": "rig.editor.Editor.spawn",
    "kind": "method",
-   "signature": "(self, argv: 'Sequence[str | Path]', *, on_output: 'Callable[[str], Any] | None' = None, on_exit: 'Callable[[Process], Any] | None' = None, buffer: 'Buffer | None' = None, cwd: 'str | Path | None' = None, env: 'Mapping[str, str] | None' = None, input: 'bool' = False) -> 'Process'",
+   "signature": "(self, argv: 'Sequence[str | Path]', *, on_output: 'Callable[[str], Any] | None' = None, on_exit: 'Callable[[Process], Any] | None' = None, buffer: 'Buffer | None' = None, cwd: 'str | Path | None' = None, env: 'Mapping[str, str] | None' = None, input: 'bool' = False, name: 'str | None' = None) -> 'Process'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1370,6 +1370,76 @@
    "name": "rig.outline.symbols_of",
    "kind": "function",
    "signature": "(buffer: 'Buffer') -> 'list[Symbol]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Pattern",
+   "kind": "class",
+   "signature": "(name: 'str', regex: 're.Pattern[str]') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Place",
+   "kind": "class",
+   "signature": "(start: 'int', end: 'int', file: 'str', line: 'int', column: 'int' = 0) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Writer",
+   "kind": "class",
+   "signature": "(buffer: 'Buffer', cwd: 'str | Path | None' = None, *, exists: 'Callable[[str], bool] | None' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Writer.close",
+   "kind": "method",
+   "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Writer.note",
+   "kind": "method",
+   "signature": "(self, text: 'str') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.Writer.write",
+   "kind": "method",
+   "signature": "(self, text: 'str') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.add_pattern",
+   "kind": "function",
+   "signature": "(name: 'str', regex: 'str | re.Pattern[str]', *, before: 'str | None' = 'file-line-column') -> 'Pattern'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.find_places",
+   "kind": "function",
+   "signature": "(line: 'str', table: 'Iterable[Pattern] | None' = None) -> 'list[Place]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.forget_colours",
+   "kind": "function",
+   "signature": "(buffer: 'Buffer') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.output.resolve",
+   "kind": "function",
+   "signature": "(file: 'str', cwd: 'str | Path') -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
