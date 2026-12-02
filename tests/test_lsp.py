@@ -1124,3 +1124,408 @@ def test_hover_by_the_mouse(ui: HeadlessUI, tmp_path: Path) -> None:
     # A view that the frame does not have is passed over.
     ui.client.notify("input.hover", 99999, 1, 6)
     ui.idle()
+
+
+# -- text edits (doc/LSP.md 9.1): no engine -----------------------------------------------
+
+from rig.lsp import edits  # noqa: E402
+
+
+def test_edits_are_applied_from_the_end_and_keep_the_order_given() -> None:
+    assert edits.ordered([(0, 1, "a"), (5, 6, "b"), (3, 3, "c")]) == [
+        (5, 6, "b"),
+        (3, 3, "c"),
+        (0, 1, "a"),
+    ]
+    # Two inserted at one place stay in the order in which they were given.
+    assert edits.apply_to_text("abcdef", [(1, 1, "X"), (1, 1, "Y"), (3, 5, "--")]) == "aXYbc--f"
+    assert edits.apply_to_text("abc", [(3, 3, "!"), (0, 0, ">"), (1, 2, "")]) == ">ac!"
+    # An insertion at the start of what another edit replaces is not an overlap.
+    assert edits.apply_to_text("abcdef", [(2, 4, "__"), (2, 2, "+")]) == "ab+__ef"
+    assert edits.apply_to_text("abc", []) == "abc"
+
+
+def test_edits_that_overlap_are_refused() -> None:
+    with pytest.raises(edits.EditError):
+        edits.ordered([(0, 4, "x"), (2, 6, "y")])
+    with pytest.raises(edits.EditError):
+        edits.ordered([(3, 5, "y"), (0, 4, "x")])
+
+
+def test_a_replacement_is_narrowed_to_what_differs() -> None:
+    old = "import os\n\n\ndef f( a,b ):\n    return a+b\n\nprint(f(1, 2))\n"
+    new = "import os\n\n\ndef f(a, b):\n    return a + b\n\nprint(f(1, 2))\n"
+    found = edits.narrowed(old, new, 100)
+    assert edits.apply_to_text(old, [(a - 100, b - 100, text) for a, b, text in found]) == new
+    # Only the two lines in the middle are touched, and not as one piece with what is between.
+    assert all(
+        old.index("def") <= a - 100 and b - 100 <= old.index("\n\nprint") for a, b, _ in found
+    )
+    assert edits.narrowed("same", "same") == []
+    assert edits.narrowed("abcXdef", "abcYYdef", 10) == [(13, 14, "YY")]
+    assert edits.narrowed("aaa", "aa") == [(2, 3, "")]
+    rng = random.Random(7)
+    for _ in range(300):
+        lines = [rng.choice(["a\n", "b\n", "cc\n", "\n", "d"]) for _ in range(rng.randrange(0, 9))]
+        changed = [rng.choice([line, line, "X\n", ""]) for line in lines]
+        a, b = "".join(lines), "".join(changed)
+        assert edits.apply_to_text(a, edits.narrowed(a, b)) == b
+
+
+def test_the_edits_of_the_protocol_in_a_texts_positions() -> None:
+    text = Text("a😀b\nsecond\n")
+    sent = [
+        {"range": at(0, 3, 4), "newText": "B"},
+        {"range": at(1, 0, 6), "newText": "2nd\r\n!"},
+        {"insert": at(0, 0, 0), "replace": at(0, 0, 1), "newText": ">"},
+    ]
+    assert edits.spans(text, sent, positions.UTF16) == [(2, 3, "B"), (4, 10, "2nd\n!"), (0, 0, ">")]
+
+
+# -- completion and signature help (doc/LSP.md 8) -----------------------------------------
+
+
+def test_the_candidates_of_an_answer() -> None:
+    found, incomplete = answers.completions(
+        {
+            "isIncomplete": True,
+            "items": [
+                {"label": "append", "kind": 2, "detail": "(object) ->  None", "sortText": "b"},
+                {"label": "add", "kind": 3, "filterText": "plus", "labelDetails": {"detail": "(a, b)", "description": "maths"}},
+                {"label": ""},
+                "nonsense",
+            ],
+        }
+    )  # fmt: skip
+    assert incomplete and [(c.label, c.note, c.filter, c.sort) for c in found] == [
+        ("append", "method  (object) -> None", "append", "b"),
+        ("add(a, b)", "function  maths", "plus", "add"),
+    ]
+    assert answers.completions([{"label": "x"}])[1] is False
+    assert answers.completions(None) == ([], False)
+
+
+def test_candidates_are_matched_against_what_is_typed() -> None:
+    found, _ = answers.completions(
+        [{"label": name, "sortText": sort} for name, sort in
+         [("Path", "2"), ("path", "1"), ("parse_path", "0"), ("append", "0"), ("PATH", "3")]]
+    )  # fmt: skip
+
+    def names(typed: str) -> list[str]:
+        return [c.label for c in answers.matching(found, typed)]
+
+    # As it is written first, then whatever the case, then with its characters in order.
+    assert names("pa") == ["parse_path", "path", "Path", "PATH"]
+    assert names("Pa") == ["Path", "parse_path", "path", "PATH"]
+    assert names("pth") == ["parse_path", "path", "Path", "PATH"]
+    assert names("zz") == []
+    # With nothing typed, all of them, in the server's order.
+    assert names("") == ["parse_path", "append", "path", "Path", "PATH"]
+
+
+def test_what_accepting_a_candidate_puts_in_the_text() -> None:
+    assert answers.insertion({"label": "name"}) == ("name", False, None)
+    assert answers.insertion({"label": "f()", "insertText": "f($1)", "insertTextFormat": 2}) == (
+        "f($1)",
+        True,
+        None,
+    )
+    assert answers.insertion(
+        {"label": "x", "textEdit": {"range": at(0, 1, 2), "newText": "xy"}}
+    ) == (
+        "xy",
+        False,
+        at(0, 1, 2),
+    )
+    both = {"insert": at(0, 1, 2), "replace": at(0, 1, 5), "newText": "xy"}
+    assert answers.insertion({"label": "x", "textEdit": both})[2] == at(0, 1, 2)
+    assert (
+        answers.documentation(
+            {
+                "detail": "def f() -> int",
+                "documentation": {"kind": "markdown", "value": "Gives *one*."},
+            }
+        )
+        == "def f() -> int\n\nGives *one*."
+    )
+    assert answers.documentation({"label": "x"}) == ""
+
+
+def test_the_signature_of_a_call() -> None:
+    sent = {
+        "signatures": [
+            {"label": "f(a: int)"},
+            {
+                "label": "f(😀: int, b: str) -> None",
+                "documentation": "Does it.\n\nAt length.",
+                "parameters": [
+                    {"label": [2, 9]},
+                    {"label": "b: str", "documentation": "The name."},
+                ],
+            },
+        ],
+        "activeSignature": 1,
+        "activeParameter": 0,
+    }
+    # A parameter named by where it is: counted in units of UTF-16.
+    assert answers.signature(sent) == "f([😀: int], b: str) -> None   (2 of 2)\nDoes it."
+    sent["activeParameter"] = 1
+    assert answers.signature(sent) == "f(😀: int, [b: str]) -> None   (2 of 2)\nThe name."
+    sent["activeParameter"] = 7  # past the last: none is marked
+    assert answers.signature(sent).startswith("f(😀: int, b: str) -> None")
+    assert answers.signature({"signatures": [{"label": "g()"}]}) == "g()"
+    assert answers.signature(None) == "" and answers.signature({"signatures": []}) == ""
+
+
+COMPLETING = {
+    "textDocumentSync": 2,
+    "completionProvider": {"triggerCharacters": ["."], "resolveProvider": False},
+    "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
+}
+
+
+def shown_items(ui: HeadlessUI) -> list[list[str]] | None:
+    ui.idle()
+    return ui.model.popup["items"] if ui.model.popup is not None else None
+
+
+def test_completion_lists_narrows_and_accepts(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=COMPLETING,
+        answers={
+            "textDocument/completion": [
+                {"label": "pathlib", "kind": 9, "detail": "module", "documentation": "Paths as objects."},
+                {
+                    "label": "Path",
+                    "kind": 7,
+                    "sortText": "0",
+                    "documentation": {"kind": "markdown", "value": "A *path*."},
+                    # Its own edit, and an import at the top of the file.
+                    "textEdit": {"range": at(1, 4, 6), "newText": "Path"},
+                    "additionalTextEdits": [{"range": at(0, 0, 0), "newText": "from pathlib import Path\n"}],
+                },
+                {"label": "print", "kind": 3},
+                {"label": "zip", "kind": 3},
+            ]
+        },
+    )  # fmt: skip
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "import os\nx = pa\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(16, 16)])")
+    ui.keys("C-M-i")
+    asked = fake.wait_for("textDocument/completion")[0]
+    assert asked["position"] == {"line": 1, "character": 6}
+    assert asked["context"] == {"triggerKind": 1}
+    # Those that `pa` could be the start of, with the kind and the detail of each.
+    assert shown_items(ui) == [["pathlib", "module  module"], ["Path", "class"]]
+    shown = ui.model.popup
+    assert shown is not None and (shown["line"], shown["offset"], shown["selected"]) == (2, 4, 0)
+    assert shown["doc"] == "module\n\nPaths as objects."
+    # The keys of the list choose; the documentation is that of the chosen one.
+    ui.keys("<down>")
+    assert ui.model.popup["selected"] == 1 and ui.model.popup["doc"] == "A *path*."  # type: ignore[index]
+    ui.keys("C-p", "<up>")
+    assert ui.model.popup["selected"] == 1  # type: ignore[index]
+    # Typing narrows the list without asking the server again; deleting widens it.
+    ui.type("t")
+    assert shown_items(ui) == [["pathlib", "module  module"], ["Path", "class"]]
+    ui.type("hl")
+    assert shown_items(ui) == [["pathlib", "module  module"]]
+    ui.keys("<backspace>", "<backspace>")
+    assert len(shown_items(ui) or []) == 2
+    assert len(fake.received("textDocument/completion")) == 1
+    # Accepting puts the candidate in place of what was typed, and adds the import.
+    ui.keys("<down>") if ui.model.popup["selected"] == 0 else None  # type: ignore[index]
+    ui.keys("<return>")
+    assert value(ui, "_b.text") == "from pathlib import Path\nimport os\nx = Path\n"
+    assert ui.model.popup is None and where(ui) == (3, 8)
+    # One step undoes the acceptance: the name and the import.
+    ui.keys("C-/")
+    assert value(ui, "_b.text") == "import os\nx = pat\n"
+
+
+def test_the_list_is_closed_by_other_commands(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=COMPLETING,
+        answers={"textDocument/completion": {"isIncomplete": False, "items": [{"label": "alpha"}, {"label": "also"}]}},
+    )  # fmt: skip
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "al\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(2, 2)])")
+    ui.keys("C-M-i")
+    assert shown_items(ui) == [["alpha", ""], ["also", ""]]
+    ui.keys("<escape>")
+    assert ui.model.popup is None and value(ui, "_b.text") == "al\n"
+    # A command that is not typing closes the list and does what it always does.
+    ui.keys("C-M-i", "C-a")
+    assert ui.model.popup is None and where(ui) == (1, 0)
+    # Typing what is not part of a name closes it too.
+    ui.keys("C-e", "C-M-i")
+    ui.type(" ")
+    assert ui.model.popup is None and value(ui, "_b.text") == "al \n"
+    # With the list gone, its keys are the buffer's again.
+    ui.keys("<backspace>", "C-M-i", "C-g", "<return>")
+    assert value(ui, "_b.text") == "al\n\n"
+    # <tab> accepts as <return> does.
+    ui.keys("<backspace>", "C-M-i", "<down>", "<tab>")
+    assert value(ui, "_b.text") == "also\n"
+    # No candidates, and none that match, is said.
+    ui.type(" zz")
+    ui.keys("C-M-i")
+    assert ui.message == "No completions" and ui.model.popup is None
+    fake.set(answers={"textDocument/completion": None})
+    ui.keys("C-M-i")
+    assert ui.message == "No completions"
+
+
+def test_a_snippet_candidate_and_what_is_resolved_later(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities={**COMPLETING, "completionProvider": {"resolveProvider": True}},
+        answers={
+            "textDocument/completion": [
+                {"label": "range(…)", "filterText": "range", "insertText": "range(${1:stop})$0",
+                 "insertTextFormat": 2, "data": 41},
+            ],
+            "completionItem/resolve": {
+                "label": "range(…)", "detail": "class range", "documentation": "A sequence of numbers.",
+                "additionalTextEdits": [{"range": at(0, 0, 0), "newText": "# resolved\n"}],
+            },
+        },
+    )  # fmt: skip
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "for i in ra\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(11, 11)])")
+    ui.keys("C-M-i")
+    # What the list did not have is asked for when the candidate is chosen.
+    resolved = fake.wait_for("completionItem/resolve")[0]
+    assert resolved["data"] == 41 and "_resolved" not in resolved
+    wait(lambda: ui.idle() or (ui.model.popup or {}).get("doc"), what="the documentation")
+    assert ui.model.popup["doc"] == "class range\n\nA sequence of numbers."  # type: ignore[index]
+    ui.keys("<return>")
+    # The snippet is in the text with its first stop selected, and the extra edit was made.
+    assert value(ui, "_b.text") == "# resolved\nfor i in range(stop)\n"
+    assert value(ui, "[(s.start, s.end) for s in _f.window.selections]") == [(26, 30)]
+    ui.type("10")
+    ui.keys("<tab>")
+    assert value(ui, "_b.text") == "# resolved\nfor i in range(10)\n" and where(ui) == (2, 18)
+    assert len(fake.received("completionItem/resolve")) == 1  # not asked twice
+
+
+def test_completion_at_several_cursors(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=COMPLETING,
+        answers={"textDocument/completion": [{"label": "value"}]},
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "va + va\nother\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(2, 2), (7, 7), (13, 13)], 1)")
+    ui.keys("C-M-i", "<return>")
+    # Each cursor that has the same thing typed before it; not the one that does not.
+    assert value(ui, "_b.text") == "value + value\nother\n"
+
+
+def test_the_list_while_typing(ui: HeadlessUI, tmp_path: Path) -> None:
+    fake = FakeServer(
+        tmp_path,
+        capabilities=COMPLETING,
+        answers={"textDocument/completion": {"isIncomplete": True, "items": [{"label": "alpha"}, {"label": "also"}]}},
+    )  # fmt: skip
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    # With the option off, typing lists nothing.
+    ui.type("a")
+    ui.idle()
+    assert fake.received("textDocument/completion") == [] and ui.model.popup is None
+    ui.eval("ed.options.lsp_complete_while_typing = True")
+    ui.type("l")
+    wait(lambda: shown_items(ui), what="the list")
+    assert shown_items(ui) == [["alpha", ""], ["also", ""]]
+    assert fake.received("textDocument/completion")[0]["context"] == {"triggerKind": 1}
+    # The list was not all of them: typing on asks again, for what is typed now.
+    fake.set(answers={"textDocument/completion": [{"label": "alsatian"}, {"label": "also"}]})
+    ui.type("s")
+    again = fake.wait_for("textDocument/completion", 2)[1]
+    assert again["context"] == {"triggerKind": 3} and again["position"]["character"] == 3
+    wait(lambda: shown_items(ui) == [["alsatian", ""], ["also", ""]], what="the new list")
+    # The candidate that was chosen is still the chosen one in the new list.
+    assert ui.model.popup["selected"] == 1  # type: ignore[index]
+    ui.keys("<return>")
+    assert value(ui, "_b.text") == "also\n"
+    # A character that the server named asks too, and says which it was.
+    ui.type(".")
+    asked = fake.wait_for("textDocument/completion", 3)[2]
+    assert asked["context"] == {"triggerKind": 2, "triggerCharacter": "."}
+    wait(lambda: shown_items(ui), what="the list after the full stop")
+    assert ui.model.popup["offset"] == 5  # type: ignore[index]
+    ui.keys("<escape>")
+    # An answer that comes when the cursor has gone elsewhere is not shown.
+    fake.set(ignore=["textDocument/completion"])
+    ui.type("x")
+    fake.wait_for("textDocument/completion", 4)
+    ui.keys("C-a")
+    ui.eval(
+        "_c = _lsp.clients(_b)[0]; [f.set_result([{'label': 'late'}]) for f in _c._waiting.values()]"
+    )
+    ui.idle()
+    assert ui.model.popup is None
+    ui.eval("ed.options.lsp_complete_while_typing = False")
+
+
+def test_signature_help_while_a_call_is_typed(ui: HeadlessUI, tmp_path: Path) -> None:
+    def signature(active: int) -> dict[str, Any]:
+        return {
+            "signatures": [{"label": "f(a, b)", "parameters": [{"label": "a"}, {"label": "b"}]}],
+            "activeParameter": active,
+        }
+
+    fake = FakeServer(
+        tmp_path, capabilities=COMPLETING, answers={"textDocument/signatureHelp": signature(0)}
+    )
+    fake.install(ui)
+    open_file(ui, tmp_path / "a.py", "x = f\n")
+    wait_value(ui, "[c.state for c in _lsp.clients(_b)] == ['running']")
+    ui.eval("_f.window.selections.set([(5, 5)]); ed.options.auto_pair = False")
+
+    def doc() -> str | None:
+        ui.idle()
+        return (ui.model.popup or {}).get("doc")
+
+    ui.type("(")
+    asked = fake.wait_for("textDocument/signatureHelp")[0]
+    assert asked["context"] == {"triggerKind": 2, "isRetrigger": False, "triggerCharacter": "("}
+    assert wait(doc, what="the signature") == "f([a], b)"
+    shown = ui.model.popup
+    assert shown is not None and shown["items"] == [] and (shown["line"], shown["offset"]) == (1, 6)
+    # It is asked for again as the arguments are typed, and stays where it was.
+    fake.set(answers={"textDocument/signatureHelp": signature(1)})
+    ui.type("1,")
+    wait(lambda: doc() == "f(a, [b])", what="the second parameter")
+    assert ui.model.popup["offset"] == 6  # type: ignore[index]
+    assert fake.received("textDocument/signatureHelp")[-1]["context"]["isRetrigger"] is True
+    # When the server has no signature for the place, it closes.
+    fake.set(answers={"textDocument/signatureHelp": None})
+    ui.type("2)")
+    wait(lambda: doc() is None, what="the signature to close")
+    # The command shows it where no character brought it, and C-g closes it.
+    fake.set(answers={"textDocument/signatureHelp": signature(0)})
+    ui.keys("C-b", "C-c", "l", "s")
+    assert doc() == "f([a], b)"
+    ui.keys("C-g")
+    assert doc() is None
+    asked_so_far = len(fake.received("textDocument/signatureHelp"))
+    ui.keys("C-b")
+    ui.idle()
+    assert len(fake.received("textDocument/signatureHelp")) == asked_so_far
+    fake.set(answers={"textDocument/signatureHelp": None})
+    ui.keys("C-c", "l", "s")
+    assert ui.message == "No call is being written here"
+    ui.eval("ed.options.unset('auto_pair')")

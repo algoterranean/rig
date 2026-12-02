@@ -45,6 +45,7 @@ __all__ = [
     "client_for",
     "clients",
     "diagnostics",
+    "edits",
     "manager",
     "on_notification",
     "on_request",
@@ -369,4 +370,4 @@ def _enabled_changed(_value: Any, _buffer: Any) -> None:
 
 options["lsp_enabled"].on_change.add(_enabled_changed)
 
-from rig.lsp import answers, diagnostics  # noqa: E402 - they register what they do with a client
+from rig.lsp import answers, diagnostics, edits  # noqa: E402 - they register what they do with a client
