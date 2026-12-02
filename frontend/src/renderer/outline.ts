@@ -26,6 +26,8 @@ export class Outline {
   private info: OutlineInfo | null = null;
   private folded = new Set<string>();
   private selected = -1; // the row the arrows are on
+  /** The keyboard was asked for before the symbols had arrived: it is taken when they do. */
+  private pending = false;
   private current = -1; // the symbol that holds the cursor
   private line = 0;
   private drawn = "";
@@ -60,6 +62,13 @@ export class Outline {
       this.draw();
     }
     this.mark();
+    if (this.pending && info !== null) {
+      // `view.focus_outline` came before the outline did, as it does when
+      // it is what showed the sidebar.  With no symbols there is nothing to
+      // have the keyboard, and the text keeps it.
+      this.pending = false;
+      this.setActive(true);
+    }
   }
 
   private draw(): void {
@@ -134,6 +143,8 @@ export class Outline {
 
   setActive(active: boolean): void {
     const was = this.active;
+    // Asked for with no outline yet: it is on its way (`update`).
+    this.pending = active && this.info === null;
     this.active = active && this.symbols.length > 0;
     if (this.active && !was) this.selected = this.current >= 0 ? this.current : (shownRows(this.symbols, this.folded)[0] ?? -1);
     this.mark();

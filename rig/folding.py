@@ -273,10 +273,14 @@ class Folds:
                 gone = [i for i, fold in enumerate(self._ranges) if fold in wanted]
                 for i in reversed(gone):
                     self._closed.pop(i).detach()
-                # Their lines are other lines now; all that was hidden after
-                # the edit's first line is drawn again.
+                # Their lines are drawn again, from the first line of the
+                # first of them: it has a closed fold's marks, and the lines
+                # between it and the edit were hidden.  A line above the edit
+                # has the number it had; those below are other lines now, so
+                # everything down to the end is drawn.
+                top = min(first, *(fold.first for fold in touched))
                 last = self.buffer.line_count
-                self.buffer.after_notify(lambda: self.buffer.invalidate_lines(first, last))
+                self.buffer.after_notify(lambda: self.buffer.invalidate_lines(top, last))
             self._recount()
         if self._starts is not None:
             if inserted != removed:

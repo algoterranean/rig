@@ -281,6 +281,22 @@ def test_a_search_that_arrives_in_a_fold_opens_it(ui: HeadlessUI) -> None:
     assert [5, 8] in closed(ui)
 
 
+def test_an_edit_inside_a_fold_shows_every_line_of_it_again(ui: HeadlessUI) -> None:
+    ui.eval("__import__('rig.folding').folding.of(_b).close(_b.syntax.folds()[1:2])")  # `f`: 5 to 8
+    assert held(ui)[5] == [{"hidden": True}, []]
+    assert held(ui)[4][0]["gutter"]["fold"][0] == "▸"
+    # An edit to its third line, made by a program: the lines above the edit
+    # that were hidden are sent again too, and its first line loses its mark.
+    ui.eval("_b.insert(_b.line_start(7), '#')")
+    assert closed(ui) == []
+    lines = held(ui)
+    assert not any(line[0].get("hidden") for line in lines)
+    assert "".join(run[1] for run in lines[5][1]).strip() == "if self:"
+    assert lines[4][0]["gutter"]["fold"][0] == "▾"
+    assert all(run[1] != " … " for run in lines[4][1])
+    ui.keys("C-/")
+
+
 def test_moving_right_off_the_first_line_opens_the_fold(ui: HeadlessUI) -> None:
     goto(ui, 14)
     ui.keys("C-c", "f", "f")

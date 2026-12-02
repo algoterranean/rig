@@ -2196,9 +2196,13 @@ export async function runSmoke(
             { foldedRows, markedFolded, unfolded },
           );
           // With the keyboard: the arrows move over the rows and return goes to one, and the engine hears no key.
+          // The sidebar is hidden first: the command shows it, and the keyboard
+          // is the outline's once the symbols have arrived, which is after the command.
+          await control.call("engine.call", "view.toggle_options_sidebar", []);
+          await settle();
           const keysBefore = await sentKeys();
           await control.call("engine.call", "view.focus_outline", []);
-          await frames(4);
+          await settle();
           const entered = await outlineShown();
           await treeKey("Up");
           const moved = (await outlineShown()).outline.rows.find((r) => r.selected)?.name;
@@ -2208,7 +2212,7 @@ export async function runSmoke(
           const went = { selections: (await ui()).selections, active: (await outlineShown()).outline.active, quiet: (await sentKeys()) === keysBefore };
           check(
             "outline.the_keyboard_moves_over_the_rows_and_return_goes_to_one",
-            entered.outline.active && entered.outline.rows.find((r) => r.selected)?.name === "draw" && moved === "area" &&
+            entered.options !== null && entered.outline.active && entered.outline.rows.find((r) => r.selected)?.name === "draw" && moved === "area" &&
               JSON.stringify(went.selections) === "[[5,8,5,8]]" && !went.active && went.quiet,
             { entered: entered.outline.active, moved, went },
           );
