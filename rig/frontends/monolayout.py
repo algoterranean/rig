@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from rig.frontends.model import ViewModel
 from rig.text.graphemes import cluster_width
@@ -39,6 +39,41 @@ class Cell:
     face: int
 
 
+def below_rows(sent: Any, width: int) -> list[tuple[list[Cell], int]]:
+    """The rows of the blocks that are drawn below a line, each (its cells,
+    the face of the whole row).  A row of text that is wider than WIDTH is
+    wrapped.  An image is one row that says what it is."""
+    rows: list[tuple[list[Cell], int]] = []
+    blocks: list[Any] = cast("list[Any]", sent) if isinstance(sent, list) else []
+    for item in blocks:
+        if not isinstance(item, dict):
+            continue
+        block = cast("dict[str, Any]", item)
+        if block.get("t") == "image":
+            note = f"[{block.get('alt') or 'image'}]"
+            cells = [Cell(None, 0, cluster, wide, 0) for cluster, wide in text_cells(note)]
+            rows.append((cells[: max(1, width)], 0))
+            continue
+        if block.get("t") != "text":
+            continue
+        face = block.get("face", 0)
+        face = face if isinstance(face, int) else 0
+        for runs in cast("list[list[tuple[Any, Any]]]", block.get("rows", [])):
+            cells: list[Cell] = []
+            col = 0
+            for text, run_face in runs:
+                run_face = run_face if isinstance(run_face, int) else 0
+                for cluster, wide in text_cells(str(text)):
+                    if cells and col + wide > width:
+                        rows.append((cells, face))
+                        cells = []
+                        col = 0
+                    cells.append(Cell(None, 0, cluster, wide, run_face))
+                    col += wide
+            rows.append((cells, face))
+    return rows
+
+
 @dataclass(slots=True)
 class Row:
     line: int
@@ -46,7 +81,11 @@ class Row:
     cells: list[Cell]
     start: int  # offset of the first buffer character on this row
     end: int  # offset just after the last
-    last: bool  # the final row of its line
+    last: bool  # the final row of the line's text
+    # A row of a block that is drawn below the line (ENGINE 4.3).  It is not
+    # text: no position is on it, and a cursor steps over it.
+    below: bool = False
+    face: int = 0  # the face of the whole of a row that is BELOW
 
 
 class MonoView:
@@ -171,9 +210,10 @@ class MonoView:
                     at += len(cluster)
                     position = at
         rows.append(Row(number, len(rows), cells, start, position, True))
+        text_rows = len(rows)
         align = attrs.get("align")
         if indent or align in ("center", "right"):
-            for row in rows:
+            for row in rows[:text_rows]:
                 used = sum(cell.width for cell in row.cells)
                 slack = max(0, text_width - used)
                 pad = indent + (
@@ -181,6 +221,8 @@ class MonoView:
                 )
                 if pad:
                     row.cells.insert(0, Cell(None, 0, " " * pad, pad, 0))
+        for cells, face in below_rows(attrs.get("below"), self.text_width):
+            rows.append(Row(number, len(rows), cells, position, position, False, True, face))
         if len(self._cache) > 4096:
             self._cache.clear()
         self._cache[number] = (id(line), self.text_width, rows)
@@ -194,8 +236,11 @@ class MonoView:
             m.top_line -= 1
         m.top_row = max(0, min(m.top_row, len(self.rows(m.top_line)) - 1))
 
-    def _step(self, line: int, row: int, count: int) -> tuple[int, int, int]:
-        """Move COUNT rows from (LINE, ROW).  Returns (line, row, rows not moved)."""
+    def _step(self, line: int, row: int, count: int, *, text: bool = False) -> tuple[int, int, int]:
+        """Move COUNT rows from (LINE, ROW).  Returns (line, row, rows not moved).
+
+        With TEXT, only rows of text are counted and arrived at, as a cursor
+        moves: the rows of a block below a line are stepped over."""
         total = self.model.line_count
         while count > 0:
             if row + 1 < len(self.rows(line)):
@@ -208,7 +253,8 @@ class MonoView:
                 if below > total:
                     break
                 line, row = below, 0
-            count -= 1
+            if not (text and self.rows(line)[row].below):
+                count -= 1
         while count < 0:
             if row > 0:
                 row -= 1
@@ -219,7 +265,12 @@ class MonoView:
                 if above < 1:
                     break
                 line, row = above, len(self.rows(above)) - 1
-            count += 1
+            if not (text and self.rows(line)[row].below):
+                count += 1
+        if text:
+            rows = self.rows(line)
+            while row > 0 and rows[row].below:
+                row -= 1  # the text ended in a block: its last row of text
         return line, row, count
 
     def visible(self) -> list[Row | None]:
@@ -319,7 +370,7 @@ class MonoView:
             line = max(1, min(int(line), self.model.line_count))
             row, col = self.locate(line, int(offset))
             x = col if goal is None else goal
-            new_line, new_row, _ = self._step(line, row, count)
+            new_line, new_row, _ = self._step(line, row, count, text=True)
             results.append([new_line, self.offset_at(self.rows(new_line)[new_row], x), x])
         return results
 
@@ -330,7 +381,8 @@ class MonoView:
         line, offset, goal = position
         line = max(1, min(int(line), self.model.line_count))
         row, col = self.locate(line, int(offset))
-        shown = [r for r in self.visible() if r is not None]
+        # A cursor is put on a row of text: the rows of a block are not text.
+        shown = [r for r in self.visible() if r is not None and not r.below]
         if not shown or any(r.line == line and r.index == row for r in shown):
             return [line, int(offset), goal]
         x = col if goal is None else goal

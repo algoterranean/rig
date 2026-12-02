@@ -1,6 +1,7 @@
 // One view in the DOM (FRONTEND 5.1, 5.4): only the lines near the viewport
 // exist as elements; the rest is a spacer of estimated height.
 
+import { type BelowBlock, belowOf, hasBelow } from "./below.ts";
 import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
@@ -134,6 +135,8 @@ export class ViewElement {
   private glided = false; // whether any cursor glided the last time that one moved
   private blinkTurn = 0; // which of the two blink animations the cursors have
   private elements = new Map<Line, HTMLDivElement>();
+  /** For a line with blocks below it, the height of its rows of text when it was last measured. */
+  private textHeights = new WeakMap<Line, number>();
   private domFirst = 1;
   private domLast = 0;
   private reported: string | null = null;
@@ -307,17 +310,20 @@ export class ViewElement {
     const h = this.heights;
     const page = this.scroller.clientHeight;
     const top = h.top(line);
-    const bottom = top + h.height(line);
+    // What is revealed is the text of the line: blocks that are drawn below
+    // it (ENGINE 4.3) do not have to be in view.
+    const height = this.textHeight(line);
+    const bottom = top + height;
     const current = h.top(this.model.topLine) + this.model.topOffset;
     let target = current;
     if (align === "top") target = top;
     else if (align === "bottom") target = bottom - page;
-    else if (align === "center") target = top - (page - h.height(line)) / 2;
+    else if (align === "center") target = top - (page - height) / 2;
     else if (align === "same") {
       // Where the place was pressed in the document that was over this text
       // (doc/PREVIEW.md), so that the text arrives under the pointer.
       const y = this.pressedInPreview;
-      target = y === null ? top - (page - h.height(line)) / 2 : top - Math.max(0, Math.min(page - h.height(line), y - h.height(line) / 2));
+      target = y === null ? top - (page - height) / 2 : top - Math.max(0, Math.min(page - height, y - height / 2));
     }
     else if (top < current) target = top;
     else if (bottom > current + page) target = bottom - page;
@@ -390,7 +396,82 @@ export class ViewElement {
     for (const run of line[1]) content.append(runSpan(run, ViewElement.host));
     el.append(content);
     for (const column of this.gutterColumns("right")) el.append(this.gutterCell(line, column));
+    const blocks = belowOf(attrs);
+    if (blocks.length > 0) {
+      el.classList.add("rig-has-below");
+      el.append(this.buildBelow(blocks));
+    }
     return el;
+  }
+
+  /**
+   * The blocks that are drawn below a line (ENGINE 4.3): the outputs of a
+   * notebook's cell.  They are inside the line's element, so that its height
+   * includes them, and outside its text, so that nothing that measures text
+   * finds them.
+   */
+  private buildBelow(blocks: BelowBlock[]): HTMLDivElement {
+    const below = document.createElement("div");
+    below.className = "rig-below";
+    // Under the text, not under the gutter.
+    const gutter = this.gutterColumns("left").map((c) => c.width);
+    if (gutter.length > 0) below.style.paddingLeft = `calc(${gutter.join(" + ")})`;
+    const host = ViewElement.host;
+    for (const block of blocks) {
+      if (block.t === "text") {
+        const text = document.createElement("div");
+        text.className = block.face !== 0 ? `rig-below-text f${block.face}` : "rig-below-text";
+        for (const runs of block.rows) {
+          const row = document.createElement("div");
+          row.className = "rig-below-row";
+          for (const [content, face] of runs) {
+            const span = document.createElement("span");
+            if (face !== 0) span.className = `f${face}`;
+            span.textContent = content; // text, never markup
+            row.append(span);
+          }
+          text.append(row);
+        }
+        below.append(text);
+        continue;
+      }
+      const url = host?.resourceUrl(block.image) ?? null;
+      if (!url) {
+        const missing = document.createElement("div");
+        missing.className = "rig-below-row";
+        missing.textContent = `[${block.alt || "image"}]`;
+        below.append(missing);
+        continue;
+      }
+      const img = document.createElement("img");
+      img.className = "rig-below-image";
+      img.alt = block.alt;
+      img.draggable = false;
+      if (block.width !== null) img.width = block.width;
+      if (block.height !== null) img.height = block.height;
+      img.dataset["resource"] = String(block.image);
+      // An image arrives after its line was measured: lay the view out again.
+      img.addEventListener("load", () => host?.resized());
+      img.addEventListener("error", () => host?.resized());
+      img.src = url;
+      below.append(img);
+    }
+    return below;
+  }
+
+  /**
+   * The height of the rows of text of `line`.  This is less than the height
+   * of the line when blocks are drawn below it.  It is what was measured
+   * when the line was last laid out, kept with the line, because a line
+   * that is gone to may have no element: one that scrolled out of the page.
+   * For a line with blocks that was never laid out it is one row, as the
+   * height of the whole line is then a guess too.
+   */
+  private textHeight(line: number): number {
+    const whole = this.heights.height(line);
+    const held = this.model.line(line);
+    if (!held || !hasBelow(held[0])) return whole;
+    return Math.min(whole, this.textHeights.get(held) ?? this.lineHeight);
   }
 
   /** Margins and the maximum width of the text column, in ems of the default face (FRONTEND 5.3). */
@@ -763,6 +844,9 @@ export class ViewElement {
     const column = target?.closest<HTMLElement>(".rig-gutter-col");
     if (column && lineEl.contains(column)) return { area: `gutter:${column.dataset["column"] ?? ""}`, line, offset: 0 };
     const geometry = this.geometry;
+    // A block below the line is not text: a press on it is at the end of the line.
+    const below = target?.closest<HTMLElement>(".rig-below");
+    if (below && below.parentElement === lineEl) return { area: "text", line, offset: geometry.lineLength(line) };
     const bands = geometry.bands(line);
     const box = lineEl.getBoundingClientRect();
     if (y >= box.bottom) return { area: "text", line, offset: geometry.lineLength(line) };
@@ -909,7 +993,8 @@ export class ViewElement {
     let first = top;
     if (h.top(first) < current - 1 && first < this.model.lineCount) first += 1;
     let last = h.lineAt(current + page - 1).line;
-    if (h.top(last) + h.height(last) > current + page + 1 && last > 1) last -= 1;
+    // A line is all there when its text is: blocks below it may be cut off.
+    if (h.top(last) + this.textHeight(last) > current + page + 1 && last > 1) last -= 1;
     // A hidden line is in view in name only: the lines on show are what count.
     first = nearestShown(this.model, first, 1);
     last = nearestShown(this.model, last, -1);
@@ -964,9 +1049,16 @@ export class ViewElement {
   /** Record the heights of the lines in the DOM.  Returns true if any changed. */
   private measure(): boolean {
     let changed = false;
-    for (const el of this.elements.values()) {
+    for (const [held, el] of this.elements) {
       const line = Number(el.dataset["line"]);
-      if (this.heights.measure(line, el.getBoundingClientRect().height)) changed = true;
+      const height = el.getBoundingClientRect().height;
+      if (this.heights.measure(line, height)) changed = true;
+      if (el.classList.contains("rig-has-below")) {
+        // The rows of text alone: what `reveal` brings into view (`textHeight`).
+        const below = el.querySelector<HTMLElement>(":scope > .rig-below");
+        const taken = below ? below.getBoundingClientRect().height : 0;
+        if (height > 0) this.textHeights.set(held, Math.max(0, height - taken));
+      }
     }
     return changed;
   }

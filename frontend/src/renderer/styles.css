@@ -1468,6 +1468,36 @@ body {
   vertical-align: middle;
 }
 
+/* Blocks that are drawn below a line (ENGINE 4.3): the outputs of a
+   notebook's cell.  The block takes a row of its own under the line's text. */
+.rig-line.rig-has-below {
+  flex-wrap: wrap;
+}
+
+.rig-below {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.rig-below-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* An empty row still takes up a row. */
+.rig-below-row:empty::before {
+  content: "\200b";
+}
+
+.rig-below-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
 .rig-inline-minibuffer {
   min-width: 12ch;
   vertical-align: top;

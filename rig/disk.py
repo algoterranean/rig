@@ -24,7 +24,7 @@ import difflib
 import time
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from itertools import accumulate
 from pathlib import Path
@@ -214,16 +214,23 @@ class _Read:
     newline: str
     fallback: bool
     changes: list[Hunk]
+    # What the buffer's format made of the file, for the format to take when
+    # the changes have been made (a notebook's records: doc/NOTEBOOKS.md).
+    plan: Any = None
 
 
 def _stamps(files: list[Path]) -> list[Stamp | None]:
     return [stamp_of(file) for file in files]
 
 
-def _read(file: Path, old: str) -> _Read | None:
+def _read(file: Path, old: str, planner: Callable[[bytes], Any] | None = None) -> _Read | None:
     """Read FILE and compare it with OLD.  None if it is not there, cannot be
     read, or was written while it was being read: it is looked at again later.
-    This runs in a worker thread, so it touches nothing of the editor's."""
+    This runs in a worker thread, so it touches nothing of the editor's.
+
+    PLANNER is given for a buffer whose text is not simply its file's: it
+    turns the bytes into what the buffer's format makes of them, which has
+    the text.  A file that the format cannot read is not read at all."""
     stamp = stamp_of(file)
     if stamp is None:
         return None
@@ -233,6 +240,14 @@ def _read(file: Path, old: str) -> _Read | None:
         return None
     if stamp_of(file) != stamp:
         return None
+    if planner is not None:
+        try:
+            plan = planner(data)
+        except ValueError:
+            return None
+        return _Read(
+            stamp, "utf-8", False, plan.document.style.newline, False, hunks(old, plan.text), plan
+        )
     text, encoding, bom, newline, fallback = decode(data)
     return _Read(stamp, encoding, bom, newline, fallback, hunks(old, text))
 
@@ -401,7 +416,13 @@ class Disk:
         if file is None or buffer.media is not None:
             return False
         tick, known = buffer.tick, buffer.disk_stamp
-        read = await self.editor.in_thread(_read, file, buffer.store.snapshot())
+        form = buffer.format
+        planner = form.planner() if form is not None else None
+        old = buffer.store.snapshot()
+        if planner is None:
+            read = await self.editor.in_thread(_read, file, old)
+        else:
+            read = await self.editor.in_thread(_read, file, old, planner)
         if read is None or not self._visits(buffer, file):
             return False
         # Typing changes the tick and saving changes the stamp: either way
@@ -419,6 +440,8 @@ class Disk:
                     buffer.replace(start, end, text)
         finally:
             buffer.read_only = was
+        if read.plan is not None and form is not None and buffer.format is form:
+            form.adopt(read.plan)
         buffer.encoding, buffer.bom, buffer.newline = read.encoding, read.bom, read.newline
         buffer.decode_fallback = read.fallback
         buffer.saved_tick = buffer.tick

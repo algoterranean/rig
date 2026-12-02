@@ -109,6 +109,66 @@ def test_layout_requests() -> None:
     assert (mono.model.top_line, mono.model.top_row) == (2, 0)  # and the view scrolled with it
 
 
+def below_view() -> ViewModel:
+    """Three lines, with four rows of blocks below the second (ENGINE 4.3)."""
+    v = view_of(["one", "two", "three"])
+    blocks = [
+        {"t": "text", "rows": [[["out ", 0], ["red", 7]], [], [["abcdefghijkl", 0]]], "face": 5},
+        {"t": "image", "image": 3, "alt": "image/png 8×4"},
+    ]
+    v.splice(2, 1, [[{"below": blocks}, [[0, "two", 0]]]])
+    return v
+
+
+def test_blocks_below_a_line_are_rows_that_are_not_text() -> None:
+    mono = MonoView(below_view(), width=10, height=12)
+    rows = mono.rows(2)
+    assert [
+        ("".join(c.text for c in row.cells), row.below, row.last, row.face) for row in rows
+    ] == [
+        ("two", False, True, 0),
+        ("out red", True, False, 5),
+        ("", True, False, 5),
+        ("abcdefghij", True, False, 5),  # a row that is too wide is wrapped
+        ("kl", True, False, 5),
+        ("[image/png", True, False, 0),  # an image is a row that says what it is
+    ]
+    assert [c.face for c in rows[1].cells] == [0, 0, 0, 0, 7, 7, 7]
+    assert all(c.offset is None and c.length == 0 for row in rows[1:] for c in row.cells)
+    assert mono.render()[:7] == ["one", "two", "out red", "", "abcdefghij", "kl", "[image/png"]
+    # The end of the line is on its row of text, and so is a cursor there.
+    assert mono.locate(2, 3) == (0, 3) and mono.cursor_cell(2, 3) == (1, 3)
+    assert mono.line_edge(2, 1, "end") == [2, 3]
+
+
+def test_a_cursor_steps_over_the_rows_of_a_block() -> None:
+    mono = MonoView(below_view(), width=10, height=12)
+    assert mono.move([[2, 1, None]], "visual_line", 1) == [[3, 1, 1]]
+    assert mono.move([[3, 1, None]], "visual_line", -1) == [[2, 1, 1]]
+    assert mono.move([[1, 0, None]], "visual_line", 2) == [[3, 0, 0]]
+    # A view whose last line has blocks: the cursor stops on the text.
+    last = view_of(["one"])
+    last.splice(
+        1, 1, [[{"below": [{"t": "text", "rows": [[["a", 0]], [["b", 0]]]}]}, [[0, "one", 0]]]]
+    )
+    assert MonoView(last, width=10, height=5).move([[1, 2, None]], "visual_line", 3) == [[1, 2, 2]]
+
+
+def test_scrolling_counts_the_rows_of_a_block_and_puts_no_cursor_on_them() -> None:
+    mono = MonoView(below_view(), width=10, height=3)
+    mono.scroll_rows(2)
+    assert (mono.model.top_line, mono.model.top_row) == (2, 1)
+    assert mono.render() == ["out red", "", "abcdefghij"]
+    # Nothing in view is text: the position is left where it is.
+    assert mono.scroll([2, 1, None], 0) == [2, 1, None]
+    mono.scroll_rows(3)
+    assert mono.render() == ["kl", "[image/png", "three"]
+    # The only text in view is line 3, and the cursor goes there.
+    assert mono.scroll([2, 1, None], 0) == [3, 1, 1]
+    mono.reveal(2, 0, "top")
+    assert mono.render()[0] == "two"
+
+
 def test_layout_scroll_leaves_a_position_that_is_still_in_view() -> None:
     mono = MonoView(view_of([f"line {n}" for n in range(1, 31)]), width=20, height=5)
     assert mono.scroll([3, 2, None], 1) == [3, 2, None]

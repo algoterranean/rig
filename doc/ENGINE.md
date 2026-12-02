@@ -253,6 +253,24 @@ throughout, so a `numbers` column shows a gap across a closed fold, as it
 should, and `selections`, `reveal` and `view.viewport` mean what they meant.
 The engine never puts a cursor on a hidden line.
 
+**Blocks below a line.** A line's `attrs` may have `below`: a list of blocks
+that are drawn under the line's own rows, in order. They are how the outputs
+of a notebook's cell are shown (`doc/NOTEBOOKS.md` section 5).
+
+| Block | Fields |
+|---|---|
+| `{"t": "text", "rows": [...]}` | Each row is a list of `[text, face_id]`. `face`, if given, is a face for the whole of each row. The frontend wraps a row that is too wide. |
+| `{"t": "image", "image": id}` | A resource, as for an image inside a line, with `width`, `height` and `alt` when the engine has them. |
+
+A block is not text of the buffer, so no position is in one. `selections`,
+`reveal`, `layout.move` and `layout.scroll` deal in lines and offsets as
+before: a cursor that moves by rows steps over the blocks, and `reveal`
+shows the rows of the line's text, not its blocks. A press on a block is a
+press at the end of the line. A frontend that draws no blocks ignores
+`below`, and one that meets a block of a kind that it does not know leaves
+that block out. On the engine side the blocks come from a span whose `line`
+property has `below`, with faces given by name.
+
 All offsets are in code points. A JavaScript frontend must convert to and
 from UTF-16 indices.
 
@@ -611,7 +629,7 @@ Two mechanisms, deliberately separate:
   `before_text`/`after_text` for virtual text, `display` to show an inline
   object such as an image in place of the text, `gutter` to put a mark in a
   gutter column on the span's first line (4.3), and `line` for
-  paragraph-level attributes. Used for
+  paragraph-level attributes and for blocks drawn below the line (4.3). Used for
   search matches, diagnostics, clickable text. Stored in a sorted list per
   layer at first; an interval tree if profiling asks for it.
 - **Decoration providers** compute faces on demand for a range of lines and

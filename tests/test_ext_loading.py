@@ -782,7 +782,7 @@ def test_fifty_installed_extensions_add_no_measurable_startup_time(tmp_path: Pat
         probe = subprocess.run(
             [sys.executable, "-m", "rig", "--stdio"],
             input=b'{"jsonrpc":"2.0","id":1,"method":"engine.eval","params":'
-            b'["(len(list(ed.extensions)), sum(n.startswith(\'n\') and \'.\' in n for n in ed.commands), '
+            b'["(len(list(ed.extensions)), sum(n[:1] == \'n\' and n[1:3].isdigit() and \'.\' in n for n in ed.commands), '
             b"[m for m in __import__('sys').modules if m.startswith('rig_n')])\"]}\n"
             b'{"jsonrpc":"2.0","method":"engine.exit","params":[]}\n',
             capture_output=True, timeout=60, env={**__import__("os").environ, **dirs(root)},

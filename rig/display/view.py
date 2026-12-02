@@ -61,6 +61,45 @@ def _cut_note(count: int, *, before: bool) -> str:
     return f"[{count:,} characters …] " if before else f" [… {count:,} characters]"
 
 
+def below_blocks(blocks: Iterable[dict[str, Any]], faces: FaceTable) -> list[dict[str, Any]]:
+    """The blocks that are drawn below a line (ENGINE 4.3), as they are
+    sent: a face that a span named by name is here its id."""
+
+    def face_id(name: Any) -> int:
+        return faces.id_for(name) if name else 0
+
+    sent: list[dict[str, Any]] = []
+    for block in blocks:
+        if block.get("t") == "text":
+            made: dict[str, Any] = {
+                "t": "text",
+                "rows": [
+                    [[text, face_id(face)] for text, face in row] for row in block.get("rows", ())
+                ],
+            }
+            if block.get("face"):
+                made["face"] = face_id(block["face"])
+            sent.append(made)
+        elif block.get("t") == "image":
+            sent.append(dict(block))
+    return sent
+
+
+def below_uses(blocks: Iterable[dict[str, Any]]) -> tuple[set[int], set[int]]:
+    """(the faces, the resources) that the blocks below a line are drawn with."""
+    used_faces: set[int] = set()
+    resources: set[int] = set()
+    for block in blocks:
+        if block["t"] == "image":
+            resources.add(block["image"])
+            continue
+        if "face" in block:
+            used_faces.add(block["face"])
+        for row in block["rows"]:
+            used_faces.update(run[1] for run in row)
+    return used_faces, resources
+
+
 def build_line(
     buffer: Buffer,
     line: int,
@@ -121,6 +160,8 @@ def build_line(
     if isinstance(attrs.get("face"), str):
         # A face for the whole row, its background from edge to edge.
         attrs["face"] = faces.id_for(attrs["face"])
+    if "below" in attrs:
+        attrs["below"] = below_blocks(attrs["below"], faces)
 
     if not pieces and part is None:
         return [attrs, [[0, text, 0]] if text else []]

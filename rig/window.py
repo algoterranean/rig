@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from rig import folding, vcs
 from rig.display.faces import UI_FACES
-from rig.display.view import build_line, piece_of, piece_start
+from rig.display.view import below_uses, build_line, piece_of, piece_start
 from rig.errors import FrontendGone, NoFrame, RigError, RpcError
 from rig.selection import JumpList, SelectionSet
 from rig.stability import provisional
@@ -552,6 +552,12 @@ class View:
                 self.frame.use_face(mark[1])
             if "face" in line[0]:
                 self.frame.use_face(line[0]["face"])
+            if "below" in line[0]:
+                used, resources = below_uses(line[0]["below"])
+                for face in used:
+                    self.frame.use_face(face)
+                for resource in resources:
+                    self.frame.use_resource(resource)
             built.append(line)
         return built
 

@@ -155,6 +155,16 @@ view (scroll container)
   columns are drawn from the line's index and the primary selection, with no
   data from the engine.
 
+**Blocks below a line** (ENGINE 4.3) are drawn inside the line's element,
+after `.rig-content`, in an element `.rig-below`. The height that is measured
+for the line then includes them, and the code that measures text does not
+find them, because it looks only inside `.rig-content`. Vertical motion
+therefore steps over a block. A row of a text block is an element whose text
+is set with `textContent`, and an image is an `<img>` of a resource.
+`reveal` and `wholeLines` go by the height of the line's text, so a line is
+in view when its text is. `frontend/src/renderer/below.ts` reads the blocks
+from a line's `attrs` and leaves out what is not a block of a known kind.
+
 ### 5.2 Faces
 
 `face_define(id, attrs)` generates one CSS rule, `.f<id> { … }`. Face 0 is
