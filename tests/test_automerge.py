@@ -129,3 +129,21 @@ def test_the_checks_must_have_finished_and_passed() -> None:
         "checks failed: deploy",
     )
     assert decide(statuses=[{"context": "deploy", "state": "success"}])[0]
+
+
+def test_the_label_of_the_score() -> None:
+    relabel = automerge.relabel
+    assert relabel(["bug"], 4) == ("greptile 4/5", [])
+    assert relabel(["greptile 4/5", "bug"], 4) == (None, [])
+    # A new score takes the place of the old one.
+    assert relabel(["greptile 4/5", "bug"], 5) == ("greptile 5/5", ["greptile 4/5"])
+    assert relabel(["greptile 1/5", "greptile 5/5", "greptile 3/5"], 5) == (
+        None,
+        ["greptile 1/5", "greptile 3/5"],
+    )
+    # No score: no label, and other people's labels are left alone.
+    assert relabel(["greptile 2/5", "greptile", "greptile 2/5 maybe"], None) == (
+        None,
+        ["greptile 2/5"],
+    )
+    assert relabel([], None) == (None, [])

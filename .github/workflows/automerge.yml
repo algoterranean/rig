@@ -6,6 +6,9 @@ name: Auto-merge
 #
 # To keep a pull request from being merged, make it a draft.
 #
+# The script also puts Greptile's score on each of the owner's pull requests
+# as a label, `greptile 4/5`, so that the list of pull requests shows it.
+#
 # The two things that are waited for can come in either order, so the
 # workflow runs after each: when Greptile writes or rewrites its summary
 # comment, and when a run of CI ends.  It can also be started by hand.  Both
@@ -46,6 +49,7 @@ jobs:
     permissions:
       contents: write # to merge
       pull-requests: write
+      issues: write # to make the labels of the score and put them on
       checks: read
       statuses: read
       actions: write # to start CI on the default branch after a merge

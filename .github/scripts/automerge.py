@@ -14,8 +14,13 @@ these hold:
 - every check on the head has finished and none failed;
 - it does not conflict with the default branch.
 
+Each of the owner's pull requests that Greptile has scored also gets a
+label, `greptile 4/5`, so that the score is in the list of pull requests.
+The label is the last score that Greptile gave, even when a push has come
+since.
+
 It needs the `gh` command and a token in `GH_TOKEN`.  With `--dry-run` it
-says what it would do and merges nothing.
+says what it would do, and merges and labels nothing.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ import re
 import subprocess
 import sys
 from typing import Any
+from urllib.parse import quote
 
 GREPTILE = "greptile-apps[bot]"
 WANTED = 5
@@ -38,6 +44,10 @@ SCORE = re.compile(r"<!--\s*greptile_confidence_score:\s*(\d+)\s*-->")
 REVIEWED = (
     r"Last reviewed commit:\s*\[[^\n]*?\]\(https://github\.com/{repo}/commit/([0-9a-f]{{40}})\)"
 )
+
+# The labels that show the score, and their colours, from red to green.
+LABEL = re.compile(r"greptile \d+/5")
+COLOURS = {1: "b60205", 2: "d93f0b", 3: "fbca04", 4: "bfd4a0", 5: "0e8a16"}
 
 Json = dict[str, Any]
 
@@ -59,6 +69,17 @@ def review(comments: list[Json], repo: str) -> tuple[int, str] | None:
     body = max(scored, key=lambda c: c["updated_at"])["body"]
     commits = re.findall(REVIEWED.format(repo=re.escape(repo)), body)
     return int(SCORE.findall(body)[-1]), commits[-1] if commits else ""
+
+
+def relabel(labels: list[str], score: int | None) -> tuple[str | None, list[str]]:
+    """The score's label to add to a pull request that has LABELS, and the ones to remove.
+
+    A pull request has one label of the score at most, and none when there is
+    no score.  The label to add is None when it is there already.
+    """
+    wanted = None if score is None else f"greptile {score}/5"
+    stale = [name for name in labels if LABEL.fullmatch(name) and name != wanted]
+    return (None if wanted in labels else wanted), stale
 
 
 def decide(
@@ -125,6 +146,25 @@ def say(line: str) -> None:
             file.write(f"- {line}\n")
 
 
+def label(repo: str, pr: Json, score: int | None, dry_run: bool) -> None:
+    """Make the score's label the one that PR has."""
+    number = pr["number"]
+    add, remove = relabel([each["name"] for each in pr["labels"]], score)
+    if dry_run:
+        if add or remove:
+            say(f"#{number} would be labelled {add or 'with no score'}")
+        return
+    for name in remove:
+        gh("api", "-X", "DELETE", f"repos/{repo}/issues/{number}/labels/{quote(name, safe='')}")
+    if add and score is not None:
+        about = f"Greptile's confidence score for the pull request is {score} of 5"
+        colour = COLOURS.get(score, "ededed")
+        # `--force` gives a label that is there already this colour and description.
+        gh("label", "create", add, "--repo", repo, "--color", colour, "-d", about, "--force")
+        gh("api", "-X", "POST", f"repos/{repo}/issues/{number}/labels", "-f", f"labels[]={add}")
+        say(f"#{number} labelled {add}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"), required=False)
@@ -142,9 +182,16 @@ def main() -> int:
             continue
         pr = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
         head = pr["head"]["sha"]
+        comments = rows(f"repos/{repo}/issues/{number}/comments?per_page=100")
+        found = review(comments, repo)
+        try:
+            label(repo, pr, found[0] if found else None, args.dry_run)
+        except subprocess.CalledProcessError as error:  # the label is not worth a merge
+            failed += 1
+            say(f"#{number} not labelled: {error.stderr.strip()}")
         merge, why = decide(
             pr,
-            rows(f"repos/{repo}/issues/{number}/comments?per_page=100"),
+            comments,
             rows(f"repos/{repo}/commits/{head}/check-runs?per_page=100", ".check_runs[]"),
             rows(f"repos/{repo}/commits/{head}/status?per_page=100", ".statuses[]"),
             owner=owner,
