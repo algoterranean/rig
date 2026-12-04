@@ -60,7 +60,7 @@ messages that are complete. A frame may arrive in several pieces, and several
 frames in one piece. A header that is not understood ends the connection with
 an error, since nothing after it can be trusted.
 
-`rig/lsp/transport.py` starts the program with three pipes (L2). One task
+`rig/transport.py` starts the program with three pipes (L2). One task
 reads standard output into the decoder, and one reads standard error into the
 log. Both are listed in `ed.tasks` under a name that the status bar does not
 show. Writes are queued by asyncio and sent in order. A server that leaves
@@ -410,7 +410,7 @@ word.
 | `rig/lsp/positions.py` | Positions and ranges: pure. |
 | `rig/lsp/edits.py` | The order of text edits: pure. |
 | `rig/lsp/diagnostics.py` | Diagnostics as spans, and the list. |
-| `rig/lsp/transport.py` | The process and its pipes. |
+| `rig/transport.py` | The process and its pipes. It was `rig/lsp/transport.py` until agents used it too (ACP 17). |
 | `rig/lsp/client.py` | One server: its life, its documents, its requests. |
 | `rig/lsp/servers.py` | `Server`, the table, and the options that change it. |
 | `rig/lsp/__init__.py` | Which clients run, and which buffers each has. |

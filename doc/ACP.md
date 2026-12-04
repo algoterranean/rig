@@ -1,6 +1,9 @@
 # Agents (ACP)
 
-Status: design, not built. Section 20 names the ticket of each stage.
+Status: stage 1 of 7 is built (ALG-47). Section 26 says how what was built
+differs from what is described before it, and what the vendors' agents did
+when the tool was run against them. The later stages are
+design, not built. Section 20 names the ticket of each stage.
 Section 2 holds the decisions that were taken with the user on 2026-12-03,
 and section 24 lists the choices that I made by default and that the user
 has not confirmed. Section 22 lists the facts that the design depends on and
@@ -272,11 +275,11 @@ A profile is a frozen data class. Three are built in.
 | `title` | Claude | Codex | Antigravity |
 | `command` | `claude-agent-acp` | `codex-acp` | `agy acp` |
 | `needs` | `claude`, 2.1.328 or newer | `codex` | `agy`, a version that has `agy acp` |
-| `install` | `npm install -g @agentclientprotocol/claude-agent-acp` | `npm install -g @agentclientprotocol/codex-acp` | Google's installer for the Antigravity CLI |
+| `install` | `npm install -g @agentclientprotocol/claude-agent-acp` | `npm install -g @agentclientprotocol/codex-acp` | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
 | `env` | `CLAUDE_CODE_EXECUTABLE` is the user's `claude`. `CLAUDE_AGENT_ACP_PROTOCOL` is `v1`. | `CODEX_PATH` is the user's `codex`. | none |
 | `remove` | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | `OPENAI_API_KEY`, `CODEX_API_KEY` | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_AI_API_KEY` |
 | `sign_in` | `claude auth login` | `codex login` | `agy acp --login` |
-| `unguarded` | `bypassPermissions` | `agent-full-access` | not known yet |
+| `unguarded` | `bypassPermissions` | `agent-full-access` | none: no mode of it asks no permission (26.1) |
 | `busy` | `queue` | `queue` | `send` |
 
 - `command` is the program and its arguments. `needs` names the vendor's own
@@ -317,7 +320,11 @@ user's shell, and the adapters are scripts that need `node` on the `PATH`.
   That is read once, by running `$SHELL -lc 'printf %s "$PATH"'` with a limit
   of 5 seconds, and kept until `agent.refresh` is run. If the shell fails,
   the engine's `PATH` is used and a message says so.
-- `find.program(name, environment)` is `shutil.which` with that `PATH`.
+- `find.program(name, environment)` is `shutil.which` with that `PATH`. A
+  program that is not there is looked for in the directory that
+  `npm prefix -g` names, because `npm install -g` puts the adapters there
+  and that directory is often on no `PATH`. The user decided this on
+  2026-12-04.
 - `find.version(program)` runs `program --version` with a limit of 5 seconds
   and reads the first number of the form `1.2.3` from the output.
 - `find.cleaned(environment, profile)` removes the variables in
@@ -331,7 +338,7 @@ text that can be copied. Rig does not run the installation (A7).
 
 ### 7.3 The process
 
-An agent's process is a `rig.lsp.transport.Transport` of the kind `agent`,
+An agent's process is a `rig.transport.Transport` of the kind `agent`,
 which language servers and debug adapters already use. It gives the program
 three separate pipes and a process group of its own, kills the group when
 the engine stops, and kills a program that has stopped reading. Section 17
@@ -843,7 +850,7 @@ moved to version 2 by then. The design, if it is built, is this.
 
 Each of these is general, and the agent mode is its first user.
 
-- `rig.lsp.transport.Transport` takes the framing as an argument: a function
+- `rig.transport.Transport` takes the framing as an argument: a function
   that encodes a message and a class that decodes bytes. The default is
   `rig.lsp.framing`. The module moves to `rig/transport.py`, with the old
   name kept as an alias, because it is no longer only for language servers.
@@ -1086,21 +1093,21 @@ date.
 | # | Fact that the design assumes | Checked in | If it does not hold |
 |---|---|---|---|
 | F1 | Electron draws an embedded multi-line minibuffer and gives it the keyboard. | Stage 2 | The prompt area is the default input until `view.ts` is repaired. |
-| F2 | With `CLAUDE_CODE_EXECUTABLE` set to the user's `claude` and no API key in the environment, the adapter for Claude uses the user's subscription login. | Stage 1 | The profile's `env` changes, or the adapter's own copy of `claude` is used. |
-| F3 | The identifiers and types of each agent's `authMethods`, and which of them is the subscription. None of the adapters' pages states them. | Stage 1 | Section 8 lists every method and marks none. |
-| F4 | An agent that is signed out fails `session/new` with -32000. Only Google documents this. | Stage 1 | Rig asks `auth/status` first, where it is offered. |
-| F5 | `agy acp` accepts `session/new` with an empty list of MCP servers, and which modes it has. | Stage 1 | The profile changes. |
-| F6 | Which agents have `loadSession`, `resume`, `list` and `close`. | Stage 1 | Section 14 offers less for that agent. |
-| F7 | Whether any of the three calls `fs/read_text_file` when it is offered. | Stage 1, with a trial flag | Stage 7 is dropped. |
+| F2 | With `CLAUDE_CODE_EXECUTABLE` set to the user's `claude` and no API key in the environment, the adapter for Claude uses the user's subscription login. | Stage 1: it holds (26.1) | The profile's `env` changes, or the adapter's own copy of `claude` is used. |
+| F3 | The identifiers and types of each agent's `authMethods`, and which of them is the subscription. None of the adapters' pages states them. | Stage 1: found (26.1) | Section 8 lists every method and marks none. |
+| F4 | An agent that is signed out fails `session/new` with -32000. Only Google documents this. | Stage 1: it holds for Antigravity, and was not tried for the others (26.1) | Rig asks `auth/status` first, where it is offered. |
+| F5 | `agy acp` accepts `session/new` with an empty list of MCP servers, and which modes it has. | Stage 1: it holds (26.1) | The profile changes. |
+| F6 | Which agents have `loadSession`, `resume`, `list` and `close`. | Stage 1: all three have all four (26.1) | Section 14 offers less for that agent. |
+| F7 | Whether any of the three calls `fs/read_text_file` when it is offered. | Stage 1, with a trial flag: open, because it needs a turn (26.1) | Stage 7 is dropped. |
 | F8 | The shape of the answer to `auth/status`, and of `_meta.quota`. | Stage 4 | The header shows less. |
-| F9 | The adapters need Node.js, and which version. No page states it. | Stage 1 | The message about a missing program names `node` too. |
+| F9 | The adapters need Node.js, and which version. No page states it. | Stage 1: found (26.1) | The message about a missing program names `node` too. |
 | F10 | `claude --settings FILE` accepts `hooks` and `statusLine`. The page says only that it accepts settings keys. | Stage 6 | The hooks for Claude are installed in the user's settings, with consent. |
 | F11 | Codex can be given a hook for one run, and how its trust question appears then. | Stage 6 | `agent.install_hooks` is the only way for Codex. |
 | F12 | The hook's program starts in well under 100 ms on the engine's Python. | Stage 6 | Fewer events are hooked, or the program is written with no imports at all. |
 | F13 | The variables in each profile's `remove` are the ones that the agent reads. | Stage 4, item 2 of section 21 | The list changes. |
 | F14 | The sentences quoted in section 4 are on the vendors' pages as quoted. | Before stage 4 is merged | The rule is rewritten from the page. |
 | F15 | Parsing the largest message that an agent sends takes less than the 50 ms of one turn of the loop. | Stage 2 | Large lines are parsed in a worker thread, in order. |
-| F16 | How each agent's own question about trusting a folder appears over ACP: as a request, not at all, or as a refusal to start. | Stage 1, in a directory that the agent has not seen | If an agent skips its question, the question of section 9.2 is the only one that a person gets. |
+| F16 | How each agent's own question about trusting a folder appears over ACP: as a request, not at all, or as a refusal to start. | Stage 1: none of the three asks (26.1) | If an agent skips its question, the question of section 9.2 is the only one that a person gets. |
 
 ## 23. Not in this plan
 
@@ -1182,3 +1189,197 @@ Read on 2026-12-03, through a tool that summarises pages unless marked.
   the help article 15036540 on the Agent SDK and plans.
 - OpenAI: `learn.chatgpt.com/docs/hooks.md`, `learn.chatgpt.com/docs/auth`.
   OpenAI's terms of use were not read.
+
+The programs that `python -m rig.tools.acpcheck` was run against, for R8:
+
+| Date | Programs |
+|---|---|
+| 2026-12-04 | `claude-agent-acp` 0.114.0 with `claude` 2.1.334, `codex-acp` 2.13.0 with `codex` 0.174.0, and `agy` 1.5.24. Section 26.1 has what was found. |
+
+## 26. As built
+
+### 26.1 Stage 1: the client, with no engine (ALG-47)
+
+Sections 6, 7 and 17 are built as written, with the differences below. The
+tool was run against the three vendors' agents on 2026-12-04, with the
+owner's instruction. That settled F2, F3, F5, F6, F9 and F16, and F4 for
+Antigravity. F7 is open until a turn can be run.
+
+**What the three agents did.** The run was on macOS with Node.js 26.5.0.
+No variable that holds an API key was in the environment, so nothing was
+removed in these runs.
+
+| Profile | The program that speaks ACP | The vendor's program | Signed in |
+|---|---|---|---|
+| `claude` | `@agentclientprotocol/claude-agent-acp` 0.114.0 | `claude` 2.1.334 | yes, with a subscription |
+| `codex` | `@agentclientprotocol/codex-acp` 2.13.0 | `codex` 0.174.0 | yes, with a subscription |
+| `antigravity` | `agy` 1.5.24 | the same program | no for the first run, and yes for the second |
+
+| Fact | What was found |
+|---|---|
+| F2 | It holds, as far as ACP shows. With `CLAUDE_CODE_EXECUTABLE` set to the user's `claude`, `session/new` succeeded. `auth/status` gave the state `authenticated` and one account, whose `_meta.claudeCode.kind` is `account` and whose label is the name of the plan. The vendor's account page was not looked at, which is item 2 of section 21. |
+| F3 | Claude has `claude-ai-login`, which is the subscription, and `console-login`, which is billed per token. Both are of the type `terminal`, with the arguments `--cli auth login --claudeai` and `--cli auth login --console`. Codex has `chat-gpt`, which is the subscription, and `api-key`. Both are of the type `agent`. Antigravity has `oauth-personal`, which is the Google account, `oauth-business`, `gemini-api-key` and `agent-platform`, all of the type `agent`, and `terminal-login` of the type `terminal` with the argument `--login`. |
+| F4 | It holds for Antigravity: signed out, it fails `session/new` with -32000, the message "Authentication required" and no data. It was not tried for Claude and Codex, because nobody was signed out for the test. |
+| F5 | It holds. Signed in, Antigravity accepts `session/new` with an empty list of MCP servers. Its modes are `default`, `accept-edits`, `auto` and `plan`, and a session starts in `default`. It has the same four as an option of the category `mode`. |
+| F6 | All three have `loadSession`, `resume`, `list` and `close`. All three also advertise `fork` and `additionalDirectories`, and Claude and Codex advertise `delete`. |
+| F7 | Open. With `--offer-files`, none of the three called `fs/read_text_file` during `initialize` and `session/new`. An agent reads a file during a turn, and the tool sends no prompt, so this says nothing yet. Stage 4 can run a turn by hand. |
+| F9 | Both adapters are scripts that `node` runs. The package of `claude-agent-acp` states Node.js 22 or newer, and that of `codex-acp` states no version. Both ran with 26.5.0. `agy` is a native program and needs no Node.js. |
+| F16 | None of the three asks anything over ACP in a directory that it has not seen. `session/new` succeeded there, and no agent made a request. The question of section 9.2 is therefore the only one that a person gets. |
+
+**What else the run showed.**
+
+- `npm install -g` put the adapters in a directory that is not on the
+  `PATH` of the login shell of this machine, so the built-in profiles did
+  not find them. The run gave each profile a `command` with the whole path,
+  in the option. `find.program` now also looks in the directory that
+  `npm prefix -g` names, so the built-in profiles find an adapter that npm
+  installed wherever that directory is. npm is asked once, and again after
+  `find.refresh`.
+- Claude and Codex send both `modes` and an option of the category `mode`,
+  with the same values. Claude's modes are `default`, `acceptEdits`, `plan`,
+  `auto` and `bypassPermissions`. Codex's are `read-only`,
+  `workspace-write`, `agent` and `agent-full-access`. The `unguarded` mode
+  of each profile is among them. Antigravity has no mode that asks no
+  permission, so its profile's `unguarded` is empty.
+- Claude's `auto`, Codex's `agent`, which Codex calls "Auto review", and
+  Antigravity's `auto` decide some permissions with no person. None is in
+  `unguarded`.
+  Whether a session in such a mode is marked is a question for stage 4.
+  Claude started in `auto` because the user's own settings choose it: Rig
+  selected nothing.
+- Claude sent 71 commands, Codex 54 and Antigravity 11, in one
+  `available_commands_update` just after the answer to `session/new`.
+  Antigravity also sent a `usage_update` there. Many
+  descriptions are several hundred characters long, so whatever lists them
+  must cut them.
+- Part of F8 is known early. Claude answers `auth/status` with `state` and
+  `accounts`, and an account has `label`, `active`, `email`, `organization`
+  and `_meta`. Codex answers `{"state": "unknown"}` before a session, and
+  sends the rest later. Both agents send the notifications
+  `auth/status_update` and `_auth/status_update` when the state is known.
+  Stage 4 must handle the notification, and not only ask. Antigravity does
+  not advertise `auth/status`.
+- The answers of Codex and Antigravity to `session/new` have a field
+  `models`, which the protocol does not have. Codex has an option of the
+  category `collaboration_mode`, which the schema does not list. Both are
+  read without an error.
+- Claude advertises `_meta.claudeCode.promptQueueing`, which agrees with
+  `busy: queue` in its profile. Antigravity sends its capabilities under
+  both `sessionCapabilities` and `session_capabilities`.
+- `agy acp` has the flag `--dangerously-skip-permissions`. Rig never passes
+  it (section 7.3).
+- The three `sign_in` commands exist: `claude auth login`, whose default is
+  the subscription, `codex login`, and `agy acp --login`.
+- The profile of Antigravity now gives Google's installer as its `install`
+  text. No other field of a profile changed.
+
+**What was not checked.**
+
+- The removal of an API key was not seen with a vendor's agent, because the
+  environment held none. The tests cover it with the scripted agent, and
+  F13 is checked at stage 4.
+- The records were written from the protocol's schema and not from the
+  pages of section 25. The schema is `schema/v1/schema.json` of
+  `github.com/agentclientprotocol/agent-client-protocol`, read as its own
+  text on 2026-12-04.
+
+**What the schema says that sections 6 and 8 did not.**
+
+- The two compaction updates are `compaction_update` and
+  `compaction_summary_chunk`.
+- The schema has five kinds of update that section 6.2 does not list:
+  `plan_update`, `plan_removed`, `subagent_update`, `session_message` and
+  `session_message_chunk`. Each becomes `Unknown(raw)`.
+- A way to sign in that has no `type` is of the type `agent`. Only the type
+  `terminal` has `args` and `env`.
+- The answers to `session/load` and `session/resume` do not name the
+  session, so `acp.opened` is given the name for them.
+- `session/set_config_option` carries `type: "boolean"` when the value is a
+  truth value.
+- `auth/status` is in the unstable schema. An agent advertises it as
+  `agentCapabilities.auth.status`, and the answer has `state` and
+  `accounts`. This is the shape that F8 asks about, from the schema and not
+  yet from an agent.
+- The protocol adds three errors to those of JSON-RPC: -32000 when a login
+  is wanted, -32002 when a resource is not found, and -32800 when a request
+  was cancelled.
+
+**The connection.**
+
+- A line that is not JSON ends the connection, as a line that is too long
+  does. The protocol forbids an agent to write anything else to its
+  standard output. The messages before the bad line are delivered first.
+- `Peer` takes two more arguments, both optional: `name`, for the log, and
+  `failed`, which is called when a handler raises an exception.
+- A notification's handler is called before `received` returns, so updates
+  are handled in the order in which they arrive. A handler that is a
+  coroutine function runs as a task.
+- A request that Rig stops waiting for is forgotten, and its late answer is
+  dropped. Rig does not send `$/cancel_request` for it.
+- An update of a known kind that lacks a field which it must have becomes
+  `Unknown(raw)` too, so that one bad update does not end a conversation.
+  That includes an update that replaces a whole list and does not carry the
+  list: a missing list of commands does not take the commands away.
+
+**Profiles, and finding a program.**
+
+- A profile has `needs_version` beside `needs`, and `keep` beside `remove`.
+  `{needs}` in a value of `env` is replaced by the path of the program of
+  `needs`. That is how `CLAUDE_CODE_EXECUTABLE` and `CODEX_PATH` are given.
+- In the option, `command`, `sign_in`, `remove`, `keep` and `unguarded` are
+  lists of strings. A field that no profile has is an error, so that a
+  misspelt field is reported. An entry that is not right changes nothing,
+  and the other entries are still used.
+- The option `agents` is not registered yet. `rig/std/agent.py` will
+  register it in stage 2, with the other options. Until then the tool reads
+  `[options.agents]` from the user's settings file itself, and never from a
+  project's.
+- The shell is asked to print its `PATH` between two marks, because a login
+  shell may print a greeting first.
+- `find.launch(profile)` joins the four functions of section 7.2. It gives
+  the command line, the whole environment, the variables that were removed,
+  and a sentence if a program is missing or too old. A version that cannot
+  be read stops nothing. The profile's own variables are set before a
+  program is looked for, so a `PATH` in a profile's `env` is the one that is
+  searched.
+- `find.environment`, `find.version` and `find.launch` run a program and
+  wait for it for as long as 5 seconds. Stage 2 must call them from a worker
+  thread.
+
+**The transport.**
+
+- `framing` is one argument: a module, or anything else, that has `encode`,
+  `Decoder` and `FramingError`. `rig.lsp.framing` and `rig.agent.lines` both
+  do.
+- With `environment`, the variables of `env` are laid over it.
+- The default framing is imported when a transport is made, and not when
+  the module is imported. `rig.lsp` imports its client, which imports the
+  transport, so the transport must not need `rig.lsp` to be imported.
+- The tasks of a transport are owned by `rig.transport`. They were owned by
+  `rig.lsp.transport`, which now only gives the old names.
+
+**The tool.**
+
+- With no name, the tool lists the profiles, and says for each where its
+  programs are and which versions they have.
+- The tool starts the agent with the same `Transport` that a session will
+  use. A small object stands in for the editor, of which `Transport` asks
+  three things.
+- The tool answers `session/request_permission` with `cancelled` and
+  `elicitation/create` with `cancel`, and prints every request that the
+  agent makes. That is how a question about trusting a folder shows (F16),
+  and nothing is accepted for the user (R7).
+- The tool calls `auth/status` when the agent advertises it, and
+  `session/close` when the agent has it. `--raw` prints every message that
+  the agent sent. `--cwd`, `--limit` and `--wait` set the directory, the
+  seconds allowed for each answer, and the seconds in which the first
+  updates are collected.
+- The tool counts the notifications that are not `session/update`, which
+  are extensions, and cuts a command's description to one line.
+- With `--offer-files` the tool gives only a regular file of the session's
+  directory, at most 1 MiB of it, and reads it in a worker thread.
+
+**The scripted agent.** `tests/acpkit.py` has the scripts `plain`, `bare`,
+`newer`, `login`, `garbage`, `silent`, `crash` and `asks`. With `--record
+FILE` it appends every message that it receives to a file, so that a test
+can read what the client sent.

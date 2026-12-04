@@ -2,6 +2,13 @@
  "format": 1,
  "names": [
   {
+   "name": "rig.agent.profiles.Profile",
+   "kind": "class",
+   "signature": "(name: 'str', title: 'str', command: 'tuple[str, ...]', needs: 'str' = '', needs_version: 'str' = '', install: 'str' = '', env: 'Mapping[str, str]' = <factory>, remove: 'tuple[str, ...]' = (), keep: 'tuple[str, ...]' = (), sign_in: 'tuple[str, ...]' = (), unguarded: 'tuple[str, ...]' = (), busy: 'str' = 'queue') -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.apropos.Item",
    "kind": "class",
    "signature": "(kind: 'str', key: 'str', text: 'str', note: 'str' = '', data: 'Any' = None, same: 'str' = '', also: 'str' = '', position: 'int' = 0) -> None",

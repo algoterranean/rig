@@ -2,7 +2,7 @@
 is started here and then listens, or one that is listening already because
 the program to attach to started it.
 
-It has the interface of `rig.lsp.transport.Transport`, which runs an adapter
+It has the interface of `rig.transport.Transport`, which runs an adapter
 that speaks on its standard streams.
 """
 
