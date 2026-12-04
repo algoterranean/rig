@@ -320,7 +320,11 @@ user's shell, and the adapters are scripts that need `node` on the `PATH`.
   That is read once, by running `$SHELL -lc 'printf %s "$PATH"'` with a limit
   of 5 seconds, and kept until `agent.refresh` is run. If the shell fails,
   the engine's `PATH` is used and a message says so.
-- `find.program(name, environment)` is `shutil.which` with that `PATH`.
+- `find.program(name, environment)` is `shutil.which` with that `PATH`. A
+  program that is not there is looked for in the directory that
+  `npm prefix -g` names, because `npm install -g` puts the adapters there
+  and that directory is often on no `PATH`. The user decided this on
+  2026-12-04.
 - `find.version(program)` runs `program --version` with a limit of 5 seconds
   and reads the first number of the form `1.2.3` from the output.
 - `find.cleaned(environment, profile)` removes the variables in
@@ -1227,9 +1231,10 @@ removed in these runs.
 - `npm install -g` put the adapters in a directory that is not on the
   `PATH` of the login shell of this machine, so the built-in profiles did
   not find them. The run gave each profile a `command` with the whole path,
-  in the option. The message for a missing program says "is not installed,
-  or is not on the PATH". A later stage could also look in the directory
-  that `npm prefix -g` names.
+  in the option. `find.program` now also looks in the directory that
+  `npm prefix -g` names, so the built-in profiles find an adapter that npm
+  installed wherever that directory is. npm is asked once, and again after
+  `find.refresh`.
 - Claude and Codex send both `modes` and an option of the category `mode`,
   with the same values. Claude's modes are `default`, `acceptEdits`, `plan`,
   `auto` and `bypassPermissions`. Codex's are `read-only`,

@@ -15,6 +15,15 @@ from rig.agent.profiles import BUILTIN, Profile, ProfileError
 
 needs_sh = pytest.mark.skipif(sys.platform == "win32", reason="the programs are shell scripts")
 
+NPM_BIN = find.npm_bin
+
+
+@pytest.fixture(autouse=True)
+def no_npm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks the `npm` of the machine that it runs on, which would
+    make what is found depend on that machine."""
+    monkeypatch.setattr(find, "npm_bin", lambda environment: None)
+
 
 def script(directory: Path, name: str, body: str) -> Path:
     """A program NAME in DIRECTORY that runs BODY with `sh`."""
@@ -152,6 +161,49 @@ def test_a_program_is_looked_for_on_the_path_that_is_given(tmp_path: Path) -> No
     assert find.program("an-agent", {"PATH": str(tmp_path / "bin")}) == str(there)
     assert find.program("an-agent", {"PATH": str(tmp_path / "other")}) is None
     assert find.program(str(there), {"PATH": ""}) == str(there)
+
+
+@needs_sh
+def test_a_program_that_npm_installed_is_found_off_the_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(find, "npm_bin", NPM_BIN)
+    prefix, asked = tmp_path / "prefix", tmp_path / "asked"
+    # An npm that warns, as one with an old setting does, and then answers.
+    script(
+        tmp_path / "bin",
+        "npm",
+        f'[ "$1 $2" = "prefix -g" ] || exit 9\necho x >> "{asked}"\n'
+        f'echo "npm warn Unknown user config" >&2\necho "{prefix}"',
+    )
+    adapter = script(prefix / "bin", "trial-acp", "true")
+    env = {"PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.defpath}"}
+    assert find.npm_bin(env) == str(prefix / "bin")
+    assert find.program("trial-acp", env) == str(adapter)
+    assert find.program("rig-no-such-program", env) is None
+    assert asked.read_text() == "x\n"  # npm was asked once
+    found = find.launch(adapter_profile(needs="", env={}), env)
+    assert found.missing == "" and found.argv == (str(adapter), "--stdio")
+    # A copy on the PATH comes first.
+    on_path = script(tmp_path / "bin", "trial-acp", "true")
+    assert find.program("trial-acp", env) == str(on_path)
+    on_path.unlink()
+    find.refresh()
+    assert find.program("trial-acp", env) == str(adapter) and asked.read_text() == "x\nx\n"
+    find.refresh()
+
+
+@needs_sh
+def test_an_npm_that_does_not_answer_finds_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(find, "npm_bin", NPM_BIN)
+    assert find.npm_bin({"PATH": str(tmp_path / "empty")}) is None  # there is no npm
+    for name, body in (("fails", "exit 1"), ("odd", 'echo "not a path"')):
+        script(tmp_path / name, "npm", body)
+        env = {"PATH": f"{tmp_path / name}{os.pathsep}{os.defpath}"}
+        assert find.npm_bin(env) is None and find.program("trial-acp", env) is None
+    find.refresh()
 
 
 def adapter_profile(**changes: object) -> Profile:

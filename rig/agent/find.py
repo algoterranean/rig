@@ -5,8 +5,12 @@ An application that is started from the Dock does not have the `PATH` of the
 user's shell, and the adapters are scripts that need `node` on the `PATH`.
 So the `PATH` of the user's login shell is asked for, once.
 
-`environment`, `version` and `launch` may run a program and wait for it, for
-as long as `LIMIT` seconds.  The engine calls them from a worker thread.
+`npm install -g` puts the adapters in a directory that is often not on any
+`PATH`, so a program that is not on the `PATH` is also looked for there.
+
+`environment`, `program`, `version` and `launch` may run a program and wait
+for it, for as long as `LIMIT` seconds.  The engine calls them from a worker
+thread.
 """
 
 from __future__ import annotations
@@ -30,17 +34,22 @@ _VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 
 def _output(
-    argv: list[str], *, environment: Mapping[str, str] | None = None, limit: float = LIMIT
+    argv: list[str],
+    *,
+    environment: Mapping[str, str] | None = None,
+    limit: float = LIMIT,
+    errors: bool = True,
 ) -> str | None:
     """What ARGV writes to its two outputs, or None if it cannot be run or
-    does not finish in LIMIT seconds."""
+    does not finish in LIMIT seconds.  Without ERRORS, what it writes to its
+    error output is dropped."""
     group = sys.platform != "win32"
     try:
         process = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.STDOUT if errors else subprocess.DEVNULL,
             env=None if environment is None else dict(environment),
             start_new_session=group,
         )
@@ -84,10 +93,17 @@ def login_path(shell: str | None = None) -> tuple[str | None, str]:
 _login: tuple[str | None, str] | None = None
 
 
+# The directory of npm's global programs, by the path of the `npm` that was
+# asked.  Each `npm` is asked once.
+_npm: dict[str, str | None] = {}
+
+
 def refresh() -> None:
-    """Forget the `PATH` of the login shell, so that it is read again."""
+    """Forget the `PATH` of the login shell and the directory of npm's
+    programs, so that they are read again."""
     global _login
     _login = None
+    _npm.clear()
 
 
 def problem() -> str:
@@ -108,9 +124,34 @@ def environment(base: Mapping[str, str] | None = None) -> dict[str, str]:
     return found
 
 
+def npm_bin(environment: Mapping[str, str]) -> str | None:
+    """The directory in which `npm install -g` puts programs, which
+    `npm prefix -g` gives, or None if there is no `npm` on the `PATH` of
+    ENVIRONMENT or it does not say."""
+    npm = shutil.which("npm", path=environment.get("PATH", os.defpath))
+    if npm is None:
+        return None
+    if npm not in _npm:
+        # A warning of npm's goes to its error output, and is not the answer.
+        out = _output([npm, "prefix", "-g"], environment=environment, errors=False)
+        rows = [row.strip() for row in (out or "").splitlines() if row.strip()]
+        prefix = rows[-1] if rows else ""
+        # On Windows the programs are in the prefix itself.
+        directory = prefix if sys.platform == "win32" else os.path.join(prefix, "bin")
+        _npm[npm] = directory if os.path.isabs(prefix) else None
+    return _npm[npm]
+
+
 def program(name: str, environment: Mapping[str, str]) -> str | None:
-    """The path of the program NAME on the `PATH` of ENVIRONMENT, or None."""
-    return shutil.which(name, path=environment.get("PATH", os.defpath))
+    """The path of the program NAME, or None.  It is looked for on the
+    `PATH` of ENVIRONMENT, and then among npm's global programs, because the
+    directory of those is often on no `PATH`."""
+    found = shutil.which(name, path=environment.get("PATH", os.defpath))
+    if found is None and not os.path.dirname(name):
+        directory = npm_bin(environment)
+        if directory is not None:
+            found = shutil.which(name, path=directory)
+    return found
 
 
 def version(program: str, environment: Mapping[str, str] | None = None) -> str | None:

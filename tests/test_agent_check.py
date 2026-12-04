@@ -22,6 +22,12 @@ from rig.agent.profiles import Profile
 from rig.tools import acpcheck
 
 
+@pytest.fixture(autouse=True)
+def no_npm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test asks the `npm` of the machine that it runs on."""
+    monkeypatch.setattr(find, "npm_bin", lambda environment: None)
+
+
 def scripted(script: str, *arguments: str, **fields: Any) -> Profile:
     return Profile(
         name="scripted", title="Scripted", command=acpkit.command(script, *arguments), **fields
