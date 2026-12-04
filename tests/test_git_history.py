@@ -235,7 +235,9 @@ def test_blame_says_who_changed_each_line(ui: HeadlessUI, repo: Path) -> None:
     assert notes[6][1].startswith("not committed yet ") and len(notes[6][1]) == len(notes[0][1])
     # The frontend is given the note as text that is drawn and is not the buffer's.
     ui.idle()
-    assert ui.text_rows_shown()[1].lstrip(" 2").startswith(f"{louder} Ann Lee")
+    # (The row begins with the number of the line.  It is split off as a
+    # word, and not stripped as characters: a commit's name may begin with 2.)
+    assert ui.text_rows_shown()[1].split(None, 1)[1].startswith(f"{louder} Ann Lee")
     # RET on a line shows that line's commit.
     ui.keys("<down>")
     ui.keys("<return>")
