@@ -1233,8 +1233,10 @@ removed in these runs.
   not find them. The run gave each profile a `command` with the whole path,
   in the option. `find.program` now also looks in the directory that
   `npm prefix -g` names, so the built-in profiles find an adapter that npm
-  installed wherever that directory is. npm is asked once, and again after
-  `find.refresh`.
+  installed wherever that directory is. npm is asked once for each
+  environment, and again after `find.refresh`. The environment is part of
+  what is remembered, because npm's settings may name any variable and two
+  profiles may have different environments.
 - Claude and Codex send both `modes` and an option of the category `mode`,
   with the same values. Claude's modes are `default`, `acceptEdits`, `plan`,
   `auto` and `bypassPermissions`. Codex's are `read-only`,

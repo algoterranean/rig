@@ -93,9 +93,11 @@ def login_path(shell: str | None = None) -> tuple[str | None, str]:
 _login: tuple[str | None, str] | None = None
 
 
-# The directory of npm's global programs, by the path of the `npm` that was
-# asked.  Each `npm` is asked once.
-_npm: dict[str, str | None] = {}
+# The directory of npm's global programs, by the `npm` that was asked and the
+# environment that it was asked in.  The whole environment is part of the
+# key, because npm's settings file may name any variable (`prefix=${VAR}/npm`),
+# and two profiles may have different environments.  Each is asked once.
+_npm: dict[tuple[str, frozenset[tuple[str, str]]], str | None] = {}
 
 
 def refresh() -> None:
@@ -131,15 +133,16 @@ def npm_bin(environment: Mapping[str, str]) -> str | None:
     npm = shutil.which("npm", path=environment.get("PATH", os.defpath))
     if npm is None:
         return None
-    if npm not in _npm:
+    key = (npm, frozenset(environment.items()))
+    if key not in _npm:
         # A warning of npm's goes to its error output, and is not the answer.
         out = _output([npm, "prefix", "-g"], environment=environment, errors=False)
         rows = [row.strip() for row in (out or "").splitlines() if row.strip()]
         prefix = rows[-1] if rows else ""
         # On Windows the programs are in the prefix itself.
         directory = prefix if sys.platform == "win32" else os.path.join(prefix, "bin")
-        _npm[npm] = directory if os.path.isabs(prefix) else None
-    return _npm[npm]
+        _npm[key] = directory if os.path.isabs(prefix) else None
+    return _npm[key]
 
 
 def program(name: str, environment: Mapping[str, str]) -> str | None:
