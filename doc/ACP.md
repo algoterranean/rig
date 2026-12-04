@@ -942,6 +942,8 @@ writes the change.
    - A permission request is asked in the prompt area with `Ask.char`.
    - `agent.new` asks once for each project and agent before it starts an
      agent (section 9.2).
+   - The benchmark gains a run in which the scripted agent streams while
+     keys are typed (section 20.1).
    - Unit tests: `tests/test_agent_transcript.py` (the lines and spans for
      each kind of update, an entry replaced in place, chunks joined by
      `messageId`).
@@ -1018,6 +1020,29 @@ project sidebar and the details sidebar wait for that design, because they
 need new protocol and TypeScript. The research behind it is
 `reports/Visual interfaces for supervising agents.md`, which is not tracked
 by git.
+
+### 20.1 How success is measured
+
+The user decided these on 2026-12-04. No fixed set of coding tasks is used.
+How well an agent solves a task is the doing of the vendor's program, so a
+set of tasks would measure the vendors and not Rig.
+
+1. **The requirement is met.** For each of the three vendors, the checks of
+   section 21 pass, and the vendor's own account page shows the turn against
+   the plan and not against an API key. It is checked at the end of stage 4.
+2. **The editor is not slowed.** `python -m rig.tools.bench` stays within its
+   limit while the scripted agent streams text into a conversation in
+   another window, and no turn of the loop that agent code causes takes
+   longer than 50 ms. Stage 2 adds this run to the benchmark.
+3. **The owner chooses it over the terminal.** After stage 5, the owner works
+   one of Rig's own tickets from start to merge in the agent mode, once with
+   each vendor, and writes down each moment of going back to the vendor's
+   program in a terminal. Each is a gap, and the list goes in the "as built"
+   notes.
+
+The measures for many sessions wait for the supervision design: the time to
+reach the session that needs the user, the interruptions in an hour, and
+the share of changes that were accepted without opening the comparison.
 
 ## 21. Checking with the vendors' agents, by hand
 
