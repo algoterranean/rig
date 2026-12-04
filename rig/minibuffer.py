@@ -93,6 +93,7 @@ class Minibuffer:
         history: str | None = None,
         initial: str = "",
         submit_selects: bool = False,
+        mode: type[Mode] | None = None,
     ) -> None:
         self.frame = frame
         self.label = label
@@ -130,7 +131,12 @@ class Minibuffer:
         )
         self.buffer = Buffer("*minibuffer*", initial)
         self.buffer.undo.clear()
-        self.buffer.set_mode(MultilineMinibufferMode if multiline else MinibufferMode)
+        # MODE is the buffer's mode, for a field whose keys are not the usual
+        # ones: the input cell of a conversation sends with <return>, where
+        # a multi-line minibuffer starts a new line (doc/ACP.md 10.4).
+        if mode is None:
+            mode = MultilineMinibufferMode if multiline else MinibufferMode
+        self.buffer.set_mode(mode)
         self.buffer.locals["minibuffer"] = self
         self.buffer.option_values["gutter_columns"] = []
         if not multiline:

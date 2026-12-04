@@ -5,6 +5,7 @@ Everything here is written against the public API, as an extension would be.
 
 from rig.keymap import global_map
 from rig.std import (
+    agent,
     appearance,
     apropos,
     bookmarks,
@@ -55,6 +56,7 @@ from rig.std import (
 )
 
 __all__ = [
+    "agent",
     "apropos",
     "appearance",
     "bookmarks",

@@ -1,0 +1,647 @@
+"""One conversation with one agent in one project (doc/ACP.md 9 and 10.3).
+
+A `Session` has one process, one connection and one buffer (decision A9).
+The task `agent NAME` starts the process, says what Rig is, opens a session
+of the protocol, and then waits until the process has gone.  What the agent
+sends is put in a `Transcript`, and the entries that changed are written to
+the buffer at most once every 30 ms.
+
+Only a command that a person runs makes a session (rule R6).  The commands
+are in `rig/std/agent.py`, which also makes the buffer and its input cell.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import rig
+from rig import paths
+from rig.agent import acp, find, lines
+from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
+from rig.agent.profiles import Profile
+from rig.agent.transcript import Entry, Transcript, difference, stop_reason
+from rig.errors import RigError
+from rig.hooks import Hook
+from rig.stability import provisional
+from rig.transport import Transport
+
+if TYPE_CHECKING:
+    from rig.editor import Editor
+    from rig.text.buffer import Buffer
+    from rig.text.spans import Span
+    from rig.window import Frame, View
+    from rig.workspace import Workspace
+
+STATES = ("starting", "signed_out", "idle", "working", "asking", "ended", "failed")
+# The states in which the agent's process is running or is being started.
+ALIVE = ("starting", "signed_out", "idle", "working", "asking")
+
+WRITE_EVERY = 0.030  # seconds between two writes to the conversation (10.3)
+MAX_WRITE = 100_000  # characters that one write puts in the buffer
+MIN_PIECE = 4_096  # the least of a long text that a write begins with
+GRACE = 2.0  # seconds that an agent is given to stop, at each step of stopping it
+LOG_LINES = 8  # of the agent's error output that a conversation shows when it stops
+LAYER = "agent"  # the faces of a conversation
+
+agent_session_started = Hook(
+    "agent_session_started",
+    "Run when a session with an agent is ready for its first prompt, with (session).",
+)
+agent_turn_ended = Hook(
+    "agent_turn_ended",
+    "Run when a turn of a session with an agent has ended, with (session, stop_reason). "
+    "The stop reason is the protocol's, such as `end_turn` or `cancelled`, and the empty "
+    "string if the turn ended with an error.",
+)
+
+
+@dataclass(eq=False)
+class Asking:
+    """A permission request that waits for the user."""
+
+    request: acp.PermissionRequest
+    answer: asyncio.Future[dict[str, Any]]
+
+
+class _Timed:
+    """The framing of `rig.agent.lines`, which also keeps the longest time
+    that reading one piece of the agent's output took.  A message of several
+    megabytes is parsed on the loop, and this is how that is seen (F15)."""
+
+    FramingError = lines.FramingError
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def encode(self, message: Any) -> bytes:
+        return lines.encode(message)
+
+    def Decoder(self) -> _TimedDecoder:
+        return _TimedDecoder(self._session)
+
+
+class _TimedDecoder:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+        self._decoder = lines.Decoder()
+
+    def feed(self, data: bytes) -> list[Any]:
+        started = time.perf_counter()
+        try:
+            return self._decoder.feed(data)
+        finally:
+            self._session.took("read", time.perf_counter() - started)
+
+
+@provisional("0.1")
+class Session:
+    """A conversation with an agent.
+
+    BUFFER is the conversation, which only the session writes to.  TAIL is
+    text that stays at the end of the buffer, after what the conversation
+    says: the line of the input cell is there.  REQUESTED is called with the
+    session and an `Asking` when the agent asks for a permission.
+    """
+
+    def __init__(
+        self,
+        editor: Editor,
+        profile: Profile,
+        workspace: Workspace,
+        root: Path,
+        buffer: Buffer,
+        *,
+        label: str | None = None,
+        frame: Frame | None = None,
+        tail: str = "",
+        requested: Callable[[Session, Asking], None] | None = None,
+    ) -> None:
+        self.editor = editor
+        self.profile = profile
+        self.workspace = workspace
+        self.root = root
+        self.buffer = buffer
+        # What tells this session from another of the same agent: `claude<2>`.
+        self.label = label or profile.name
+        self.frame = frame
+        self.requested = requested
+        self.state = "starting"
+        self.transcript = Transcript(profile.title)
+        self.log: Buffer | None = None
+        self.launch: find.Launch | None = None
+        self.initialized: acp.Initialized | None = None
+        self.opened: acp.Opened | None = None
+        self.requests: list[Asking] = []
+        # The longest that one step of this session's took on the loop, in
+        # seconds, by what the step was: `read` for a piece of the agent's
+        # output, `message` for handling one message, `write` for one write
+        # to the buffer.  The benchmark reads it (doc/ACP.md 20.1).
+        self.slowest: dict[str, float] = {}
+        self.task: Any = None
+        self._peer: Peer | None = None
+        self._transport: Transport | None = None
+        self._turn: Any = None
+        # The input cell, if the conversation has one: a `rig.minibuffer.Minibuffer`.
+        self.cell: Any = None
+        self._before_asking = "working"
+        self._closing: asyncio.Task[None] | None = None
+        self.tail = tail
+        self._drawn: list[Entry] = []  # the entries that the buffer holds, in order
+        self._length: dict[int, int] = {}  # by an entry's serial number
+        self._spans: dict[int, list[Span]] = {}
+        self._timer: asyncio.TimerHandle | None = None
+        self._written = 0.0  # when the buffer was last written, on the loop's clock
+        self._log_tail: list[str] = []
+        # Whether the buffer has been killed, so that nothing more is written to it.
+        self.detached = False
+        self._write_header()
+        if tail:
+            self._unlocked(lambda: buffer.insert(len(buffer), tail))
+        self.flush()
+
+    @property
+    def title(self) -> str:
+        return self.profile.title
+
+    @property
+    def session_id(self) -> str | None:
+        return self.opened.session_id if self.opened is not None else None
+
+    @property
+    def alive(self) -> bool:
+        return self.state in ALIVE
+
+    @property
+    def pid(self) -> int | None:
+        return self._transport.pid if self._transport is not None else None
+
+    def __repr__(self) -> str:
+        return f"<Session {self.label} {self.state} in {self.root}>"
+
+    def took(self, step: str, seconds: float) -> None:
+        """Note that a STEP of this session's took SECONDS on the loop."""
+        if seconds > self.slowest.get(step, 0.0):
+            self.slowest[step] = seconds
+
+    # -- the lifetime ------------------------------------------------------------------
+
+    def start(self) -> None:
+        """Start the task that starts the agent."""
+        self.task = self.editor.start_task(
+            self._run(), name=f"agent {self.label}", frame=self.frame, owner="rig.agent"
+        )
+
+    async def _run(self) -> None:
+        editor = self.editor
+        transport: Transport | None = None
+        try:
+            # Looking for the programs may run a shell and wait for it.
+            launch = self.launch = await editor.in_thread(find.launch, self.profile)
+            if self.state != "starting":
+                return  # closed meanwhile
+            self._write_header()
+            if launch.missing:
+                how = f"\nTo install it: {self.profile.install}" if self.profile.install else ""
+                self._fail(f"{self.title} cannot be started: {launch.missing}.{how}")
+                return
+            transport = self._transport = Transport(
+                editor,
+                f"{self.label} process",
+                list(launch.argv),
+                self.root,
+                on_message=self._received,
+                on_log=self._logged,
+                on_exit=self._exited,
+                kind="agent",
+                environment=launch.environment,
+                framing=_Timed(self),
+            )
+            peer = self._peer = Peer(transport.send, name=self.label, failed=self._handler_failed)
+            peer.handlers["session/update"] = self._update
+            peer.handlers["session/request_permission"] = self._permission
+            transport.start()
+            found = self.initialized = await acp.initialize(peer, version=rig.__version__)
+            if found.protocol_version != acp.PROTOCOL_VERSION:
+                self._fail(
+                    f"{self.title} speaks version {found.protocol_version} of the protocol, "
+                    f"and Rig speaks version {acp.PROTOCOL_VERSION}."
+                )
+                return
+            try:
+                self.opened = await acp.new_session(peer, str(self.root))
+            except RemoteError as exc:
+                if exc.code != acp.AUTH_REQUIRED:
+                    raise
+                if self.state == "starting":
+                    self._set_state("signed_out")
+                    self.note(f"Not signed in to {self.title}", "warning")
+            else:
+                if self.state == "starting":
+                    self._set_state("idle")
+                    agent_session_started.run(self)
+            # The connection is read until it closes.  `_exited` says why it did.
+            await transport.wait()
+        except Gone:
+            pass  # the process went before it answered: `_exited` says so
+        except RemoteError as exc:
+            self._fail(f"{self.title} answered with an error: {exc.message} ({exc.code})")
+        except acp.Malformed as exc:
+            self._fail(f"The answer of {self.title} is not right: {exc}")
+        finally:
+            if transport is not None and transport.running:
+                # The session failed, or its task was cancelled: the module
+                # was disabled, or the engine is stopping.
+                transport.kill()
+
+    def _received(self, message: Any) -> None:
+        started = time.perf_counter()
+        if self._peer is not None:
+            self._peer.received(message)
+        self.took("message", time.perf_counter() - started)
+
+    def _handler_failed(self, where: str, exc: BaseException) -> None:
+        self.editor.report_exception(f"{where} of {self.label}", exc)
+
+    def _logged(self, text: str) -> None:
+        """Keep the agent's error output, which `agent.log` shows."""
+        from rig.proc import append_output
+
+        if self.detached:
+            return  # the conversation was closed, and its log went with it
+        if self.log is None:
+            log = self.log = self.editor.buffers.new(f"*agent log: {self.label}*")
+            log.read_only = True
+            log.locals["unlisted"] = True
+        append_output(self.editor, self.log, text)
+        rows = ("".join(self._log_tail[-1:]) + text).split("\n")
+        self._log_tail[-1:] = rows
+        del self._log_tail[: -(LOG_LINES + 1)]
+
+    def _exited(self, transport: Transport) -> None:
+        """The process has gone, by itself or because it was stopped."""
+        if self._peer is not None:
+            self._peer.close()  # a request that waits fails with `Gone`
+        self._drop_requests()
+        if self.state in ("ended", "failed"):
+            return
+        status = transport.returncode
+        if transport.error is not None:
+            why = transport.error
+        elif status is not None and status < 0:
+            why = f"its process was stopped by signal {-status}"
+        else:
+            why = f"its process exited with status {status}"
+        said = [row for row in self._log_tail if row.strip()][-LOG_LINES:]
+        last = "\nThe last of what it wrote:\n" + "\n".join(said) if said else ""
+        self._fail(f"{self.title} stopped: {why}.{last}")
+
+    def _fail(self, text: str) -> None:
+        if self.state in ("ended", "failed"):
+            return
+        self.transcript.cancel_tools()
+        self._set_state("failed")
+        self.note(text, "error")
+        self.flush()
+        self.editor.message(text.split("\n", 1)[0], "error", frame=self.frame)
+
+    def close(self) -> asyncio.Task[None]:
+        """End the session and stop its process.  The task that does so is
+        returned: it ends when the process has gone."""
+        if self._closing is None:
+            loop = self.editor.loop
+            assert loop is not None
+            self._closing = loop.create_task(self._close())
+            self.editor.keep_task(self._closing)
+        return self._closing
+
+    async def _close(self) -> None:
+        was = self.state
+        if was not in ("ended", "failed"):
+            self._set_state("ended")
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        peer, transport = self._peer, self._transport
+        session_id = self.session_id
+        if peer is not None and not peer.closed and session_id is not None:
+            if was in ("working", "asking"):
+                acp.cancel(peer, session_id)
+            self._drop_requests(cancelled=True)
+            capabilities = self.initialized.capabilities if self.initialized else None
+            if capabilities is not None and capabilities.close_session:
+                with contextlib.suppress(RemoteError, Gone, TimeoutError):
+                    async with asyncio.timeout(GRACE):
+                        await acp.close_session(peer, session_id)
+        self._drop_requests()
+        if transport is None:
+            # The process has not been started yet: the task stops before it is.
+            if self.task is not None:
+                self.task.cancel()
+            return
+        # An agent stops when its input closes.  One that does not is told
+        # to, and one that still does not is killed.
+        transport.close_input()
+        for stop in (transport.terminate, transport.kill):
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(GRACE):
+                    await transport.wait()
+            if not transport.running:
+                break
+            stop()
+        await transport.wait()
+
+    # -- a turn ------------------------------------------------------------------------
+
+    def check_ready(self) -> None:
+        """Raise an error that says why a prompt cannot be sent now."""
+        if self.state == "idle":
+            return
+        if self.state in ("working", "asking"):
+            raise RigError(f"{self.title} is still working: agent.cancel stops it")
+        if self.state == "starting":
+            raise RigError(f"{self.title} is still starting")
+        if self.state == "signed_out":
+            raise RigError(f"Not signed in to {self.title}")
+        raise RigError(f"This session with {self.title} has ended")
+
+    def send(self, text: str) -> None:
+        """Send TEXT as a prompt, which starts a turn."""
+        self.check_ready()
+        if not text.strip():
+            raise RigError("There is nothing to send")
+        self.transcript.user(text)
+        self._set_state("working")
+        self.flush()
+        self._turn = self.editor.start_task(
+            self._prompt(text), name=f"agent {self.label} turn", frame=self.frame, owner="rig.agent"
+        )
+
+    async def _prompt(self, text: str) -> None:
+        peer, session_id = self._peer, self.session_id
+        assert peer is not None and session_id is not None
+        reason = ""
+        try:
+            result = await acp.prompt(peer, session_id, [acp.text_block(text)])
+        except Gone:
+            # The process went: `_exited` has said so, and the state is `failed`.
+            agent_turn_ended.run(self, "")
+            return
+        except RemoteError as exc:
+            self.note(f"{self.title} answered with an error: {exc.message} ({exc.code})", "error")
+        else:
+            reason = result.stop_reason
+            words = stop_reason(reason)
+            if words:
+                self.note(words, "warning")
+        if reason != "end_turn":
+            # A tool call that was running when the turn stopped will not finish.
+            self.transcript.cancel_tools()
+        self.flush()
+        if self.state in ("working", "asking"):
+            self._set_state("idle")
+        agent_turn_ended.run(self, reason)
+
+    def cancel(self) -> bool:
+        """Ask the agent to stop the turn.  False if no turn is running.
+        Every permission request that waits is answered with `cancelled`,
+        which the protocol requires.  The agent then ends the turn itself."""
+        peer, session_id = self._peer, self.session_id
+        if self.state not in ("working", "asking") or peer is None or session_id is None:
+            return False
+        acp.cancel(peer, session_id)
+        self._drop_requests(cancelled=True)
+        self.transcript.cancel_tools()
+        self._dirty()
+        return True
+
+    # -- what the agent sends ----------------------------------------------------------
+
+    def _update(self, params: Any) -> None:
+        try:
+            found = acp.session_update(params)
+        except acp.Malformed:
+            return
+        if found.session_id != self.session_id and self.session_id is not None:
+            return  # of a session that is not this one
+        if self.transcript.apply(found.update) is not None:
+            self._dirty()
+
+    async def _permission(self, params: Any) -> dict[str, Any]:
+        try:
+            request = acp.permission_request(params)
+        except acp.Malformed as exc:
+            raise RemoteError(INVALID_PARAMS, str(exc)) from None
+        if not self.alive or not request.options:
+            return acp.cancelled()
+        loop = asyncio.get_running_loop()
+        asking = Asking(request, loop.create_future())
+        # The tool call that it is about is shown, if it was not already.
+        self.transcript.tool_update(request.tool_call)
+        self.requests.append(asking)
+        if self.state != "asking":
+            self._before_asking = self.state
+            self._set_state("asking")
+        self.flush()
+        if self.requested is not None:
+            self.editor.guard("asking about a permission", self.requested, self, asking)
+        try:
+            return await asking.answer
+        finally:
+            if asking in self.requests:
+                self.requests.remove(asking)
+            if self.state == "asking" and not self.requests:
+                self._set_state(self._before_asking)
+
+    def answer(self, asking: Asking, option_id: str) -> None:
+        """Answer a permission request with one of its options."""
+        if not asking.answer.done():
+            asking.answer.set_result(acp.selected(option_id))
+
+    def _drop_requests(self, *, cancelled: bool = False) -> None:
+        """Stop waiting for the user: each request is answered with
+        `cancelled`, or, when the agent has gone, with nothing."""
+        for asking in list(self.requests):
+            if not asking.answer.done():
+                if cancelled:
+                    asking.answer.set_result(acp.cancelled())
+                else:
+                    asking.answer.cancel()
+
+    # -- the conversation's buffer -----------------------------------------------------
+
+    def note(self, text: str, severity: str = "info") -> None:
+        """Say something in the conversation that is neither side's words."""
+        self.transcript.note(text, severity)
+        self._dirty()
+
+    def _set_state(self, state: str) -> None:
+        self.state = state
+        self.editor.update_frames()
+
+    def _write_header(self) -> None:
+        rows = [f"{self.title} · {paths.abbreviate(self.root)}"]
+        if self.launch is not None and self.launch.removed:
+            # A session is billed to the plan and not to a key (rule R4).
+            rows.append(f"Not passed to {self.title}: {', '.join(self.launch.removed)}")
+        self.transcript.header(rows)
+        self._dirty()
+
+    def _dirty(self) -> None:
+        """Have the buffer written soon: at once if it has not been for a
+        while, and otherwise when 30 ms have gone since the last write."""
+        loop = self.editor.loop
+        if self._timer is not None or loop is None:
+            return
+        wait = max(0.0, WRITE_EVERY - (loop.time() - self._written))
+        self._timer = loop.call_later(wait, self.flush)
+
+    def _unlocked(self, write: Callable[[], None]) -> None:
+        """Run WRITE, which changes the buffer as the session does and not
+        as an edit does: the buffer is read-only and keeps no undo history."""
+        buffer = self.buffer
+        read_only, buffer.read_only = buffer.read_only, False
+        try:
+            write()
+        finally:
+            buffer.read_only = read_only
+            buffer.undo.clear()
+            buffer.saved_tick = buffer.tick
+
+    def _views(self) -> list[View]:
+        buffer = self.buffer
+        return [
+            view
+            for frame in self.editor.frames.values()
+            for view in frame.views.values()
+            if view.buffer is buffer
+        ]
+
+    def flush(self) -> None:
+        """Write the entries that changed to the buffer, and nothing else.
+        A view whose last line was in sight stays at the end, and a view
+        that was scrolled back stays where it is."""
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        loop = self.editor.loop
+        if loop is not None:
+            self._written = loop.time()
+        changed = self.transcript.take_changed()
+        if not changed or self.detached:
+            return
+        started = time.perf_counter()
+        buffer = self.buffer
+        end, last = len(buffer), buffer.line_count
+        following: list[tuple[View, bool]] = []
+        for view in self._views():
+            seen = view.viewport
+            at_end = view.cursor.pos >= end - len(self.tail)
+            if (seen is not None and seen[1] >= last) or (seen is None and at_end):
+                following.append((view, at_end))
+        self._unlocked(lambda: self._write(changed))
+        for view, at_end in following:
+            if at_end:
+                view.selections.set([(len(buffer), len(buffer))])
+            view.reveal(len(buffer), "bottom")
+        self.took("write", time.perf_counter() - started)
+
+    def _write(self, changed: list[Entry]) -> None:
+        """Write CHANGED, in order, until `MAX_WRITE` characters have been
+        written.  What is left is written 30 ms later: a buffer looks at
+        every line that it is given, so a message of megabytes that was
+        written at once would hold the loop for longer than a turn of it may
+        take (doc/ACP.md 22, F15)."""
+        buffer = self.buffer
+        layer = buffer.layer(LAYER)
+        budget = MAX_WRITE
+        for index, entry in enumerate(changed):
+            drawn = self.transcript.draw(entry)
+            length = self._length.get(entry.serial)
+            if length is None:
+                base = len(buffer) - len(self.tail) if entry.serial else 0
+                old = ""
+            else:
+                base = self._start(entry)
+                old = buffer[base : base + length]
+            start, stop, text = difference(old, drawn.text)
+            if start == stop and not text:
+                continue
+            whole = len(text) <= budget
+            if not whole and budget < MIN_PIECE:
+                self._later(changed[index:])
+                break
+            if not whole:
+                # At the end of a line, if a line ends in the part that fits.
+                text = text[: text.rfind("\n", 0, budget) + 1 or budget]
+            buffer.replace(base + start, base + stop, text)
+            budget -= len(text)
+            if length is None:
+                if entry.serial:
+                    self._drawn.append(entry)
+                else:
+                    self._drawn.insert(0, entry)  # the header
+            written = self._length[entry.serial] = len(old) - (stop - start) + len(text)
+            spans = self._spans.get(entry.serial)
+            if spans is None or any(b > start for _, b, _ in drawn.spans):
+                # A face is put again only where the text under it was written.
+                for span in spans or ():
+                    span.remove()
+                self._spans[entry.serial] = [
+                    layer.add(base + a, base + min(b, written), face=face)
+                    for a, b, face in drawn.spans
+                    if a < written
+                ]
+            if not whole:
+                self._later(changed[index:])
+                break
+        self._trim()
+
+    def _later(self, entries: list[Entry]) -> None:
+        """Have ENTRIES, which this write had no room for, written by the next."""
+        for entry in entries:
+            self.transcript.touch(entry)
+        self._dirty()
+
+    def _start(self, entry: Entry) -> int:
+        """Where ENTRY begins in the buffer.  It is counted from the end,
+        because an entry that changes is nearly always among the last."""
+        position = len(self.buffer) - len(self.tail)
+        for other in reversed(self._drawn):
+            position -= self._length[other.serial]
+            if other is entry:
+                return position
+        raise KeyError(entry.serial)
+
+    def _trim(self) -> None:
+        """Drop the oldest entries of a conversation that has grown beyond
+        `process_output_limit`, as the output of a program is dropped."""
+        buffer = self.buffer
+        limit = int(self.editor.options.process_output_limit)
+        if len(buffer) <= limit + limit // 4:
+            return
+        first = 1 if self._drawn and self._drawn[0].serial == 0 else 0
+        base = self._length[0] if first else 0
+        count = gone = 0
+        # The last entry stays whatever its size: it is what is being read.
+        while first + count < len(self._drawn) - 1 and len(buffer) - gone > limit:
+            gone += self._length[self._drawn[first + count].serial]
+            count += 1
+        if not count:
+            return
+        for entry in self._drawn[first : first + count]:
+            del self._length[entry.serial]
+            for span in self._spans.pop(entry.serial, ()):
+                span.remove()
+        del self._drawn[first : first + count]
+        self.transcript.drop(count)
+        buffer.delete(base, base + gone)
+        # What is first now may have lost the blank line above it.
+        again = self.transcript.take_changed()
+        if again:
+            self._write(again)

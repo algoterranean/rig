@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
+import signal
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -135,6 +136,14 @@ class Transport:
         if process is not None and process.stdin is not None:
             with contextlib.suppress(OSError, RuntimeError):
                 process.stdin.close()
+
+    def terminate(self) -> None:
+        """Ask the program to stop, and what it started with it.  One that
+        does not is stopped with `kill`."""
+        if self._process is None:
+            self._kill = True
+        elif self.running:
+            _signal(self._process, signal.SIGTERM, group=True)
 
     def kill(self) -> None:
         if self._process is None:

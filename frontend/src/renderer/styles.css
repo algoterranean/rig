@@ -1564,6 +1564,11 @@ body {
   display: block;
 }
 
+/* A field of several lines is as wide as the text that it is in. */
+.rig-inline-multiline {
+  display: block;
+}
+
 /* -- scroll bars, in keeping with the rest ------------------------------------- */
 
 .rig-scroller::-webkit-scrollbar,

@@ -280,11 +280,12 @@ def test_a_value_set_for_a_project_is_that_projects_only(tmp_path: Path) -> None
         assert value(ui, widths) == {"proj": 2, "other": 5}
         assert entry(ui, "tab_width")["values"] == {"user": 5, "project": 2}
         # A project may set how its text is shown, typed and formatted, and
-        # nothing else but the names of its builds and of what it debugs,
-        # each of which is run only once the user has agreed to it
-        # (ENGINE 11.4, doc/DEBUG.md 6.2).
+        # nothing else but the names of its builds, of what it debugs and of
+        # the agent that it is worked on with, each of which is run only
+        # once the user has agreed to it (ENGINE 11.4, doc/DEBUG.md 6.2,
+        # doc/ACP.md 9.2).
         assert [e["name"] for e in described["settings"] if e["project"]] == [
-            "auto_indent", "auto_pair", "auto_snippets", "build_commands",
+            "agent_default", "auto_indent", "auto_pair", "auto_snippets", "build_commands",
             "debug_configurations", "fill_column",
             "indent_with_tabs", "line_numbers", "lsp_format_on_save", "show_matching_bracket",
             "spell_check", "spell_language", "sticky_scroll", "sticky_scroll_lines",

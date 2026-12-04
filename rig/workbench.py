@@ -130,6 +130,8 @@ _QUIET = (
     "kernel ",
     "debug adapter ",
     "debuggee ",
+    # A session with an agent lasts as long as its conversation (doc/ACP.md 9.2).
+    "agent ",
 )
 _NEWLINES = {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}
 TREE_TOGGLE = "syntax.toggle_tree_sitter"

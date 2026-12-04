@@ -1,9 +1,9 @@
 # Agents (ACP)
 
-Status: stage 1 of 7 is built (ALG-47). Section 26 says how what was built
-differs from what is described before it, and what the vendors' agents did
-when the tool was run against them. The later stages are
-design, not built. Section 20 names the ticket of each stage.
+Status: stages 1 and 2 of 7 are built (ALG-47, ALG-48). Section 26 says how
+what was built differs from what is described before it, what the vendors'
+agents did when the tool of stage 1 was run against them, and what stage 2
+measured. The later stages are design, not built. Section 20 names the ticket of each stage.
 Section 2 holds the decisions that were taken with the user on 2026-12-03,
 and section 24 lists the choices that I made by default and that the user
 has not confirmed. Section 22 lists the facts that the design depends on and
@@ -1092,7 +1092,7 @@ date.
 
 | # | Fact that the design assumes | Checked in | If it does not hold |
 |---|---|---|---|
-| F1 | Electron draws an embedded multi-line minibuffer and gives it the keyboard. | Stage 2 | The prompt area is the default input until `view.ts` is repaired. |
+| F1 | Electron draws an embedded multi-line minibuffer and gives it the keyboard. | Stage 2: the keyboard held and the drawing did not, and it was repaired (26.2) | The prompt area is the default input until `view.ts` is repaired. |
 | F2 | With `CLAUDE_CODE_EXECUTABLE` set to the user's `claude` and no API key in the environment, the adapter for Claude uses the user's subscription login. | Stage 1: it holds (26.1) | The profile's `env` changes, or the adapter's own copy of `claude` is used. |
 | F3 | The identifiers and types of each agent's `authMethods`, and which of them is the subscription. None of the adapters' pages states them. | Stage 1: found (26.1) | Section 8 lists every method and marks none. |
 | F4 | An agent that is signed out fails `session/new` with -32000. Only Google documents this. | Stage 1: it holds for Antigravity, and was not tried for the others (26.1) | Rig asks `auth/status` first, where it is offered. |
@@ -1106,7 +1106,7 @@ date.
 | F12 | The hook's program starts in well under 100 ms on the engine's Python. | Stage 6 | Fewer events are hooked, or the program is written with no imports at all. |
 | F13 | The variables in each profile's `remove` are the ones that the agent reads. | Stage 4, item 2 of section 21 | The list changes. |
 | F14 | The sentences quoted in section 4 are on the vendors' pages as quoted. | Before stage 4 is merged | The rule is rewritten from the page. |
-| F15 | Parsing the largest message that an agent sends takes less than the 50 ms of one turn of the loop. | Stage 2 | Large lines are parsed in a worker thread, in order. |
+| F15 | Parsing the largest message that an agent sends takes less than the 50 ms of one turn of the loop. | Stage 2: parsing holds, and writing the message to the buffer did not, so it is written in pieces (26.2) | Large lines are parsed in a worker thread, in order. |
 | F16 | How each agent's own question about trusting a folder appears over ACP: as a request, not at all, or as a refusal to start. | Stage 1: none of the three asks (26.1) | If an agent skips its question, the question of section 9.2 is the only one that a person gets. |
 
 ## 23. Not in this plan
@@ -1385,3 +1385,163 @@ removed in these runs.
 `newer`, `login`, `garbage`, `silent`, `crash` and `asks`. With `--record
 FILE` it appends every message that it receives to a file, so that a test
 can read what the client sent.
+
+### 26.2 Stage 2: a conversation with the scripted agent (ALG-48)
+
+Sections 9 and 10.1 to 10.5 are built as far as the stage goes, with the
+differences below. Every test uses the scripted agent. No vendor's agent was
+run in this stage.
+
+**What the stage settled.**
+
+| Fact or question | What was found |
+|---|---|
+| F1 | The keyboard held and the drawing did not. Electron gave the cell the keyboard, and a prompt of two lines was typed and sent. It drew the cell one line high and 12 characters wide, and showed only the line with the cursor: a frontend learns how many lines a prompt may have from `minibuffer_show`, which is not sent for an embedded minibuffer. The repair is small, so the cell stays the default. The line that holds an embedded multi-line minibuffer now carries `"lines": [fewest, most]`, and `view.ts` draws such a field that many lines high and as wide as its line. The smoke check `agent.input_cell` covers it. The placeholder of an embedded minibuffer is still not drawn. |
+| F15 | Parsing holds: reading a message of 4 MB took 6 to 8 ms on the loop. Writing that message to the buffer did not hold: it took 216 ms, because a buffer looks at every line that it is given to find where a fence of code begins. The session therefore puts at most 100,000 characters in the buffer in one write, and the rest 30 ms later. The longest step of a session was then 10 ms for 4 MB. No worker thread was needed. |
+| Section 20.1, measure 2 | It holds. `python -m rig.tools.bench --keys 2000 --check --agent "python tests/acpkit.py plain"` passed on macOS. With the scripted agent streaming about 6,000 characters a second into the window beside the file, the 99th percentile of a key was 1.3 ms against the limit of 5 ms, and 0.8 ms in the same run without an agent. The longest step of the session was 0.14 ms against the limit of 50 ms. The other runs gave the same times as on `main`. |
+| Section 24, question 1 | `<return>` sends, as the default says. The owner has not confirmed it. |
+| Section 24, question 9 | No key outside a conversation is bound, and `agent.show` has no key. The owner decides. |
+
+**The session.**
+
+- The task of a session is `agent NAME`, the tasks of its process are
+  `agent NAME process` and `agent NAME process log`, and a turn runs as
+  `agent NAME turn`. NAME is the session's label, which is the profile's
+  name, with a number for a second conversation with the same agent:
+  `claude<2>`. The number is counted over all projects, because the name of
+  a buffer must be the only one in the editor.
+- A program that is missing or too old leaves the state `failed` before any
+  process is started, and the conversation shows the profile's `install` text.
+- `initialize` and `session/new` have no time limit. An adapter that `npx`
+  fetches may take a minute, and `agent.close` stops a session that is still
+  starting.
+- A prompt that is sent while a turn runs is refused with a message, and
+  stays in the input cell. The `busy` field of a profile is used from
+  stage 5.
+- When the process exits by itself, the conversation shows the exit status
+  or the signal, and the last 8 lines of the log. A tool call that had not
+  finished is marked as cancelled.
+- Closing sends `session/cancel` if a turn runs and answers the waiting
+  requests, calls `session/close` and waits 2 seconds for its answer,
+  closes the agent's input and waits 2 seconds, sends SIGTERM and waits
+  2 seconds, and then kills the process group. `Transport` gained
+  `terminate` for this.
+- `agent.close` kills the conversation's buffer, so the session and its
+  conversation end together. The conversation of a session that failed stays,
+  to be read, until it is closed.
+- The name of a conversation's buffer begins with `*`, so
+  `ed.workspaces.of` counts it among the editor's own buffers and not among
+  a project's. The session holds its project, as a terminal does, and a
+  project that is removed takes its conversations with it.
+- `agent_session_started` runs with the session when `session/new` has
+  succeeded. It does not run for an agent that wants a login.
+  `agent_turn_ended` runs with the session and the stop reason of the
+  protocol, which is the empty string when the turn ended with an error or
+  with the death of the process.
+- The files of the project are not compared with the disk when a turn ends.
+  That belongs to section 12.3, which stage 5 builds.
+- `Session.slowest` holds the longest time that a step of the session took
+  on the loop, for each kind of step: `read`, `message` and `write`.
+
+**The conversation.**
+
+- An entry is a header, a message of the user, a message of the agent, a
+  tool call or a note. A note is a line that is neither side's words: why a
+  turn stopped, that a login is wanted, that the process has gone.
+- An entry has no marker. The session keeps the length of each entry that
+  the buffer holds, and counts from the end of the buffer to find where an
+  entry begins, because an entry that changes is nearly always among the
+  last. Only the session writes to the buffer, so the lengths stay right.
+- A write replaces only the part of an entry that differs from what the
+  buffer holds. Text that arrives at the end of a long message is written as
+  an addition.
+- The text of an entry depends on the entry and on the kind of the entry
+  before it, and on nothing else. A message has a blank line above it, and
+  tool calls that follow one another have none between them.
+- A conversation that grows beyond `process_output_limit` loses its oldest
+  entries, as the output of a program does. The header and the last entry
+  stay.
+- A view follows the text when the last line of the buffer was in its
+  viewport before the write. A frontend that has not sent a viewport is
+  judged by its cursor, as `rig.proc.append_output` judges.
+- The faces are `keyword`, `heading`, `dim` and `warning`, which every theme
+  has. Stage 3 adds the faces of section 17.
+- The modeline shows the state after the mode's name, unless the state is
+  `idle`.
+- `q` is `quit_window`, as in `SpecialMode`: the window shows the buffer
+  that it showed before, and is not removed.
+- The header is one line, the agent's title and the project's directory,
+  and a second line that names the variables which were not passed on.
+  Modes and models are in it from stage 3.
+
+**The input cell.**
+
+- `Minibuffer` takes `mode`. The cell's mode is `agent-input`, which is
+  derived from the mode of a multi-line minibuffer.
+- `rig.history.in_memory(editor)` gives the set of the names of the
+  histories that are not written. `Histories.take` passes over them. The
+  set is in `ed.kept`, so it is still there after `rig/history.py` is
+  evaluated again.
+- A cell belongs to the frame that made the conversation. `Frame.switch`
+  closed every minibuffer of the frame, as it must close a prompt. It now
+  leaves an embedded minibuffer open, and the cell is put away and brought
+  back with its window. When the frame itself has gone, `agent.show` and
+  `agent.prompt` make a new cell with the text of the old one.
+- No capability says that a frontend draws an embedded minibuffer. A frame
+  that draws the workbench is taken to, which holds for Electron and not for
+  the terminal frontend.
+- In the prompt area the prompt is one line and `<return>` sends it. Many
+  terminals cannot tell `C-<return>` from `<return>`, so a multi-line prompt
+  there could not be sent.
+- `agent.send` in the cell does nothing when the cell is empty.
+
+**Permission requests.**
+
+- A request is asked at once only when the keyboard is in the conversation
+  or in its input cell, the cell is empty, and no prompt is open. A key
+  that was meant as text is then not taken as an answer. Otherwise a message
+  says that the agent waits.
+- `agent.answer` is built in this stage. It asks about the oldest request,
+  and it is the way back to a question that `C-g` left waiting.
+- The keys are `a`, `A`, `r` and `R` for the first option of each kind, and
+  the digit of its place for any other option. A key that is no answer asks
+  again.
+- A request that arrives before the session has started, as the script
+  `asks` sends one, is asked in the same way.
+- A frame shows one question at a time. Several requests may wait at once,
+  because tools run in parallel, and the next key goes to whoever waited
+  for a key first. The requests of a session are therefore asked one after
+  another, oldest first, and a question is not asked while something else
+  waits for a key in that frame.
+
+**Commands and options.**
+
+- The commands are `agent.new`, `agent.show`, `agent.send`, `agent.prompt`,
+  `agent.cancel`, `agent.answer`, `agent.close`, `agent.log` and
+  `agent.list`. `agent.list` shows the buffer `*agents*`.
+- The options are `agents`, `agent_default` and `agent_input`. A value of
+  `agents` that does not make profiles is refused when it is set.
+- The question about a project keeps a yes in `trusted-agents.json` in the
+  data directory, by root and by the profile's name. A no is not kept, so
+  the question is asked again.
+- A frame that shows no project has no directory for an agent, and
+  `agent.new` says so.
+
+**The benchmark.** `python -m rig.tools.bench --agent "COMMAND"` starts the
+agent that COMMAND runs, sends it `stream 3600`, and types while the text
+arrives in the window beside the file. With `--check` the run fails if the
+typing is over its limit, if a step of the session held the loop for more
+than 50 ms, or if the agent was not streaming.
+
+**The scripted agent.** A prompt plays the turn that its first word names:
+`say`, `tool`, `ask`, `asktwo`, `wait`, `die`, `refuse`, `fail`, `stream`
+and `big`.
+Any other prompt is said back.
+
+**The protocol and the frontend.** Section 18 expected no change. There is
+one: the inline object of an embedded multi-line minibuffer has the key
+`lines` (ENGINE 4.3). A frontend that does not know the key draws the field
+as it did before. The smoke test has two checks, `agent.input_cell` and
+`agent.input_cell_goes`, which start the scripted agent, type a prompt of
+two lines in the cell, send it, and look at the reply. Stage 3 adds the
+checks that section 18 names.

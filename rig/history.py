@@ -8,6 +8,8 @@ engine stops.  The file is read at startup, before any frontend is served.
 
 Each list holds at most `history_limit` entries.  A prompt that hides what is
 typed keeps no history (rig/minibuffer.py), so no password reaches the file.
+A history that `in_memory` names is not written either: it is there until the
+engine stops, and what was typed into it reaches no file (doc/ACP.md 10.4).
 Two engines that run at once do not merge their lists: the one that stops
 last writes the file.
 """
@@ -47,6 +49,17 @@ Option(
     minimum=1,
     group="Files and session",
 )
+
+
+_IN_MEMORY = "histories in memory"  # in `ed.kept`, so that it survives re-evaluation
+
+
+@provisional("0.1")
+def in_memory(editor: Editor) -> set[str]:
+    """The names of the histories that are kept in memory only.  Add a name
+    to it before anything is put in that history: the file is written every
+    little while, and a list that is not named here yet is written with it."""
+    return editor.kept.setdefault(_IN_MEMORY, set[str]())
 
 
 def trimmed(entries: list[str], limit: int) -> list[str]:
@@ -108,12 +121,14 @@ class Histories:
 
     @provisional("0.1")
     def take(self) -> str:
-        """The histories as the text of the file."""
+        """The histories as the text of the file.  One that is kept in
+        memory only (`in_memory`) is passed over."""
         limit = self._limit()
+        unwritten = in_memory(self.editor)
         lists = {
             name: trimmed(entries, limit)
             for name, entries in sorted(self.editor.histories.items())
-            if entries
+            if entries and name not in unwritten
         }
         return json.dumps({"format": FORMAT, "histories": lists}, indent=1, ensure_ascii=False)
 

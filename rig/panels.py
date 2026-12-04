@@ -51,6 +51,9 @@ PLACEMENT: dict[str, Main | InPanel] = {
     "terminal": InPanel("terminal", dock="bottom", size=0.25),
     "preview": InPanel("preview", dock="bottom", transient=True, size=0.3),
     "peek": InPanel("peek", floating="cursor", transient=True),
+    # A conversation with an agent: a window beside the current one the first
+    # time, and the window that shows it after that (doc/ACP.md 10.1).
+    "agent": Main(split="h"),
 }
 
 Option(

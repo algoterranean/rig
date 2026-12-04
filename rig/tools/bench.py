@@ -11,6 +11,15 @@ does not include the socket or the frontend.
 Keys are sent one at a time, each after the engine has gone idle, so every key
 gets a batch of its own.  The buffer is a 10,000-line file with the cursor in
 the middle.
+
+    python -m rig.tools.bench --agent "python tests/acpkit.py plain"
+
+With `--agent`, one more run types while an agent streams text into a
+conversation in the window beside the file (doc/ACP.md 20.1).  The limit of
+that run is the same as that of the others.  It also gives the longest that
+one step of the session's took on the loop, which `--check` holds to 50 ms.
+The agent is given the prompt `stream SECONDS`, which the scripted agent of
+the tests answers with text in small pieces for that long.
 """
 
 from __future__ import annotations
@@ -31,6 +40,8 @@ from rig.testing.headless import HeadlessUI
 
 LINES = 10_000
 LIMIT_MS = 5.0
+# The longest that one step of an agent's session may hold the loop.
+AGENT_STEP_LIMIT_MS = 50.0
 
 HIGHLIGHT = """
 import re as _re
@@ -128,7 +139,54 @@ def wait_for_server(ui: HeadlessUI, seconds: float = 60.0) -> str:
     return state.strip("'")
 
 
-def run(count: int, server: list[str] | None = None) -> dict[str, Any]:
+def start_agent(ui: HeadlessUI, argv: list[str], root: Path, seconds: float = 30.0) -> str:
+    """Start a conversation with the agent that ARGV runs, in a window
+    beside the one that is typed in, which keeps the keyboard.  Returns the
+    state of the session once it has left `starting`."""
+    ui.eval(
+        "from rig.std import agent as _agent; from rig.agent.profiles import Profile as _Profile; "
+        "from pathlib import Path as _Path; "
+        f"_frame = ed.frames[{ui.frame_id}]; _typed_in = _frame.window; "
+        f"_session = _agent.open_session(_frame, "
+        f"_Profile('bench', 'Bench agent', {tuple(argv)!r}), _Path({str(root)!r})); "
+        "_frame.focus_view(_typed_in)"
+    )
+    deadline = time.monotonic() + seconds
+    state = "'starting'"
+    while time.monotonic() < deadline:
+        state = ui.client.eval("_session.state")
+        if state != "'starting'":
+            break
+        time.sleep(0.05)
+    ui.idle()
+    return state.strip("'")
+
+
+def measure_with_agent(ui: HeadlessUI, keys: list[str]) -> dict[str, Any]:
+    """Time KEYS while the agent of `start_agent` streams text into its
+    conversation.  The run is given enough seconds of text to last."""
+    ui.client.eval("_session.slowest.clear(); _session.send('stream 3600')")
+    time.sleep(0.2)  # the first pieces are there before the first key
+    before = int(ui.client.eval("len(_session.buffer)"))
+    result = measure(ui, keys)
+    after = int(ui.client.eval("len(_session.buffer)"))
+    slowest: dict[str, float] = json.loads(
+        ui.client.eval("__import__('json').dumps(_session.slowest)")[1:-1]
+    )
+    state = ui.client.eval("_session.state").strip("'")
+    # The conversation goes, and its agent with it.
+    ui.eval("ed.buffers.kill(_session.buffer)")
+    result["agent"] = {
+        "state_while_typing": state,
+        "characters_streamed": after - before,
+        "slowest_step_ms": {step: round(s * 1000, 3) for step, s in slowest.items()},
+    }
+    return result
+
+
+def run(
+    count: int, server: list[str] | None = None, agent: list[str] | None = None
+) -> dict[str, Any]:
     typing = [("abcdefghij klmnop"[i % 17]) for i in range(count)]
     typing = ["<space>" if k == " " else k for k in typing]
     mixed = [(k if i % 9 else "<return>") for i, k in enumerate(typing)]
@@ -167,6 +225,19 @@ def run(count: int, server: list[str] | None = None) -> dict[str, Any]:
             ui.eval("_bench.insert(0, 'x = [' + ', '.join(str(n) for n in range(600)) + ']\\n')")
             ui.keys("M-<", "C-e")
             results["in_a_3000_character_line"] = measure(ui, typing)
+            if agent:
+                # In a part of the file that the other runs left as it was.
+                ui.call("goto_line", 7001)
+                ui.keys("C-e")
+                # The agent runs in another directory, so a file that its
+                # command line names from here is named in full.
+                agent = [
+                    str(Path(part).absolute()) if Path(part).exists() else part for part in agent
+                ]
+                state = start_agent(ui, agent, Path(tmp))
+                results["agent"] = f"{agent[0]}: {state}"
+                if state == "idle":
+                    results["with_an_agent_streaming"] = measure_with_agent(ui, typing)
             # A burst: keys sent without waiting, as held-down key repeat would.
             started = time.perf_counter()
             batches = ui.batches
@@ -194,8 +265,14 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="the command line of a language server to attach to the file that is typed in",
     )
+    parser.add_argument(
+        "--agent",
+        default="",
+        help="the command line of an agent that speaks ACP and answers `stream SECONDS` "
+        "with text for that long, which then streams into a conversation while keys are typed",
+    )
     args = parser.parse_args(argv)
-    results = run(args.keys, shlex.split(args.server) or None)
+    results = run(args.keys, shlex.split(args.server) or None, shlex.split(args.agent) or None)
     print(json.dumps(results, indent=1))
     if not args.check:
         return 0
@@ -205,6 +282,24 @@ def main(argv: list[str] | None = None) -> int:
             engine = cast(dict[str, dict[str, float]], result)["engine"]
             if engine["p99"] > args.limit_ms:
                 over.append(name)
+    streaming: Any = results.get("with_an_agent_streaming")
+    if args.agent and streaming is None:
+        print(f"the agent did not start ({results.get('agent')})", file=sys.stderr)
+        return 1
+    if isinstance(streaming, dict):
+        told = cast(dict[str, Any], streaming)["agent"]
+        steps = cast(dict[str, float], told["slowest_step_ms"])
+        slow = [f"{step} {ms} ms" for step, ms in steps.items() if ms > AGENT_STEP_LIMIT_MS]
+        if slow:
+            print(
+                f"a step of the agent's session held the loop for more than "
+                f"{AGENT_STEP_LIMIT_MS:g} ms: {', '.join(slow)}",
+                file=sys.stderr,
+            )
+            return 1
+        if told["state_while_typing"] != "working" or told["characters_streamed"] <= 0:
+            print("the agent did not stream while the keys were typed", file=sys.stderr)
+            return 1
     if over:
         print(f"p99 over {args.limit_ms} ms in: {', '.join(over)}", file=sys.stderr)
         return 1

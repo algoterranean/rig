@@ -180,7 +180,11 @@ def test_the_status_bar_describes_the_frame_and_the_focused_window(
     )
     ui.eval("ed.update_frames()")
     assert "⟳ indexing: half way" in texts(ui.model.status[0])
-    ui.eval("_t.cancel()")
+    # The task of a session with an agent lasts as long as its conversation
+    # (doc/ACP.md 9.2): it is the editor's own business, and is not named.
+    ui.eval("_a = ed.start_task(_long(), name='agent claude'); ed.update_frames()")
+    assert not any("agent claude" in text for text in texts(ui.model.status[0]))
+    ui.eval("_a.cancel(); _t.cancel()")
     deadline = time.monotonic() + 5
     while "⟳ indexing: half way" in texts(ui.model.status[0]):
         assert time.monotonic() < deadline
