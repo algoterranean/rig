@@ -279,7 +279,7 @@ A profile is a frozen data class. Three are built in.
 | `env` | `CLAUDE_CODE_EXECUTABLE` is the user's `claude`. `CLAUDE_AGENT_ACP_PROTOCOL` is `v1`. | `CODEX_PATH` is the user's `codex`. | none |
 | `remove` | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | `OPENAI_API_KEY`, `CODEX_API_KEY` | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_AI_API_KEY` |
 | `sign_in` | `claude auth login` | `codex login` | `agy acp --login` |
-| `unguarded` | `bypassPermissions` | `agent-full-access` | not known yet |
+| `unguarded` | `bypassPermissions` | `agent-full-access` | none: no mode of it asks no permission (26.1) |
 | `busy` | `queue` | `queue` | `send` |
 
 - `command` is the program and its arguments. `needs` names the vendor's own
@@ -1092,7 +1092,7 @@ date.
 | F2 | With `CLAUDE_CODE_EXECUTABLE` set to the user's `claude` and no API key in the environment, the adapter for Claude uses the user's subscription login. | Stage 1: it holds (26.1) | The profile's `env` changes, or the adapter's own copy of `claude` is used. |
 | F3 | The identifiers and types of each agent's `authMethods`, and which of them is the subscription. None of the adapters' pages states them. | Stage 1: found (26.1) | Section 8 lists every method and marks none. |
 | F4 | An agent that is signed out fails `session/new` with -32000. Only Google documents this. | Stage 1: it holds for Antigravity, and was not tried for the others (26.1) | Rig asks `auth/status` first, where it is offered. |
-| F5 | `agy acp` accepts `session/new` with an empty list of MCP servers, and which modes it has. | Stage 1: open, because Antigravity was not signed in (26.1) | The profile changes. |
+| F5 | `agy acp` accepts `session/new` with an empty list of MCP servers, and which modes it has. | Stage 1: it holds (26.1) | The profile changes. |
 | F6 | Which agents have `loadSession`, `resume`, `list` and `close`. | Stage 1: all three have all four (26.1) | Section 14 offers less for that agent. |
 | F7 | Whether any of the three calls `fs/read_text_file` when it is offered. | Stage 1, with a trial flag: open, because it needs a turn (26.1) | Stage 7 is dropped. |
 | F8 | The shape of the answer to `auth/status`, and of `_meta.quota`. | Stage 4 | The header shows less. |
@@ -1103,7 +1103,7 @@ date.
 | F13 | The variables in each profile's `remove` are the ones that the agent reads. | Stage 4, item 2 of section 21 | The list changes. |
 | F14 | The sentences quoted in section 4 are on the vendors' pages as quoted. | Before stage 4 is merged | The rule is rewritten from the page. |
 | F15 | Parsing the largest message that an agent sends takes less than the 50 ms of one turn of the loop. | Stage 2 | Large lines are parsed in a worker thread, in order. |
-| F16 | How each agent's own question about trusting a folder appears over ACP: as a request, not at all, or as a refusal to start. | Stage 1: Claude and Codex do not ask, and Antigravity is open (26.1) | If an agent skips its question, the question of section 9.2 is the only one that a person gets. |
+| F16 | How each agent's own question about trusting a folder appears over ACP: as a request, not at all, or as a refusal to start. | Stage 1: none of the three asks (26.1) | If an agent skips its question, the question of section 9.2 is the only one that a person gets. |
 
 ## 23. Not in this plan
 
@@ -1190,7 +1190,7 @@ The programs that `python -m rig.tools.acpcheck` was run against, for R8:
 
 | Date | Programs |
 |---|---|
-| 2026-12-04 | `claude-agent-acp` 0.114.0 with `claude` 2.1.334, `codex-acp` 2.13.0 with `codex` 0.174.0, and `agy` 1.5.24, which was not signed in. Section 26.1 has what was found. |
+| 2026-12-04 | `claude-agent-acp` 0.114.0 with `claude` 2.1.334, `codex-acp` 2.13.0 with `codex` 0.174.0, and `agy` 1.5.24. Section 26.1 has what was found. |
 
 ## 26. As built
 
@@ -1198,9 +1198,8 @@ The programs that `python -m rig.tools.acpcheck` was run against, for R8:
 
 Sections 6, 7 and 17 are built as written, with the differences below. The
 tool was run against the three vendors' agents on 2026-12-04, with the
-owner's instruction. That settled F2, F3, F6, F9 and most of F16. F5 and
-part of F4 are open until Antigravity is signed in, and F7 is open until a
-turn can be run.
+owner's instruction. That settled F2, F3, F5, F6, F9 and F16, and F4 for
+Antigravity. F7 is open until a turn can be run.
 
 **What the three agents did.** The run was on macOS with Node.js 26.5.0.
 No variable that holds an API key was in the environment, so nothing was
@@ -1210,18 +1209,18 @@ removed in these runs.
 |---|---|---|---|
 | `claude` | `@agentclientprotocol/claude-agent-acp` 0.114.0 | `claude` 2.1.334 | yes, with a subscription |
 | `codex` | `@agentclientprotocol/codex-acp` 2.13.0 | `codex` 0.174.0 | yes, with a subscription |
-| `antigravity` | `agy` 1.5.24 | the same program | no |
+| `antigravity` | `agy` 1.5.24 | the same program | no for the first run, and yes for the second |
 
 | Fact | What was found |
 |---|---|
 | F2 | It holds, as far as ACP shows. With `CLAUDE_CODE_EXECUTABLE` set to the user's `claude`, `session/new` succeeded. `auth/status` gave the state `authenticated` and one account, whose `_meta.claudeCode.kind` is `account` and whose label is the name of the plan. The vendor's account page was not looked at, which is item 2 of section 21. |
 | F3 | Claude has `claude-ai-login`, which is the subscription, and `console-login`, which is billed per token. Both are of the type `terminal`, with the arguments `--cli auth login --claudeai` and `--cli auth login --console`. Codex has `chat-gpt`, which is the subscription, and `api-key`. Both are of the type `agent`. Antigravity has `oauth-personal`, which is the Google account, `oauth-business`, `gemini-api-key` and `agent-platform`, all of the type `agent`, and `terminal-login` of the type `terminal` with the argument `--login`. |
 | F4 | It holds for Antigravity: signed out, it fails `session/new` with -32000, the message "Authentication required" and no data. It was not tried for Claude and Codex, because nobody was signed out for the test. |
-| F5 | Open. Antigravity asked for a login before it looked at the session, so its modes are not known. It needs `agy acp --login`, which a person runs. |
+| F5 | It holds. Signed in, Antigravity accepts `session/new` with an empty list of MCP servers. Its modes are `default`, `accept-edits`, `auto` and `plan`, and a session starts in `default`. It has the same four as an option of the category `mode`. |
 | F6 | All three have `loadSession`, `resume`, `list` and `close`. All three also advertise `fork` and `additionalDirectories`, and Claude and Codex advertise `delete`. |
-| F7 | Open. With `--offer-files`, neither Claude nor Codex called `fs/read_text_file` during `initialize` and `session/new`. An agent reads a file during a turn, and the tool sends no prompt, so this says nothing yet. Stage 4 can run a turn by hand. |
+| F7 | Open. With `--offer-files`, none of the three called `fs/read_text_file` during `initialize` and `session/new`. An agent reads a file during a turn, and the tool sends no prompt, so this says nothing yet. Stage 4 can run a turn by hand. |
 | F9 | Both adapters are scripts that `node` runs. The package of `claude-agent-acp` states Node.js 22 or newer, and that of `codex-acp` states no version. Both ran with 26.5.0. `agy` is a native program and needs no Node.js. |
-| F16 | Claude and Codex ask nothing over ACP in a directory that they have not seen. `session/new` succeeded there, and neither agent made a request. The question of section 9.2 is therefore the only one that a person gets from them. Antigravity is open, because it wanted a login first. |
+| F16 | None of the three asks anything over ACP in a directory that it has not seen. `session/new` succeeded there, and no agent made a request. The question of section 9.2 is therefore the only one that a person gets. |
 
 **What else the run showed.**
 
@@ -1235,14 +1234,17 @@ removed in these runs.
   with the same values. Claude's modes are `default`, `acceptEdits`, `plan`,
   `auto` and `bypassPermissions`. Codex's are `read-only`,
   `workspace-write`, `agent` and `agent-full-access`. The `unguarded` mode
-  of each profile is among them.
-- Claude's `auto` and Codex's `agent`, which Codex calls "Auto review",
-  decide some permissions with no person. Neither is in `unguarded`.
+  of each profile is among them. Antigravity has no mode that asks no
+  permission, so its profile's `unguarded` is empty.
+- Claude's `auto`, Codex's `agent`, which Codex calls "Auto review", and
+  Antigravity's `auto` decide some permissions with no person. None is in
+  `unguarded`.
   Whether a session in such a mode is marked is a question for stage 4.
   Claude started in `auto` because the user's own settings choose it: Rig
   selected nothing.
-- Claude sent 71 commands and Codex 54, in one
-  `available_commands_update` just after the answer to `session/new`. Many
+- Claude sent 71 commands, Codex 54 and Antigravity 11, in one
+  `available_commands_update` just after the answer to `session/new`.
+  Antigravity also sent a `usage_update` there. Many
   descriptions are several hundred characters long, so whatever lists them
   must cut them.
 - Part of F8 is known early. Claude answers `auth/status` with `state` and
@@ -1252,10 +1254,10 @@ removed in these runs.
   `auth/status_update` and `_auth/status_update` when the state is known.
   Stage 4 must handle the notification, and not only ask. Antigravity does
   not advertise `auth/status`.
-- The answer of Codex to `session/new` has a field `models`, which the
-  protocol does not have, and an option of the category
-  `collaboration_mode`, which the schema does not list. Both are read
-  without an error.
+- The answers of Codex and Antigravity to `session/new` have a field
+  `models`, which the protocol does not have. Codex has an option of the
+  category `collaboration_mode`, which the schema does not list. Both are
+  read without an error.
 - Claude advertises `_meta.claudeCode.promptQueueing`, which agrees with
   `busy: queue` in its profile. Antigravity sends its capabilities under
   both `sessionCapabilities` and `session_capabilities`.
