@@ -220,9 +220,13 @@ class View:
     @provisional("0.1")
     def embed(self, minibuffer: Minibuffer, pos: int) -> None:
         """Show MINIBUFFER inline in this view's buffer at POS; it moves with the text."""
-        span = self.buffer.layer("minibuffers").add(
-            pos, pos, display={"minibuffer": minibuffer.view.id}
-        )
+        display: dict[str, Any] = {"minibuffer": minibuffer.view.id}
+        if minibuffer.multiline:
+            # A frontend is told how many lines a prompt may have when the
+            # prompt is shown.  An embedded minibuffer is shown by the line
+            # that it is in, so that line says it.
+            display["lines"] = [minibuffer.min_lines, minibuffer.max_lines]
+        span = self.buffer.layer("minibuffers").add(pos, pos, display=display)
         minibuffer.host = ("inline", self, span)
         self.frame.minibuffers[minibuffer.view.id] = minibuffer
 
@@ -1081,9 +1085,12 @@ class Frame:
         # back with nothing keeping them a diff.
         if self.diff is not None:
             self.diff.end(close=True)
-        # A prompt is a question asked in the project being left.
+        # A prompt is a question asked in the project being left.  A
+        # minibuffer that is embedded in a buffer's text is part of what a
+        # window shows, and is put away and brought back with its window.
         for minibuffer in list(self.minibuffers.values()):
-            minibuffer.close()
+            if minibuffer.host[:1] != ("inline",):
+                minibuffer.close()
         old = self.workspace
         kept = dict(self.views)
         old.arrangements[self.id] = Arrangement(

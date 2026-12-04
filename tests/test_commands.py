@@ -695,6 +695,42 @@ def test_inline_minibuffer_moves_with_the_text(ui: HeadlessUI) -> None:
     assert ui.text_rows_shown()[1] == " 2 Search:" and ui.model.focus == ui.view.id
 
 
+def test_a_minibuffer_takes_a_mode(ui: HeadlessUI) -> None:
+    # A multi-line field starts a new line with <return>.  One that is given
+    # a mode has that mode's keys: here <return> submits and C-j starts a line.
+    ui.eval(
+        "from rig.keymap import Keymap\n"
+        "from rig.minibuffer import Minibuffer, MultilineMinibufferMode\n"
+        "class _SendMode(MultilineMinibufferMode):\n"
+        "    name = 'test-send'\n"
+        "    keymap = Keymap('test-send')\n"
+        "_SendMode.keymap.bind('<return>', 'minibuffer.submit')\n"
+        "_SendMode.keymap.bind('C-j', 'newline')\n"
+        f"_f = ed.frames[{ui.frame_id}]\n"
+        "_mb = Minibuffer(_f, multiline=True, mode=_SendMode)\n"
+        "_mb.on_submit.add(lambda text: log.append(text))\n"
+        "_f.window.embed(_mb, 0); _f.focus_view(_mb.view)"
+    )
+    assert ui.client.eval("_mb.buffer.mode.name") == "'test-send'"
+    # The line that it is in says how many lines of it a frontend shows.
+    assert ui.view.lines[0][1][0] == [
+        0,
+        {"minibuffer": int(ui.client.eval("_mb.view.id")), "lines": [1, 10], "covers": 0},
+    ]
+    ui.type("one")
+    ui.keys("C-j")
+    ui.type("two")
+    ui.keys("<up>", "<return>")  # the keys of a multi-line field that the mode leaves alone
+    assert ui.client.eval("log") == "['one\\ntwo']"
+    ui.eval("_mb.close()")
+    # Without a mode it is as it was.
+    ui.eval("_plain = Minibuffer(_f, multiline=True); _single = Minibuffer(_f)")
+    assert ui.client.eval("(_plain.buffer.mode.name, _single.buffer.mode.name)") == (
+        "('minibuffer-multiline', 'minibuffer')"
+    )
+    ui.eval("_plain.close(); _single.close()")
+
+
 def test_a_stale_completion_is_cancelled(ui: HeadlessUI) -> None:
     ui.eval(
         "from rig.completion import Candidate\n"

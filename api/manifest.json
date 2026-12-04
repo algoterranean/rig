@@ -9,6 +9,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.agent.session.Session",
+   "kind": "class",
+   "signature": "(editor: 'Editor', profile: 'Profile', workspace: 'Workspace', root: 'Path', buffer: 'Buffer', *, label: 'str | None' = None, frame: 'Frame | None' = None, tail: 'str' = '', requested: 'Callable[[Session, Asking], None] | None' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.apropos.Item",
    "kind": "class",
    "signature": "(kind: 'str', key: 'str', text: 'str', note: 'str' = '', data: 'Any' = None, same: 'str' = '', also: 'str' = '', position: 'int' = 0) -> None",
@@ -891,6 +898,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.history.in_memory",
+   "kind": "function",
+   "signature": "(editor: 'Editor') -> 'set[str]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.hooks.Hook",
    "kind": "class",
    "signature": "(name: 'str', doc: 'str' = '', *, register: 'bool' = True) -> 'None'",
@@ -1229,7 +1243,7 @@
   {
    "name": "rig.minibuffer.Minibuffer",
    "kind": "class",
-   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False) -> 'None'",
+   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, mode: 'type[Mode] | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

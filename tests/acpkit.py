@@ -12,6 +12,13 @@ A script is a table from a method to the function that handles it, laid
 over `BASE`.  A later stage adds its scripts to `SCRIPTS`.  With `--record`
 every message that arrives is appended to a file, one to a line, so that a
 test can read what the client sent.
+
+A prompt plays the turn that its first word names, so that one agent can be
+asked for a turn of each kind: `say one two` streams words, `tool` uses a
+tool, `ask` asks for a permission, `wait` works until it is cancelled, `die`
+exits in the middle, `refuse` refuses, `fail` answers with an error,
+`stream SECONDS` streams text for that long, and `big MEGABYTES` sends one
+message of that size.  Any other prompt is said back.
 """
 
 from __future__ import annotations
@@ -19,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -96,6 +104,20 @@ class Agent:
                 return message
             self._kept.append(message)
 
+    def wait_for(self, method: str) -> dict[str, Any]:
+        """The next notification or request of METHOD.  What arrives before
+        it is kept."""
+        for index, message in enumerate(self._kept):
+            if message.get("method") == method:
+                return self._kept.pop(index)
+        while True:
+            message = self._line()
+            if message is None:
+                raise SystemExit(0)
+            if message.get("method") == method:
+                return message
+            self._kept.append(message)
+
 
 Handler = Callable[[Agent, dict[str, Any]], None]
 
@@ -168,10 +190,153 @@ def close_session(agent: Agent, message: dict[str, Any]) -> None:
     agent.result(message, {})
 
 
+# -- turns ----------------------------------------------------------------------------------
+
+
+class Failed(Exception):
+    """A turn that the agent answers with an error."""
+
+
+def say(agent: Agent, text: str, ident: str | None = None) -> None:
+    """Send TEXT as a piece of the agent's answer."""
+    update: dict[str, Any] = {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {"type": "text", "text": text},
+    }
+    if ident is not None:
+        update["messageId"] = ident
+    agent.update(update)
+
+
+def tool(agent: Agent, ident: str, **fields: Any) -> None:
+    """Announce the tool call IDENT when FIELDS has a title, and change it otherwise."""
+    kind = "tool_call" if "title" in fields else "tool_call_update"
+    agent.update({"sessionUpdate": kind, "toolCallId": ident, **fields})
+
+
+def _turn_echo(agent: Agent, text: str) -> str:
+    say(agent, "You said: ")
+    say(agent, text)
+    return "end_turn"
+
+
+def _turn_say(agent: Agent, rest: str) -> str:
+    """Each word is a chunk of one message, which has an identifier."""
+    for word in rest.split(" "):
+        say(agent, word + " ", "message-1")
+    return "end_turn"
+
+
+def _turn_tool(agent: Agent, rest: str) -> str:
+    say(agent, "I will read it.")
+    tool(agent, "read-1", title="notes.txt", kind="read", status="pending")
+    tool(agent, "read-1", status="in_progress")
+    tool(agent, "read-1", status="completed", locations=[{"path": "notes.txt", "line": 1}])
+    say(agent, "It says hello.")
+    return "end_turn"
+
+
+def _turn_wait(agent: Agent, rest: str) -> str:
+    say(agent, "Working on it.")
+    tool(agent, "run-1", title="sleep 600", kind="execute", status="in_progress")
+    agent.wait_for("session/cancel")
+    return "cancelled"
+
+
+PERMISSION_OPTIONS = [
+    {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+    {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
+    {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+    {"optionId": "other", "name": "Allow for this file", "kind": "allow_once"},
+]
+
+
+def _turn_ask(agent: Agent, rest: str) -> str:
+    tool(agent, "edit-1", title="Edit notes.txt", kind="edit", status="pending")
+    answer = agent.ask(
+        "session/request_permission",
+        {
+            "sessionId": SESSION,
+            "toolCall": {"toolCallId": "edit-1", "title": "Edit notes.txt", "kind": "edit"},
+            "options": PERMISSION_OPTIONS,
+        },
+    )
+    outcome = (answer.get("result") or {}).get("outcome") or {}
+    if outcome.get("outcome") != "selected":
+        return "cancelled"
+    chosen = outcome.get("optionId")
+    tool(agent, "edit-1", status="failed" if chosen == "reject" else "completed")
+    say(agent, f"The answer was {chosen}.")
+    return "end_turn"
+
+
+def _turn_die(agent: Agent, rest: str) -> str:
+    say(agent, "Before it broke.")
+    tool(agent, "run-1", title="make", kind="execute", status="in_progress")
+    sys.stderr.write("acpkit: it broke\n")
+    sys.stderr.flush()
+    raise SystemExit(3)
+
+
+def _turn_refuse(agent: Agent, rest: str) -> str:
+    return "refusal"
+
+
+def _turn_fail(agent: Agent, rest: str) -> str:
+    raise Failed("The model is overloaded")
+
+
+def _turn_stream(agent: Agent, rest: str) -> str:
+    """Text in small pieces for REST seconds, as a model writes it."""
+    end = time.monotonic() + float(rest or 1)
+    count = 0
+    while time.monotonic() < end:
+        count += 1
+        say(agent, f"word{count} and some more words" + ("\n" if count % 2 == 0 else " "))
+        time.sleep(0.005)
+    say(agent, "\nThe end.")
+    return "end_turn"
+
+
+def _turn_big(agent: Agent, rest: str) -> str:
+    """One message of REST megabytes, which is the largest that a client must take."""
+    line = "a line of sixty-four characters, with its line break at the end\n"
+    say(agent, line * (int(float(rest or 1) * 1024 * 1024) // len(line)))
+    return "end_turn"
+
+
+TURNS: dict[str, Callable[[Agent, str], str]] = {
+    "say": _turn_say,
+    "tool": _turn_tool,
+    "wait": _turn_wait,
+    "ask": _turn_ask,
+    "die": _turn_die,
+    "refuse": _turn_refuse,
+    "fail": _turn_fail,
+    "stream": _turn_stream,
+    "big": _turn_big,
+}
+
+
+def prompt(agent: Agent, message: dict[str, Any]) -> None:
+    """Play the turn that the first word of the prompt names."""
+    blocks = message["params"].get("prompt") or []
+    text = "".join(block.get("text", "") for block in blocks if block.get("type") == "text")
+    word, _, rest = text.partition(" ")
+    turn = TURNS.get(word)
+    try:
+        reason = turn(agent, rest) if turn is not None else _turn_echo(agent, text)
+    except Failed as exc:
+        agent.error(message, -32603, str(exc))
+        return
+    agent.result(message, {"stopReason": reason})
+
+
 BASE: dict[str, Handler] = {
     "initialize": initialize,
     "session/new": new_session,
     "session/close": close_session,
+    "session/prompt": prompt,
 }
 
 

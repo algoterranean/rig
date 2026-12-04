@@ -165,6 +165,30 @@ def test_a_prompt_that_hides_what_is_typed_keeps_no_history(tmp_path: Path) -> N
     )
 
 
+def test_a_history_that_is_kept_in_memory_only_is_not_written(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    with engine(data) as ui:
+        ui.eval(
+            "from rig import history as _history; _history.in_memory(ed).add('private')\n"
+            "async def _ask(name):\n"
+            "    await ed.minibuffer.read('Say: ', history=name)\n"
+        )
+        for name, said in (("private", "between us"), ("public", "for everyone")):
+            ui.eval(f"ed.start_task(_ask({name!r}), name='ask', frame=ed.frame)")
+            ui.type(said)
+            ui.keys("<return>")
+        # It is a history all the same: M-p brings the entry back.
+        assert value(ui, "ed.histories['private']") == ["between us"]
+        ui.eval("ed.start_task(_ask('private'), name='ask', frame=ed.frame)")
+        ui.keys("M-p")
+        assert ui.prompt == "Say: between us"
+        ui.keys("C-g")
+        assert "between us" not in value(ui, "ed.kept_histories.take()")
+        stop(ui)
+    assert kept(data) == {"public": ["for everyone"]}
+    assert "between us" not in (data / "history.json").read_text()
+
+
 def test_the_option_turns_it_off(tmp_path: Path) -> None:
     data = tmp_path / "data"
     (data).mkdir()
