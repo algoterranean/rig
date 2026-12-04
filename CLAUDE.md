@@ -68,7 +68,8 @@ suite takes about two minutes on one core, and most of it has nothing to do
 with any one change.
 
 CI runs the engine's tests on Linux alone. The job `engine tests (linux)` of
-`.github/workflows/ci.yml` runs the whole of pytest with `-n auto`. The
+`.github/workflows/ci.yml` runs the whole of pytest, one test at a time,
+because tests that depend on timing fail on a shared runner under `-n auto`. The
 `test` job, which ran ruff, pyright, pytest, the manifest check and the
 latency benchmark on Linux, macOS and Windows, is still disabled (ALG-27).
 CI also runs the frontend's tests and build, the smoke test, the grammar

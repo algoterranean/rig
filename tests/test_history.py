@@ -122,7 +122,12 @@ def test_the_histories_are_written_as_they_change(tmp_path: Path) -> None:
         ui.keys("<return>")
         ui.type("1 + 1")
         ui.keys("<return>")
-        wait_for(lambda: (data / "history.json").exists(), "the first write")
+        # The list of commands is written first, when the write falls between
+        # the two prompts, so the file is not enough: wait for this list.
+        wait_for(
+            lambda: (data / "history.json").exists() and "eval" in kept(data),
+            "the write of the evaluation",
+        )
         assert kept(data)["eval"] == ["1 + 1"]
 
 

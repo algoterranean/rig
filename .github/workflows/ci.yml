@@ -53,8 +53,11 @@ jobs:
         run: uv run --python .venv python -m rig.tools.bench --keys 500 --check --limit-ms 15
 
   engine-tests:
-    # The engine's tests, on Linux alone and on every core.  The matrix job
-    # above stays disabled (ALG-27).  Over the hundred runs before it was
+    # The engine's tests, on Linux alone and one at a time.  With `-n auto` on
+    # a shared runner, tests that depend on timing failed in each of the first
+    # four runs: a step of the debugger, a measure of startup time, the
+    # terminal frontend in a pseudo-terminal.  The matrix job above stays
+    # disabled (ALG-27).  Over the hundred runs before it was
     # disabled, what failed on ubuntu-latest was the benchmark, which this
     # job does not run.  Ruff, pyright, the manifest check and the benchmark
     # are still run locally (CLAUDE.md, "Testing").
@@ -69,7 +72,7 @@ jobs:
           uv venv --python 3.15t .venv
           uv pip install --python .venv -e ".[dev]"
       - name: Test
-        run: uv run --python .venv python -m pytest -q -n auto
+        run: uv run --python .venv python -m pytest -q
 
   grammars:
     # Every tree-sitter grammar pinned in `rig/syntax/grammars.toml` is
