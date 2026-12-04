@@ -540,6 +540,11 @@ being typed.
 - `<return>` sends the prompt. `S-<return>` and `C-j` start a new line.
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
+  It is kept in memory only. `rig/history.py` writes every named history to
+  `history.json` while `history_persist` is on, which is the default, and a
+  prompt is part of a conversation (A10). Section 17 describes the change
+  that keeps this list out of the file. The prompt area uses the same list,
+  so the same holds there.
 - The completer offers the agent's commands after a `/` at the start, and
   the project's files after an `@`.
 - `C-c C-c` cancels the turn, and the keys of section 11 answer a permission
@@ -860,6 +865,9 @@ Each of these is general, and the agent mode is its first user.
   `agent-tool`, `agent-asking`, `agent-notice` and `agent-unguarded`. They
   are added to the theme `base` (THEMES 5). Stage 3 checks what a theme that
   does not define them shows.
+- `rig.history` lets a history be named as kept in memory only.
+  `Histories.take` passes over such a list, as a prompt that hides what is
+  typed already keeps no history.
 - The hooks `agent_session_started`, `agent_turn_ended` and
   `agent_permission_requested` are added, for extensions.
 - The Python interface of the agent mode is marked `@provisional`
@@ -970,12 +978,14 @@ writes the change.
    lines about billing, `agent.login`, `agent.logout`, `agent.refresh`, and
    the checks for missing programs and old versions.
    - Integration tests use the scripted agent for each path of section 8.
-   - Section 21 is then done by hand for each vendor and written down.
+   - Items 1 to 5 of section 21 are then done by hand for each vendor and
+     written down.
 5. **Working with the editor** (ALG-51). `agent.add_file`, `agent.add_selection`,
    `agent_context`, the question about unsaved buffers, looking at the disk
    after edits, the notice of an edit that collides with unsaved text, `agent_follow`, queued prompts and `agent.unqueue`,
    `agent.resume`, `agent.restart`, and keeping conversations in the session
    file.
+   - By hand: item 6 of section 21, for each vendor.
 6. **Agents in the terminal panel** (ALG-52). `hooks.py`, `hook.py`, `agent.terminal`,
    `agent.install_hooks`, `agent.remove_hooks`, and the plan's limit for
    Claude.
@@ -1027,8 +1037,8 @@ The user decided these on 2026-12-04. No fixed set of coding tasks is used.
 How well an agent solves a task is the doing of the vendor's program, so a
 set of tasks would measure the vendors and not Rig.
 
-1. **The requirement is met.** For each of the three vendors, the checks of
-   section 21 pass, and the vendor's own account page shows the turn against
+1. **The requirement is met.** For each of the three vendors, items 1 to 5
+   of section 21 pass, and the vendor's own account page shows the turn against
    the plan and not against an API key. It is checked at the end of stage 4.
 2. **The editor is not slowed.** `python -m rig.tools.bench` stays within its
    limit while the scripted agent streams text into a conversation in
@@ -1047,10 +1057,12 @@ the share of changes that were accepted without opening the comparison.
 ## 21. Checking with the vendors' agents, by hand
 
 CI cannot hold an account, so each of these is done by a person who is
-signed in, once for each vendor, at the end of stages 4 and 6. The user has
-a subscription with each of the three vendors (2026-12-03), so all three
-can be checked. The result is written in the "as built" section with the
-versions of the programs and the date.
+signed in, once for each vendor. Items 1 to 5 are done at the end of stage
+4, item 6 at the end of stage 5, and item 7 at the end of stage 6, because
+each needs what that stage builds. The user has a subscription with each of
+the three vendors (2026-12-03), so all three can be checked. The result is
+written in the "as built" section with the versions of the programs and the
+date.
 
 1. With no login: a new session says "Not signed in", `agent.login` runs the
    vendor's sign-in in the terminal panel, and the session then starts.
@@ -1059,11 +1071,13 @@ versions of the programs and the date.
    plan and not against the key.
 3. A turn that reads a file, edits it after a permission request, and runs a
    command. The comparison is right, the buffer comes up to date, undo takes
-   the edit back in the buffer, and the git panel shows the change.
+   the edit back in the buffer, and the git panel shows the change. At stage
+   4 the buffer comes up to date when `rig/disk.py` next looks at the disk,
+   as it does for any file. Stage 5 makes it look at once.
 4. Cancelling a turn that is running a command.
 5. Changing the mode and the model.
-6. Closing Rig in the middle of a session, starting it again, and continuing
-   the session.
+6. For stage 5: closing Rig in the middle of a session, starting it again,
+   and continuing the session.
 7. For stage 6: the vendor's program in the terminal panel shows its state
    in the status bar, and rings the bell when it wants an answer.
 
