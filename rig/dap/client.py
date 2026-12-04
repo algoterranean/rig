@@ -14,8 +14,8 @@ from rig.dap.connection import SocketTransport
 from rig.errors import RigError
 from rig.lsp.client import append
 from rig.lsp.shape import as_dict
-from rig.lsp.transport import Transport
 from rig.stability import provisional
+from rig.transport import Transport
 
 if TYPE_CHECKING:
     from rig.editor import Editor

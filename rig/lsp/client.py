@@ -17,9 +17,9 @@ from rig.errors import RigError
 from rig.lsp import positions
 from rig.lsp.servers import Server
 from rig.lsp.shape import as_dict, as_list
-from rig.lsp.transport import Transport
 from rig.stability import provisional
 from rig.text.buffer import Buffer, Change
+from rig.transport import Transport
 
 if TYPE_CHECKING:
     from rig.editor import Editor

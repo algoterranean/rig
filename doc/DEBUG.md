@@ -21,7 +21,7 @@ Termdebug, and VS Code has its Debug view over this protocol.
   `debug` in the bottom panel. Its commands are `debug.step`, `debug.next`,
   `debug.out`, `debug.continue`, `debug.up`, `debug.down`, `debug.abort` and
   `debug.toggle_breakpoint`.
-- `rig/lsp/framing.py` and `rig/lsp/transport.py` run a program and exchange
+- `rig/lsp/framing.py` and `rig/transport.py` run a program and exchange
   frames with it. A frame of the Debug Adapter Protocol has the same form.
 - `rig/output.py` adds a program's output to a buffer and makes links of the
   places that the output names (ENGINE 11.4).
@@ -127,7 +127,7 @@ and builds run. Three rules follow from this.
 
 A message is a frame with a `Content-Length` header, as for a language
 server, so `rig/lsp/framing.py` is used unchanged. An adapter that speaks on
-its standard streams is run by `rig/lsp/transport.py`, whose task names and
+its standard streams is run by `rig/transport.py`, whose task names and
 messages now take the kind of program as a parameter. An adapter that
 listens on a port (`dlv dap`) is run by `rig/dap/connection.py`: the client
 picks a free port, starts the program with the port in its command line, and
