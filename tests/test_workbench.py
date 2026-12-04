@@ -326,6 +326,10 @@ def test_a_parser_loaded_for_a_grammar_that_fails_still_serves_the_other_buffers
     ui.eval("from rig.syntax import tree as _tm")
     if not value(ui, "_tm.why_not('auto') is not None"):
         pytest.skip("needs a Python whose lock is off, where the parser waits to be asked for")
+    # Without the binding, loading fails before any grammar is asked for, and
+    # the message is that of the import.
+    if value(ui, "__import__('importlib.util').util.find_spec('tree_sitter') is None"):
+        pytest.skip("tree-sitter is not installed")
     (tmp_path / "code.py").write_text("import os\n")
     (tmp_path / "data.json").write_text("{}\n")
     ui.open(tmp_path / "code.py")
