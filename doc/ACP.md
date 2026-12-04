@@ -994,9 +994,9 @@ edit buffers, and names it in the list of MCP servers of `session/new`. An
 agent then sees unsaved text and edits through the undo tree, which no
 vendor's agent can do by itself. It does not use the `fs` methods that ACP
 version 2 removes, so it can take the place of stage 7 for an agent that
-does not call them. It has no stage and no ticket yet, because it needs a
-design of its own first. The evaluation of Python in the editor is not part
-of it (section 23).
+does not call them. Its ticket is ALG-55. It has no stage number, because
+it needs a design of its own first. The evaluation of Python in the editor
+is not part of it (section 23).
 
 **Between stages 5 and 6: the review of a turn.** The user decided on
 2026-12-04 that this is on the roadmap, before stage 6. It has three parts.
@@ -1009,12 +1009,12 @@ comparison, and the comments are sent together as the next prompt. Restoring
 files does not change what the agent remembers, so the conversation tells
 the agent what was restored. A snapshot belongs to a turn, so it cannot tell
 apart two agents that work in one project at once. A project with no git
-repository gets no snapshot. It has no stage number and no ticket yet,
+repository gets no snapshot. Its ticket is ALG-56. It has no stage number,
 because it needs a design of its own first.
 
-**The supervision of many sessions** is a design that is still to be
-written. The user decided on 2026-12-04 that it aims at 10 to 30 sessions of
-one person first, and not at hundreds under an orchestrator. The buffer of
+**The supervision of many sessions** (ALG-57) is a design that is still to
+be written. The user decided on 2026-12-04 that it aims at 10 to 30
+sessions of one person first, and not at hundreds under an orchestrator. The buffer of
 `agent.list` is the home of the view of many sessions (A14). Marks in the
 project sidebar and the details sidebar wait for that design, because they
 need new protocol and TypeScript. The research behind it is
