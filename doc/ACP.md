@@ -1,6 +1,8 @@
 # Agents (ACP)
 
-Status: design, not built. Section 20 names the ticket of each stage.
+Status: stage 1 of 7 is built (ALG-47), and section 26 says how what was
+built differs from what is described before it. The later stages are
+design, not built. Section 20 names the ticket of each stage.
 Section 2 holds the decisions that were taken with the user on 2026-12-03,
 and section 24 lists the choices that I made by default and that the user
 has not confirmed. Section 22 lists the facts that the design depends on and
@@ -331,7 +333,7 @@ text that can be copied. Rig does not run the installation (A7).
 
 ### 7.3 The process
 
-An agent's process is a `rig.lsp.transport.Transport` of the kind `agent`,
+An agent's process is a `rig.transport.Transport` of the kind `agent`,
 which language servers and debug adapters already use. It gives the program
 three separate pipes and a process group of its own, kills the group when
 the engine stops, and kills a program that has stopped reading. Section 17
@@ -843,7 +845,7 @@ moved to version 2 by then. The design, if it is built, is this.
 
 Each of these is general, and the agent mode is its first user.
 
-- `rig.lsp.transport.Transport` takes the framing as an argument: a function
+- `rig.transport.Transport` takes the framing as an argument: a function
   that encodes a message and a class that decodes bytes. The default is
   `rig.lsp.framing`. The module moves to `rig/transport.py`, with the old
   name kept as an alias, because it is no longer only for language servers.
@@ -1182,3 +1184,123 @@ Read on 2026-12-03, through a tool that summarises pages unless marked.
   the help article 15036540 on the Agent SDK and plans.
 - OpenAI: `learn.chatgpt.com/docs/hooks.md`, `learn.chatgpt.com/docs/auth`.
   OpenAI's terms of use were not read.
+
+## 26. As built
+
+### 26.1 Stage 1: the client, with no engine (ALG-47)
+
+Sections 6, 7 and 17 are built as written, with the differences below. The
+tool was not run against the vendors' agents, so the facts F2 to F7, F9 and
+F16 of section 22 are still open.
+
+**What was checked, and what was not.**
+
+- The tool was run against the scripted agent only. On the machine that
+  this was built on, on 2026-12-04, `claude` 2.1.334 and `codex` 0.174.0
+  are installed, and `claude-agent-acp`, `codex-acp` and `agy` are not. Rig
+  installs none of them (A7), and the run needs the owner. The profiles are
+  therefore those of section 7.1, unchanged.
+- The npm registry gave part of F9 on 2026-12-04, without a run.
+  `@agentclientprotocol/claude-agent-acp` 0.114.0 states that it needs
+  Node.js 22 or newer. `@agentclientprotocol/codex-acp` 2.13.0 states no
+  version of Node.js. The tool prints what the package of an installed
+  adapter states.
+- F7 cannot be settled by a tool that sends no prompt, because an agent
+  reads a file during a turn. `--offer-files` offers `fs/read_text_file`
+  and prints each file that the agent asks for during `initialize` and
+  `session/new`. A call there answers F7 with yes. No call there leaves F7
+  open until stage 4, when a turn can be run by hand.
+- The records were written from the protocol's schema and not from the
+  pages of section 25. The schema is `schema/v1/schema.json` of
+  `github.com/agentclientprotocol/agent-client-protocol`, read as its own
+  text on 2026-12-04.
+
+**What the schema says that sections 6 and 8 did not.**
+
+- The two compaction updates are `compaction_update` and
+  `compaction_summary_chunk`.
+- The schema has five kinds of update that section 6.2 does not list:
+  `plan_update`, `plan_removed`, `subagent_update`, `session_message` and
+  `session_message_chunk`. Each becomes `Unknown(raw)`.
+- A way to sign in that has no `type` is of the type `agent`. Only the type
+  `terminal` has `args` and `env`.
+- The answers to `session/load` and `session/resume` do not name the
+  session, so `acp.opened` is given the name for them.
+- `session/set_config_option` carries `type: "boolean"` when the value is a
+  truth value.
+- `auth/status` is in the unstable schema. An agent advertises it as
+  `agentCapabilities.auth.status`, and the answer has `state` and
+  `accounts`. This is the shape that F8 asks about, from the schema and not
+  yet from an agent.
+- The protocol adds three errors to those of JSON-RPC: -32000 when a login
+  is wanted, -32002 when a resource is not found, and -32800 when a request
+  was cancelled.
+
+**The connection.**
+
+- A line that is not JSON ends the connection, as a line that is too long
+  does. The protocol forbids an agent to write anything else to its
+  standard output. The messages before the bad line are delivered first.
+- `Peer` takes two more arguments, both optional: `name`, for the log, and
+  `failed`, which is called when a handler raises an exception.
+- A notification's handler is called before `received` returns, so updates
+  are handled in the order in which they arrive. A handler that is a
+  coroutine function runs as a task.
+- A request that Rig stops waiting for is forgotten, and its late answer is
+  dropped. Rig does not send `$/cancel_request` for it.
+- An update of a known kind that lacks a field which it must have becomes
+  `Unknown(raw)` too, so that one bad update does not end a conversation.
+
+**Profiles, and finding a program.**
+
+- A profile has `needs_version` beside `needs`, and `keep` beside `remove`.
+  `{needs}` in a value of `env` is replaced by the path of the program of
+  `needs`. That is how `CLAUDE_CODE_EXECUTABLE` and `CODEX_PATH` are given.
+- In the option, `command`, `sign_in`, `remove`, `keep` and `unguarded` are
+  lists of strings. A field that no profile has is an error, so that a
+  misspelt field is reported. An entry that is not right changes nothing,
+  and the other entries are still used.
+- The option `agents` is not registered yet. `rig/std/agent.py` will
+  register it in stage 2, with the other options. Until then the tool reads
+  `[options.agents]` from the user's settings file itself, and never from a
+  project's.
+- The shell is asked to print its `PATH` between two marks, because a login
+  shell may print a greeting first.
+- `find.launch(profile)` joins the four functions of section 7.2. It gives
+  the command line, the whole environment, the variables that were removed,
+  and a sentence if a program is missing or too old. A version that cannot
+  be read stops nothing.
+- `find.environment`, `find.version` and `find.launch` run a program and
+  wait for it for as long as 5 seconds. Stage 2 must call them from a worker
+  thread.
+
+**The transport.**
+
+- `framing` is one argument: a module, or anything else, that has `encode`,
+  `Decoder` and `FramingError`. `rig.lsp.framing` and `rig.agent.lines` both
+  do.
+- With `environment`, the variables of `env` are laid over it.
+- The tasks of a transport are owned by `rig.transport`. They were owned by
+  `rig.lsp.transport`, which now only gives the old names.
+
+**The tool.**
+
+- With no name, the tool lists the profiles, and says for each where its
+  programs are and which versions they have.
+- The tool starts the agent with the same `Transport` that a session will
+  use. A small object stands in for the editor, of which `Transport` asks
+  three things.
+- The tool answers `session/request_permission` with `cancelled` and
+  `elicitation/create` with `cancel`, and prints every request that the
+  agent makes. That is how a question about trusting a folder shows (F16),
+  and nothing is accepted for the user (R7).
+- The tool calls `auth/status` when the agent advertises it, and
+  `session/close` when the agent has it. `--raw` prints every message that
+  the agent sent. `--cwd`, `--limit` and `--wait` set the directory, the
+  seconds allowed for each answer, and the seconds in which the first
+  updates are collected.
+
+**The scripted agent.** `tests/acpkit.py` has the scripts `plain`, `bare`,
+`newer`, `login`, `garbage`, `silent`, `crash` and `asks`. With `--record
+FILE` it appends every message that it receives to a file, so that a test
+can read what the client sent.
