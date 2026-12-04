@@ -1,0 +1,984 @@
+"""The Agent Client Protocol, version 1 (doc/ACP.md 6.2).
+
+There is a function for each method that Rig calls, a record for each thing
+that an agent sends, and nothing else.  The records are built from the JSON
+by hand.  An unknown field is ignored and an unknown kind becomes
+`Unknown(raw)`, because agents send extensions and the protocol is still
+growing.  A known kind that lacks a field which it must have becomes
+`Unknown(raw)` too, so that one bad update does not end a conversation.
+
+The names of the fields are those of the protocol's schema, which is
+`schema/v1/schema.json` in `github.com/agentclientprotocol/agent-client-protocol`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, cast
+
+from rig.agent.jsonrpc import Peer
+
+PROTOCOL_VERSION = 1
+
+# The errors that the protocol adds to those of JSON-RPC.
+AUTH_REQUIRED = -32000
+RESOURCE_NOT_FOUND = -32002
+REQUEST_CANCELLED = -32800
+
+
+class Malformed(ValueError):
+    """What the agent sent does not have the shape that the protocol gives it."""
+
+
+# -- reading JSON -------------------------------------------------------------------------
+
+
+def _table(value: Any) -> dict[str, Any]:
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
+
+
+def _list(value: Any) -> list[Any]:
+    return cast("list[Any]", value) if isinstance(value, list) else []
+
+
+def _text(raw: Mapping[str, Any], key: str, default: str = "") -> str:
+    value = raw.get(key)
+    return value if isinstance(value, str) else default
+
+
+def _maybe(raw: Mapping[str, Any], key: str) -> str | None:
+    value = raw.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _need(raw: Mapping[str, Any], key: str) -> str:
+    value = raw.get(key)
+    if not isinstance(value, str):
+        raise Malformed(f"{key} is missing or is not a string")
+    return value
+
+
+def _whole(raw: Mapping[str, Any], key: str) -> int | None:
+    value = raw.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _tables(raw: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
+    return [_table(item) for item in _list(raw.get(key)) if isinstance(item, dict)]
+
+
+def _texts(raw: Mapping[str, Any], key: str) -> tuple[str, ...]:
+    return tuple(item for item in _list(raw.get(key)) if isinstance(item, str))
+
+
+def _offered(raw: Mapping[str, Any], key: str) -> bool:
+    """Whether RAW has the capability KEY.  A capability is `true` or an
+    object, and one that is absent, `null` or `false` is not there."""
+    value = raw.get(key)
+    return value is not None and value is not False
+
+
+# -- anything that is not understood ------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Unknown:
+    """A kind of update, of content or of a tool's content that this client
+    does not have a record for, as it arrived."""
+
+    raw: Any
+
+
+# -- content ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Text:
+    text: str
+
+
+@dataclass(frozen=True)
+class Image:
+    data: str  # base64
+    mime_type: str
+    uri: str | None = None
+
+
+@dataclass(frozen=True)
+class Audio:
+    data: str  # base64
+    mime_type: str
+
+
+@dataclass(frozen=True)
+class ResourceLink:
+    """A resource that is named and not sent."""
+
+    uri: str
+    name: str
+    title: str | None = None
+    description: str | None = None
+    mime_type: str | None = None
+    size: int | None = None
+
+
+@dataclass(frozen=True)
+class Resource:
+    """A resource that is sent whole: `text` or `blob` holds it."""
+
+    uri: str
+    mime_type: str | None = None
+    text: str | None = None
+    blob: str | None = None  # base64
+
+
+Content = Text | Image | Audio | ResourceLink | Resource | Unknown
+
+
+def content(raw: Any) -> Content:
+    """The record of one content block."""
+    if not isinstance(raw, dict):
+        return Unknown(raw)
+    try:
+        return _content(_table(raw))
+    except Malformed:
+        return Unknown(raw)
+
+
+def _content(raw: dict[str, Any]) -> Content:
+    kind = raw.get("type")
+    if kind == "text":
+        return Text(_need(raw, "text"))
+    if kind == "image":
+        return Image(_need(raw, "data"), _need(raw, "mimeType"), _maybe(raw, "uri"))
+    if kind == "audio":
+        return Audio(_need(raw, "data"), _need(raw, "mimeType"))
+    if kind == "resource_link":
+        return ResourceLink(
+            uri=_need(raw, "uri"),
+            name=_need(raw, "name"),
+            title=_maybe(raw, "title"),
+            description=_maybe(raw, "description"),
+            mime_type=_maybe(raw, "mimeType"),
+            size=_whole(raw, "size"),
+        )
+    if kind == "resource":
+        inner = _table(raw.get("resource"))
+        text, blob = _maybe(inner, "text"), _maybe(inner, "blob")
+        if text is None and blob is None:
+            raise Malformed("a resource with no text and no blob")
+        return Resource(_need(inner, "uri"), _maybe(inner, "mimeType"), text, blob)
+    return Unknown(raw)
+
+
+def text_block(text: str) -> dict[str, Any]:
+    """TEXT as a content block, for a prompt."""
+    return {"type": "text", "text": text}
+
+
+# -- initialize ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Implementation:
+    """The name and the version of a program."""
+
+    name: str
+    version: str
+    title: str | None = None
+
+
+@dataclass(frozen=True)
+class AuthMethod:
+    """One way to sign in.  With the kind `agent` the agent does it when
+    `authenticate` is called.  With the kind `terminal` the agent's own
+    program is run in a terminal, with `args` added and `env` set."""
+
+    id: str
+    name: str
+    kind: str = "agent"
+    description: str | None = None
+    args: tuple[str, ...] = ()
+    env: Mapping[str, str] = field(default_factory=dict[str, str])
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    """What an agent says that it can do.  One that it does not send is
+    absent, which the protocol requires."""
+
+    load_session: bool = False
+    resume_session: bool = False
+    list_sessions: bool = False
+    close_session: bool = False
+    logout: bool = False
+    auth_status: bool = False  # the extension `auth/status`
+    image: bool = False
+    audio: bool = False
+    embedded_context: bool = False
+    raw: Mapping[str, Any] = field(default_factory=dict[str, Any])
+
+
+@dataclass(frozen=True)
+class Initialized:
+    """The answer to `initialize`."""
+
+    protocol_version: int
+    agent: Implementation | None = None
+    capabilities: Capabilities = field(default_factory=Capabilities)
+    auth_methods: tuple[AuthMethod, ...] = ()
+
+
+def _implementation(raw: Any) -> Implementation | None:
+    found = _table(raw)
+    name = _maybe(found, "name")
+    if name is None:
+        return None
+    return Implementation(name, _text(found, "version"), _maybe(found, "title"))
+
+
+def _auth_method(raw: dict[str, Any]) -> AuthMethod:
+    env = {name: value for name, value in _table(raw.get("env")).items() if isinstance(value, str)}
+    return AuthMethod(
+        id=_need(raw, "id"),
+        name=_text(raw, "name", _need(raw, "id")),
+        kind=_text(raw, "type", "agent"),
+        description=_maybe(raw, "description"),
+        args=_texts(raw, "args"),
+        env=env,
+    )
+
+
+def capabilities(raw: Any) -> Capabilities:
+    """The record of `agentCapabilities`."""
+    found = _table(raw)
+    sessions = _table(found.get("sessionCapabilities"))
+    auth = _table(found.get("auth"))
+    prompt = _table(found.get("promptCapabilities"))
+    return Capabilities(
+        load_session=found.get("loadSession") is True,
+        resume_session=_offered(sessions, "resume"),
+        list_sessions=_offered(sessions, "list"),
+        close_session=_offered(sessions, "close"),
+        logout=_offered(auth, "logout"),
+        auth_status=_offered(auth, "status"),
+        image=prompt.get("image") is True,
+        audio=prompt.get("audio") is True,
+        embedded_context=prompt.get("embeddedContext") is True,
+        raw=found,
+    )
+
+
+def initialized(raw: Any) -> Initialized:
+    """The record of the answer to `initialize`."""
+    found = _table(raw)
+    version = _whole(found, "protocolVersion")
+    if version is None:
+        raise Malformed("the answer to initialize has no protocolVersion")
+    methods: list[AuthMethod] = []
+    for item in _tables(found, "authMethods"):
+        try:
+            methods.append(_auth_method(item))
+        except Malformed:
+            continue
+    return Initialized(
+        protocol_version=version,
+        agent=_implementation(found.get("agentInfo")),
+        capabilities=capabilities(found.get("agentCapabilities")),
+        auth_methods=tuple(methods),
+    )
+
+
+def client_capabilities(*, read_files: bool = False) -> dict[str, Any]:
+    """What Rig says that it can do.  `fs` and `terminal` are left out, so
+    that an agent uses its own tools to read, write and run.  READ_FILES
+    offers `fs/read_text_file`, which only a trial does (doc/ACP.md 22, F7)."""
+    found: dict[str, Any] = {
+        "auth": {"terminal": True},
+        "session": {"configOptions": {"boolean": {}}, "notices": {}, "compaction": {}},
+    }
+    if read_files:
+        found["fs"] = {"readTextFile": True}
+    return found
+
+
+# -- sessions -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Mode:
+    id: str
+    name: str
+    description: str | None = None
+
+
+@dataclass(frozen=True)
+class Modes:
+    """The modes of a session, for an agent that has modes and no options."""
+
+    current: str
+    available: tuple[Mode, ...] = ()
+
+
+@dataclass(frozen=True)
+class Choice:
+    """One value that an option can have.  `group` is the name of the group
+    that the agent lists it under, if it lists its values in groups."""
+
+    value: str
+    name: str
+    description: str | None = None
+    group: str | None = None
+
+
+@dataclass(frozen=True)
+class ConfigOption:
+    """One option of a session.  The kind is `select` or `boolean`, and
+    `current` is a value of `choices` or a truth value."""
+
+    id: str
+    name: str
+    kind: str
+    current: str | bool
+    choices: tuple[Choice, ...] = ()
+    category: str | None = None
+    description: str | None = None
+
+
+@dataclass(frozen=True)
+class Opened:
+    """The answer to `session/new`, `session/load` or `session/resume`."""
+
+    session_id: str
+    modes: Modes | None = None
+    options: tuple[ConfigOption, ...] = ()
+
+
+@dataclass(frozen=True)
+class SessionInfo:
+    """One session that can be continued, from `session/list`."""
+
+    session_id: str
+    cwd: str
+    title: str | None = None
+    updated_at: str | None = None
+
+
+@dataclass(frozen=True)
+class SessionList:
+    sessions: tuple[SessionInfo, ...] = ()
+    next_cursor: str | None = None  # given to `list_sessions` for the next page
+
+
+@dataclass(frozen=True)
+class PromptResult:
+    """How a turn ended.  `meta` is the answer's `_meta`, which may carry an
+    agent's extensions."""
+
+    stop_reason: str
+    meta: Mapping[str, Any] = field(default_factory=dict[str, Any])
+
+
+def _modes(raw: Any) -> Modes | None:
+    found = _table(raw)
+    current = _maybe(found, "currentModeId")
+    if current is None:
+        return None
+    available = tuple(
+        Mode(item["id"], _text(item, "name", item["id"]), _maybe(item, "description"))
+        for item in _tables(found, "availableModes")
+        if isinstance(item.get("id"), str)
+    )
+    return Modes(current, available)
+
+
+def _choice(raw: dict[str, Any], group: str | None) -> Choice:
+    value = _need(raw, "value")
+    return Choice(value, _text(raw, "name", value), _maybe(raw, "description"), group)
+
+
+def _config_option(raw: dict[str, Any]) -> ConfigOption:
+    ident = _need(raw, "id")
+    kind = _text(raw, "type", "select")
+    current = raw.get("currentValue")
+    choices: list[Choice] = []
+    if kind == "boolean":
+        if not isinstance(current, bool):
+            raise Malformed("a boolean option with no truth value")
+    else:
+        if not isinstance(current, str):
+            raise Malformed("an option with no current value")
+        for item in _tables(raw, "options"):
+            if "options" in item:  # a group of values
+                name = _text(item, "name", _text(item, "group"))
+                choices.extend(_choice(inner, name) for inner in _tables(item, "options"))
+            else:
+                choices.append(_choice(item, None))
+    return ConfigOption(
+        id=ident,
+        name=_text(raw, "name", ident),
+        kind=kind,
+        current=current,
+        choices=tuple(choices),
+        category=_maybe(raw, "category"),
+        description=_maybe(raw, "description"),
+    )
+
+
+def config_options(raw: Any) -> tuple[ConfigOption, ...]:
+    """The records of a list of options.  One that is not understood is left out."""
+    found: list[ConfigOption] = []
+    for item in _list(raw):
+        if not isinstance(item, dict):
+            continue
+        try:
+            found.append(_config_option(_table(item)))
+        except Malformed:
+            continue
+    return tuple(found)
+
+
+def opened(raw: Any, session_id: str | None = None) -> Opened:
+    """The record of the answer to `session/new`.  The answers to
+    `session/load` and `session/resume` do not name the session, so
+    SESSION_ID is given for them."""
+    found = _table(raw)
+    ident = session_id if session_id is not None else _maybe(found, "sessionId")
+    if ident is None:
+        raise Malformed("the answer to session/new has no sessionId")
+    return Opened(ident, _modes(found.get("modes")), config_options(found.get("configOptions")))
+
+
+def session_list(raw: Any) -> SessionList:
+    """The record of the answer to `session/list`."""
+    found = _table(raw)
+    sessions = tuple(
+        SessionInfo(
+            item["sessionId"], _text(item, "cwd"), _maybe(item, "title"), _maybe(item, "updatedAt")
+        )
+        for item in _tables(found, "sessions")
+        if isinstance(item.get("sessionId"), str)
+    )
+    return SessionList(sessions, _maybe(found, "nextCursor"))
+
+
+# -- updates ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class UserMessageChunk:
+    """A piece of what the user said, which an agent sends when a
+    conversation is loaded."""
+
+    content: Content
+    message_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentMessageChunk:
+    """A piece of the agent's answer.  Chunks with one `message_id` are one message."""
+
+    content: Content
+    message_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentThoughtChunk:
+    """A piece of the agent's reasoning."""
+
+    content: Content
+    message_id: str | None = None
+
+
+@dataclass(frozen=True)
+class Diff:
+    """A change to a file, as a tool's content.  A file that is new has no `old_text`."""
+
+    path: str
+    new_text: str
+    old_text: str | None = None
+
+
+@dataclass(frozen=True)
+class TerminalOutput:
+    """The output of a terminal that the client runs.  Rig offers no
+    terminal, so no agent should send this."""
+
+    terminal_id: str
+
+
+ToolContent = Content | Diff | TerminalOutput
+
+
+@dataclass(frozen=True)
+class Location:
+    """A place in a file that a tool is working at."""
+
+    path: str
+    line: int | None = None
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A tool that the agent has started to use."""
+
+    id: str
+    title: str
+    kind: str = "other"
+    status: str = "pending"
+    content: tuple[ToolContent, ...] = ()
+    locations: tuple[Location, ...] = ()
+    raw_input: Any = None
+    raw_output: Any = None
+    name: str | None = None
+
+
+@dataclass(frozen=True)
+class ToolCallUpdate:
+    """A change to a tool call.  A field that is None has not changed, and
+    `content` and `locations` replace what was there."""
+
+    id: str
+    title: str | None = None
+    kind: str | None = None
+    status: str | None = None
+    content: tuple[ToolContent, ...] | None = None
+    locations: tuple[Location, ...] | None = None
+    raw_input: Any = None
+    raw_output: Any = None
+    name: str | None = None
+
+
+@dataclass(frozen=True)
+class PlanEntry:
+    content: str
+    priority: str = "medium"
+    status: str = "pending"
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The agent's plan, whole.  Each one replaces the one before it."""
+
+    entries: tuple[PlanEntry, ...] = ()
+
+
+@dataclass(frozen=True)
+class Command:
+    """A command of the agent's own, which a prompt runs with a slash before
+    its name.  `hint` describes what is typed after the name."""
+
+    name: str
+    description: str = ""
+    hint: str | None = None
+
+
+@dataclass(frozen=True)
+class AvailableCommands:
+    commands: tuple[Command, ...] = ()
+
+
+@dataclass(frozen=True)
+class CurrentMode:
+    mode_id: str
+
+
+@dataclass(frozen=True)
+class ConfigOptions:
+    """All of the session's options, after one of them changed."""
+
+    options: tuple[ConfigOption, ...] = ()
+
+
+@dataclass(frozen=True)
+class SessionInfoChanged:
+    """A new title or time for the session.  `changed` names the fields that
+    the update carried: a title that is in it and is None was taken away."""
+
+    title: str | None = None
+    updated_at: str | None = None
+    changed: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Cost:
+    amount: float
+    currency: str
+
+
+@dataclass(frozen=True)
+class Usage:
+    """How much of the context window is used, in tokens."""
+
+    used: int
+    size: int
+    cost: Cost | None = None
+
+
+@dataclass(frozen=True)
+class Notice:
+    """Something that the agent wants the user to see, which is not part of an answer."""
+
+    severity: str
+    title: str
+    description: str | None = None
+
+
+@dataclass(frozen=True)
+class Compaction:
+    """The state of a compaction of the conversation."""
+
+    id: str
+    status: str
+    summary: tuple[Content, ...] | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class CompactionSummaryChunk:
+    id: str
+    content: Content
+
+
+Update = (
+    UserMessageChunk
+    | AgentMessageChunk
+    | AgentThoughtChunk
+    | ToolCall
+    | ToolCallUpdate
+    | Plan
+    | AvailableCommands
+    | CurrentMode
+    | ConfigOptions
+    | SessionInfoChanged
+    | Usage
+    | Notice
+    | Compaction
+    | CompactionSummaryChunk
+    | Unknown
+)
+
+
+@dataclass(frozen=True)
+class SessionUpdate:
+    """One `session/update` notification."""
+
+    session_id: str
+    update: Update
+
+
+def _tool_content(raw: dict[str, Any]) -> ToolContent:
+    kind = raw.get("type")
+    if kind == "content":
+        return content(raw.get("content"))
+    if kind == "diff":
+        try:
+            return Diff(_need(raw, "path"), _need(raw, "newText"), _maybe(raw, "oldText"))
+        except Malformed:
+            return Unknown(raw)
+    if kind == "terminal" and isinstance(raw.get("terminalId"), str):
+        return TerminalOutput(raw["terminalId"])
+    return Unknown(raw)
+
+
+def _tool_contents(raw: Mapping[str, Any]) -> tuple[ToolContent, ...] | None:
+    if not isinstance(raw.get("content"), list):
+        return None
+    return tuple(_tool_content(item) for item in _tables(raw, "content"))
+
+
+def _locations(raw: Mapping[str, Any]) -> tuple[Location, ...] | None:
+    if not isinstance(raw.get("locations"), list):
+        return None
+    return tuple(
+        Location(item["path"], _whole(item, "line"))
+        for item in _tables(raw, "locations")
+        if isinstance(item.get("path"), str)
+    )
+
+
+def _tool_call(raw: dict[str, Any]) -> ToolCall:
+    return ToolCall(
+        id=_need(raw, "toolCallId"),
+        title=_text(raw, "title"),
+        kind=_text(raw, "kind", "other"),
+        status=_text(raw, "status", "pending"),
+        content=_tool_contents(raw) or (),
+        locations=_locations(raw) or (),
+        raw_input=raw.get("rawInput"),
+        raw_output=raw.get("rawOutput"),
+        name=_maybe(raw, "name"),
+    )
+
+
+def tool_call_update(raw: Any) -> ToolCallUpdate:
+    """The record of a change to a tool call.  A permission request carries one too."""
+    found = _table(raw)
+    return ToolCallUpdate(
+        id=_need(found, "toolCallId"),
+        title=_maybe(found, "title"),
+        kind=_maybe(found, "kind"),
+        status=_maybe(found, "status"),
+        content=_tool_contents(found),
+        locations=_locations(found),
+        raw_input=found.get("rawInput"),
+        raw_output=found.get("rawOutput"),
+        name=_maybe(found, "name"),
+    )
+
+
+def _chunk(kind: Callable[[Content, str | None], Update]) -> Callable[[dict[str, Any]], Update]:
+    def make(raw: dict[str, Any]) -> Update:
+        if "content" not in raw:
+            raise Malformed("a chunk with no content")
+        return kind(content(raw["content"]), _maybe(raw, "messageId"))
+
+    return make
+
+
+def _plan(raw: dict[str, Any]) -> Plan:
+    return Plan(
+        tuple(
+            PlanEntry(
+                item["content"], _text(item, "priority", "medium"), _text(item, "status", "pending")
+            )
+            for item in _tables(raw, "entries")
+            if isinstance(item.get("content"), str)
+        )
+    )
+
+
+def _commands(raw: dict[str, Any]) -> AvailableCommands:
+    return AvailableCommands(
+        tuple(
+            Command(
+                item["name"], _text(item, "description"), _maybe(_table(item.get("input")), "hint")
+            )
+            for item in _tables(raw, "availableCommands")
+            if isinstance(item.get("name"), str)
+        )
+    )
+
+
+def _session_info(raw: dict[str, Any]) -> SessionInfoChanged:
+    changed = tuple(
+        name for name, key in (("title", "title"), ("updated_at", "updatedAt")) if key in raw
+    )
+    return SessionInfoChanged(_maybe(raw, "title"), _maybe(raw, "updatedAt"), changed)
+
+
+def _usage(raw: dict[str, Any]) -> Usage:
+    used, size = _whole(raw, "used"), _whole(raw, "size")
+    if used is None or size is None:
+        raise Malformed("a usage update with no numbers")
+    price = _table(raw.get("cost"))
+    amount = price.get("amount")
+    cost = None
+    if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+        cost = Cost(float(amount), _text(price, "currency"))
+    return Usage(used, size, cost)
+
+
+def _compaction(raw: dict[str, Any]) -> Compaction:
+    summary = raw.get("summary")
+    return Compaction(
+        id=_need(raw, "compactionId"),
+        status=_need(raw, "status"),
+        summary=tuple(content(item) for item in _list(summary))
+        if isinstance(summary, list)
+        else None,
+        error=_maybe(raw, "error"),
+    )
+
+
+def _summary_chunk(raw: dict[str, Any]) -> CompactionSummaryChunk:
+    if "content" not in raw:
+        raise Malformed("a chunk with no content")
+    return CompactionSummaryChunk(_need(raw, "compactionId"), content(raw["content"]))
+
+
+_UPDATES: dict[str, Callable[[dict[str, Any]], Update]] = {
+    "user_message_chunk": _chunk(UserMessageChunk),
+    "agent_message_chunk": _chunk(AgentMessageChunk),
+    "agent_thought_chunk": _chunk(AgentThoughtChunk),
+    "tool_call": _tool_call,
+    "tool_call_update": tool_call_update,
+    "plan": _plan,
+    "available_commands_update": _commands,
+    "current_mode_update": lambda raw: CurrentMode(_need(raw, "currentModeId")),
+    "config_option_update": lambda raw: ConfigOptions(config_options(raw.get("configOptions"))),
+    "session_info_update": _session_info,
+    "usage_update": _usage,
+    "notice": lambda raw: Notice(
+        _text(raw, "severity", "info"), _need(raw, "title"), _maybe(raw, "description")
+    ),
+    "compaction_update": _compaction,
+    "compaction_summary_chunk": _summary_chunk,
+}
+
+
+def update(raw: Any) -> Update:
+    """The record of one update, which is the `update` of a `session/update`."""
+    if not isinstance(raw, dict):
+        return Unknown(raw)
+    found = _table(raw)
+    make = _UPDATES.get(_text(found, "sessionUpdate"))
+    if make is None:
+        return Unknown(raw)
+    try:
+        return make(found)
+    except Malformed:
+        return Unknown(raw)
+
+
+def session_update(params: Any) -> SessionUpdate:
+    """The record of the parameters of a `session/update` notification."""
+    found = _table(params)
+    return SessionUpdate(_text(found, "sessionId"), update(found.get("update")))
+
+
+# -- what an agent asks -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PermissionOption:
+    """One answer to a permission request.  The kind is `allow_once`,
+    `allow_always`, `reject_once` or `reject_always`."""
+
+    id: str
+    name: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class PermissionRequest:
+    """The parameters of `session/request_permission`."""
+
+    session_id: str
+    tool_call: ToolCallUpdate
+    options: tuple[PermissionOption, ...] = ()
+
+
+def permission_request(params: Any) -> PermissionRequest:
+    """The record of a permission request.  Raises `Malformed` if it names
+    no tool call, because there is then nothing to ask about."""
+    found = _table(params)
+    options = tuple(
+        PermissionOption(
+            item["optionId"], _text(item, "name", item["optionId"]), _text(item, "kind")
+        )
+        for item in _tables(found, "options")
+        if isinstance(item.get("optionId"), str)
+    )
+    return PermissionRequest(
+        _text(found, "sessionId"), tool_call_update(found.get("toolCall")), options
+    )
+
+
+def selected(option_id: str) -> dict[str, Any]:
+    """The answer to a permission request that chooses the option OPTION_ID."""
+    return {"outcome": {"outcome": "selected", "optionId": option_id}}
+
+
+def cancelled() -> dict[str, Any]:
+    """The answer to a permission request whose turn was cancelled."""
+    return {"outcome": {"outcome": "cancelled"}}
+
+
+# -- the methods that Rig calls -----------------------------------------------------------
+
+
+async def initialize(
+    peer: Peer, *, version: str, capabilities: Mapping[str, Any] | None = None
+) -> Initialized:
+    """Say what the client is, and learn what the agent is.  VERSION is
+    Rig's own.  The name is `rig`, which is the truth (doc/ACP.md 4, R5)."""
+    params = {
+        "protocolVersion": PROTOCOL_VERSION,
+        "clientCapabilities": client_capabilities() if capabilities is None else dict(capabilities),
+        "clientInfo": {"name": "rig", "title": "Rig", "version": version},
+    }
+    return initialized(await peer.request("initialize", params))
+
+
+async def authenticate(peer: Peer, method_id: str) -> None:
+    """Have the agent sign the user in, by a method of the kind `agent`."""
+    await peer.request("authenticate", {"methodId": method_id})
+
+
+async def logout(peer: Peer) -> None:
+    await peer.request("logout", {})
+
+
+def _setup(cwd: str, mcp_servers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    return {"cwd": cwd, "mcpServers": [dict(server) for server in mcp_servers]}
+
+
+async def new_session(
+    peer: Peer, cwd: str, *, mcp_servers: Sequence[Mapping[str, Any]] = ()
+) -> Opened:
+    """Start a conversation in the directory CWD, which is absolute.  An
+    agent that wants a login fails this with the error `AUTH_REQUIRED`."""
+    return opened(await peer.request("session/new", _setup(cwd, mcp_servers)))
+
+
+async def load_session(
+    peer: Peer, session_id: str, cwd: str, *, mcp_servers: Sequence[Mapping[str, Any]] = ()
+) -> Opened:
+    """Continue a conversation, and have the agent send all of it again as updates."""
+    params = {"sessionId": session_id, **_setup(cwd, mcp_servers)}
+    return opened(await peer.request("session/load", params), session_id)
+
+
+async def resume_session(
+    peer: Peer, session_id: str, cwd: str, *, mcp_servers: Sequence[Mapping[str, Any]] = ()
+) -> Opened:
+    """Continue a conversation without having it sent again."""
+    params = {"sessionId": session_id, **_setup(cwd, mcp_servers)}
+    return opened(await peer.request("session/resume", params), session_id)
+
+
+async def list_sessions(
+    peer: Peer, *, cwd: str | None = None, cursor: str | None = None
+) -> SessionList:
+    """The conversations that can be continued: those of CWD, or all of them."""
+    params: dict[str, Any] = {}
+    if cwd is not None:
+        params["cwd"] = cwd
+    if cursor is not None:
+        params["cursor"] = cursor
+    return session_list(await peer.request("session/list", params))
+
+
+async def close_session(peer: Peer, session_id: str) -> None:
+    await peer.request("session/close", {"sessionId": session_id})
+
+
+async def prompt(peer: Peer, session_id: str, blocks: Sequence[Mapping[str, Any]]) -> PromptResult:
+    """Send a prompt and wait for the turn to end.  The agent's answer
+    arrives as `session/update` notifications while this waits."""
+    params = {"sessionId": session_id, "prompt": [dict(block) for block in blocks]}
+    found = _table(await peer.request("session/prompt", params))
+    return PromptResult(_text(found, "stopReason", "end_turn"), _table(found.get("_meta")))
+
+
+def cancel(peer: Peer, session_id: str) -> None:
+    """Ask the agent to stop the turn.  The prompt then ends with the stop
+    reason `cancelled`."""
+    peer.notify("session/cancel", {"sessionId": session_id})
+
+
+async def set_mode(peer: Peer, session_id: str, mode_id: str) -> None:
+    await peer.request("session/set_mode", {"sessionId": session_id, "modeId": mode_id})
+
+
+async def set_config_option(
+    peer: Peer, session_id: str, config_id: str, value: str | bool
+) -> tuple[ConfigOption, ...]:
+    """Set one option, and give all the options as they are afterwards."""
+    params: dict[str, Any] = {"sessionId": session_id, "configId": config_id, "value": value}
+    if isinstance(value, bool):
+        params["type"] = "boolean"
+    found = _table(await peer.request("session/set_config_option", params))
+    return config_options(found.get("configOptions"))
