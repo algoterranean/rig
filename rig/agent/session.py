@@ -272,6 +272,8 @@ class Session:
         """Keep the agent's error output, which `agent.log` shows."""
         from rig.proc import append_output
 
+        if self.detached:
+            return  # the conversation was closed, and its log went with it
         if self.log is None:
             log = self.log = self.editor.buffers.new(f"*agent log: {self.label}*")
             log.read_only = True

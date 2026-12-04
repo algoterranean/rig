@@ -1508,6 +1508,11 @@ run in this stage.
   again.
 - A request that arrives before the session has started, as the script
   `asks` sends one, is asked in the same way.
+- A frame shows one question at a time. Several requests may wait at once,
+  because tools run in parallel, and the next key goes to whoever waited
+  for a key first. The requests of a session are therefore asked one after
+  another, oldest first, and a question is not asked while something else
+  waits for a key in that frame.
 
 **Commands and options.**
 
@@ -1529,7 +1534,8 @@ typing is over its limit, if a step of the session held the loop for more
 than 50 ms, or if the agent was not streaming.
 
 **The scripted agent.** A prompt plays the turn that its first word names:
-`say`, `tool`, `ask`, `wait`, `die`, `refuse`, `fail`, `stream` and `big`.
+`say`, `tool`, `ask`, `asktwo`, `wait`, `die`, `refuse`, `fail`, `stream`
+and `big`.
 Any other prompt is said back.
 
 **The protocol and the frontend.** Section 18 expected no change. There is

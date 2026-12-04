@@ -356,10 +356,34 @@ def _question(session: Session, asking: Asking) -> str:
     return f"{session.title} asks: {title}?  {answers}"
 
 
-async def _ask(session: Session, asking: Asking) -> None:
-    """Ask about one permission request in the prompt area, with one key for
-    each option.  C-g leaves the request waiting, for `agent.answer`."""
+def _questions() -> set[int]:
+    """The frames in whose prompt area a permission request is being asked."""
+    return keep("agent questions", set[int])
+
+
+async def _ask(session: Session) -> None:
+    """Ask about the permission requests of SESSION in the prompt area,
+    oldest first and one at a time.  A frame shows one question, and the
+    next key answers the question that is on the screen: a request that
+    arrives meanwhile waits until the one before it is answered.  C-g leaves
+    the requests waiting, for `agent.answer`."""
     frame = _frame()
+    questions = _questions()
+    if frame.id in questions:
+        return  # a question is on the screen, and this one is asked after it
+    questions.add(frame.id)
+    try:
+        while True:
+            asking = next((a for a in session.requests if not a.answer.done()), None)
+            if asking is None or not await _ask_one(session, asking, frame):
+                return
+    finally:
+        questions.discard(frame.id)
+
+
+async def _ask_one(session: Session, asking: Asking, frame: Frame) -> bool:
+    """Ask about one request, with one key for each option.  False if the
+    user left it waiting."""
     loop = asyncio.get_running_loop()
     choices = option_keys(asking.request.options)
     question = _question(session, asking)
@@ -386,32 +410,42 @@ async def _ask(session: Session, asking: Asking) -> None:
                 frame.key_waiters.remove(pressed)
             asking.answer.remove_done_callback(came)
         if not pressed.done() or pressed.cancelled():
-            return  # answered meanwhile
+            return True  # answered meanwhile
         key = pressed.result()
         if key in ("C-g", "<escape>"):
             ed.message(f"{session.title} still waits for an answer: agent.answer asks again")
-            return
+            return False
         chosen = choices.get(key)
         if chosen is not None:
             session.answer(asking, chosen.id)
-            return
+            return True
         question = f"Answer with one of the keys.  {_question(session, asking)}"
+    return True
 
 
 def _requested(session: Session, asking: Asking) -> None:
     """The agent of SESSION asks for a permission.  The question is asked
     at once where the user is looking at the conversation and is typing
     nothing: a key that was meant as text must not be taken as an answer.
-    Otherwise a message says that the agent waits."""
+    Otherwise a message says that the agent waits.  While a question is on
+    the screen, a second request of the same session says nothing: it is
+    asked when the first is answered."""
     frame = session.frame
     if frame is None or frame.id not in ed.frames:
         return
     cell = session.cell
     focus = frame.focus
+    here = session_of(focus.buffer) is session
+    if frame.id in _questions():
+        if not here:
+            ed.message(f"{session.title} needs you: agent.answer", frame=frame)
+        return
     typing = isinstance(cell, Minibuffer) and focus is cell.view and bool(cell.text)
-    if session_of(focus.buffer) is session and not typing and not frame.prompts:
+    # Something else may be waiting for a key or for an answer: a question
+    # asked now would be answered by a key that was meant for that.
+    if here and not typing and not frame.prompts and not frame.key_waiters:
         ed.start_task(
-            _ask(session, asking), name=f"agent {session.label} asks", frame=frame, owner=__name__
+            _ask(session), name=f"agent {session.label} asks", frame=frame, owner=__name__
         )
     else:
         ed.message(f"{session.title} needs you: agent.answer", frame=frame)
@@ -538,8 +572,7 @@ async def agent_answer() -> None:
     # The conversation that has the keyboard first, and then the oldest.
     frame = _frame()
     here = session_of(frame.focus.buffer)
-    session = here if here in asked else asked[0]
-    await _ask(session, session.requests[0])
+    await _ask(here if here in asked else asked[0])
 
 
 @command(name="agent.close")

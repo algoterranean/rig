@@ -15,7 +15,8 @@ test can read what the client sent.
 
 A prompt plays the turn that its first word names, so that one agent can be
 asked for a turn of each kind: `say one two` streams words, `tool` uses a
-tool, `ask` asks for a permission, `wait` works until it is cancelled, `die`
+tool, `ask` asks for a permission, `asktwo` asks for two at once, `wait`
+works until it is cancelled, `die`
 exits in the middle, `refuse` refuses, `fail` answers with an error,
 `stream SECONDS` streams text for that long, and `big MEGABYTES` sends one
 message of that size.  Any other prompt is said back.
@@ -103,6 +104,26 @@ class Agent:
             if message.get("id") == ident and "method" not in message:
                 return message
             self._kept.append(message)
+
+    def ask_all(self, method: str, several: list[Any]) -> list[dict[str, Any]]:
+        """Send several requests at once, as an agent does whose tools run
+        in parallel, and wait for every answer.  The answers are in the
+        order of the requests."""
+        idents: list[str] = []
+        for params in several:
+            self._next += 1
+            idents.append(f"agent-{self._next}")
+            self.send({"id": idents[-1], "method": method, "params": params})
+        answers: dict[str, dict[str, Any]] = {}
+        while len(answers) < len(idents):
+            message = self._line()
+            if message is None:
+                raise SystemExit(0)
+            if message.get("id") in idents and "method" not in message:
+                answers[message["id"]] = message
+            else:
+                self._kept.append(message)
+        return [answers[ident] for ident in idents]
 
     def wait_for(self, method: str) -> dict[str, Any]:
         """The next notification or request of METHOD.  What arrives before
@@ -270,6 +291,32 @@ def _turn_ask(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+def _turn_ask_two(agent: Agent, rest: str) -> str:
+    """Two tools that run in parallel each ask, so two requests wait at once."""
+    names = ("notes.txt", "other.txt")
+    for number, name in enumerate(names, 1):
+        tool(agent, f"edit-{number}", title=f"Edit {name}", kind="edit", status="pending")
+    answers = agent.ask_all(
+        "session/request_permission",
+        [
+            {
+                "sessionId": SESSION,
+                "toolCall": {"toolCallId": f"edit-{number}", "title": f"Edit {name}"},
+                "options": PERMISSION_OPTIONS,
+            }
+            for number, name in enumerate(names, 1)
+        ],
+    )
+    outcomes = [(answer.get("result") or {}).get("outcome") or {} for answer in answers]
+    if any(outcome.get("outcome") != "selected" for outcome in outcomes):
+        return "cancelled"
+    for number, outcome in enumerate(outcomes, 1):
+        chosen = outcome.get("optionId")
+        tool(agent, f"edit-{number}", status="failed" if chosen == "reject" else "completed")
+    say(agent, "The answers were " + " and ".join(str(o.get("optionId")) for o in outcomes) + ".")
+    return "end_turn"
+
+
 def _turn_die(agent: Agent, rest: str) -> str:
     say(agent, "Before it broke.")
     tool(agent, "run-1", title="make", kind="execute", status="in_progress")
@@ -310,6 +357,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "tool": _turn_tool,
     "wait": _turn_wait,
     "ask": _turn_ask,
+    "asktwo": _turn_ask_two,
     "die": _turn_die,
     "refuse": _turn_refuse,
     "fail": _turn_fail,

@@ -321,6 +321,47 @@ def test_a_permission_request_is_answered_with_one_key(
     assert answers[-1]["result"] == {"outcome": {"outcome": "selected", "optionId": "always"}}
 
 
+def test_two_requests_at_once_are_asked_one_at_a_time(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, record=record)
+    send(ui, "asktwo")
+    until(ui, lambda: value(ui, f"len({S}.requests)") == 2)
+    # One question is on the screen, and one key is waited for: the key
+    # answers the question that the user sees.
+    assert asked(ui).startswith("Scripted agent asks: Edit notes.txt?")
+    assert value(ui, "len(_f.key_waiters)") == 1
+    ui.keys("a")
+    until(ui, lambda: asked(ui).startswith("Scripted agent asks: Edit other.txt?"))
+    assert value(ui, f"(len({S}.requests), len(_f.key_waiters))") == (1, 1)
+    ui.keys("r")
+    wait_for(ui, "idle")
+    assert "The answers were allow and reject." in text(ui)
+    assert "  ● Edit   Edit notes.txt  done\n  ✗ Edit   Edit other.txt  failed\n" in text(ui)
+    answers = {
+        m["id"]: m["result"]["outcome"]
+        for m in recorded(record)
+        if "result" in m and "method" not in m and isinstance(m.get("id"), str)
+    }
+    assert [answers[ident].get("optionId") for ident in sorted(answers)] == ["allow", "reject"]
+    assert value(ui, "(_f.key_waiters, _agent._questions())") == ([], set())
+    # C-g at the first of two leaves both waiting, and `agent.answer` asks again.
+    send(ui, "asktwo")
+    until(ui, lambda: value(ui, f"len({S}.requests)") == 2)
+    ui.keys("C-g")
+    assert asked(ui) == "" and value(ui, f"(len({S}.requests), _f.key_waiters)") == (2, [])
+    ui.keys("M-x")
+    ui.type("agent.answer")
+    ui.keys("<return>")
+    until(ui, lambda: asked(ui).startswith("Scripted agent asks: Edit notes.txt?"))
+    ui.keys("A")
+    until(ui, lambda: asked(ui).startswith("Scripted agent asks: Edit other.txt?"))
+    ui.keys("A")
+    wait_for(ui, "idle")
+    assert "The answers were always and always." in text(ui)
+
+
 def test_cancelling_answers_a_waiting_permission_request(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:
@@ -408,6 +449,10 @@ def test_closing_ends_the_session_and_stops_the_process(
         None,
     )
     assert any(m.get("method") == "session/close" for m in recorded(record))
+    # What an agent writes to its error output as it stops, after its
+    # conversation was closed, makes no log that nothing would remove.
+    ui.eval("_s._logged('a last word\\n')")
+    assert value(ui, "(_s.log, ed.buffers.get('*agent log: kit*'))") == (None, None)
     # The keyboard is in a window again, and the cell has gone with the conversation.
     assert value(ui, "(_f.focus is _f.window, _s.cell, len(_f.minibuffers))") == (True, None, 0)
     assert value(ui, "[info.name for info in ed.tasks if info.name.startswith('agent ')]") == []
