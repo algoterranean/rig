@@ -13,8 +13,8 @@ jobs:
     # Over the hundred runs before it was disabled, windows-latest failed in
     # every one (pyright), macos-latest in 22 (pytest and the benchmark) and
     # ubuntu-latest in 12 (the benchmark).  While it is off, CI does not run
-    # ruff, pyright, the whole of pytest, the manifest check or the benchmark:
-    # they are run locally (CLAUDE.md, "Testing").
+    # ruff, pyright, the manifest check or the benchmark: they are run locally
+    # (CLAUDE.md, "Testing").  The job `engine-tests` runs pytest on Linux.
     if: false
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -51,6 +51,25 @@ jobs:
         # Shared runners are slow and noisy, so the limit here is three times
         # the 5 ms target; the target itself is checked on a development machine.
         run: uv run --python .venv python -m rig.tools.bench --keys 500 --check --limit-ms 15
+
+  engine-tests:
+    # The engine's tests, on Linux alone and on every core.  The matrix job
+    # above stays disabled (ALG-27).  Over the hundred runs before it was
+    # disabled, what failed on ubuntu-latest was the benchmark, which this
+    # job does not run.  Ruff, pyright, the manifest check and the benchmark
+    # are still run locally (CLAUDE.md, "Testing").
+    name: engine tests (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install free-threaded Python and the engine
+        run: |
+          uv python install 3.15t
+          uv venv --python 3.15t .venv
+          uv pip install --python .venv -e ".[dev]"
+      - name: Test
+        run: uv run --python .venv python -m pytest -q -n auto
 
   grammars:
     # Every tree-sitter grammar pinned in `rig/syntax/grammars.toml` is
