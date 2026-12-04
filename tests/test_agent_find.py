@@ -194,6 +194,29 @@ def test_a_program_that_npm_installed_is_found_off_the_path(
 
 
 @needs_sh
+def test_each_environment_has_its_own_directory_of_npm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(find, "npm_bin", NPM_BIN)
+    asked = tmp_path / "asked"
+    # An npm whose prefix a variable sets, as `NPM_CONFIG_PREFIX` does and as
+    # a settings file with `prefix=${VAR}/npm` does.
+    script(tmp_path / "bin", "npm", f'echo x >> "{asked}"\necho "$TRIAL_PREFIX"')
+    path = f"{tmp_path / 'bin'}{os.pathsep}{os.defpath}"
+    one = {"PATH": path, "TRIAL_PREFIX": str(tmp_path / "one")}
+    two = {"PATH": path, "TRIAL_PREFIX": str(tmp_path / "two")}
+    first = script(tmp_path / "one" / "bin", "trial-acp", "true")
+    second = script(tmp_path / "two" / "bin", "other-acp", "true")
+    assert find.program("trial-acp", one) == str(first)
+    # The second environment is not given the directory of the first.
+    assert find.program("other-acp", two) == str(second)
+    assert find.program("trial-acp", two) is None and find.program("other-acp", one) is None
+    assert find.npm_bin(dict(one)) == str(tmp_path / "one" / "bin")
+    assert asked.read_text() == "x\nx\n"  # once for each environment
+    find.refresh()
+
+
+@needs_sh
 def test_an_npm_that_does_not_answer_finds_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
