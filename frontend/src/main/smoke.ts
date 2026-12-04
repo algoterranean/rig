@@ -1627,6 +1627,55 @@ export async function runSmoke(
     await settle();
     check("f3.inline_minibuffer_goes", (await arrangement()).views.every((v) => !v.inline));
 
+    // -- a conversation with an agent: its input cell (doc/ACP.md 22, F1) --
+    // The scripted agent of the engine's tests answers.  The cell is a
+    // multi-line minibuffer embedded at the end of the conversation.
+    await control.eval(
+      `import sys, tempfile, pathlib, rig\nfrom rig.std import agent as _agent\nfrom rig.agent.profiles import Profile as _Profile\n` +
+        `_kit = pathlib.Path(rig.__file__).parent.parent / 'tests' / 'acpkit.py'\n_ad = pathlib.Path(tempfile.mkdtemp()).resolve()\n` +
+        `_w0 = ${win}\n_as = _agent.open_session(${fr}, _Profile('kit', 'Scripted agent', (sys.executable, str(_kit), 'plain')), _ad) if _kit.exists() else None`,
+    );
+    if ((await pyText("_as is None")) === "True") {
+      check("agent.input_cell", true, "skipped: this checkout has no scripted agent");
+    } else {
+      const agentState = async (want: string) => {
+        for (let i = 0; i < 200 && (await pyText("_as.state")) !== `'${want}'`; i++) await frames(3);
+        await control.eval("_as.flush()");
+        await settle();
+        return pyText("_as.state");
+      };
+      const started = await agentState("idle");
+      const cellOf = async () => (await arrangement()).views.find((v) => v.inline);
+      const empty = await cellOf();
+      type("say one");
+      press("Return", ["shift"]);
+      type("two");
+      await settle();
+      const filled = await cellOf();
+      const typed = await pyText("_as.cell.text");
+      await shot("6-agent-input-cell");
+      press("Return");
+      await settle();
+      const ended = await agentState("idle");
+      const after = await cellOf();
+      const said = await pyText("_as.buffer.text");
+      await shot("6-agent-reply");
+      check(
+        "agent.input_cell",
+        started === "'idle'" && empty !== undefined && empty.focused && filled !== undefined && filled.focused &&
+          typed === "'say one\\ntwo'" && (filled.rect[3] as number) > (empty.rect[3] as number) + 4 &&
+          ended === "'idle'" && said.includes("▍You\\nsay one\\ntwo\\n") && said.includes("▍Scripted agent\\none\\ntwo") &&
+          after !== undefined && after.focused && after.text === "" && (await pyText("_as.cell.text")) === "''",
+        { started, empty, filled, typed, ended, after, said },
+      );
+      await control.eval(
+        `_aw = [w for w in ${fr}.windows() if w.buffer is _as.buffer]\ned.buffers.kill(_as.buffer)\n` +
+          `[${fr}.delete_window(w) for w in _aw if len(${fr}.windows()) > 1]\n${fr}.focus_view(_w0)`,
+      );
+      await settle();
+      check("agent.input_cell_goes", (await arrangement()).views.every((v) => !v.inline) && (await pyText("_as.cell")) === "None");
+    }
+
     // -- images, through the private resource scheme --
     // A real picture: 8 by 8, solid orange.
     const makePng = (size: number, rgb: [number, number, number]) => {
@@ -3158,8 +3207,9 @@ export async function runSmoke(
       check(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
         // The fifteen of how text is shown and typed, the names of its builds (ENGINE 11.4)
-        // and of what it debugs (DEBUG.md 6), and whether it is formatted when it is saved (LSP.md 9.3).
-        s.on === "Project (sproj)" && s.rows.length === 18 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        // and of what it debugs (DEBUG.md 6), whether it is formatted when it is saved (LSP.md 9.3),
+        // and the agent that it is worked on with (ACP.md 19).
+        s.on === "Project (sproj)" && s.rows.length === 19 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "agent_default") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },

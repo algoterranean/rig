@@ -21,8 +21,9 @@ export interface ViewHost {
   resourceUrl(id: number): string | null;
   /** Where a file that is looked at is fetched from, at this version of it; null if it is not defined. */
   mediaUrl(id: number, version: string): string | null;
-  /** The element of a minibuffer embedded in the text, created if need be. */
-  inlineRoot(view: number): HTMLElement | null;
+  /** The element of a minibuffer embedded in the text, created if need be.
+   *  `lines` is the fewest and the most lines of a multi-line one, and null for one of a single line. */
+  inlineRoot(view: number, lines: [number, number] | null): HTMLElement | null;
   /** Something drawn has changed size by itself (an image arrived): lay out again. */
   resized(): void;
   /** The lines of the text that a view's preview now shows (doc/PREVIEW.md). */
@@ -80,7 +81,11 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
   } else if (typeof minibuffer === "number") {
     span.classList.add("rig-inline-minibuffer");
     span.dataset["minibuffer"] = String(minibuffer);
-    const root = host?.inlineRoot(minibuffer) ?? null;
+    // A multi-line one says how many lines it may have, and is as wide as its line.
+    const given = Array.isArray(object["lines"]) ? (object["lines"] as unknown[]).map(Number) : null;
+    const lines: [number, number] | null = given ? [Math.max(1, given[0] || 1), Math.max(1, given[1] || 1)] : null;
+    if (lines) span.classList.add("rig-inline-multiline");
+    const root = host?.inlineRoot(minibuffer, lines) ?? null;
     if (root) span.append(root);
     else span.textContent = "\u25af";
   } else {

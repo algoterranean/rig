@@ -181,10 +181,12 @@ ViewElement.host = {
     }
     return url;
   },
-  inlineRoot: (id) => {
+  inlineRoot: (id, lines) => {
     const model = frame.views.get(id);
     if (!model) return null;
     const element = elementFor(model, true);
+    element.minLines = lines ? lines[0] : 1;
+    element.maxLines = lines ? Math.max(lines[0], lines[1]) : 1;
     inlineElements.add(element);
     return element.root;
   },

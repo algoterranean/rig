@@ -243,7 +243,8 @@ marks (`gutter`, below). Each run is one of:
 - `[offset, object]`: an inline object standing for the buffer text at
   `offset`, e.g. `{"image": resource_id, "width": ..., "height": ...,
   "alt": ..., "covers": n}`, or `{"minibuffer": view_id, "covers": n}` for a
-  minibuffer embedded in the text (7.5).
+  minibuffer embedded in the text (7.5). A multi-line one also has
+  `"lines": [fewest, most]`, which is how many lines of it are shown.
 
 The engine keeps every selection end on a grapheme cluster boundary (5.8),
 so a cursor is never placed inside a cluster.
