@@ -67,13 +67,15 @@ Run only the tests that are related to the code that you changed. The full
 suite takes about two minutes on one core, and most of it has nothing to do
 with any one change.
 
-CI does not run the engine's tests at present. The `test` job of
-`.github/workflows/ci.yml`, which ran ruff, pyright, the whole of pytest, the
-manifest check and the latency benchmark on Linux, macOS and Windows, is
-disabled (ALG-27). CI still runs the frontend's tests and build, the smoke
-test, the grammar tests and the wheel check. So a Python test that you did
-not run locally is not run before a merge, and neither are ruff and pyright:
-take care that the related tests and the checks below are the right ones.
+CI runs the engine's tests on Linux alone. The job `engine tests (linux)` of
+`.github/workflows/ci.yml` runs the whole of pytest, one test at a time,
+because tests that depend on timing fail on a shared runner under `-n auto`. The
+`test` job, which ran ruff, pyright, pytest, the manifest check and the
+latency benchmark on Linux, macOS and Windows, is still disabled (ALG-27).
+CI also runs the frontend's tests and build, the smoke test, the grammar
+tests and the wheel check. So ruff, pyright, the manifest check and the
+benchmark are not run before a merge, and neither is a test on macOS: take
+care that the related tests and the checks below are the right ones.
 
 ### Which tests are related
 
