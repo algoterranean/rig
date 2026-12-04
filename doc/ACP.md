@@ -1,0 +1,1145 @@
+# Agents (ACP)
+
+Status: design, not built. Section 20 names the ticket of each stage.
+Section 2 holds the decisions that were taken with the user on 2026-12-03,
+and section 24 lists the choices that I made by default and that the user
+has not confirmed. Section 22 lists the facts that the design depends on and
+that nobody has checked yet. The code that this document describes is that
+of `main` at `c8a9829`.
+
+The request is an agent mode for Rig that works with the coding agents of
+Anthropic, OpenAI and Google, and that lets a person use the subscription
+that they already pay for. A subscription is usable only through the vendor's
+own agent program, so Rig does not call a model. Rig starts the vendor's
+agent as a child process and talks to it in the Agent Client Protocol (ACP),
+which is to agents what the Language Server Protocol is to language servers.
+
+## 1. What is there already
+
+- The engine runs background work as tasks on its one loop (`ed.start_task`,
+  ENGINE 7.1). A task is listed in `ed.tasks` and can be cancelled by itself.
+- `rig.lsp.transport.Transport` starts a program with three separate pipes,
+  gives each message that arrives to a function, and writes the program's
+  error output to a log (LSP L2). Language servers and debug adapters use
+  it. It splits the output into frames with a `Content-Length` header
+  (`rig/lsp/framing.py`). ACP has one message to a line and no header.
+- The table of language servers names, for each, the command that installs
+  it, and Rig installs none (LSP L15). A server that is missing is reported
+  with that command.
+- The engine has JSON-RPC code for frontends (`rig/rpc/protocol.py`), which
+  sends parameters as a list and reads on a thread. The client of language
+  servers has its own, inside `rig.lsp.Client`. Neither can be used for ACP
+  as it is.
+- A mode may add items to the right of the status bar for its buffer
+  (`Mode.status`), as a notebook does for its kernel.
+- `open_terminal` in `rig/std/terminal.py` runs a given program, with given
+  variables, in a new tab of the terminal panel.
+- A buffer can be shown in a window, in a panel, or wherever the `placement`
+  option says that its role belongs (`rig/panels.py`).
+- A minibuffer can be embedded in a buffer's text with `view.embed`, where it
+  moves with the text (ENGINE 7.5). No command uses this yet, and one test
+  covers it (`tests/test_commands.py`).
+- The terminal panel runs any program on a pseudo-terminal (TERMINAL). The
+  vendors' own programs `claude`, `codex` and `agy` run there today, with no
+  help from Rig and no knowledge of them in Rig.
+- A file that changes on disk under a buffer with nothing unsaved is read
+  again, as one undo step (`rig/disk.py`, ENGINE 11.2). A buffer with unsaved
+  changes is left alone, and the user is warned.
+- Two buffers can be compared side by side, and a block can be copied from
+  one side to the other (`rig/diff.py`, WORKSPACE 8).
+- The engine has no dependencies, opens no network connection of its own
+  accord, and stores no secret (ENGINE 12, GRAMMARS G3, DISTRIBUTION P6).
+
+Nothing in the repository mentions agents, ACP or a model. The research
+behind this document is in `reports/` and `research_notes/`, which are not
+tracked by git. The sources that the rules of section 4 rest on are listed
+in section 25.
+
+## 2. Decisions
+
+The first five and the last were answered by the user. The others follow
+from them or from the vendors' terms.
+
+| # | Decision | Reason |
+|---|---|---|
+| A1 | Rig hosts the vendors' own agents. It runs no model loop, makes no request to a model, and needs no API key. | The user requires that a subscription be usable. All three vendors allow a subscription to be used only through their own program (section 4). |
+| A2 | The interface is ACP version 1 over the agent's standard input and output. One client serves every agent. | The user's direction. Version 1 is the stable version, and all three agents serve it. Version 2 is a preview that is not frozen. |
+| A3 | The code is in the core, in a new package `rig/agent/`. The ACP client is written on the standard library. No dependency is added. | The user's choice. The official Python package depends on Pydantic, and nobody has checked that it has a free-threaded build (ENGINE 12). |
+| A4 | A conversation is a buffer shown in an ordinary window of the main area. The role `agent` in the `placement` option says so, and a user may move it to a panel. | The user's choice. No new widget is needed, and both frontends can show it. |
+| A5 | A second way to run an agent is planned: the vendor's own program in the terminal panel, which reports to Rig through the vendor's hooks. | The user's choice. If a vendor stops counting ACP as use of a subscription, this way still works. Anthropic announced such a change in May 2026 and then paused it. |
+| A6 | Rig never handles a login. It reads no credential, stores none, and shows no sign-in form of its own. A person signs in with the vendor's program, in the terminal panel. | Anthropic and Google forbid a third party to collect, keep or pass on the login. OpenAI permits nothing else in writing. |
+| A7 | Rig runs the programs that the user installed. It downloads no agent and no adapter. When a program is missing, Rig says which command installs it. | GRAMMARS G3 and EXTENSIONS X10: nothing is fetched unless the user asks. The vendors' terms speak of the unmodified program. |
+| A8 | A variable that holds an API key is removed from the environment of an agent that Rig starts, unless the user asks to keep it. | Claude Code uses `ANTHROPIC_API_KEY` whenever it is set, and then bills per token without asking. The other two agents have variables of the same kind. |
+| A9 | Each session has its own agent process. Closing a conversation stops its process. | A crash, a sign-in or a restart then affects one conversation. ACP allows several sessions on one process, and section 24 names this as a choice to revisit. |
+| A10 | Rig keeps no copy of a conversation on disk. It keeps the session's identifier, and asks the agent for the conversation again. | The vendor's program already stores the conversation. A second copy would hold code and prompts with no more protection than a file mode (ENGINE 11.1). |
+| A11 | Rig sends nothing to an agent that the user did not put in the prompt. The open file and the selection are added by a command, not by default. | An agent's prompt leaves the machine. What leaves the machine is the user's decision each time. |
+| A12 | Rig gives an agent no tools of its own in this plan: the list of MCP servers that it passes is empty. | Tools that work on buffers, and evaluation of Python in the editor, each need their own design. The first is on the roadmap after stage 4 (section 20), and section 23 lists the second. |
+| A13 | The same ACP client runs any agent that speaks ACP, not only the three. The three have built-in entries in a table, and the option `agents` adds others. | Nothing in the client is specific to a vendor. Gemini CLI, OpenCode and others then work with no further code. |
+| A14 | Every agent view is a buffer, or an item in a region that exists already. No new region is added. | The user's decision of 2026-12-04. Both frontends can then show it, and the three sidebars keep their meaning. |
+
+## 3. Words
+
+- An **agent** is a vendor's program that edits code by talking to a model:
+  Claude Code, Codex, the Antigravity CLI. Rig starts it and does not contain
+  it.
+- An **adapter** is a small program that speaks ACP on one side and a
+  vendor's own interface on the other. Claude and Codex are reached through
+  adapters. The Antigravity CLI speaks ACP itself.
+- A **profile** is what Rig holds about one agent: its name, the command that
+  starts it, the variables to remove, and how a person signs in.
+- A **session** is one conversation with one agent in one project: a
+  `rig.agent.session.Session`. It has a process, a connection and a buffer.
+- A **turn** is one prompt and everything that the agent does until it stops.
+- The **conversation** is the buffer that shows a session.
+- The **input cell** is the field at the end of a conversation in which a
+  prompt is typed.
+- A **terminal session** is an agent that runs as its own program in the
+  terminal panel (A5). An **ACP session** is the other kind.
+
+## 4. What the vendors allow
+
+These rules are constraints on the design. Each is enforced in code where
+that is possible. The sentences in quotation marks reached the research
+through a tool that summarises pages, so they must be read again on the
+vendors' pages before a release (rule R8).
+
+| # | Rule | Where it comes from |
+|---|---|---|
+| R1 | Run only the vendor's unmodified program, and prefer the one that the user installed. | Anthropic allows a user to sign in "to the unmodified Claude Code binary". Google permits "running the unmodified Antigravity harness through its supported interfaces", and names the agent client protocol as an example. |
+| R2 | Never read, store, accept or pass on a login. Rig opens no file and no keychain entry that holds one. | Anthropic: developers "may not collect, store, or intermediate Claude.ai credentials or session tokens". Google forbids the use of its tokens "outside the official Antigravity runtime". |
+| R3 | Never call a vendor's service with the user's token, and never use an agent to power a feature that the user did not ask for. | Google forbids "repurposing the Antigravity harness to act as a raw model proxy". |
+| R4 | Remove API keys from the environment of an agent (A8), and say on screen how a session is billed when the agent reports it. | The subscription is the requirement, and every way to lose it happens without a warning. |
+| R5 | Say truthfully what the client is: `clientInfo.name` is `rig`. | Anthropic's enforcement in January 2026 was against clients that pretended to be Claude Code. |
+| R6 | One person, one login, one machine. Rig starts no agent on a schedule and none without a person's action. | Anthropic's limits "assume ordinary, individual usage". Google forbids pooling. |
+| R7 | Write to a vendor's settings files only when the user agrees, and never accept a vendor's trust question on the user's behalf. | A hook in Codex must be trusted by the user before it runs. |
+| R8 | Before each release, read the three vendors' terms again, run `python -m rig.tools.acpcheck` against the three agents, and record the date and the programs' versions in section 25. | Google's page has no date. Anthropic changed its page twice in 2026. |
+
+Three risks remain whatever Rig does.
+
+- **Anthropic may meter ACP use.** The adapter for Claude is built on the
+  Claude Agent SDK. Anthropic's help page of 30 October 2026 says that such
+  use "still draw[s] from subscription limits", and that an announced change
+  is paused. If the change returns, A5 is the way that stays on the plan.
+- **Google suspends accounts** that it judges to have used a token through
+  other software, and its permission for ACP is on an undated page.
+- **A Rig that is sold** has no written answer from any vendor. This document
+  assumes that Rig is free and open source (section 24, question 6).
+
+## 5. The parts
+
+```
+ engine (one loop thread)
+ +-----------------------------------------------------------------+
+ |  rig/agent/                                                     |
+ |    profiles.py   which agents there are, how each is started    |
+ |    find.py       where a program is, and its environment        |
+ |    lines.py      one JSON message to a line                     |
+ |    jsonrpc.py    requests, answers and notifications            |
+ |    acp.py        the ACP methods, as typed calls and records    |
+ |    session.py    one conversation: process, state, turns        |
+ |    transcript.py what a conversation says, as lines and spans   |
+ |    hooks.py      the socket that terminal sessions report to    |
+ |    hook.py       the program that a vendor's hook runs          |
+ |  rig/std/agent.py   the mode, the commands, the options         |
+ +---------+---------------------------------------+---------------+
+           | stdin and stdout: ACP, one JSON       | Unix socket,
+           | message to a line                     | one line each way
+ +---------v----------+   +----------------+   +---v---------------+
+ | claude-agent-acp   |   | agy acp        |   | python -m         |
+ | codex-acp          |   |                |   |   rig.agent.hook  |
+ +---------+----------+   +-------+--------+   +---^---------------+
+           |                      |                | run by a hook of
+ +---------v----------+   +-------v--------+   +---+---------------+
+ | claude, codex      |   | Google's       |   | claude, codex or  |
+ | (the user's own)   |   | service        |   | agy in a terminal |
+ +--------------------+   +----------------+   +-------------------+
+```
+
+`lines.py`, `jsonrpc.py`, `acp.py`, `transcript.py` and `find.py` do not
+import the editor. They can be tested with no engine, which is where most of the tests
+belong (CLAUDE.md, the test pyramid).
+
+## 6. The ACP client
+
+### 6.1 The connection (`rig/agent/jsonrpc.py`)
+
+`Peer(send)` is JSON-RPC 2.0 with nothing under it: `send` is the function
+that takes a message away, and `peer.received(message)` is called with each
+message that arrives. It runs on the loop, uses no thread, and does not
+import the editor, so a test joins two of them back to back.
+
+`rig/agent/lines.py` is the framing: `encode(message)` gives one line of
+UTF-8 with no line break inside it, which is what ACP requires, and
+`Decoder.feed(data)` gives the messages that are complete. It has the shape
+of `rig/lsp/framing.py`, and `Transport` is given it (section 7.3).
+
+- `json.dumps` is called with `ensure_ascii=False` and compact separators,
+  as `rig/rpc/protocol.py` does.
+- `await peer.request(method, params)` sends a request and gives its result,
+  or raises `RemoteError(code, message, data)`. `peer.notify(method, params)`
+  sends a notification.
+- `peer.handlers[method]` is the function or coroutine that answers a
+  request from the other side. A method with no handler is answered with the
+  error -32601. A notification with no handler is dropped.
+- Requests from the agent are handled as tasks, so that a permission request
+  that waits for a person does not stop the reading of other messages.
+- A line may be as long as 32 MiB, because a message may carry a whole file
+  or an image. A longer line ends the connection with a message to the
+  user, as a header that is not understood ends a language server's.
+- A message is parsed on the loop, as a language server's is. A message of
+  several megabytes may then take longer than the 50 ms that one turn of
+  the loop is allowed (ENGINE 14). Stage 2 measures it with the scripted
+  agent, and section 22 lists it.
+- `peer.close()` makes every waiting request fail with `Gone`. The session
+  calls it when the transport says that the program has exited.
+- `RIG_ACP_LOG=path` writes every message to a file, as `RIG_RPC_LOG` does
+  for the frontends.
+
+### 6.2 The protocol (`rig/agent/acp.py`)
+
+`acp.py` has a function for each ACP method that Rig calls, a record type for
+each thing that an agent sends, and nothing else. The records are data
+classes built from the JSON by hand. An unknown field is ignored and an
+unknown kind of update becomes `Unknown(raw)`, because agents send extensions
+and the protocol is still growing.
+
+Rig calls these methods.
+
+| Method | When | Needs the capability |
+|---|---|---|
+| `initialize` | Once, when the process has started. | none |
+| `authenticate` | When the user chooses a way to sign in that the agent runs itself (section 8). | none |
+| `logout` | `agent.logout`. | `auth.logout` |
+| `session/new` | For a new conversation. | none |
+| `session/load` | To continue a conversation and have it sent again. | `loadSession` |
+| `session/resume` | To continue a conversation that cannot be loaded. | `sessionCapabilities.resume` |
+| `session/list` | `agent.resume`, to list what can be continued. | `sessionCapabilities.list` |
+| `session/close` | When a conversation is closed, before the process is stopped. | `sessionCapabilities.close` |
+| `session/prompt` | For each prompt. | none |
+| `session/cancel` | `agent.cancel` (a notification). | none |
+| `session/set_mode` | `agent.mode`, for an agent that has modes and no options. | the agent sent `modes` |
+| `session/set_config_option` | `agent.mode`, `agent.model`, `agent.set`. | the agent sent `configOptions` |
+
+Rig answers these methods.
+
+| Method | What Rig does |
+|---|---|
+| `session/request_permission` | Asks the user (section 11). |
+| `elicitation/create`, form mode | Asks each field of the form in a minibuffer. Planned for stage 3, and declined until then. |
+| `fs/read_text_file`, `fs/write_text_file` | Stage 7 only, and only if section 16's condition holds. |
+
+Rig handles the notification `session/update`, with these kinds of update:
+`agent_message_chunk`, `agent_thought_chunk`, `user_message_chunk`,
+`tool_call`, `tool_call_update`, `plan`, `available_commands_update`,
+`current_mode_update`, `config_option_update`, `session_info_update`,
+`usage_update`, `notice`, and the two compaction updates. Section 10 says
+how each is shown.
+
+`initialize` sends the following.
+
+```json
+{"protocolVersion": 1,
+ "clientCapabilities": {
+   "auth": {"terminal": true},
+   "session": {"configOptions": {"boolean": {}}, "notices": {}, "compaction": {}}},
+ "clientInfo": {"name": "rig", "title": "Rig", "version": "<rig.__version__>"}}
+```
+
+- `fs` and `terminal` are left out, so an agent uses its own tools to read,
+  write and run. Stage 7 may add `fs`.
+- `subagents` and `plan` are left out at first. An agent then shows the work
+  of a subagent as ordinary tool calls and sends its plan as the plain
+  `plan` update. Both can be added later without a change to the design.
+- `elicitation` is added in stage 3.
+- If the agent answers with a `protocolVersion` other than 1, Rig stops the
+  process and says which version the agent speaks.
+- A capability that an agent does not send is treated as absent, which the
+  protocol requires.
+
+Two extensions are used when an agent offers them, and are never required.
+An agent that advertises `auth.status` is asked `auth/status` after
+`initialize`. The result of a prompt may carry `_meta.quota`. Section 13
+says what is done with each.
+
+## 7. Profiles, and starting an agent
+
+### 7.1 The profiles (`rig/agent/profiles.py`)
+
+A profile is a frozen data class. Three are built in.
+
+| Field | `claude` | `codex` | `antigravity` |
+|---|---|---|---|
+| `title` | Claude | Codex | Antigravity |
+| `command` | `claude-agent-acp` | `codex-acp` | `agy acp` |
+| `needs` | `claude`, 2.1.328 or newer | `codex` | `agy`, a version that has `agy acp` |
+| `install` | `npm install -g @agentclientprotocol/claude-agent-acp` | `npm install -g @agentclientprotocol/codex-acp` | Google's installer for the Antigravity CLI |
+| `env` | `CLAUDE_CODE_EXECUTABLE` is the user's `claude`. `CLAUDE_AGENT_ACP_PROTOCOL` is `v1`. | `CODEX_PATH` is the user's `codex`. | none |
+| `remove` | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | `OPENAI_API_KEY`, `CODEX_API_KEY` | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_AI_API_KEY` |
+| `sign_in` | `claude auth login` | `codex login` | `agy acp --login` |
+| `unguarded` | `bypassPermissions` | `agent-full-access` | not known yet |
+| `busy` | `queue` | `queue` | `send` |
+
+- `command` is the program and its arguments. `needs` names the vendor's own
+  program that the adapter runs, and `env` points the adapter at the copy
+  that the user installed (R1). The adapter for Claude otherwise uses a copy
+  of `claude` that is packed with it.
+- `remove` is A8. `sign_in` is the command that section 8 runs in a terminal
+  when the agent offers no way of its own.
+- `unguarded` lists the modes in which the agent asks no permission. Rig
+  never selects such a mode, and marks a session that is in one (section 13).
+- `busy` says what a prompt does while a turn is running (section 9.3).
+- The title is plain text. Anthropic does not allow "Claude Code" in the name
+  of another product's feature, so no command, option or heading in Rig uses
+  it.
+
+The option `agents` holds further profiles and changes to the built-in ones.
+It is a table from a name to a table with the same fields. It names programs,
+so it is not a project option (EXTENSIONS 8.1): a `.rig/settings.toml` cannot
+set it.
+
+```toml
+[options.agents.gemini]
+title = "Gemini CLI"
+command = ["gemini", "--acp"]
+remove = ["GEMINI_API_KEY"]
+
+[options.agents.claude]
+keep = ["ANTHROPIC_API_KEY"]   # this person does want to pay per token
+```
+
+### 7.2 Finding a program (`rig/agent/find.py`)
+
+An application that is started from the Dock does not have the `PATH` of the
+user's shell, and the adapters are scripts that need `node` on the `PATH`.
+
+- `find.environment()` gives the environment for agents. It is the engine's
+  environment, with `PATH` replaced by the `PATH` of the user's login shell.
+  That is read once, by running `$SHELL -lc 'printf %s "$PATH"'` with a limit
+  of 5 seconds, and kept until `agent.refresh` is run. If the shell fails,
+  the engine's `PATH` is used and a message says so.
+- `find.program(name, environment)` is `shutil.which` with that `PATH`.
+- `find.version(program)` runs `program --version` with a limit of 5 seconds
+  and reads the first number of the form `1.2.3` from the output.
+- `find.cleaned(environment, profile)` removes the variables in
+  `profile.remove` that are not in `profile.keep`, and gives the names that
+  it removed. It is a pure function.
+
+Before a session starts, Rig checks that the program of `command` and the
+program of `needs` exist, and that the version of `needs` is new enough.
+When one is missing, the conversation says which, and shows `install` as
+text that can be copied. Rig does not run the installation (A7).
+
+### 7.3 The process
+
+An agent's process is a `rig.lsp.transport.Transport` of the kind `agent`,
+which language servers and debug adapters already use. It gives the program
+three separate pipes and a process group of its own, kills the group when
+the engine stops, and kills a program that has stopped reading. Section 17
+lists the two things that it gains: the framing is an argument, and so is a
+whole environment.
+
+- The working directory is the root of the session's project.
+- The environment is `find.cleaned(find.environment(), profile)` with the
+  profile's `env` over it. It is used as it is, in place of the engine's.
+- The error output is appended to the buffer `*agent log: NAME*` with
+  `rig.proc.append_output`, which drops the oldest text beyond
+  `process_output_limit`. `agent.log` shows it. The buffer is not shown
+  otherwise.
+- No argument that turns off an agent's permission questions is ever passed.
+
+## 8. Signing in, and how a session is billed
+
+A person signs in once, with the vendor's program, and the vendor's program
+keeps the login. Rig starts that program and waits (A6).
+
+1. After `initialize`, Rig calls `session/new`. Most of the time the user
+   is signed in already and a session starts.
+2. If `session/new` fails with the error -32000, the session's state is
+   `signed_out`. The conversation says "Not signed in to TITLE", and lists
+   the ways to sign in. `agent.login` chooses one.
+3. Every method in the agent's `authMethods` of the type `terminal` is a way.
+   Rig runs the profile's `command` with the method's `args` added and its
+   `env` set, in a new tab of the terminal panel. When that program exits
+   with status 0, Rig starts the agent's process again and goes back to
+   step 1.
+4. Every method of the type `agent` is a way too. Rig calls `authenticate`
+   with its `methodId`, and the agent does the rest, which for Codex is to
+   open a browser. A method that reads an API key is listed last and is
+   marked "billed per token".
+5. The profile's `sign_in` command is always the last way listed. It runs in
+   the terminal panel as in step 3.
+6. `agent.logout` calls `logout` when the agent advertises it, and otherwise
+   says which command of the vendor's signs out.
+
+Rig shows what it knows of the billing and does not guess.
+
+- When variables were removed (A8), the conversation's first line names them:
+  "Not passed to Claude: ANTHROPIC_API_KEY".
+- When the agent answers `auth/status`, the conversation's header shows the
+  state and the label that the agent gives for the source of the login.
+  Section 22 lists the shape of that answer as unverified.
+- A variable that selects a cloud provider, such as
+  `CLAUDE_CODE_USE_BEDROCK`, is left alone, because an organisation sets it
+  on purpose. The header then says "Billed through Bedrock".
+- How much of a plan's limit is used is not in ACP. The header says
+  "Plan limit: not reported" for an ACP session. A terminal session of
+  Claude can report it (section 15.4).
+
+## 9. Sessions
+
+### 9.1 States
+
+| State | Meaning | What the status bar shows |
+|---|---|---|
+| `starting` | The process is starting, or `initialize` and `session/new` are in flight. | `◆ claude: starting` |
+| `signed_out` | The agent wants a login (section 8). | `◆ claude: sign in` |
+| `idle` | The agent waits for a prompt. | nothing |
+| `working` | A turn is running. | `◆ claude: working` |
+| `asking` | A turn is running and a permission request waits for the user. | `◆ claude: needs you` |
+| `ended` | The session was closed. | nothing |
+| `failed` | The process exited or the connection broke. | `◆ claude: stopped` |
+
+### 9.2 Lifetime
+
+- `agent.new` makes a `Session`, makes its buffer, shows the buffer, and
+  starts the task `agent NAME` with `ed.start_task`. The task starts the
+  process, does section 8, and then reads the connection until it closes.
+- The task belongs to the module `rig.agent`, so it is cancelled if that
+  module is disabled (ENGINE D30).
+- A session belongs to the project in which it was started. Its conversation
+  is one of that project's buffers, and its process runs in that project's
+  root. A project that is removed takes its sessions with it.
+- `agent.close`, or killing the conversation's buffer, cancels a running
+  turn, calls `session/close` when the agent has it, waits 2 seconds, and
+  then terminates the process, and kills it after 2 more.
+- If the process exits by itself, the state is `failed`. The conversation
+  says so, with the exit status and the last lines of the log, and
+  `agent.restart` starts a new process and continues the session by
+  section 14.
+- Nothing starts a session except a command that a person runs (R6). That
+  command is also the user's consent to what the agent sends to its vendor.
+  Rig shows no notice on first use, which the user decided on 2026-12-04.
+- The first time that an agent is started in a project, Rig asks "Start
+  Claude in PATH? It follows the instructions in this project's files." A
+  vendor's agent reads the project's rule files, and may run the hooks and
+  the MCP servers that the project's own agent settings name. The answer is
+  kept by root and agent with `rig.trust`, and the question is not asked
+  again. It is a question about the project and not about the vendor. The
+  user decided on 2026-12-04 that Rig asks it, and that Rig itself reads
+  and sends no rule file.
+
+### 9.3 A turn
+
+1. The user submits the input cell. Its text and its attachments become the
+   content blocks of `session/prompt` (section 12).
+2. The state becomes `working`. Updates arrive as `session/update`
+   notifications and are shown (section 10).
+3. The result of `session/prompt` ends the turn. Its `stopReason` is shown
+   when it is not `end_turn`: "stopped: cancelled", "stopped: refused",
+   "stopped: out of tokens", "stopped: too many requests".
+4. The hook `agent_turn_ended` runs, the files of the project are compared
+   with the disk at once (section 12.3), and the state becomes `idle`.
+
+A prompt that is submitted while a turn runs depends on the profile's `busy`
+field. With `queue`, the prompt is kept and shown as "queued", and is sent
+when the turn ends. `agent.unqueue` takes it back into the input cell. With
+`send`, the prompt is sent at once, which the Antigravity CLI treats as
+steering of the running turn.
+
+`agent.cancel` sends `session/cancel`. Rig then answers every waiting
+permission request of that session with the outcome `cancelled`, which the
+protocol requires, and marks the tool calls that have not finished as
+cancelled. The agent ends the turn with the stop reason `cancelled`.
+
+## 10. The conversation
+
+### 10.1 The buffer
+
+A conversation is a buffer named `*agent: claude*`, with a number when a
+project has several: `*agent: claude<2>*`. Its mode is `agent`, which is
+derived from `MarkdownMode`, so the agent's words are coloured as Markdown.
+The mode has `interactive = False`: a plain key in the conversation is a
+command, as in `SpecialMode`.
+
+- Only the session writes to the buffer. The buffer is read-only and has no
+  undo history, as a terminal's buffer is (TERMINAL T3).
+- The text can be selected, searched and copied as any text can.
+- `ed.show(buffer, "agent")` shows it. `PLACEMENT` gains
+  `"agent": Main(split="h")`: a window beside the current one the first
+  time, and the window that already shows it after that.
+- A window may show the conversation as a document, with the preview of
+  PREVIEW. That is for reading. The input cell is used in the text view.
+
+```
+ Claude · /Users/pls/projects/rig · mode: default · model: opus
+ Not passed to Claude: ANTHROPIC_API_KEY
+
+ ▍You
+ Why does test_hunk_patch fail on a file with no newline at the end?
+
+ ▍Claude
+ The patch that `hunk_patch` builds leaves out the marker line.
+
+   ● Read   rig/git.py                                         done
+   ● Edit   rig/git.py  +3 -1                          needs you
+       a allow   A always allow   r reject   R always reject   d diff
+   ○ Run    python -m pytest -q tests/test_git.py -k hunk       waiting
+
+ ▍Plan
+   ✓ Find where the patch is built
+   ▸ Keep the marker line
+   · Run the tests of git
+
+ ───────────────────────────────────────────────────────────────
+ > ▯
+```
+
+### 10.2 What is shown for each update (`rig/agent/transcript.py`)
+
+`transcript.py` holds a model of the conversation and a pure function from
+the model to lines and spans. The session applies an update to the model and
+asks for the lines of the entries that changed. An entry has a marker at its
+start and one at its end, so that it can be replaced in place.
+
+| Update | What it becomes |
+|---|---|
+| `user_message_chunk` | Text under a heading `▍You`. Rig also writes this entry itself when a prompt is sent, and ignores the agent's copy of it unless a session is being loaded. |
+| `agent_message_chunk` | Text under a heading with the profile's title. Chunks with the same `messageId` are one entry. |
+| `agent_thought_chunk` | Text in the face `agent-thought`, folded to one line, "Thinking", unless the option `agent_show_thoughts` is on. |
+| `tool_call` | One line: a sign for the status, the `kind` as a word, the `title`, and the status. The `locations` make the line a link to a file and a line. |
+| `tool_call_update` | The same entry, drawn again. Fields that are absent keep their value. |
+| a `diff` in a tool call's content | The counts of lines added and removed on the tool call's line. `d` opens the comparison (section 11.2). |
+| other content of a tool call | Up to `agent_tool_output_lines` lines of it under the tool call, and a line that says how many more there are. `RET` on that line shows all of it in a buffer. |
+| `plan` | The entry `▍Plan`, which is always just above the input cell and is replaced whole by each update. |
+| `available_commands_update` | Nothing in the text. The commands are offered when `/` is typed (section 13). |
+| `current_mode_update`, `config_option_update`, `session_info_update` | The header line, drawn again. A title from the agent becomes the title of the window's tab. |
+| `usage_update` | The right of the status bar (section 13). |
+| `notice` | A line in the face `agent-notice`, and a message of the same severity. |
+| `compaction_update` | One line: "Context compacted", or why it failed. |
+| unknown | Nothing. With `RIG_ACP_LOG` set, it is in the log. |
+
+Signs are `●` for a tool call in progress or done, `○` for one that waits,
+`✗` for one that failed, and `⊘` for one that was cancelled. The status is
+also a word, so that nothing depends on a sign or a colour alone.
+
+### 10.3 Writing without slowing the editor
+
+Chunks arrive faster than a window needs to be drawn. The session collects
+updates and writes to the buffer at most once every 30 ms, as a terminal
+does every 4 ms (TERMINAL 4.2). One write replaces the lines of the entries
+that changed, and nothing else. A view whose last line was in sight stays at
+the end. A view that the user scrolled back stays where it is.
+
+### 10.4 The input cell
+
+The input cell is a multi-line `Minibuffer` that is embedded at the end of
+the conversation with `view.embed`. It has its own buffer, so it has its own
+undo history, and what the session writes above it cannot disturb what is
+being typed.
+
+- `<return>` sends the prompt. `S-<return>` and `C-j` start a new line.
+  Section 17 describes the small change to `Minibuffer` that this needs.
+- The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
+- The completer offers the agent's commands after a `/` at the start, and
+  the project's files after an `@`.
+- `C-c C-c` cancels the turn, and the keys of section 11 answer a permission
+  request, so that neither needs the cursor to leave the cell.
+- In a frontend that cannot draw an embedded minibuffer, and whenever
+  `agent_input` is `prompt`, the conversation has no cell. `i` or `<return>`
+  in the conversation then asks for the prompt in the prompt area, with the
+  same history and completer. The terminal frontend is such a frontend.
+
+No command of the standard library uses an embedded minibuffer today, and
+none uses a multi-line one. Section 22 lists this as the first fact to
+verify, and the prompt area is the fallback if it does not hold.
+
+### 10.5 Keys and commands (`rig/std/agent.py`)
+
+| Command | Key in a conversation | What it does |
+|---|---|---|
+| `agent.new` | | Asks which agent, and starts a session in this project. |
+| `agent.show` | | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
+| `agent.send` | `<return>` in the input cell | Sends the prompt. |
+| `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
+| `agent.cancel` | `C-c C-c` | Cancels the turn. |
+| `agent.unqueue` | `C-c C-u` | Takes the queued prompt back into the input cell. |
+| `agent.allow`, `agent.allow_always` | `a`, `A`; `C-c C-a` in the cell | Answers the oldest permission request. |
+| `agent.reject`, `agent.reject_always` | `r`, `R`; `C-c C-r` in the cell | Answers the oldest permission request. |
+| `agent.answer` | | Asks about the oldest permission request in the prompt area, from any buffer. |
+| `agent.diff` | `d`; `C-c C-d` in the cell | Compares the before and after of the tool call at the cursor, or of the oldest request. |
+| `agent.open` | `<return>` on a tool call | Opens the file of the tool call at its line. |
+| `agent.next`, `agent.previous` | `n`, `p` | Moves to the next or previous tool call. |
+| `agent.mode`, `agent.model`, `agent.set` | `m`, `M` | Chooses a mode, a model, or any option that the agent offers. |
+| `agent.add_file`, `agent.add_selection` | | Attaches a file, or the selection of the window that was last used, to the prompt. |
+| `agent.login`, `agent.logout` | | Section 8. |
+| `agent.resume` | | Lists the agent's earlier sessions for this project and continues one (section 14). |
+| `agent.restart` | | Starts the process again and continues the session. |
+| `agent.close` | `q` closes the window; `s-w` ends the session | Ends the session and stops its process. |
+| `agent.log` | | Shows the agent's error output. |
+| `agent.list` | | Lists every session, with its project and state. |
+| `agent.refresh` | | Reads the shell's `PATH` and the programs' versions again. |
+| `agent.terminal` | | Starts an agent's own program in the terminal panel (section 15). |
+
+The application menu gains **Tools/Agents** with New Conversation, Show
+Conversation, Cancel and Agent in Terminal. The keys outside a conversation
+are chosen in stage 2, against the keys that are bound then. Each command and
+option needs `python -m rig.tools.manifest --write` (CLAUDE.md).
+
+### 10.6 The outline
+
+The session puts a function in `buffer.locals["symbols"]` (`rig/outline.py`)
+that gives the turns, the tool calls and the plan of the conversation as
+symbols. The options sidebar then shows them as a tree, as it shows the
+outline of any buffer, and the search of everything finds them. The user
+decided on 2026-12-04 that stage 3 builds this.
+
+## 11. Permission requests
+
+An agent decides when to ask. Rig shows the question and returns the answer,
+and adds no question of its own. Rig adds no rules and no sandbox of its
+own either: the agent's guard is the only guard, which the user confirmed
+on 2026-12-04.
+
+### 11.1 Asking
+
+`session/request_permission` carries a tool call and a list of options. Each
+option has an identifier, a name, and one of four kinds: `allow_once`,
+`allow_always`, `reject_once`, `reject_always`.
+
+- The handler puts the request in the session's list, changes the state to
+  `asking`, draws the options under the tool call, and waits on a future.
+- The keys `a`, `A`, `r` and `R` choose the first option of each kind. An
+  agent may send several options of one kind, or options with names of its
+  own, so each option is also a link that can be clicked or chosen with
+  `<return>`.
+- The answer is `{"outcome": {"outcome": "selected", "optionId": ID}}`.
+- When the conversation is in no window of a frame that has the keyboard,
+  the frame's bell is rung and a message says "Claude needs you (rig)". The
+  status bar's item is a link to the conversation. `agent.answer` then asks
+  in the prompt area with one key for each option, which is `Ask.char`.
+- Several requests may wait at once, because tool calls run in parallel.
+  They are answered oldest first, and each is shown under its own tool call.
+- A request is never answered by a rule of Rig's, and never by a timer. A
+  session may wait for as long as the person takes.
+- Cancelling the turn, closing the session, or the death of the process
+  answers every waiting request with `cancelled` or drops it.
+- A switch of project cancels a prompt in the prompt area (WORKSPACE 4.2).
+  The request itself is in the session and not in the prompt, so it is still
+  waiting when the user comes back.
+
+### 11.2 Seeing the change first
+
+When the tool call of a request has a `diff` in its content, `d` shows it.
+Two temporary read-only buffers are made with `rig.std.diff.temporary`, one
+with `oldText` and one with `newText`, each in the mode of the file's name,
+and `Diff` compares them (WORKSPACE 8). The comparison takes the place of
+the frame's last comparison, since a frame shows one at a time. `diff.close`
+goes back to the conversation.
+
+After an edit is allowed and made, the agent has written the file. The gutter
+marks of `rig/gitmarks.py` and the git panel in the details sidebar then
+show the change as they show any change.
+
+### 11.3 Modes that do not ask
+
+Rig cannot make an agent ask. It can show when an agent will not. A session
+whose mode is in the profile's `unguarded` list has its header and its item
+in the status bar in the face `agent-unguarded`, with the words "no
+approvals". `agent.mode` asks "Claude will not ask before it acts. Use this
+mode?" before it selects such a mode. One confirmation each time is enough,
+which the user decided on 2026-12-04.
+
+## 12. Context, and the files that change
+
+### 12.1 What a prompt carries
+
+- The text of the input cell is a `text` block.
+- `agent.add_file` puts a token such as `@rig/git.py` in the input cell. When
+  the prompt is sent, the token becomes a `resource_link` block with a
+  `file://` address, which every agent must accept.
+- `agent.add_selection` attaches the selected text. For an agent with the
+  capability `embeddedContext` it is a `resource` block whose address names
+  the file and the lines. For any other agent it is a fenced block of text
+  after a line that names the file and the lines.
+- The option `agent_context` is `none` by default (A11). With `file`, the
+  file of the window that was last used is attached to each prompt as a
+  link. With `selection`, its selection is attached too.
+
+### 12.2 Unsaved buffers
+
+An agent reads files, not buffers. If a buffer of the project has unsaved
+changes when a prompt is sent, the agent would work from older text. The
+option `agent_unsaved` says what happens: `ask` (the default) asks "3
+buffers have changes that Claude will not see: s save all, i ignore, q
+cancel", `save` saves them, and `ignore` sends the prompt. The user confirmed
+`ask` as the default on 2026-12-04.
+
+### 12.3 Files that the agent changes
+
+The agent writes files with its own tools. `rig/disk.py` already brings a
+buffer with nothing unsaved up to date, as one undo step, and already warns
+about a buffer with unsaved changes and leaves it alone. The session calls
+`editor.disk.look()` when a tool call of the kind `edit`, `delete`, `move`
+or `execute` completes, and when a turn ends, so that the change is seen at
+once and not after the next poll. The git panel is refreshed at the same
+moments.
+
+An agent may write a file whose buffer has unsaved changes, because the
+user typed in it during the turn or chose `ignore`. The buffer is left
+alone, as today. The conversation then says "differs from your unsaved
+text" under the tool call, and that line is a link to a comparison of the
+buffer with the file on disk, made with `rig.std.diff.temporary` as in
+section 11.2. The user decided on 2026-12-04 that stage 5 has this.
+
+With the option `agent_follow` on, the window that was last used shows the
+file and line of each tool call as it starts, in the way that Zed's "follow"
+does. It is off by default.
+
+## 13. Modes, options, commands and usage
+
+- An agent that sends `configOptions` has its options chosen with
+  `session/set_config_option`. `agent.mode` chooses among the values of the
+  option whose category is `mode`, `agent.model` among those of the category
+  `model`, and `agent.set` asks which option and then which value.
+- An agent that sends only `modes` has `agent.mode` call `session/set_mode`.
+- The header line of the conversation shows the current mode and model.
+- The agent's slash commands are sent as the text of a prompt, which is how
+  ACP runs them. The completer of the input cell lists them with their
+  descriptions.
+- `usage_update` gives the tokens in the context and the size of the context.
+  When the window that the status bar describes shows a conversation, the
+  right of the status bar has `ctx 53k/200k`, and the cost when the agent
+  sends one, labelled "as reported". The mode gives these items with
+  `Mode.status`.
+- The left of the status bar has one item for each session of the frame's
+  project that is not `idle`, as section 9.1 lists. The item is a link to
+  the conversation. Section 17 describes the change to the status bar that
+  this needs.
+
+## 14. Continuing a session
+
+- `agent.resume` starts a process, calls `session/list` with the project's
+  root as `cwd`, and offers the sessions by title and date. The chosen one
+  is continued on that same process.
+- Continuing uses `session/load` when the agent has `loadSession`. The agent
+  then sends the whole conversation again as updates, and the buffer is
+  filled from them. Otherwise `session/resume` is used, and the conversation
+  starts with the line "Earlier messages are kept by Claude and are not
+  shown here".
+- The session file (`rig/session.py`) keeps, for each conversation that is
+  open in a window, the profile's name, the session's identifier, the
+  project and the title. It keeps no text (A10).
+- When the engine starts again, such a window shows a conversation with one
+  line: "This session stopped when Rig stopped. Press `<return>` to continue
+  it." No process is started until the user asks (R6).
+
+## 15. Agents in the terminal panel (A5)
+
+`agent.terminal` asks which agent and runs its own program, `claude`,
+`codex` or `agy`, in a new tab of the terminal panel. The program is the
+vendor's whole interface, signed in as the user. Rig adds one thing: the
+program reports what it is doing through the vendor's hooks, so that a
+terminal session has a state, an item in the status bar and a notification,
+as an ACP session has.
+
+### 15.1 The socket (`rig/agent/hooks.py`)
+
+- The first terminal session makes a Unix socket `agent-PID.sock` in the
+  runtime directory, with mode 0600, served on the loop with
+  `asyncio.start_unix_server`.
+- The socket takes one line of JSON and answers with one line. It accepts a
+  report from a hook and nothing else. It is not the engine's own socket,
+  which can evaluate code (ENGINE 4.1), and it cannot reach it.
+- Each terminal session has a token of 16 random bytes. A report with an
+  unknown token is dropped.
+- The program's environment has `RIG_AGENT_SOCKET` and `RIG_AGENT_TOKEN`, and
+  has the API keys removed as in section 7.2. In a terminal that the user
+  opened, nothing is removed: that shell is the user's.
+
+### 15.2 The program that a hook runs (`rig/agent/hook.py`)
+
+A hook's command is `PYTHON -I -m rig.agent.hook`, with the engine's own
+Python. It reads the hook's JSON from its input, adds the token, sends one
+line to the socket, prints the answer, and exits with status 0.
+
+- When `RIG_AGENT_SOCKET` is not set, it prints nothing and exits with
+  status 0. A hook that is installed for all of a user's sessions therefore
+  does nothing in a session that Rig did not start.
+- When the socket does not answer within 2 seconds, it does the same. A hook
+  of Rig's never blocks an agent and never decides anything for it.
+- The command is the same text every time, because Codex trusts a hook by
+  the hash of its definition.
+- It imports nothing from `rig` except itself, so that it starts fast.
+
+### 15.3 What each vendor's hooks give
+
+| | Claude Code | Codex | Antigravity CLI |
+|---|---|---|---|
+| How the hooks are given | A settings file for this run: `claude --settings FILE`. | Not known for one run. Otherwise `~/.codex/hooks.json`, written by `agent.install_hooks` when the user agrees. | Only `~/.gemini/config/hooks.json`, written by `agent.install_hooks` when the user agrees. |
+| Trust | none needed | The user reviews and trusts the hook once, with `/hooks` in Codex. | not stated |
+| Session started, ended | `SessionStart`, `SessionEnd` | `SessionStart`, `SessionEnd` | `SessionStart` |
+| Working | `UserPromptSubmit` | `UserPromptSubmit` | `PreInvocation` |
+| Needs the user | `Notification`, `PermissionRequest` | `PermissionRequest` | no event |
+| Turn ended | `Stop` | `Stop` | `Stop` |
+
+- A hook of Rig's returns no decision. The agent's own question appears in
+  the terminal, where the user answers it.
+- A terminal session has no conversation in Rig. Its item in the status bar
+  is a link to its tab in the terminal panel.
+- `agent.install_hooks` shows the file and the lines that it will add, and
+  asks before it writes (R7). `agent.remove_hooks` takes them out.
+- For the Antigravity CLI the states are only "working" and "done", because
+  it has no event for a question.
+
+### 15.4 The plan's limit, for Claude
+
+Claude Code gives its status line command the share of the 5-hour and 7-day
+limits that is used. No other interface gives it. When the option
+`agent_claude_status_line` is on, the settings file of section 15.3 names
+`rig.agent.hook` as the status line command. The command reports the numbers
+to Rig, which shows `5h 42% · 7d 18%` in the status bar, and prints a short
+line of model and context for Claude Code to show. This takes the place of a
+status line that the user configured, in sessions that Rig starts and in no
+other, so the option can be turned off.
+
+### 15.5 What is left out
+
+Claude Code can show its edits in an editor's own comparison and can see the
+editor's selection, through a local server that the editor runs. That
+protocol is not published. It was worked out by the authors of a Neovim
+plugin, and a contribution of it to Zed was reportedly closed for wanting
+Anthropic's approval. It is not part of this plan.
+
+## 16. Reading and writing through buffers (stage 7, conditional)
+
+An ACP client may offer `fs/read_text_file` and `fs/write_text_file`. An
+agent that uses them reads what is in the editor and not what is on disk,
+and writes through the editor. For Rig that would mean that an agent sees
+unsaved text, and that its edits are steps in the undo tree.
+
+This stage is built only if at least one of the three agents calls these
+methods when they are offered, which section 22 lists as unverified. ACP
+version 2 removes them, so the stage is also dropped if the agents have
+moved to version 2 by then. The design, if it is built, is this.
+
+- `fs/read_text_file` gives the text of the buffer that visits the path, and
+  otherwise reads the file in a worker thread through `rig.safeio`. `line`
+  and `limit` select lines.
+- `fs/write_text_file` on a path that a buffer visits replaces the lines that
+  differ, with the comparison of `rig/disk.py`, inside `buf.undo.group()`,
+  and then saves the buffer. On any other path it writes the file as
+  `Buffer.save` does: a temporary file in the same directory, renamed over
+  the target.
+- A path that is not absolute is refused with the error -32602.
+- The question of section 12.2 is not asked for an agent that reads through
+  buffers.
+
+## 17. Changes to the rest of the engine
+
+Each of these is general, and the agent mode is its first user.
+
+- `rig.lsp.transport.Transport` takes the framing as an argument: a function
+  that encodes a message and a class that decodes bytes. The default is
+  `rig.lsp.framing`. The module moves to `rig/transport.py`, with the old
+  name kept as an alias, because it is no longer only for language servers.
+- `Transport` takes `environment`, a whole environment that the program is
+  given as it is. `env`, which adds to the engine's environment, stays.
+- `Minibuffer` takes a mode, so that a multi-line minibuffer can bind
+  `<return>` to submitting. The default stays `C-<return>`.
+- The left of the status bar gains the items of the sessions, in the way
+  that it has the items of `rig.debug.status`. The five-item limit at the
+  left still holds. `_QUIET` gains `"agent "`, so that the long-lived task
+  of a session is not shown as running for ever. The right of the status bar
+  needs no change: the mode gives its items with `Mode.status`.
+- `rig.session` lets a buffer with no file be kept and brought back: a
+  buffer may set `locals["session_kind"]` and `locals["session_state"]`, and
+  a module registers the function that makes such a buffer again.
+- `open_terminal` in `rig/std/terminal.py` takes a function to call with the
+  exit status when the program exits.
+- The themes gain the faces `agent-user`, `agent-agent`, `agent-thought`,
+  `agent-tool`, `agent-asking`, `agent-notice` and `agent-unguarded`. They
+  are added to the theme `base` (THEMES 5). Stage 3 checks what a theme that
+  does not define them shows.
+- The hooks `agent_session_started`, `agent_turn_ended` and
+  `agent_permission_requested` are added, for extensions.
+- The Python interface of the agent mode is marked `@provisional`
+  (`rig.stability`), as `rig/outline.py` is: its hooks, and the classes
+  `Session` and `Profile`. The user decided this on 2026-12-04.
+
+## 18. The protocol and the frontends
+
+The protocol between the engine and a frontend does not change. A
+conversation is a buffer, the input cell is an embedded minibuffer, the
+status bar's items are items, and the bell is the bell.
+
+- **Electron** is expected to need no new TypeScript. If stage 2 finds that
+  an embedded multi-line minibuffer is not drawn or does not take the
+  keyboard, the repair is in `view.ts`, and the smoke test covers it.
+- **The terminal frontend** shows a conversation as a buffer in its one
+  window and asks for prompts in the prompt area. It has no status bar, so a
+  session that needs the user is announced by the bell and a message.
+- `npm run smoke` gains checks in stage 3, run against the scripted agent of
+  section 20.
+
+## 19. Options
+
+| Option | Default | What it does |
+|---|---|---|
+| `agents` | `{}` | Profiles, and changes to the built-in ones (section 7.1). Not a project option. |
+| `agent_default` | `""` | The agent that `agent.show` starts with no question. A project option. |
+| `agent_input` | `inline` | `inline` for the input cell, `prompt` for the prompt area. |
+| `agent_unsaved` | `ask` | `ask`, `save` or `ignore` (section 12.2). A project option. |
+| `agent_context` | `none` | `none`, `file` or `selection` (section 12.1). |
+| `agent_follow` | off | Shows each file that the agent touches. |
+| `agent_show_thoughts` | off | Shows the agent's reasoning unfolded. |
+| `agent_tool_output_lines` | 8 | How many lines of a tool's output are shown. |
+| `agent_notify` | on | Rings the bell when a session that is not on screen needs the user or ends a turn. |
+| `agent_claude_status_line` | on | Section 15.4. |
+
+## 20. Stages
+
+Each stage is one branch and one pull request, ends in something that runs,
+and adds its "as built" notes to this document. Every stage runs
+`ruff check .`, `ruff format .` and `npx --yes pyright`, and the tests that
+it names. A stage that adds a command or an option runs
+`python -m rig.tools.manifest --write`.
+
+**The scripted agent.** `tests/acpkit.py` is a program that speaks ACP on its
+standard input and output and plays a script that its arguments name. The
+scripts cover a turn of text in chunks, tool calls with a comparison, a
+permission request, a plan, options and modes, a login that is wanted,
+several sessions to list, a load that sends a conversation again, a message
+of several megabytes, a line that is not JSON, a crash in the middle of a
+turn, and an agent that never answers. Every automated test below uses it. No automated
+test uses a vendor's agent, because that needs an account and uses a plan.
+
+The user decided on 2026-12-04 that CI gets one job that runs the engine's
+tests on Linux, so that these tests are run before a merge. Ruff, pyright,
+the manifest check and the benchmark are still run on the machine that
+writes the change.
+
+1. **The client, with no engine** (ALG-47). `lines.py`, `jsonrpc.py`, `acp.py`,
+   `find.py`, `profiles.py`, the two arguments that `Transport` gains
+   (section 17), and the tool `python -m rig.tools.acpcheck NAME`.
+   - The tool starts a profile's agent, sends `initialize`, and prints the
+     agent's name, version, capabilities and ways to sign in. With
+     `--session` it also calls `session/new` and prints the modes, options
+     and commands, and whether the agent wanted a login. It sends no prompt,
+     so it uses none of a plan.
+   - Unit tests: `tests/test_agent_jsonrpc.py` with two peers joined back
+     to back (requests, errors, handlers, closing) and the framing (a
+     message in pieces, several in one piece, a bad line, a line that is too
+     long), `tests/test_agent_acp.py` (each record from its JSON, unknown
+     fields and kinds), `tests/test_agent_find.py` (cleaning an environment,
+     reading a version, a profile from the option).
+   - `tests/test_lsp.py` and `tests/test_dap.py` are run, because the
+     transport that they use has changed.
+   - It ends with the tool run against the three real agents by hand. That
+     settles F2 to F6, F9 and F16 of section 22 before anything is built on them.
+2. **A conversation with the scripted agent** (ALG-48). `session.py`, `transcript.py`, the mode, the buffer, the input cell, and
+   the commands `agent.new`, `agent.show`, `agent.send`, `agent.prompt`,
+   `agent.cancel`, `agent.close`, `agent.log`, `agent.list`.
+   - A permission request is asked in the prompt area with `Ask.char`.
+   - `agent.new` asks once for each project and agent before it starts an
+     agent (section 9.2).
+   - Unit tests: `tests/test_agent_transcript.py` (the lines and spans for
+     each kind of update, an entry replaced in place, chunks joined by
+     `messageId`).
+   - Integration tests under `HeadlessUI`: `tests/test_agent.py` (a turn that
+     streams, cancelling, closing, a process that dies, a login that is
+     wanted, an input that is not disturbed while text arrives, two sessions
+     in two projects, the process stopped with the engine).
+   - It settles F1: whether the input cell works in Electron. If it does
+     not, the stage ends with `agent_input = prompt` as the default and a
+     note of what `view.ts` lacks.
+3. **Everything that an agent sends** (ALG-49). Permission requests under their tool
+   calls with keys and links, `agent.diff`, `agent.open`, the plan, modes
+   and options, the completer for commands and files, usage, the status
+   bar's items, the bell, thoughts, notices, elicitation
+   forms, the faces, the menu, and the outline of a conversation (section
+   10.6).
+   - Integration tests for each, and `tests/test_workbench.py` for the items.
+   - `npm run smoke` gains: a conversation opens in a window beside the
+     file; typing in the input cell and sending shows the reply; a
+     permission request is answered by a click; the status bar shows the
+     item and loses it.
+4. **The three vendors** (ALG-50). The built-in profiles with what stage 1 found,
+   signing in through the terminal panel and through `authenticate`, the
+   lines about billing, `agent.login`, `agent.logout`, `agent.refresh`, and
+   the checks for missing programs and old versions.
+   - Integration tests use the scripted agent for each path of section 8.
+   - Section 21 is then done by hand for each vendor and written down.
+5. **Working with the editor** (ALG-51). `agent.add_file`, `agent.add_selection`,
+   `agent_context`, the question about unsaved buffers, looking at the disk
+   after edits, the notice of an edit that collides with unsaved text, `agent_follow`, queued prompts and `agent.unqueue`,
+   `agent.resume`, `agent.restart`, and keeping conversations in the session
+   file.
+6. **Agents in the terminal panel** (ALG-52). `hooks.py`, `hook.py`, `agent.terminal`,
+   `agent.install_hooks`, `agent.remove_hooks`, and the plan's limit for
+   Claude.
+   - Unit tests for the hook's program, with and without a socket.
+   - Integration tests run a script in the terminal that calls the hook's
+     program as a vendor would, and check the state and the status bar.
+   - By hand: each vendor's program once, with section 21's list.
+7. **Reading and writing through buffers** (ALG-53), if section 16's condition holds.
+
+Stages 1 to 4 give the requirement: all three subscriptions, usable in a
+window of Rig. Stages 5 to 7 can be reordered or dropped.
+
+**After stage 4: buffer tools over MCP.** The user decided on 2026-12-04
+that this is on the roadmap. Rig runs an MCP server whose tools read and
+edit buffers, and names it in the list of MCP servers of `session/new`. An
+agent then sees unsaved text and edits through the undo tree, which no
+vendor's agent can do by itself. It does not use the `fs` methods that ACP
+version 2 removes, so it can take the place of stage 7 for an agent that
+does not call them. It has no stage and no ticket yet, because it needs a
+design of its own first. The evaluation of Python in the editor is not part
+of it (section 23).
+
+**Between stages 5 and 6: the review of a turn.** The user decided on
+2026-12-04 that this is on the roadmap, before stage 6. It has three parts.
+Rig records the working tree in git at the start of each turn, as a commit
+that no branch points to, and touches neither the user's index nor the
+user's branches. A buffer lists the files that the turn changed, each line
+opens the comparison of the snapshot with the file now, and a key restores
+one file or all of them. A comment can be attached to a line of a
+comparison, and the comments are sent together as the next prompt. Restoring
+files does not change what the agent remembers, so the conversation tells
+the agent what was restored. A snapshot belongs to a turn, so it cannot tell
+apart two agents that work in one project at once. A project with no git
+repository gets no snapshot. It has no stage number and no ticket yet,
+because it needs a design of its own first.
+
+**The supervision of many sessions** is a design that is still to be
+written. The user decided on 2026-12-04 that it aims at 10 to 30 sessions of
+one person first, and not at hundreds under an orchestrator. The buffer of
+`agent.list` is the home of the view of many sessions (A14). Marks in the
+project sidebar and the details sidebar wait for that design, because they
+need new protocol and TypeScript. The research behind it is
+`reports/Visual interfaces for supervising agents.md`, which is not tracked
+by git.
+
+## 21. Checking with the vendors' agents, by hand
+
+CI cannot hold an account, so each of these is done by a person who is
+signed in, once for each vendor, at the end of stages 4 and 6. The user has
+a subscription with each of the three vendors (2026-12-03), so all three
+can be checked. The result is written in the "as built" section with the
+versions of the programs and the date.
+
+1. With no login: a new session says "Not signed in", `agent.login` runs the
+   vendor's sign-in in the terminal panel, and the session then starts.
+2. With an API key in the environment: the key is not passed, the first line
+   says so, and the vendor's own account page shows the turn against the
+   plan and not against the key.
+3. A turn that reads a file, edits it after a permission request, and runs a
+   command. The comparison is right, the buffer comes up to date, undo takes
+   the edit back in the buffer, and the git panel shows the change.
+4. Cancelling a turn that is running a command.
+5. Changing the mode and the model.
+6. Closing Rig in the middle of a session, starting it again, and continuing
+   the session.
+7. For stage 6: the vendor's program in the terminal panel shows its state
+   in the status bar, and rings the bell when it wants an answer.
+
+## 22. Facts to verify
+
+| # | Fact that the design assumes | Checked in | If it does not hold |
+|---|---|---|---|
+| F1 | Electron draws an embedded multi-line minibuffer and gives it the keyboard. | Stage 2 | The prompt area is the default input until `view.ts` is repaired. |
+| F2 | With `CLAUDE_CODE_EXECUTABLE` set to the user's `claude` and no API key in the environment, the adapter for Claude uses the user's subscription login. | Stage 1 | The profile's `env` changes, or the adapter's own copy of `claude` is used. |
+| F3 | The identifiers and types of each agent's `authMethods`, and which of them is the subscription. None of the adapters' pages states them. | Stage 1 | Section 8 lists every method and marks none. |
+| F4 | An agent that is signed out fails `session/new` with -32000. Only Google documents this. | Stage 1 | Rig asks `auth/status` first, where it is offered. |
+| F5 | `agy acp` accepts `session/new` with an empty list of MCP servers, and which modes it has. | Stage 1 | The profile changes. |
+| F6 | Which agents have `loadSession`, `resume`, `list` and `close`. | Stage 1 | Section 14 offers less for that agent. |
+| F7 | Whether any of the three calls `fs/read_text_file` when it is offered. | Stage 1, with a trial flag | Stage 7 is dropped. |
+| F8 | The shape of the answer to `auth/status`, and of `_meta.quota`. | Stage 4 | The header shows less. |
+| F9 | The adapters need Node.js, and which version. No page states it. | Stage 1 | The message about a missing program names `node` too. |
+| F10 | `claude --settings FILE` accepts `hooks` and `statusLine`. The page says only that it accepts settings keys. | Stage 6 | The hooks for Claude are installed in the user's settings, with consent. |
+| F11 | Codex can be given a hook for one run, and how its trust question appears then. | Stage 6 | `agent.install_hooks` is the only way for Codex. |
+| F12 | The hook's program starts in well under 100 ms on the engine's Python. | Stage 6 | Fewer events are hooked, or the program is written with no imports at all. |
+| F13 | The variables in each profile's `remove` are the ones that the agent reads. | Stage 4, item 2 of section 21 | The list changes. |
+| F14 | The sentences quoted in section 4 are on the vendors' pages as quoted. | Before stage 4 is merged | The rule is rewritten from the page. |
+| F15 | Parsing the largest message that an agent sends takes less than the 50 ms of one turn of the loop. | Stage 2 | Large lines are parsed in a worker thread, in order. |
+| F16 | How each agent's own question about trusting a folder appears over ACP: as a request, not at all, or as a refusal to start. | Stage 1, in a directory that the agent has not seen | If an agent skips its question, the question of section 9.2 is the only one that a person gets. |
+
+## 23. Not in this plan
+
+- **Evaluating Python in the running editor**, as a tool that Rig gives an
+  agent. It is Rig's own idea and needs a design for its safety first: an
+  evaluation has no time limit today, and a loop that never awaits cannot be
+  interrupted when it arrives over RPC. The tools that read and edit buffers
+  are on the roadmap after stage 4 (section 20). The user decided on
+  2026-12-04 that evaluation stays out, and that the order of work, when it
+  is taken up, is this: a time limit and an interrupt for evaluation, then a
+  question of Rig's own for every evaluation by an agent, then the tool. The
+  tool is not offered in a mode that does not ask. Until then, the engine's
+  own socket is the one way that an agent could evaluate code in the editor,
+  because its only protection is its file mode. ALG-54 adds a token to it,
+  and should be merged before stage 4.
+- **Checks after a turn**, with the failures offered to the agent.
+- **Steering** a running turn of Claude or Codex. Their adapters have an
+  extension for it, `_session/steering`, whose parameters were not read.
+- **Subagents** shown as sessions of their own, and plans with identifiers.
+- **Several agents at work in one project at once**, each in a git worktree.
+  Rig has no support for worktrees.
+- **The Codex App Server** as a second structured interface, which would add
+  a reading of the plan's limit for Codex.
+- **Claude Code's editor protocol** (section 15.5).
+- **ACP version 2**, until it is stable.
+- **Windows.** The ACP sessions need nothing that Windows lacks, but Rig on
+  Windows is deferred (IMPLEMENTATION step 15), and the terminal panel does
+  not exist there (TERMINAL T13).
+
+## 24. Questions for the user
+
+Each has the default that this document was written with.
+
+1. **Sending a prompt.** `<return>` sends and `S-<return>` starts a new line,
+   as chat programs do. Rig's other multi-line fields send with
+   `C-<return>`. Default: `<return>` sends.
+2. **Installing.** Rig never installs an agent or an adapter (A7). The
+   alternative is a command that installs from the ACP registry after
+   asking, as grammars are fetched. Default: never. The user confirmed
+   the default on 2026-12-04.
+3. **One process for each session** (A9). The alternative is one process for
+   each agent, which uses less memory and loses every session of an agent
+   when one fails. Default: one each.
+4. **No copy of a conversation** (A10). The alternative is a store under the
+   data directory, which would let a conversation be read with no agent
+   running. Default: no copy.
+5. **Nothing attached unasked** (A11). The alternative is to attach the open
+   file and the selection to every prompt, as Cursor and Zed do. Default:
+   nothing.
+6. **Rig is free and open source.** If it is to be sold, each vendor should
+   be asked in writing first, because none has answered that question in
+   public and Google's forum has one "no".
+7. **Claude's status line** (section 15.4) is replaced in terminal sessions
+   that Rig starts. Default: on.
+8. **API keys.** A user can keep a key with `keep` in a profile, and is then
+   billed per token. The alternative is to refuse keys altogether. Default:
+   allowed when asked for. The user confirmed the default on 2026-12-04.
+9. **Keys outside a conversation**, and whether `agent.show` deserves one of
+   the Super keys.
+
+## 25. Sources
+
+Read on 2026-12-03, through a tool that summarises pages unless marked.
+
+- ACP version 1: `agentclientprotocol.com/protocol/v1/` (overview,
+  initialization, authentication, session-setup, session-list, prompt-turn,
+  content, tool-calls, agent-plan, session-modes, session-config-options,
+  slash-commands, transports, extensibility, elicitation, error).
+- The adapters: `github.com/agentclientprotocol/claude-agent-acp` and
+  `github.com/agentclientprotocol/codex-acp`, each with its
+  `docs/air-extensions.md`. The registry:
+  `cdn.agentclientprotocol.com/registry/v1/latest/registry.json`.
+- Antigravity: `antigravity.google/docs/cli/acp.md`,
+  `antigravity.google/docs/ide/extensions/acp`,
+  `antigravity.google/docs/hooks.md`, and `antigravity.google/terms`, which
+  was read as the page's own text.
+- Anthropic: `code.claude.com/docs/en/legal-and-compliance`,
+  `code.claude.com/docs/en/hooks`, `code.claude.com/docs/en/settings`, and
+  the help article 15036540 on the Agent SDK and plans.
+- OpenAI: `learn.chatgpt.com/docs/hooks.md`, `learn.chatgpt.com/docs/auth`.
+  OpenAI's terms of use were not read.
