@@ -4437,6 +4437,7 @@ export async function runSmoke(
       // The budgets of FRONTEND 11.  A shared CI machine is allowed a multiple.
       const scale = Number(process.env["RIG_BUDGET_SCALE"] ?? "1") || 1;
       await js<void>("window.rigDebug.perfReset()");
+      await control.eval("ed.request_times = []");
       for (const ch of "value = function_3(1, 2) + function_4(3, 4)  # typed one key at a time, as a person would") {
         type(ch);
         await settle();
@@ -4445,18 +4446,43 @@ export async function runSmoke(
         press(i < 20 ? "Down" : "Up"); // each is one `layout.move` for one position
         await settle();
       }
+      // Where the keys went, for a run in which a count below is short: which
+      // view had the keyboard in the engine and in the page, how often the
+      // engine asked the page for a move, and what the engine last said.
+      const keyboard = {
+        engine: await pyText(`(type(${fr}.focus).__name__, ${fr}.focus.buffer.name, ${fr}.window.buffer.name, len(${fr}.prompts), len(${fr}.key_waiters), [p.name for p in ${fr}.panels.values() if p.visible])`),
+        page: (await arrangement()).views.filter((v) => v.focused).map((v) => v.name),
+        popup: await js<boolean>("document.querySelector('.rig-popup') !== null"),
+        asked: await pyText("len(ed.request_times)"),
+        cursor: await pyText(`${win}.buffer.line_offset(${win}.cursor.pos)`),
+        said: await pyText("ed.messages[-4:]"),
+      };
+      await control.eval("ed.request_times = None");
       await js<unknown>("window.rigDebug.scrollRun(40, 60)");
       await settle();
       interface PerfReport { summary: Record<string, { n: number; p50: number; p90: number; max: number }>; over: Record<string, [number, number]> }
       const report = await js<PerfReport>(`window.rigDebug.perf(${scale})`);
       const counted = (name: string) => report.summary[name]?.n ?? 0;
+      // When the page timed too few moves, ask it for one more and keep
+      // what it answers, or the error that the engine got in its place:
+      // the engine moves by lines without a word when the page has no answer.
+      let probe: string | null = null;
+      if (counted("move") < 30) {
+        await control.eval(
+          `_probe_out = 'no answer yet'\nasync def _probe():\n    global _probe_out\n    try:\n` +
+            `        _probe_out = repr(await ${fr}.request('layout.move', ${win}.id, [[1, 0, None]], 'visual_line', 1))\n` +
+            `    except BaseException as exc:\n        _probe_out = repr(exc)\n        raise\ned.start_task(_probe(), name='smoke probe')`,
+        );
+        await settle();
+        probe = await pyText("_probe_out");
+      }
       check(
         "f5.performance_budgets",
         Object.keys(report.over).length === 0 && counted("apply") >= 80 && counted("render") >= 80 && counted("total") >= 80 &&
           // Enough of each to judge by.  (How many scroll frames a run of
           // sixty steps makes varies by a few with the machine.)
           counted("move") >= 30 && counted("scroll") >= 20,
-        { scale, ...report },
+        { scale, ...report, keyboard, probe },
       );
       await control.eval(`${win}.show(_k)\n${win}.selections.set(_sel12)\ned.buffers.kill(_perf)`);
       await settle();
