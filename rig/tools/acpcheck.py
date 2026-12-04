@@ -40,6 +40,8 @@ from rig.lsp.shape import as_dict
 from rig.transport import Transport
 
 LOG_LINES = 12  # of the agent's error output that are printed
+MAX_FILE = 1024 * 1024  # characters of a file that the trial of `--offer-files` gives
+MAX_DESCRIPTION = 100  # characters of a command's description that are printed
 
 
 class _Host:
@@ -83,6 +85,9 @@ class Report:
     # The requests that the agent made, each with its method and parameters.
     asked: list[tuple[str, Any]] = field(default_factory=list[tuple[str, Any]])
     updates: Counter[str] = field(default_factory=Counter[str])  # by kind
+    # The notifications that are not `session/update`, by method.  They are
+    # extensions, and the client drops them.
+    notified: Counter[str] = field(default_factory=Counter[str])
     files: list[str] = field(default_factory=list[str])  # asked for with fs/read_text_file
     received: list[Any] = field(default_factory=list[Any])  # every message, as it arrived
     log: str = ""  # the agent's error output
@@ -90,27 +95,41 @@ class Report:
     error: str = ""  # why the run stopped early
 
 
-def _read_file(report: Report, cwd: Path, params: Any) -> dict[str, Any]:
-    """The answer to `fs/read_text_file`, for a file under CWD."""
+def _read_file(cwd: Path, params: Any) -> dict[str, Any]:
+    """The answer to `fs/read_text_file`, for a regular file under CWD.  At
+    most `MAX_FILE` characters are given.  It waits for the disk, so it is
+    called from a worker thread."""
     found = as_dict(params)
     name = found.get("path")
-    report.files.append(str(name))
     if not isinstance(name, str):
         raise RemoteError(-32602, "path is missing")
     path = Path(name)
     if not path.is_absolute() or not path.resolve().is_relative_to(cwd):
         raise RemoteError(acp.RESOURCE_NOT_FOUND, "This trial reads files of the session only")
+    path = path.resolve()
+    # A named pipe or a device would be waited for, perhaps for ever.
+    if not path.is_file():
+        raise RemoteError(acp.RESOURCE_NOT_FOUND, f"{name} is not a regular file")
+    first, count = found.get("line"), found.get("limit")
+    start = max(first - 1, 0) if isinstance(first, int) else 0
+    end = start + max(count, 0) if isinstance(count, int) else None
+    rows: list[str] = []
+    size = index = 0
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        with open(path, encoding="utf-8", errors="replace") as file:
+            while size < MAX_FILE and (end is None or index < end):
+                # A line is read in pieces, so that one long line is not read whole.
+                row = file.readline(MAX_FILE)
+                if not row:
+                    break
+                if index >= start:
+                    rows.append(row)
+                    size += len(row)
+                if row.endswith("\n"):
+                    index += 1
     except OSError as exc:
         raise RemoteError(acp.RESOURCE_NOT_FOUND, str(exc)) from None
-    first, count = found.get("line"), found.get("limit")
-    if isinstance(first, int) or isinstance(count, int):
-        rows = text.splitlines(keepends=True)
-        start = max(first - 1, 0) if isinstance(first, int) else 0
-        end = start + count if isinstance(count, int) else len(rows)
-        text = "".join(rows[start:end])
-    return {"content": text}
+    return {"content": "".join(rows)[:MAX_FILE]}
 
 
 async def check(
@@ -141,7 +160,13 @@ async def check(
         method = as_dict(found).get("method")
         if isinstance(method, str) and "id" in as_dict(found):
             report.asked.append((method, as_dict(found).get("params")))
+        elif isinstance(method, str) and method != "session/update":
+            report.notified[method] += 1
         peer.received(found)
+
+    async def read_file(params: Any) -> dict[str, Any]:
+        report.files.append(str(as_dict(params).get("path")))
+        return await asyncio.to_thread(_read_file, cwd, params)
 
     def update(params: Any) -> None:
         found = acp.session_update(params).update
@@ -175,7 +200,7 @@ async def check(
     peer.handlers["session/request_permission"] = lambda _: acp.cancelled()
     peer.handlers["elicitation/create"] = lambda _: {"action": "cancel"}
     if offer_files:
-        peer.handlers["fs/read_text_file"] = lambda params: _read_file(report, cwd, params)
+        peer.handlers["fs/read_text_file"] = read_file
 
     step = "initialize"
     transport.start()
@@ -310,6 +335,12 @@ def describe(profile: Profile, launch: find.Launch) -> list[str]:
     return out
 
 
+def _short(text: str) -> str:
+    """The first line of TEXT, cut to a length that fits a line of the report."""
+    first = text.strip().split("\n")[0]
+    return first if len(first) <= MAX_DESCRIPTION else first[: MAX_DESCRIPTION - 1] + "…"
+
+
 def _option(option: acp.ConfigOption) -> str:
     category = f", {option.category}" if option.category else ""
     text = f"{option.id} ({option.kind}{category}) = {option.current!r}"
@@ -376,7 +407,7 @@ def render(report: Report, *, raw: bool = False) -> list[str]:
                 out.append("  commands  none were sent")
             else:
                 out.extend(
-                    f"  command   /{command.name}  {command.description}"
+                    f"  command   /{command.name}  {_short(command.description)}"
                     + (f"  [{command.hint}]" if command.hint else "")
                     for command in report.commands
                 )
@@ -386,6 +417,9 @@ def render(report: Report, *, raw: bool = False) -> list[str]:
     if report.updates:
         kinds = ", ".join(f"{kind} x{count}" for kind, count in sorted(report.updates.items()))
         out.append(f"updates: {kinds}")
+    if report.notified:
+        kinds = ", ".join(f"{kind} x{count}" for kind, count in sorted(report.notified.items()))
+        out.append(f"other notifications: {kinds}")
     if report.files:
         out.append(f"files asked for with fs/read_text_file: {', '.join(report.files)}")
     if raw:

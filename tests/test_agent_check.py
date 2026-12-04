@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ import acpkit
 import pytest
 
 from rig.agent import find
+from rig.agent.jsonrpc import RemoteError
 from rig.agent.profiles import Profile
 from rig.tools import acpcheck
 
@@ -66,7 +68,9 @@ def test_a_session_gives_the_modes_the_options_and_the_commands(tmp_path: Path) 
     assert report.commands is not None
     assert [command.name for command in report.commands] == ["review", "compact"]
     assert report.updates == {"available_commands_update": 1, "made_up_update (not known)": 1}
+    assert report.notified == {"auth/status_update": 1}  # an extension, which is dropped
     said = text(report)
+    assert "other notifications: auth/status_update x1" in said
     assert "the agent wanted no login" in said
     assert "modes     default, plan  (now default)" in said
     assert "option    model (select, model) = 'large': large, small" in said
@@ -174,6 +178,61 @@ def test_the_trial_that_offers_files(tmp_path: Path) -> None:
     assert answers[1]["result"] == {"content": "first line\n"}  # one line was asked for
     assert answers[2]["error"]["code"] == -32002  # a file that is not the session's
     assert "files asked for with fs/read_text_file" in text(report)
+
+
+def read(cwd: Path, **params: object) -> str:
+    return acpcheck._read_file(cwd, params)["content"]  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_trial_reads_part_of_a_regular_file_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "notes.txt"
+    file.write_text("one\ntwo\nthree\nfour\n", encoding="utf-8")
+    assert read(tmp_path, path=str(file)) == "one\ntwo\nthree\nfour\n"
+    assert read(tmp_path, path=str(file), line=2, limit=2) == "two\nthree\n"
+    assert read(tmp_path, path=str(file), line=4) == "four\n"
+    assert read(tmp_path, path=str(file), line=9) == "" == read(tmp_path, path=str(file), limit=0)
+    # No more than the bound is given, of a file of many lines or of one long line.
+    monkeypatch.setattr(acpcheck, "MAX_FILE", 6)
+    assert read(tmp_path, path=str(file)) == "one\ntw"
+    file.write_text("x" * 100, encoding="utf-8")
+    assert read(tmp_path, path=str(file)) == "x" * 6
+    for bad in ({}, {"path": "notes.txt"}, {"path": str(tmp_path)}, {"path": str(tmp_path / "no")}):
+        with pytest.raises(RemoteError):
+            read(tmp_path, **bad)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="there are no named pipes here")
+def test_the_trial_does_not_wait_for_a_named_pipe(tmp_path: Path) -> None:
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    # Opening it would wait for a writer that never comes.
+    with pytest.raises(RemoteError, match="not a regular file"):
+        read(tmp_path, path=str(pipe))
+
+
+def test_a_long_description_is_cut_to_one_line() -> None:
+    short = acpcheck._short  # pyright: ignore[reportPrivateUsage]
+    assert short("Review the changes") == "Review the changes"
+    assert short("First line\nsecond line") == "First line"
+    cut = short("word " * 80)
+    assert len(cut) == acpcheck.MAX_DESCRIPTION and cut.endswith("…")
+
+
+def test_the_transport_can_be_imported_before_the_language_servers() -> None:
+    # `rig.lsp` imports its client, which imports `rig.transport`.  So the
+    # transport must not need `rig.lsp` in order to be imported, whichever
+    # of the two is asked for first.
+    code = (
+        "import sys, rig\n"
+        "for name in [n for n in sys.modules if n.startswith(('rig.lsp', 'rig.dap', 'rig.transport'))]:\n"
+        "    del sys.modules[name]\n"
+        "import rig.transport, rig.lsp.client\n"
+        "assert rig.lsp.client.Transport is rig.transport.Transport\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
 
 
 # -- the command line ---------------------------------------------------------------------

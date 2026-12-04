@@ -157,6 +157,11 @@ def launch(profile: Profile, base: Mapping[str, str] | None = None) -> Launch:
     the environment to start from, which is `environment()` unless it is
     given."""
     cleared, removed = cleaned(environment() if base is None else base, profile)
+    # The profile's own variables are set before anything is looked for, so
+    # that a `PATH` among them is the one that is searched.
+    for name, value in profile.env.items():
+        if NEEDS not in value:
+            cleared[name] = value
     adapter = program(profile.command[0], cleared)
     needs = program(profile.needs, cleared) if profile.needs else None
     found: str | None = None
@@ -175,11 +180,8 @@ def launch(profile: Profile, base: Mapping[str, str] | None = None) -> Launch:
                 f"{profile.title} needs {profile.needs_version} or newer"
             )
     for name, value in profile.env.items():
-        if NEEDS in value:
-            if needs is None:
-                continue
-            value = value.replace(NEEDS, needs)
-        cleared[name] = value
+        if NEEDS in value and needs is not None:
+            cleared[name] = value.replace(NEEDS, needs)
     return Launch(
         argv=(adapter or profile.command[0], *profile.command[1:]),
         environment=cleared,

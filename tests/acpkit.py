@@ -160,6 +160,8 @@ def new_session(agent: Agent, message: dict[str, Any]) -> None:
     agent.result(message, {"sessionId": SESSION, "modes": MODES, "configOptions": OPTIONS})
     agent.update({"sessionUpdate": "available_commands_update", "availableCommands": COMMANDS})
     agent.update({"sessionUpdate": "made_up_update", "text": "a kind that no client has"})
+    # The vendors' agents send notifications that are extensions, as this one is.
+    agent.notify("auth/status_update", {"state": "authenticated", "accounts": []})
 
 
 def close_session(agent: Agent, message: dict[str, Any]) -> None:

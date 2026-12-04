@@ -362,6 +362,11 @@ def test_a_title_that_is_taken_away_is_told_from_one_that_did_not_change() -> No
         {"sessionUpdate": "agent_message_chunk"},
         {"sessionUpdate": "usage_update", "used": "many"},
         {"sessionUpdate": "notice", "severity": "info"},
+        # An update that replaces a whole list, without the list.
+        {"sessionUpdate": "available_commands_update"},
+        {"sessionUpdate": "available_commands_update", "availableCommands": None},
+        {"sessionUpdate": "plan"},
+        {"sessionUpdate": "config_option_update", "configOptions": {"id": "model"}},
         {"sessionUpdate": 5},
         {"no": "kind"},
         "text",
@@ -370,6 +375,16 @@ def test_a_title_that_is_taken_away_is_told_from_one_that_did_not_change() -> No
 )
 def test_an_update_that_is_not_understood_is_kept_as_it_arrived(raw: Any) -> None:
     assert acp.update(raw) == acp.Unknown(raw)
+
+
+def test_an_empty_list_is_told_from_a_missing_one() -> None:
+    # An empty list takes away what was there, and a missing one must not
+    # (the parameters of the test above).
+    assert _update(sessionUpdate="available_commands_update", availableCommands=[]) == (
+        acp.AvailableCommands(())
+    )
+    assert _update(sessionUpdate="plan", entries=[]) == acp.Plan(())
+    assert _update(sessionUpdate="config_option_update", configOptions=[]) == acp.ConfigOptions(())
 
 
 def test_the_notification_names_its_session() -> None:

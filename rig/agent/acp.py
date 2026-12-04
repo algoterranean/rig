@@ -737,7 +737,16 @@ def _chunk(kind: Callable[[Content, str | None], Update]) -> Callable[[dict[str,
     return make
 
 
+def _whole_list(raw: Mapping[str, Any], key: str) -> None:
+    """Raise `Malformed` unless RAW has the list KEY.  An update that
+    replaces a whole list must carry it: a missing list is not an empty one,
+    and must not take away what was there."""
+    if not isinstance(raw.get(key), list):
+        raise Malformed(f"{key} is missing or is not a list")
+
+
 def _plan(raw: dict[str, Any]) -> Plan:
+    _whole_list(raw, "entries")
     return Plan(
         tuple(
             PlanEntry(
@@ -750,6 +759,7 @@ def _plan(raw: dict[str, Any]) -> Plan:
 
 
 def _commands(raw: dict[str, Any]) -> AvailableCommands:
+    _whole_list(raw, "availableCommands")
     return AvailableCommands(
         tuple(
             Command(
@@ -759,6 +769,11 @@ def _commands(raw: dict[str, Any]) -> AvailableCommands:
             if isinstance(item.get("name"), str)
         )
     )
+
+
+def _options_changed(raw: dict[str, Any]) -> ConfigOptions:
+    _whole_list(raw, "configOptions")
+    return ConfigOptions(config_options(raw["configOptions"]))
 
 
 def _session_info(raw: dict[str, Any]) -> SessionInfoChanged:
@@ -807,7 +822,7 @@ _UPDATES: dict[str, Callable[[dict[str, Any]], Update]] = {
     "plan": _plan,
     "available_commands_update": _commands,
     "current_mode_update": lambda raw: CurrentMode(_need(raw, "currentModeId")),
-    "config_option_update": lambda raw: ConfigOptions(config_options(raw.get("configOptions"))),
+    "config_option_update": _options_changed,
     "session_info_update": _session_info,
     "usage_update": _usage,
     "notice": lambda raw: Notice(

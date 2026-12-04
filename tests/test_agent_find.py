@@ -194,6 +194,22 @@ def test_how_a_profile_is_started(tmp_path: Path) -> None:
 
 
 @needs_sh
+def test_a_path_that_the_profile_sets_is_the_one_that_is_searched(tmp_path: Path) -> None:
+    old = script(tmp_path / "old", "trial-acp", "true")
+    new = script(tmp_path / "new", "trial-acp", "true")
+    vendor = script(tmp_path / "new", "trial", 'echo "2.1.400"')
+    base = {"PATH": f"{tmp_path / 'old'}{os.pathsep}{os.defpath}"}
+    # With the engine's PATH the old copy is found, and the vendor's program is not.
+    assert find.launch(adapter_profile(), base).argv[0] == str(old)
+    assert "trial is not installed" in find.launch(adapter_profile(), base).missing
+    path = f"{tmp_path / 'new'}{os.pathsep}{os.defpath}"
+    env = {"PATH": path, "TRIAL_EXECUTABLE": "{needs}"}
+    found = find.launch(adapter_profile(env=env), base)
+    assert found.missing == "" and found.argv[0] == str(new)
+    assert found.environment == {"PATH": path, "TRIAL_EXECUTABLE": str(vendor)}
+
+
+@needs_sh
 def test_what_is_missing_is_said(tmp_path: Path) -> None:
     bin = tmp_path / "bin"
     base = {"PATH": f"{bin}{os.pathsep}{os.defpath}"}
@@ -232,6 +248,7 @@ def test_the_builtin_profiles() -> None:
     agy = BUILTIN["antigravity"]
     assert (agy.command, agy.needs, agy.busy) == (("agy", "acp"), "agy", "send")
     assert agy.sign_in == ("agy", "acp", "--login") and agy.unguarded == ()
+    assert agy.install == "curl -fsSL https://antigravity.google/cli/install.sh | bash"
     # Anthropic does not allow this name in another product's feature.
     assert all("Claude Code" not in profile.title for profile in BUILTIN.values())
     with pytest.raises(AttributeError):

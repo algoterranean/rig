@@ -18,7 +18,6 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from rig.lsp import framing as lsp_framing
 from rig.proc import (
     _GROUP,  # pyright: ignore[reportPrivateUsage]
     _SIGKILL,  # pyright: ignore[reportPrivateUsage]
@@ -72,7 +71,7 @@ class Transport:
         kind: str = "language server",
         env: Mapping[str, str] | None = None,
         environment: Mapping[str, str] | None = None,
-        framing: Framing = lsp_framing,
+        framing: Framing | None = None,
     ) -> None:
         self.editor = editor
         self.name = name
@@ -83,7 +82,14 @@ class Transport:
         # every variable that the engine has (doc/ACP.md 7.3).
         self.env = env
         self.environment = environment
-        self.framing = framing
+        if framing is None:
+            # Imported here and not at the top: `rig.lsp` imports its client,
+            # which imports this module, so this module must not need
+            # `rig.lsp` in order to be imported.
+            from rig.lsp import framing as lsp_framing
+
+            framing = lsp_framing
+        self.framing: Framing = framing
         self.argv = argv
         self.cwd = cwd
         self.on_message = on_message
