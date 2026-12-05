@@ -14,6 +14,9 @@ that an agent asks with a refusal, so it accepts nothing for the user.
 
 `--offer-files` is a trial for doc/ACP.md 22, F7: it offers
 `fs/read_text_file`, and prints the files that the agent asked for.
+`--tools` is a trial for doc/ACP.md 28.9, F18: with `--session` it names
+Rig's MCP server for the buffer tools in `session/new`, and prints the MCP
+requests that the agent's server sent.  With no prompt, no tool is called.
 `RIG_ACP_LOG=path` writes every message, in both directions, to a file.
 """
 
@@ -23,6 +26,7 @@ import argparse
 import asyncio
 import contextlib
 import json
+import os
 import tomllib
 from collections import Counter
 from collections.abc import Coroutine
@@ -33,7 +37,7 @@ from typing import Any
 
 import rig
 from rig import paths
-from rig.agent import acp, find, lines, profiles
+from rig.agent import acp, find, lines, profiles, tools
 from rig.agent.jsonrpc import Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.lsp.shape import as_dict
@@ -89,6 +93,9 @@ class Report:
     # extensions, and the client drops them.
     notified: Counter[str] = field(default_factory=Counter[str])
     files: list[str] = field(default_factory=list[str])  # asked for with fs/read_text_file
+    tools: bool = False  # whether Rig's MCP server was named in `session/new`
+    # The MCP requests that the agent's server sent to Rig's socket, by method.
+    tool_requests: list[str] = field(default_factory=list[str])
     received: list[Any] = field(default_factory=list[Any])  # every message, as it arrived
     log: str = ""  # the agent's error output
     returncode: int | None = None
@@ -139,14 +146,16 @@ async def check(
     *,
     session: bool = False,
     offer_files: bool = False,
+    offer_tools: bool = False,
     limit: float = 30.0,
     wait: float = 2.0,
 ) -> Report:
     """Start the agent of PROFILE in CWD and ask it what it is.  LIMIT is
     the seconds that each answer is given.  WAIT is the seconds after
     `session/new` in which the agent's first updates are collected, because
-    an agent sends its commands as an update."""
-    report = Report(profile, launch, session=session)
+    an agent sends its commands as an update.  With OFFER_TOOLS the session
+    is told of Rig's MCP server for the buffer tools (doc/ACP.md 28)."""
+    report = Report(profile, launch, session=session, tools=session and offer_tools)
     cwd = cwd.resolve()
     stopped = False  # whether the agent went before it had answered
     host = _Host()
@@ -202,6 +211,18 @@ async def check(
     if offer_files:
         peer.handlers["fs/read_text_file"] = read_file
 
+    servers: list[dict[str, Any]] = []
+    tool_server = tools.Server()
+    if report.tools:
+        # There is no editor, so the session is a stand-in that no tool can
+        # work for.  No prompt is sent, so no tool is called.
+        stand_in = SimpleNamespace(state="idle", alive=True, has_tools=False)
+        tool_server.asked = lambda _, method: report.tool_requests.append(method)
+        socket_path = paths.runtime_dir() / f"acpcheck-mcp-{os.getpid()}.sock"
+        paths.check_socket_path(socket_path)
+        await tool_server.start(socket_path)
+        servers = [tools.entry(socket_path, tool_server.add(stand_in))]
+
     step = "initialize"
     transport.start()
     try:
@@ -227,7 +248,7 @@ async def check(
             step = "session/new"
             try:
                 async with asyncio.timeout(limit):
-                    report.opened = await acp.new_session(peer, str(cwd))
+                    report.opened = await acp.new_session(peer, str(cwd), mcp_servers=servers)
             except RemoteError as exc:
                 if exc.code != acp.AUTH_REQUIRED:
                     raise
@@ -261,6 +282,7 @@ async def check(
             transport.kill()
         report.returncode = await transport.wait()
         peer.close()
+        tool_server.close()
         report.log = "".join(log)
         # Why the transport gave the program up says more than that it went.
         if transport.error and (stopped or not report.error):
@@ -422,6 +444,12 @@ def render(report: Report, *, raw: bool = False) -> list[str]:
         out.append(f"other notifications: {kinds}")
     if report.files:
         out.append(f"files asked for with fs/read_text_file: {', '.join(report.files)}")
+    if report.tools and report.opened is not None:
+        if report.tool_requests:
+            sent = ", ".join(report.tool_requests)
+            out.append(f"the agent started Rig's MCP server, which sent: {sent}")
+        else:
+            out.append("the agent did not start Rig's MCP server, or the server sent nothing")
     if raw:
         out.append("every message that the agent sent:")
         out.extend(
@@ -465,6 +493,11 @@ def main(argv: list[str] | None = None, agents: Any = None) -> int:
     parser.add_argument(
         "--offer-files", action="store_true", help="offer fs/read_text_file, as a trial"
     )
+    parser.add_argument(
+        "--tools",
+        action="store_true",
+        help="with --session, name Rig's MCP server for the buffer tools, as a trial",
+    )
     parser.add_argument("--cwd", type=Path, default=None, help="the session's directory")
     parser.add_argument("--limit", type=float, default=30.0, help="seconds for each answer")
     parser.add_argument(
@@ -503,6 +536,7 @@ def main(argv: list[str] | None = None, agents: Any = None) -> int:
             cwd,
             session=args.session,
             offer_files=args.offer_files,
+            offer_tools=args.tools,
             limit=args.limit,
             wait=args.wait,
         )

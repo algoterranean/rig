@@ -221,7 +221,9 @@ def test_a_turn_streams_into_the_conversation(
         [{"type": "text", "text": "say one two three"}]
     ]
     new = next(m for m in recorded(record) if m.get("method") == "session/new")
-    assert new["params"] == {"cwd": str(project), "mcpServers": []}
+    # The agent is told of Rig's server for the buffer tools (doc/ACP.md 28).
+    assert new["params"]["cwd"] == str(project)
+    assert [server["name"] for server in new["params"]["mcpServers"]] == ["rig"]
     # The faces of the headings.
     spans = value(ui, f"[(s.start, s.end, s.get('face')) for s in {S}.buffer.layer('agent')]")
     shown = text(ui)
@@ -2146,7 +2148,8 @@ def test_resuming_lists_the_sessions_and_loads_the_one_that_is_chosen(
     asked_for = [m["params"] for m in recorded(record) if m.get("method") == "session/list"]
     assert asked_for == [{"cwd": str(project)}, {"cwd": str(project), "cursor": "page-2"}]
     load = next(m for m in recorded(record) if m.get("method") == "session/load")
-    assert load["params"] == {"sessionId": "session-1", "cwd": str(project), "mcpServers": []}
+    assert (load["params"]["sessionId"], load["params"]["cwd"]) == ("session-1", str(project))
+    assert [server["name"] for server in load["params"]["mcpServers"]] == ["rig"]
     # The agent sent the conversation again, and the buffer is filled from that.
     # A tool call that the earlier process left running is not running now.
     assert value(ui, f"{S}.session_id") == "session-1"

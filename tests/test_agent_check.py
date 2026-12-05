@@ -90,6 +90,27 @@ def test_a_session_gives_the_modes_the_options_and_the_commands(tmp_path: Path) 
     assert sent[1]["params"] == {"cwd": str(tmp_path), "mcpServers": []}
 
 
+def test_the_trial_of_the_buffer_tools_says_whether_the_agent_started_the_server(
+    tmp_path: Path,
+) -> None:
+    record = tmp_path / "record.jsonl"
+    profile = scripted("tools", "--record", str(record))
+    report = run(profile, tmp_path, session=True, offer_tools=True)
+    assert report.error == "" and report.tools
+    assert report.tool_requests == ["initialize", "tools/list"]
+    assert "the agent started Rig's MCP server, which sent: initialize, tools/list" in text(report)
+    sent = [json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()]
+    (server,) = sent[1]["params"]["mcpServers"]
+    assert server["name"] == "rig" and server["args"][0] == "-I"
+    # The socket is gone when the run is over.
+    assert not Path(server["env"][0]["value"]).exists()
+    # An agent that starts no server, and a run that names none.
+    report = run(scripted("plain"), tmp_path, session=True, offer_tools=True)
+    assert "the agent did not start Rig's MCP server" in text(report)
+    report = run(scripted("tools"), tmp_path, session=True)
+    assert not report.tools and "MCP server" not in text(report)
+
+
 def test_the_agent_is_given_the_environment_of_the_launch_and_no_other(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

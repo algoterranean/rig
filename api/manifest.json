@@ -11,7 +11,7 @@
   {
    "name": "rig.agent.session.Session",
    "kind": "class",
-   "signature": "(editor: 'Editor', profile: 'Profile', workspace: 'Workspace', root: 'Path', buffer: 'Buffer', *, label: 'str | None' = None, frame: 'Frame | None' = None, tail: 'str' = '', requested: 'Callable[[Session, Asking], None] | None' = None, elicit: 'Callable[[Session, acp.Elicitation], Awaitable[dict[str, Any]]] | None' = None, located: 'Callable[[Session, Entry], None] | None' = None, continues: 'str | None' = None, pick: 'bool' = False, choose: 'Callable[[Session, list[acp.SessionInfo]], Awaitable[str | None]] | None' = None) -> 'None'",
+   "signature": "(editor: 'Editor', profile: 'Profile', workspace: 'Workspace', root: 'Path', buffer: 'Buffer', *, label: 'str | None' = None, frame: 'Frame | None' = None, tail: 'str' = '', requested: 'Callable[[Session, Asking], None] | None' = None, elicit: 'Callable[[Session, acp.Elicitation], Awaitable[dict[str, Any]]] | None' = None, located: 'Callable[[Session, Entry], None] | None' = None, continues: 'str | None' = None, pick: 'bool' = False, choose: 'Callable[[Session, list[acp.SessionInfo]], Awaitable[str | None]] | None' = None, servers: 'Callable[[Session], Awaitable[list[dict[str, Any]]]] | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

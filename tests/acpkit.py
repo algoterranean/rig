@@ -37,6 +37,12 @@ it, with a tool call that sends the change.  A name after `!` is written by
 a command that the agent runs, which sends no change, and a name after `-`
 is deleted by one.
 
+The buffer tools (doc/ACP.md 28): the script `tools` starts each MCP server
+that `session/new` names, as a vendor's agent does, and asks it for its
+tools.  Its turn `call NAME ARGUMENTS` calls the tool NAME of the first
+server with the JSON object ARGUMENTS, says so with a tool call, and says
+the texts of the answer.
+
 Continuing a session, of stage 5: `session/list` gives three sessions on two
 pages, one of them another directory's.  `session/load` sends a short
 conversation again, which names the session, and `session/resume` sends
@@ -53,6 +59,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -84,6 +91,8 @@ class Agent:
         self.values: dict[str, Any] = {}
         self.session = SESSION  # the session that updates are about
         self.changes = 1  # the turns of `change` that were played, and this one
+        self.servers: list[Any] = []  # the MCP servers that were started, as processes
+        self._requests = 0  # the MCP requests that were sent
 
     def write(self, text: str) -> None:
         sys.stdout.write(text)
@@ -677,7 +686,57 @@ def _turn_big(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+def _mcp(agent: Agent, server: Any, method: str, params: dict[str, Any]) -> Any:
+    """The result of an MCP request to SERVER, which is a process that
+    speaks MCP on its input and output."""
+    agent._requests += 1  # pyright: ignore[reportPrivateUsage]
+    ident = agent._requests  # pyright: ignore[reportPrivateUsage]
+    message = {"jsonrpc": "2.0", "id": ident, "method": method, "params": params}
+    server.stdin.write(json.dumps(message).encode() + b"\n")
+    server.stdin.flush()
+    answer = json.loads(server.stdout.readline() or b"{}")
+    if answer.get("id") != ident or "result" not in answer:
+        raise Failed(f"The server answered {method} with {answer}")
+    return answer["result"]
+
+
+def _tools_session(agent: Agent, message: dict[str, Any]) -> None:
+    """Start the MCP servers of the session, each with the variables that
+    it was given, and ask each for its tools."""
+    for entry in message["params"].get("mcpServers") or []:
+        given = {item["name"]: item["value"] for item in entry.get("env") or []}
+        server = subprocess.Popen(
+            [entry["command"], *entry["args"]],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            env={**os.environ, **given},
+        )
+        agent.servers.append(server)
+        client = {"name": "acpkit", "version": VERSION}
+        params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client}
+        _mcp(agent, server, "initialize", params)
+        assert server.stdin is not None
+        server.stdin.write(b'{"jsonrpc": "2.0", "method": "notifications/initialized"}\n')
+        _mcp(agent, server, "tools/list", {})
+    new_session(agent, message)
+
+
+def _turn_call(agent: Agent, rest: str) -> str:
+    name, _, arguments = rest.partition(" ")
+    tool(agent, "mcp-1", title=f"rig: {name}", kind="other", status="in_progress")
+    result = _mcp(
+        agent,
+        agent.servers[0],
+        "tools/call",
+        {"name": name, "arguments": json.loads(arguments or "{}")},
+    )
+    tool(agent, "mcp-1", status="failed" if result.get("isError") else "completed")
+    say(agent, "\n".join(block["text"] for block in result["content"]))
+    return "end_turn"
+
+
 TURNS: dict[str, Callable[[Agent, str], str]] = {
+    "call": _turn_call,
     "say": _turn_say,
     "tool": _turn_tool,
     "wait": _turn_wait,
@@ -930,6 +989,8 @@ SCRIPTS: dict[str, dict[str, Handler]] = {
     "silent": {"initialize": _silent},
     "crash": {"initialize": _crash},
     "asks": {"session/new": _asks},
+    # An agent that starts the MCP servers that it is told of.
+    "tools": {"session/new": _tools_session, "session/load": _tools_session},
 }
 
 

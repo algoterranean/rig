@@ -1283,6 +1283,7 @@ The programs that `python -m rig.tools.acpcheck` was run against, for R8:
 | Date | Programs |
 |---|---|
 | 2026-12-04 | `claude-agent-acp` 0.114.0 with `claude` 2.1.334, `codex-acp` 2.13.0 with `codex` 0.174.0, and `agy` 1.5.24. Section 26.1 has what was found. |
+| 2026-12-05 | The same three, with `--session --tools`, for F18. Section 28.12 has what was found. |
 
 ## 26. As built
 
@@ -2837,11 +2838,11 @@ decides whether unsaved text can leave the machine.
 
 | # | Fact that the design assumes | Checked in | If it does not hold |
 |---|---|---|---|
-| F18 | Each of the three agents accepts a stdio server in `session/new`, starts it with the `env` that it was given, and sends `initialize` and `tools/list`. | `acpcheck --tools`, with no prompt (28.12) | The option is off for that agent's profile. |
+| F18 | Each of the three agents accepts a stdio server in `session/new`, starts it with the `env` that it was given, and sends `initialize` and `tools/list`. | `acpcheck --tools`, with no prompt: it holds for all three (28.12) | The option is off for that agent's profile. |
 | F19 | Each agent reports a call of an MCP tool as a `tool_call`, with the tool's name and its arguments. | By hand, one turn with each vendor | Rig writes a line in the conversation for each call, from `tools.py`. |
 | F20 | Each agent asks for permission before `edit_buffer` in a mode that asks before its own edit, and does not ask before `read_buffer`. | By hand | The annotations change, or the note in the conversation says what the user must allow. |
 | F21 | Each agent uses `read_buffer` and `edit_buffer` in place of its own tools for a file of the project. | By hand | The descriptions change. If that is not enough, the question of 12.2 is asked again for that agent. |
-| F22 | The program starts in well under 100 ms, as the hook's program does (F12). | 28.12 | Nothing: an agent starts it once for each session. |
+| F22 | The program starts in well under 100 ms, as the hook's program does (F12). | It holds: 28 ms (28.12) | Nothing: an agent starts it once for each session. |
 
 ### 28.10 Choices that the user has not confirmed
 
@@ -2871,3 +2872,45 @@ decides whether unsaved text can leave the machine.
   the question of 12.2 is not asked once the tools were listed.
 - By hand, with the owner: one turn with each vendor's agent that reads a
   buffer with unsaved text and edits it. Undo takes the edit back.
+
+### 28.12 As built
+
+Everything in 28.2 to 28.8 is built as it is described. These points were
+decided or found while building.
+
+- **The code** is in two files. `rig/agent/mcp.py` is the program, and it
+  imports nothing from `rig`. `rig/agent/tools.py` has the tools, the MCP
+  methods and the socket's server. `rig/std/agent.py` has the option, and
+  gives a session the function that names the server.
+- **All three agents start the server** (F18). `acpcheck NAME --session
+  --tools` was run on 2026-12-05 against `claude-agent-acp` 0.114.0,
+  `codex-acp` 2.13.0 and `agy` 1.5.24, with no prompt. Each agent started
+  the program with the variables that it was given, and the program sent
+  `server/discover`, `initialize` and `tools/list` for it, in that order.
+- **`server/discover` is not a method that Rig answers.** It is in none of
+  the four versions of MCP of 28.3, so the socket answers it with the error
+  -32601. Each of the three agents then sent `initialize`.
+- **The program starts in 28 ms** (F22), measured on macOS with Python
+  3.15.2 as the median of ten runs that each answered one request.
+- **A session keeps its token** when its process is started again. A
+  session that has ended loses it, and the socket is removed when the
+  engine exits.
+- **A tool that fails for a reason of Rig's own** gives the JSON-RPC error
+  -32603 with the exception's text. A tool that refuses gives a result with
+  `isError`, which the model is shown.
+- **The scripted agent** has the script `tools`, which starts the servers
+  that `session/new` names, and the turn `call NAME ARGUMENTS`, which calls
+  a tool. The tests of the whole path use them.
+
+These parts are not built, or not verified.
+
+- No turn was run with a vendor's agent, so F19, F20 and F21 are open. They
+  are checked by hand with the owner: one turn with each agent that reads a
+  buffer with unsaved text and edits it.
+- Rig writes no line of its own in the conversation for a call. If an agent
+  does not report its MCP calls (F19), that line is still to be built.
+- The header of a conversation does not say that the agent has the tools.
+- A terminal session (A5) has no tools. Each vendor's program reads its MCP
+  servers from its own settings, which Rig does not write (R7).
+- The smoke test was not run, because nothing in the protocol or in the
+  Electron frontend changed.

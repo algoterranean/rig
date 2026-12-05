@@ -24,7 +24,7 @@ from urllib.parse import quote
 
 from rig import apropos, completion, history, outline, paths, project, trust
 from rig import session as session_file
-from rig.agent import acp, context, find, hook, hooks, login, profiles, status
+from rig.agent import acp, context, find, hook, hooks, login, profiles, status, tools
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
@@ -123,6 +123,16 @@ Option(
     "to send the prompt as it is.",
     choices=("ask", "save", "ignore"),
     project=True,
+    group="Agents",
+)
+Option(
+    "agent_buffer_tools",
+    bool,
+    True,
+    "Whether the agent of a conversation is given Rig's tools that read and edit buffers. "
+    "With them an agent sees the text of the project's files as the editor holds it, with "
+    "changes that are not saved, and its edit is one undo step in the buffer. It is read "
+    "when an agent is started.",
     group="Agents",
 )
 Option(
@@ -467,6 +477,7 @@ def make_session(
         continues=continues,
         pick=pick,
         choose=_choose_session,
+        servers=_servers,
     )
     session.style(
         show_thoughts=bool(ed.options.agent_show_thoughts),
@@ -890,6 +901,31 @@ def _default(root: Path) -> str:
     return _of_root(root, "agent_default")
 
 
+# -- the buffer tools (doc/ACP.md 28) -------------------------------------------------------
+
+
+def tool_server() -> tools.Server:
+    """The socket that the agents' MCP servers send their requests to."""
+    return keep(status.TOOLS, tools.Server)
+
+
+async def _servers(session: Session) -> list[dict[str, Any]]:
+    """The MCP servers that the agent of SESSION is told of: Rig's own, for
+    the buffer tools, unless the option `agent_buffer_tools` is off."""
+    if not ed.options.agent_buffer_tools:
+        return []
+    server = tool_server()
+    try:
+        socket_path = paths.runtime_dir() / f"agent-mcp-{os.getpid()}.sock"
+        paths.check_socket_path(socket_path)
+        await server.start(socket_path)
+    except OSError as exc:
+        # A session without the tools is still a session.
+        ed.message(f"{session.title} has no buffer tools: {exc}", "warning", frame=session.frame)
+        return []
+    return [tools.entry(socket_path, server.add(session))]
+
+
 # -- unsaved buffers (doc/ACP.md 12.2) -------------------------------------------------------
 
 
@@ -905,6 +941,8 @@ async def _settled(session: Session) -> bool:
     """Whether a prompt may be sent to the agent of SESSION, as far as
     unsaved buffers go.  The option `agent_unsaved` says what is done about
     them: with `ask`, the user says."""
+    if session.has_tools:
+        return True  # the agent reads the unsaved text itself (doc/ACP.md 28.6)
     found = unsaved(session)
     if not found:
         return True
