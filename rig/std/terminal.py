@@ -77,6 +77,14 @@ class TerminalMode(Mode):
         "drop": "terminal.drop",
     }
 
+    def status(self, buffer: Buffer) -> list[dict[str, Any]]:
+        """What whoever started the program says of it: the function that
+        is the buffer's `terminal_status` gives the items."""
+        told: Any = buffer.locals.get("terminal_status")
+        if not callable(told):
+            return []
+        return list(cast("Callable[[], list[dict[str, Any]]]", told)())
+
 
 _keys = cast(Keymap, TerminalMode.keymap)
 _keys.catch_all = "terminal.send_key"

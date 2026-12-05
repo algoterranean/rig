@@ -217,6 +217,36 @@ class Launch:
     kept: tuple[str, ...] = ()
 
 
+def own(profile: Profile, base: Mapping[str, str] | None = None) -> Launch:
+    """How the vendor's own program of PROFILE, which is its `needs`, is
+    started in a terminal (doc/ACP.md 15), with the environment that its
+    agent is given.  The adapter is not looked for: this way to run an
+    agent does not use it."""
+    cleared, removed = cleaned(environment() if base is None else base, profile)
+    for name, value in profile.env.items():
+        if NEEDS not in value:
+            cleared[name] = value
+    found = program(profile.needs, cleared) if profile.needs else None
+    missing = install = ""
+    if not profile.needs:
+        missing = f"{profile.title} has no program of its own to run in a terminal"
+    elif found is None:
+        missing = f"{profile.needs} is not installed, or is not on the PATH"
+        install = profile.needs_install or (
+            profile.install if profile.needs == profile.command[0] else ""
+        )
+    return Launch(
+        argv=(found or profile.needs,),
+        environment=cleared,
+        removed=tuple(removed),
+        needs=found,
+        missing=missing,
+        install=install,
+        provider=provider(cleared, profile),
+        kept=tuple(name for name in profile.remove if name in cleared),
+    )
+
+
 def launch(profile: Profile, base: Mapping[str, str] | None = None) -> Launch:
     """Look for the programs of PROFILE and make its environment.  BASE is
     the environment to start from, which is `environment()` unless it is
