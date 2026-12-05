@@ -1,0 +1,391 @@
+# Supervising many sessions with agents (ALG-57)
+
+One person runs 10 to 30 sessions with agents at once, and Rig must keep
+that person oriented. This document is the design. It follows `doc/ACP.md`,
+which describes one session, and it uses that document's words: session,
+turn, conversation, terminal session.
+
+The research behind it is `reports/Visual interfaces for supervising
+agents.md`, which is not tracked by git. It found two costs that limit how
+many agents one person can supervise: getting oriented again in a session
+that was not being watched, and checking its work. A view helps only where
+it cuts one of the two. A view that shows state without a way to act on it
+raised awareness and not control in the one direct study. Nobody has
+measured supervision beyond three or four agents, so section 11 measures
+this design at 3, 10 and 30.
+
+## 1. What is there already
+
+- `agent.list` shows every session with its project and state, as a plain
+  list with no keys (ACP stage 2).
+- The left of the status bar has one item for each session of the frame's
+  project that is not idle. All the items at the left share a limit of
+  five. A session of another project has no item.
+- The bell is rung and a message is shown when a session that is not on
+  screen asks for a permission (`agent_notify`).
+- `agent.answer` answers the oldest permission request from any buffer, in
+  the prompt area.
+- `agent.review` lists what a turn changed, and `Review.records` keeps how
+  many of a turn's changed files had their comparison opened (ACP 27).
+- A terminal session has a state from its hooks, and knows whether the user
+  has looked at its tab since its last turn ended (ACP 15).
+- Several sessions in one project share one working tree. A snapshot cannot
+  tell their changes apart (ACP 27.1).
+
+## 2. Decisions
+
+The owner decided S1 on 2026-12-04, and S2 to S5 on 2026-12-05. The others
+follow from them, from decision A14 of `doc/ACP.md`, or from the research.
+
+| # | Decision | Reason |
+|---|---|---|
+| S1 | The design aims at 10 to 30 sessions of one person, and not at hundreds under an orchestrator. | The owner's decision. Supervising an orchestrator is a different task, and nothing about it has been tested. |
+| S2 | A session can have a git worktree of its own, which Rig makes, tracks, brings back and removes. This is a design of its own, and it is built before the views. | The owner's decision. Ten sessions in one repository need ten working trees. |
+| S3 | The project sidebar shows on each project how many of its sessions wait. The file tree gets no marks for the files that turns touch. | The owner's decision. Sessions in separate worktrees cannot collide on a file, so the marks would warn of little. |
+| S4 | The design is measured in two ways: counts that a test makes, and runs that the owner supervises by hand. | The owner's decision. A count can be checked again at any time, and only a person gives times. |
+| S5 | The owner reads this document before the tickets of section 13 are filed. | The owner's decision. |
+| S6 | Every view is a buffer, or an item in a region that exists already. | Decision A14. The count of S3 is an item in the project sidebar. |
+| S7 | Rig never reorders the list of sessions. Urgency is a mark on a line. | Air traffic controllers ignored flight strips that sorted themselves, because arranging the strips was how they stayed oriented. |
+| S8 | Every summary has a path of one step to what it summarises: the entry of the conversation, or the comparison. | Summaries made reviewers faster and more confident without making them more accurate. |
+| S9 | A terminal session is a line of the same list and a member of the same queue. | It waits for the user in the same way, and its hooks give its state. |
+| S10 | A subagent is not shown as a session. | ACP sends no identifier for one (ACP 23). |
+| S11 | The only sound is the bell. | One small study supports sound for the state of many sessions. That is too little to build on. |
+| S12 | A notice interrupts only when an agent can do nothing until the user answers. Every other notice waits for a moment at which the user finishes something. | Operations practice and the interruption studies agree on delivery at the person's own task boundary. |
+
+## 3. Words
+
+- A session **waits** when it can do nothing more until the user acts. It
+  is **blocked** when its agent asks for a permission or a form, needs a
+  sign-in, or has stopped. It is **finished** when a turn has ended and the
+  user has not looked at the session since.
+- The user has **looked at** a session when its conversation, or the tab of
+  its terminal, is on screen in the frame that has the keyboard. This is
+  the rule that the bell already uses.
+- The **queue** is the sessions that wait, in the order of section 5.
+- The **board** is the buffer of `agent.list`.
+- A **boundary** is a moment at which the user finishes something: a save,
+  the end of a build, a commit, or the sending of a prompt.
+- An **interruption** is a bell with a message in the echo area.
+
+## 4. What a session keeps of the user's attention
+
+A new module, `rig/agent/attention.py`, holds what this design adds to a
+session. It imports nothing of the editor's, so its parts are pure
+functions with unit tests.
+
+- **When the user last looked.** Each session keeps the time, and the
+  serial number of the last entry of its conversation at that moment. Both
+  are set whenever the session is looked at, by the hook `window_changed`
+  and after each command.
+- **What changed since.** `since(entries, serial)` counts the entries after
+  that serial number: the turns that ended, the tool calls, the files that
+  tool calls named, and the questions that were asked. It also gives the
+  first entry that was not seen. The board writes it as "2 turns, 14 tools,
+  5 files", and `<return>` on the line puts the cursor on that first entry
+  (S8).
+- **Since when a session waits.** A permission request keeps the time at
+  which it arrived. A turn keeps the time at which it ended.
+- **A record of events**, for section 11: a request arrived, its session
+  was looked at, it was answered, an interruption was delivered. The record
+  is a ring of 1,000 events in memory. Nothing is written to disk (A10).
+
+A terminal session has no conversation that Rig can read. Its line says
+only its state and since when, and what changed since is empty.
+
+## 5. The queue of sessions that wait
+
+The queue holds every session that waits, of every project and of both
+kinds. Blocked sessions come first, the one that has waited longest at the
+front. Finished sessions follow, in the same order.
+
+- **`agent.next_waiting`** goes to the session at the front. It switches
+  the frame to the session's project and shows the conversation with the
+  cursor at the request, or shows the terminal's tab. The request is then
+  answered where it is shown, with the keys that a conversation has. The
+  key is `C-c a a` in every buffer, so going to the oldest request and
+  allowing it is four keys from anywhere, however many sessions there are.
+- **`agent.answer`** stays as it is: the oldest request, in the prompt
+  area, without leaving the buffer.
+- **The status bar** shows the sessions of the frame's project as items, as
+  today, while at most two sessions of all projects are not idle and all of
+  them are in this project. Otherwise it shows one item for all projects,
+  such as "◆ 2 need you · 3 done · 5 working". A click on it shows the
+  board. A count that is zero is left out.
+- **The terminal frontend** has no status bar. `agent.next_waiting` and the
+  board work there as they do in Electron.
+
+## 6. The board
+
+`agent.list` becomes the view of many sessions. It is a buffer in the mode
+`agent-board`, with one line for each session.
+
+```
+Sessions: 2 need you, 3 done, 5 working.  Interruptions in the last hour: 4.
+
+* ! claude      rig         needs you  2m  Run: git push origin main         14 tools, 5 files   3/7
+  ! codex<2>    rig·alg-61  needs you 40s  Edit rig/window.py                 2 tools, 1 file
+  + claude<3>   notes       done       6m  Changed 3 files                    1 turn, 9 tools     5/5  after lunch
+    agy         rig·alg-62  working    1m  Read rig/dispatch.py                                   1/4
+    claude<4>   site        idle
+```
+
+| Column | What it holds |
+|---|---|
+| Pin | `*` on a line that the user pinned. |
+| Mark | `!` for a session that is blocked and `+` for one that is finished. This is the urgency that Rig computes (S7). |
+| Session | The session's label, as its tab has it. |
+| Project | The project, and the branch after `·` when the session has a worktree. |
+| State | The state as a word, and since when. |
+| Now | The title of the request that waits, of the tool call that runs, or of the last one that ended. |
+| Since | What changed since the user last looked (section 4). |
+| Plan | The steps of the agent's plan that are done, of those that it has. |
+| Note | The user's own words about the session. |
+
+The first line counts the sessions by state and gives the interruptions of
+the last hour (section 7).
+
+**The keys of the board act on the session of the line.**
+
+| Key | Command | What it does |
+|---|---|---|
+| `<return>` | `agent.board_open` | Shows the conversation at the first entry that was not seen, or the terminal's tab. |
+| `a`, `A`, `r`, `R` | `agent.allow` and the others | Answers the request of the line's session. The echo area shows the whole request first. |
+| `d` | `agent.diff` | Compares the before and after of that request. |
+| `v` | `agent.review` | Lists what the session's last turn changed. |
+| `N` | `agent.next_waiting` | Moves to the line of the session at the front of the queue. |
+| `M-<up>`, `M-<down>` | `agent.board_move_up`, `agent.board_move_down` | Moves the line. |
+| `*` | `agent.board_pin` | Pins the line, or frees it. Pinned lines are first, in the user's order. |
+| `;` | `agent.board_note` | Asks for the note of the line. |
+| `G` | `agent.board_group` | Asks for the group of the line, a digit from 1 to 9, or nothing. |
+| `1` to `9`, `0` | `agent.board_show_group` | Shows the lines of that group only. `0` shows all. |
+| `n`, `p` | `next_line`, `previous_line` | Moves by a line. |
+| `g`, `q` | | Writes the board again, and closes the window. |
+
+**The user owns the order (S7).** A new session goes to the end. Rig moves
+no line, whatever the state of its session. A group is a digit that the
+user gives a line, as a control group of a strategy game is: one key then
+shows that group alone.
+
+**Answering from the board** is the way to act that S8 asks for. The line
+shows the title of the request, the echo area shows the request in full
+when the cursor is on the line, and `d` shows the change before the answer.
+
+**The board is written again** when a session changes state, at most four
+times a second, and the Now column at most once a second. The cursor stays
+on its session and not on its line number. Thirty lines are one screen, and
+the benchmark of ACP 20.1 runs with thirty sessions.
+
+**The order, the pins, the notes and the groups are kept** in the session
+file with what continues each session (ACP 14), so they are there after Rig
+is started again. Those of a terminal session are kept in memory only,
+because a terminal session is not continued.
+
+A sweep of every session is `n` and `<return>` down the board. A session
+that has nothing new has an empty Since column, so a sweep can pass over
+it.
+
+## 7. The budget for interruptions
+
+Today every permission request of a session that is not on screen rings the
+bell. With thirty sessions that is a bell every few seconds. The status bar
+and the project sidebar are the quiet marks that are always up to date. The
+bell is the loud one, and this section rations it.
+
+- **A session that becomes blocked interrupts at once**, because its agent
+  can do nothing until the user answers (S12). Bells are at least a minute
+  apart. A request that arrives within that minute changes the counts and
+  rings nothing.
+- **A session that becomes finished, or stops, is held.** Its notice is
+  delivered at the next boundary: a save, the end of a build, a commit made
+  with `git.commit`, or the sending of a prompt. Notices that were held
+  together are delivered as one message, such as "3 sessions finished, 1
+  stopped: C-c a a goes to the oldest", with one bell.
+- **A held notice is delivered after 5 minutes at the latest**, so that a
+  user who reads for an hour without saving still hears of it. The option
+  `agent_hold_minutes` sets the time.
+- **A notice is dropped when its session is looked at** before it is
+  delivered.
+- **The interruptions are counted.** The board shows how many were
+  delivered in the last hour, and the record of section 4 keeps each.
+- The option `agent_notify_when` is `boundary` by default. With `at_once`
+  nothing is held, which is what Rig does today. `agent_notify` still turns
+  the bell off.
+
+No number of interruptions in an hour is enforced. The research gives a
+budget for a plant operator and none for a person who supervises agents, so
+the design counts first and section 11 measures.
+
+## 8. The count on each project
+
+The project sidebar shows, at the right of each project's row, how many of
+that project's sessions wait. A project with none shows nothing. A session
+in a worktree counts for the project that it was started from.
+
+- **The protocol** gains one field. Each project that the engine describes
+  to a workbench frontend has `waiting`, a number. The field is new and
+  optional, so a frontend that does not read it is not affected.
+  `doc/STABILITY.md` says whether such a field needs a new protocol
+  version, and the stage follows it.
+- **Electron** draws the number in `workbench.ts`. The smoke test checks
+  that the number appears and goes.
+- **The terminal frontend** has no project sidebar. The board and
+  `agent.next_waiting` carry the same information.
+
+## 9. Worktrees for sessions
+
+Decision S2 gives a session a git worktree of its own. That work has its
+own ticket and its own design, written as a new section of `doc/ACP.md`
+before the code. This section says what the views need from it, and what
+its design must settle.
+
+**What the views need.** A session keeps `workspace`, the project that it
+was started from, and `root`, the directory that its agent works in. With a
+worktree, `root` is the worktree and `workspace` is unchanged. The board
+shows the branch, the count of section 8 goes to the project, and the
+review of ACP 27 works on the worktree with no change, because a `Review`
+is made from the root.
+
+**What its design must settle.**
+
+- Where a worktree is made, and what its branch is called.
+- When a session gets one: always, never, or when another session is alive
+  in the project. Proposed: `agent.new` asks when another session of the
+  project is alive, and the option `agent_worktree` answers for it.
+- What a new worktree lacks. It has only what git tracks, so it has no
+  `.venv`, no `node_modules` and no `.env`. Proposed: a project's settings
+  name the commands that prepare a worktree, and Rig runs them once the
+  user has agreed, as it does for builds (ENGINE 11.4).
+- How work comes back: a merge into the project's branch, the changes
+  applied to the project's working tree without a commit, or a branch that
+  is pushed for a pull request. The owner's own practice is the third.
+- What the user sees of the files: whether the buffers of a worktree's
+  files belong to the project, and how the file tree and the git panel show
+  a tree that is not the project's.
+- When a worktree is removed. It is never removed while it holds work that
+  is in no branch of the project, unless the user says so.
+- What happens to a worktree whose session is continued after Rig was
+  started again, and to one whose session is gone.
+
+The views do not wait for this. Without a worktree, a session works in the
+project's own tree as it does today.
+
+## 10. What is left out, and why
+
+- **A canvas or a graph of sessions.** The evidence for canvases is the
+  weakest in the research, and a canvas degrades first as the number of
+  sessions grows. A graph earns its place only where agents declare what
+  they depend on, and these do not.
+- **Marks in the file tree** for the files that turns touch (S3).
+- **Voice, sketching and views that an agent generates.** Each has only a
+  vendor's claim behind it.
+- **Sound that carries state** (S11).
+- **Subagents as sessions** (S10).
+- **Hundreds of agents under an orchestrator** (S1).
+- **A limit on interruptions in an hour** that Rig enforces (section 7).
+- **A probe that blanks the screen and asks what each session is doing.**
+  The research proposes it. It tests recall and not what a glance finds,
+  and it needs a second person to run. Section 11 measures behaviour.
+- **Checks that run after a turn**, with the failures offered to the agent
+  (ACP 23).
+
+## 11. The measurement
+
+The measures are the three that ACP 20.1 names: the time to reach the
+session that waits, the interruptions in an hour, and the share of changes
+that were accepted without a comparison being opened.
+
+- **The scripted agent gains a script, `busy`.** A prompt starts work that
+  goes on until it is cancelled: tool calls, edits of files in its
+  directory, and now and then a permission request or the end of a turn. A
+  seed fixes the times, so that a run can be repeated.
+- **The counts that a test makes.** With 3, 10 and 30 scripted sessions in
+  several projects, of which some wait, a test counts the keys from an
+  ordinary buffer to the answer of each request, and the interruptions that
+  are delivered and held. The design claims that the keys do not grow with
+  the number of sessions. `python -m rig.tools.supervise --count` prints
+  the table.
+- **The runs by hand.** The command `agent.rehearse` starts that many
+  `busy` sessions in temporary projects and asks for the minutes. The owner
+  supervises them while doing an ordinary task in another project. At the
+  end, `agent.rehearse_report` writes a buffer with the median and the
+  ninth decile of the time from a request to its session being looked at,
+  the same for the answer, the interruptions in an hour, and the share of
+  ACP 27.8. The command exists only in a checkout, because the scripted
+  agent is a file of the tests.
+- **The numbers go in section 15 of this document**, for 3, 10 and 30
+  sessions, with `agent_notify_when` at `boundary` and at `at_once`.
+
+## 12. Options, commands and keys
+
+| Option | Default | What it does |
+|---|---|---|
+| `agent_notify_when` | `boundary` | `boundary` holds a notice that can wait until the user finishes something. `at_once` holds nothing. |
+| `agent_hold_minutes` | 5 | The longest that a notice is held. |
+| `agent_worktree` | | Section 9. Its values are for that design to settle. |
+
+| Command | Key | What it does |
+|---|---|---|
+| `agent.next_waiting` | `C-c a a`; `N` on the board | Goes to the session that has waited longest. |
+| `agent.list` | `C-c a l` | Shows the board. |
+| `agent.board_open` and the other commands of section 6 | on the board | |
+| `agent.rehearse`, `agent.rehearse_report` | | Section 11. |
+
+The prefix `C-c a` is free today. It also gains `C-c a n` for `agent.new`,
+`C-c a s` for `agent.show`, `C-c a v` for `agent.review` and `C-c a y` for
+`agent.answer`, and a key menu (`doc/KEYMENUS.md`). The application menu
+gains **Tools/Agents/Sessions** and **Tools/Agents/Next Waiting**.
+
+## 13. Stages
+
+Each stage is one ticket, one branch and one pull request, ends in
+something that runs, and adds its "as built" notes to section 15.
+
+1. **Worktrees for sessions** (section 9). A design first, as a new section
+   of `doc/ACP.md`, and then the code. It depends on nothing here, and it
+   can be built beside stages 2 to 5.
+2. **Attention and the queue** (sections 4 and 5). `rig/agent/attention.py`
+   with when the user last looked, since when a session waits, and the
+   record of events. `agent.next_waiting`, the summary item in the status
+   bar, and the prefix `C-c a` with its key menu. Terminal sessions are in
+   the queue.
+3. **The board** (section 6, without the user's order). The mode, the
+   lines, what changed since, the plan, `<return>` at the first entry that
+   was not seen, answering from the line, and writing the board again as
+   sessions change. The benchmark runs with thirty sessions.
+4. **The user's order on the board** (section 6). Moving, pinning, notes
+   and groups, kept in the session file.
+5. **The budget for interruptions** (section 7). Holding, boundaries, the
+   one message, the count, and the two options.
+6. **The count on each project** (section 8). The field of the protocol,
+   the TypeScript and the smoke test.
+7. **The measurement** (section 11). The script `busy`, the counts, the
+   commands for a run by hand, and the numbers in section 15.
+
+Stage 3 needs stage 2, and stage 4 needs stage 3. Stages 5 and 6 need
+stage 2 only. Stage 7 needs stages 2 to 5, and measures worktrees too if
+stage 1 is merged by then.
+
+## 14. How it is checked
+
+- **Unit tests** for the pure parts of `rig/agent/attention.py`: what
+  changed since, the order of the queue, the text of a line of the board,
+  the user's order with pins and groups, and which notices are held, joined
+  and dropped.
+- **Integration tests** under `HeadlessUI` with many scripted sessions: the
+  queue across projects and its key, a request answered from the board, the
+  board keeping the cursor on its session, the order after a restart, and a
+  notice that is held until a save.
+- **`tests/test_workbench.py`** covers the summary item in the status bar
+  and the field `waiting`.
+- **The smoke test** covers the count in the project sidebar, in stage 6
+  only.
+- **`python -m rig.tools.bench`** runs with thirty sessions in stage 3, and
+  stays within its limit (ACP 20.1).
+- Every stage runs `ruff check .`, `ruff format .`, `npx --yes pyright`,
+  and `python -m rig.tools.reevaluate`, because each adds module-level
+  state or hooks. A stage that adds a command or an option runs
+  `python -m rig.tools.manifest --write`.
+
+## 15. As built, and as measured
+
+Nothing is built yet.
