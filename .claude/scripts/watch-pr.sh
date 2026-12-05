@@ -106,8 +106,11 @@ else
   status=1
 fi
 # The rig review puts a finding in its summary when the diff does not show the line.
+# Only its own bot is asked for: Greptile quotes what it reviews, so a comment of
+# Greptile's can hold the marker.
 if summary=$(gh api --paginate "repos/$repo/issues/$pr/comments" \
-  --jq ".[] | $bots | select(.body|contains(\"rig_review_score:\")) | select(.body|contains(\"/commit/$sha\"))
+  --jq ".[] | select(.user.type==\"Bot\" and .user.login==\"github-actions[bot]\")
+    | select(.body|contains(\"rig_review_score:\")) | select(.body|contains(\"/commit/$sha\"))
     | .body | split(\"## Confidence score: \")[-1] | split(\"<!-- rig_review_score\")[0]"); then
   if [ -n "$summary" ]; then
     echo "THE RIG REVIEW'S SUMMARY OF THIS COMMIT:"
