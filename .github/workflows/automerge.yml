@@ -4,11 +4,11 @@ name: Auto-merge
 # reviewer has given its head commit 5/5 and the checks on that commit have
 # passed.  `.github/scripts/automerge.py` holds the rules and does the merging.
 #
-# The reviewer is Greptile or the rig review (`review.yml`).  The variable
-# REVIEW_ENGINE of the repository says whose 5/5 merges: the rig review's when
-# it is `rig`, and Greptile's when it is `greptile`, `both` or not set.
-# `gh variable set REVIEW_ENGINE --body rig` changes it, and `doc/REVIEW.md`
-# (section 10) describes the switch.
+# The reviewer is the rig review or Greptile.  The variable REVIEW_ENGINE of
+# the repository says whose 5/5 merges: Greptile's when it is `greptile` or
+# `both`, and the rig review's otherwise, which includes a variable that is
+# not set.  `gh variable set REVIEW_ENGINE --body greptile` changes it, and
+# `doc/REVIEW.md` (section 10) describes the switch.
 #
 # To keep a pull request from being merged, make it a draft.
 #
@@ -17,13 +17,15 @@ name: Auto-merge
 # requests shows it.
 #
 # The score and the checks can come in either order, so the workflow runs
-# after each: when Greptile writes or rewrites its summary comment, when a run
-# of CI ends, and when a run of the rig review ends.  A comment that a
-# workflow's token writes starts no workflow, so the rig review's summary is
-# never seen as a comment: the end of its run is what starts this one.  The
-# workflow can also be started by hand.  Every one of these events runs the
-# workflow as it is on the default branch, never as a pull request has it, and
-# no step checks out or runs a pull request's code.
+# after each: when a reviewer writes or rewrites its summary comment, when a
+# run of CI ends, and when a run of the rig review's workflow ends.  The rig
+# review that is run on the owner's machine writes its summary as the owner,
+# so a comment of the owner's that holds the marker of the score starts this
+# workflow.  A comment that a workflow's token writes starts no workflow, so
+# the end of a run of `review.yml` is what starts this one for a review that
+# was made there.  The workflow can also be started by hand.  Every one of
+# these events runs the workflow as it is on the default branch, never as a
+# pull request has it, and no step checks out or runs a pull request's code.
 #
 # A pull request that changes a file under `.github/` is not merged here,
 # whatever its score: merge that by hand.  The rules of the merge, the
@@ -56,7 +58,9 @@ jobs:
           && github.event.workflow_run.conclusion == 'success')
       || (github.event_name == 'issue_comment'
           && github.event.issue.pull_request
-          && github.event.comment.user.login == 'greptile-apps[bot]')
+          && (github.event.comment.user.login == 'greptile-apps[bot]'
+              || (github.event.comment.user.login == github.repository_owner
+                  && contains(github.event.comment.body, 'rig_review_score:'))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

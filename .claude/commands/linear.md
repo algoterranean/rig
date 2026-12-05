@@ -26,10 +26,18 @@ the next task should start with `/clear`.
 Access Linear and look up the given ticket. Then, in a new worktree made from
 main (of this repo), implement the ticket. If it requires multiple stages,
 break it into stages and commit after each one. Otherwise, when you're
-finished and the tests pass, push the branch and cut a PR. Then monitor for
-the reviewer's comments, and if there are any, address them. The reviewer is
-Greptile or the rig review. The repository variable `REVIEW_ENGINE` says
-which one reviews and whose score counts (`doc/REVIEW.md`, section 10).
+finished and the tests pass, push the branch and cut a PR. Then wait for the
+checks, and report.
+
+No review starts by itself. The reviewer is the rig review, unless the
+repository variable `REVIEW_ENGINE` is `greptile` or `both` (`doc/REVIEW.md`,
+section 10). The owner starts the rig review with `/rig-review PR`, so say in
+the report that the pull request waits for that. Do not start the review
+yourself unless the owner asks, and never write a score yourself. When the
+owner asks for the review's comments to be addressed,
+`.claude/scripts/watch-pr.sh PR` prints them. When Greptile is the reviewer,
+ask it for a review with a comment that mentions `@greptileai`, wait for the
+review and address its comments.
 
 A pull request can merge without anyone merging it. `.github/workflows/automerge.yml`
 merges one that the owner of the repository opened once that reviewer gives its
@@ -90,9 +98,9 @@ the checks are the same, and only what they print is shorter.
 - **Use the scripts that are here** for the steps that every ticket has, and
   do not write them out again each time:
   - `.claude/scripts/linear_ticket.py TICKET` looks the ticket up.
-  - `.claude/scripts/watch-pr.sh PR` waits for the checks and for the review
-    of the last commit, and prints a short account of what Greptile and the
-    rig review wrote. Run it in the
+  - `.claude/scripts/watch-pr.sh PR` waits for the checks, and for Greptile
+    when Greptile's score merges. It prints a short account of what the rig
+    review and Greptile wrote. Run it in the
     background from the main checkout, once after each push, and do nothing
     until it reports.
   - `.claude/scripts/smoke.sh` runs the smoke test and prints the result and

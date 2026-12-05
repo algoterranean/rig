@@ -498,8 +498,12 @@ def test_automerge_reads_the_score_and_the_commit_of_a_rig_review() -> None:
     lowered = review.summary(told, CHANGED, [], repo="me/rig", head=HEAD)
     assert automerge.review([comment(lowered)], "me/rig", rig) == (4, HEAD)
     # It counts for nothing while Greptile is the engine, and Greptile cannot write it.
-    assert automerge.review([comment(body)], "me/rig") is None
+    assert automerge.review([comment(body)], "me/rig", automerge.BY_GREPTILE) is None
     assert automerge.review([comment(body, automerge.GREPTILE)], "me/rig", rig) is None
+    # A review that the owner ran is written by the owner, and counts for the owner alone.
+    mine = comment(body, "me") | {"user": {"login": "me", "type": "User"}}
+    assert automerge.review([mine], "me/rig", rig, "me") == (5, HEAD)
+    assert automerge.review([mine], "me/rig", rig, "someone") is None
 
 
 def test_a_marker_or_a_commit_in_the_models_words_does_not_change_what_automerge_reads() -> None:
@@ -539,7 +543,10 @@ def test_the_review_and_a_new_summary_are_written(sent: list[Any]) -> None:
     (first, path, written), (second, _, _), (third, where, comment) = sent
     assert (first, path) == ("POST", "repos/me/rig/pulls/7/reviews")
     assert written["commit_id"] == HEAD and written["event"] == "COMMENT"
-    assert written["comments"] == inline
+    # Each comment on a line ends with the mark of the rig review.
+    assert written["comments"] == [
+        each | {"body": each["body"] + "\n\n<!-- rig_review -->"} for each in inline
+    ]
     assert second == "GET"
     assert (third, where, comment) == (
         "POST",
@@ -556,6 +563,32 @@ def test_the_summary_of_an_earlier_review_is_rewritten(sent: list[Any]) -> None:
         ("GET", "repos/me/rig/issues/7/comments?per_page=100", None),
         ("PATCH", "repos/me/rig/issues/comments/102", {"body": "the summary"}),
     ]
+
+
+def test_the_summary_is_looked_for_among_the_comments_of_the_one_who_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+
+    def gh(*args: str, send: Any = None) -> str:
+        asked.extend(arg for arg in args if "select(" in arg)
+        return ""
+
+    monkeypatch.setattr(review, "gh", gh)
+    # The workflow writes as its bot, and `rig-review.sh` as the owner.
+    review.post("me/rig", 7, HEAD, [], "the summary")
+    review.post("me/rig", 7, HEAD, [], "the summary", "me")
+    assert ['.user.login == "github-actions[bot]"' in each for each in asked] == [True, False]
+    assert '.user.login == "me"' in asked[1]
+    # A comment that only quotes the marker is not rewritten: a summary starts as one.
+    assert all('startswith("### Rig review")' in each for each in asked)
+    assert all('test("<!-- rig_review_score:[0-9]+ -->")' in each for each in asked)
+    assert review.HEADING == automerge.HEADING
+    body = review.summary(result(), CHANGED, [], repo="me/rig", head=HEAD)
+    assert body.startswith(review.HEADING) and review.marker(5) in body
+    # The name goes into a question that is put to GitHub, so it must be a login.
+    with pytest.raises(ValueError, match="not a login"):
+        review.post("me/rig", 7, HEAD, [], "the summary", 'me" or true or "')
 
 
 def test_a_text_with_the_start_of_a_token_is_not_posted(sent: list[Any]) -> None:
