@@ -16,6 +16,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from rig.frontends import keymenu
 from rig.frontends.model import FrameModel, ViewModel
 from rig.frontends.monolayout import MonoView, text_cells
 from rig.frontends.screen import MIN_ROWS, Arrangement, Rect, arrange, tab_line
@@ -356,7 +357,39 @@ class Session:
                             x = put(x, y, text, -1 if active else -2, x + len(text))
                 for view_id in view_ids:
                     draw_view(view_id, arrangement.views[view_id])
+            # A key menu is over the last rows, the whole width (doc/KEYMENUS.md 6).
+            menu = self.key_menu_rows()
+            for dy, pieces in enumerate(menu):
+                y, x = rows - len(menu) + dy, 0
+                ground = self._key_menu_face("")
+                grid[y] = [(" ", ground)] * cols
+                for text, role in pieces:
+                    face = self._key_menu_face(role)
+                    for cluster, wide in text_cells(text):
+                        if x + wide > cols:
+                            break
+                        grid[y][x] = (cluster, face)
+                        for extra in range(1, wide):
+                            grid[y][x + extra] = ("", face)
+                        x += wide
             return grid
+
+    def key_menu_rows(self) -> list[list[tuple[str, str]]]:
+        """The open key menu as rows of (text, role) pieces; none when none is open."""
+        with self.lock:
+            menu = self.model.keymenu
+            if menu is None:
+                return []
+            return keymenu.rows(menu, self.cols, max(0, self.main_rows - 1))
+
+    def _key_menu_face(self, role: str) -> int:
+        """The face of one part of a key menu: the popup's, with another over it."""
+        faces = self.model.ui_faces
+        ground = faces.get("popup", 0)
+        over = {"title": "popup-selected", "heading": "popup-note", "key": "accent",
+                "value": "popup-note", "off": "popup-note"}.get(role)  # fmt: skip
+        named = faces.get(over) if over else None
+        return ground if named is None else self.combine(ground, named)
 
     def cursor_position(self) -> tuple[int, int] | None:
         """(row, column) of the focused view's cursor on screen, if it is in view."""
@@ -374,6 +407,8 @@ class Session:
             rect = self.arrangement.views.get(focused.id)
             if rect is None or cell[0] >= rect.h:
                 return None
+            if rect.y + cell[0] >= self.main_rows - len(self.key_menu_rows()):
+                return None  # under the key menu that is open
             return rect.y + cell[0], rect.x + cell[1]
 
     def popup_cell(self) -> tuple[int, int] | None:

@@ -4,6 +4,7 @@
 // A text run, or an inline object standing for buffer text (an image, a minibuffer).
 import type { GitInfo } from "./gitpanel.ts";
 import type { OutlineInfo } from "./outlinerows.ts";
+import type { KeyMenuDescription } from "./keymenu.ts";
 import type { SettingsDescription } from "./settings.ts";
 import type { MediaAction, MediaInfo } from "./media.ts";
 import type { PreviewAction, PreviewDoc } from "./preview.ts";
@@ -215,6 +216,8 @@ export class FrameModel {
   bells = 0;
   /** What the settings view shows, while the engine has it open (doc/SETTINGS.md). */
   settings: SettingsDescription | null = null;
+  /** The key menu that is open, as the engine describes it (doc/KEYMENUS.md 5.2). */
+  keymenu: KeyMenuDescription | null = null;
   /** The current project's repository as git describes it; null when it is in none. */
   git: GitInfo | null = null;
   /** The symbols of the buffer in the focused window, while the options sidebar is shown (WORKSPACE 5.6). */
@@ -296,6 +299,7 @@ export class FrameModel {
           this.minibuffers.clear();
           this.popup = null;
           this.keys = "";
+          this.keymenu = null;
           this.resets += 1;
           break;
         case "face_define":
@@ -315,6 +319,9 @@ export class FrameModel {
           break;
         case "settings":
           this.settings = a[0] as SettingsDescription | null;
+          break;
+        case "keymenu":
+          this.keymenu = a[0] as KeyMenuDescription | null;
           break;
         case "workspaces":
           this.workspaces = a[0] as WorkspaceInfo[];

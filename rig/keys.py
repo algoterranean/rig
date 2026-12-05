@@ -66,5 +66,13 @@ def text_of(key: str) -> str | None:
 
 
 @provisional("0.1")
+def from_text(text: str) -> str | None:
+    """The key that typing TEXT is, or None if TEXT is not one character."""
+    if text == " ":
+        return "<space>"
+    return text if _single_cluster(text) and not text.isspace() else None
+
+
+@provisional("0.1")
 def describe(keys: tuple[str, ...] | list[str]) -> str:
     return " ".join(keys)

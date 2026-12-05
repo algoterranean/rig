@@ -3320,6 +3320,77 @@ export async function runSmoke(
       check("settings.put_back", (await pyText("(ed.options.tab_width, ed.options.wrap, ed.options.line_numbers, len(ed.workspaces.all()) if hasattr(ed.workspaces, 'all') else 1)")).startsWith("(8, True, 'absolute'"), await pyText("(ed.options.tab_width, ed.options.wrap, ed.options.line_numbers)"));
     }
 
+    // -- a key menu: a panel of keys over the bottom of the main area (doc/KEYMENUS.md) --
+    {
+      interface KeyMenuItem { keys: string; label: string; value: string | null; stay: boolean; rect: number[] }
+      interface KeyMenu { open: boolean; rect: number[]; main: number[]; title: string; back: string[]; headings: string[]; items: KeyMenuItem[] }
+      const keyMenu = () =>
+        js<KeyMenu>(`(() => {
+          const root = document.querySelector('.rig-keymenu');
+          const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); };
+          const text = (el, cls) => (el.querySelector(cls) || {}).textContent || '';
+          return {
+            open: !root.hidden, rect: box(root), main: box(root.parentElement),
+            title: text(root, '.rig-keymenu-title'), back: [...root.querySelectorAll('.rig-keymenu-back')].map((el) => el.textContent),
+            headings: [...root.querySelectorAll('.rig-keymenu-heading')].map((el) => el.textContent),
+            items: [...root.querySelectorAll('.rig-keymenu-item')].map((el) => ({
+              keys: el.dataset.keys, label: text(el, '.rig-keymenu-label'), value: (el.querySelector('.rig-keymenu-value') || {}).textContent ?? null,
+              stay: el.classList.contains('rig-keymenu-stay'), rect: box(el) })),
+          };
+        })()`);
+      await control.eval(`${fr}.focus_view(${fr}.window)\ned.options.wrap = True`);
+      await settle();
+      const closedAtFirst = await keyMenu();
+      const windowsBefore = JSON.stringify((await arrangement()).views);
+      press("c", ["control"]);
+      press("Space");
+      await settle();
+      const main = await keyMenu();
+      await shot("15a-key-menu");
+      check(
+        "keymenu.a_key_opens_a_panel_over_the_bottom_of_the_main_area",
+        !closedAtFirst.open && main.open && main.title === "Main" && main.back.length === 0 && main.headings.includes("Menus") &&
+          main.items.some((i) => i.keys === "t" && i.label === "toggle") &&
+          // Across the main area, at its bottom, and no more than half of it.
+          main.rect[0] === main.main[0] && main.rect[2] === main.main[2] &&
+          // (Each number was rounded on its own, so the two bottoms may differ by one.)
+          Math.abs((main.rect[1] as number) + (main.rect[3] as number) - (main.main[1] as number) - (main.main[3] as number)) <= 1 &&
+          (main.rect[3] as number) > 40 && (main.rect[3] as number) <= (main.main[3] as number) / 2 + 1 &&
+          // The windows under it are as they were, and the keyboard is still the text's.
+          JSON.stringify((await arrangement()).views) === windowsBefore && (await ui()).activeIsRoot,
+        { closedAtFirst: closedAtFirst.open, open: main.open, title: main.title, headings: main.headings, rect: main.rect, main: main.main },
+      );
+
+      // A key of the menu opens another, and a click on an item is that item's key.
+      type("t");
+      await settle();
+      const toggle = await keyMenu();
+      const wrap = toggle.items.find((i) => i.label === "wrap");
+      if (wrap) await mouseAt(...centre(wrap.rect));
+      await frames(4);
+      await settle();
+      const clicked = await keyMenu();
+      const wrapNow = await pyText("ed.options.wrap");
+      await shot("15b-key-menu-toggle");
+      if (wrap) await mouseAt(...centre(wrap.rect));
+      await settle();
+      const again = await keyMenu();
+      check(
+        "keymenu.a_key_opens_another_menu_and_a_click_runs_an_item",
+        toggle.open && toggle.title === "Toggle" && toggle.back.join() === "Main" && wrap !== undefined && wrap.value === "on" && wrap.stay &&
+          // That menu stays open, and shows the option's new value each time.
+          clicked.open && clicked.items.find((i) => i.label === "wrap")?.value === "off" && wrapNow === "False" &&
+          again.open && again.items.find((i) => i.label === "wrap")?.value === "on" && (await pyText("ed.options.wrap")) === "True" &&
+          (await ui()).activeIsRoot,
+        { title: toggle.title, back: toggle.back, wrap, clicked: clicked.items.find((i) => i.label === "wrap"), wrapNow },
+      );
+
+      type("q");
+      await settle();
+      const closed = await keyMenu();
+      check("keymenu.q_closes_it", !closed.open && (await pyText(`${fr}.key_menu`)) === "None", { open: closed.open });
+    }
+
     // -- the scale of everything (FRONTEND 8.5, ALG-29) --------------------------------------------
     // C-= and C-- zoom the page.  In the page's own units nothing changes
     // size, which is what keeps everything in proportion; the page has fewer
