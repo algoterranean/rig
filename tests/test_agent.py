@@ -1778,6 +1778,11 @@ def test_a_file_is_attached_where_there_is_no_input_cell(
     record = tmp_path / "record"
     ui.eval("ed.options.agent_input = 'prompt'")
     start(ui, project, record=record)
+    # A token is a word of its own, whatever the prompt begins with already.
+    ui.eval(f"{S}.draft = 'see this'")
+    ui.call("agent.add_file", "notes.txt")
+    assert value(ui, f"{S}.draft") == "see this @notes.txt "
+    ui.eval(f"{S}.draft = ''")
     ui.call("agent.add_file", "notes.txt")
     ui.keys("i")
     assert value(ui, "_f.prompts[-1].text") == "@notes.txt "
@@ -1988,7 +1993,9 @@ def test_following_the_agent(ui: HeadlessUI, project: Path) -> None:
     wait_for(ui, "idle")
     assert value(ui, "_f.windows()[0].buffer.name") == "other.txt"
     ui.eval("ed.options.agent_follow = True")
-    (project / "notes.txt").write_text("one\ntwo\nthree\n")
+    # The file holds what the agent will write, so that the cursor is not
+    # moved by the lines that change when the buffer is read again.
+    (project / "notes.txt").write_text(acpkit.NEW_TEXT)
     send(ui, "edit notes.txt")
     until(ui, lambda: value(ui, "_f.windows()[0].buffer.name") == "notes.txt")
     # The cursor is at the tool call's line, and the keyboard stays in the cell.

@@ -1052,7 +1052,9 @@ def _attach(session: Session, token: str) -> None:
     cell = _cell(session, frame, view)
     attached = token[1:].strip('"')  # the name, as it is said
     if cell is None:
-        session.draft = f"{session.draft}{token} "
+        draft = session.draft
+        between = "" if not draft or draft[-1].isspace() else " "
+        session.draft = f"{draft}{between}{token} "
         ed.message(f"Attached {attached}: agent.prompt asks for the prompt")
         return
     buffer, pos = cell.buffer, cell.view.cursor.pos
