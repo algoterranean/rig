@@ -13,7 +13,7 @@ that the blocks of a prompt can be tested with no engine and no agent.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -66,18 +66,23 @@ class Prompt:
     TEXT is what was typed.  SELECTIONS are the selections that were
     attached, each by the token that stands for it in the text.  FILES and
     EXTRA are what the option `agent_context` attaches without being asked
-    to: files that are linked, and selections."""
+    to: files that are linked, and selections.  RESTORED are the files
+    that the user restored since the last prompt, which the agent is told
+    before anything else (doc/ACP.md 27.5)."""
 
     text: str
     selections: Mapping[str, Selection] = field(default_factory=dict[str, Selection])
     files: tuple[Path, ...] = ()
     extra: tuple[Selection, ...] = ()
+    restored: tuple[str, ...] = ()
 
     def blocks(self, root: Path, *, embedded: bool = False) -> list[dict[str, Any]]:
         """The content blocks of `session/prompt`.  ROOT is the directory
         that a file's name is read from.  EMBEDDED is whether the agent has
         the capability `embeddedContext`."""
         found: list[dict[str, Any]] = []
+        if self.restored:
+            found.append(text_block(restored_text(self.restored)))
         linked: set[Path] = set()
         at = 0
 
@@ -135,9 +140,23 @@ class Prompt:
         sent that is not shown."""
         unasked = [name_of(path, root) for path in self.files]
         unasked += [f"{selection.lines} of {selection.name}" for selection in self.extra]
-        if not unasked:
+        lines: list[str] = []
+        if self.restored:
+            lines.append(f"Restored: {', '.join(self.restored)}")
+        if unasked:
+            lines.append(f"Attached: {', '.join(unasked)}")
+        if not lines:
             return self.text
-        return f"{self.text}\n\nAttached: {', '.join(unasked)}"
+        return "\n".join([self.text, "", *lines])
+
+
+def restored_text(names: Sequence[str]) -> str:
+    """What an agent is told of files that the user restored.  Restoring a
+    file does not change what the agent remembers of it."""
+    return (
+        "I restored these files to an earlier state, so they no longer hold your changes: "
+        f"{', '.join(names)}. Read them again before you change them."
+    )
 
 
 def name_of(path: Path, root: Path) -> str:
