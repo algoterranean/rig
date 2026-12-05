@@ -19,3 +19,6 @@ sentence that says what to do, with the pull request that prompted it.
 - A workflow that is new, or that has a new trigger, has been started by
   GitHub: report it as a `risk` when nothing in the pull request shows a run,
   because GitHub can refuse to start a workflow before any job runs (#38).
+- A command that finds its repository from the working directory, such as
+  `gh` or `git`, still finds it after a `cd`: check each one that follows a
+  `cd` in a script (#43).
