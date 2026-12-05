@@ -236,6 +236,9 @@ class Session:
         self._spans: dict[int, list[Span]] = {}
         self._timer: asyncio.TimerHandle | None = None
         self._written = 0.0  # when the buffer was last written, on the loop's clock
+        # The views that the last write took to the end, each with the
+        # viewport that it had before that write, by the view's identifier.
+        self._revealed: dict[int, tuple[int, int, int] | None] = {}
         self._log_tail: list[str] = []
         # Whether the buffer has been killed, so that nothing more is written to it.
         self.detached = False
@@ -1206,7 +1209,9 @@ class Session:
     def flush(self) -> None:
         """Write the entries that changed to the buffer, and nothing else.
         A view whose last line was in sight stays at the end, and a view
-        that was scrolled back stays where it is."""
+        that was scrolled back stays where it is.  Two writes may come
+        before the frontend has said where the first one left a view: such
+        a view stays at the end too."""
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -1220,16 +1225,28 @@ class Session:
         buffer = self.buffer
         end, last = len(buffer), buffer.line_count
         following: list[tuple[View, bool]] = []
+        awaited: dict[int, tuple[int, int, int] | None] = {}
         for view in self._views():
             seen = view.viewport
             at_end = view.cursor.pos >= end - len(self.tail)
-            if (seen is not None and seen[1] >= last) or (seen is None and at_end):
+            # A viewport is what the frontend last said.  A view that the
+            # last write took to the end, and whose frontend has not
+            # answered since, still has the viewport that it had before
+            # that write: it is at the end, though the viewport is not.
+            unanswered = view.id in self._revealed and self._revealed[view.id] == seen
+            if seen is None:
+                follows = at_end
+            else:
+                follows = seen[1] >= last or unanswered
+            if follows:
                 following.append((view, at_end))
+                awaited[view.id] = seen
         self._unlocked(lambda: self._write(changed))
         for view, at_end in following:
             if at_end:
                 view.selections.set([(len(buffer), len(buffer))])
             view.reveal(len(buffer), "bottom")
+        self._revealed = awaited
         self.took("write", time.perf_counter() - started)
 
     def _write(self, changed: list[Entry]) -> None:

@@ -1018,6 +1018,23 @@ def test_a_view_at_the_end_follows_and_one_scrolled_back_stays(
     assert value(ui, "_v.viewport[0]") == top and value(ui, f"{S}.buffer.line_count") > last
 
 
+def test_a_view_follows_two_writes_that_the_frontend_has_not_answered_between(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    send(ui, "stream 0.3")
+    wait_for(ui, "idle")
+    view = f"next(v for v in _f.windows() if v.buffer is {S}.buffer)"
+    last = value(ui, f"{S}.buffer.line_count")
+    assert last > 30 and value(ui, f"{view}.viewport[1]") >= last
+    # Two writes with no word from the frontend between them: after the
+    # first, the view still has the viewport that it had before it.
+    ui.eval(f"{S}.note('one\\ntwo\\nthree'); {S}.flush(); {S}.note('four\\nfive'); {S}.flush()")
+    ui.idle()
+    more = value(ui, f"{S}.buffer.line_count")
+    assert more > last + 4 and value(ui, f"{view}.viewport[1]") >= more
+
+
 def test_a_long_conversation_loses_its_oldest_entries(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
     ui.eval("ed.options.process_output_limit = 1000")
