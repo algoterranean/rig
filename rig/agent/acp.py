@@ -315,12 +315,15 @@ class AuthStatus:
 
     @property
     def label(self) -> str:
-        """What the agent calls the login that it uses, or the empty string."""
-        named = [account for account in self.accounts if account.label]
-        chosen = next((account for account in named if account.active), None)
-        if chosen is None and len(named) == 1:
-            chosen = named[0]
-        return chosen.label if chosen is not None else ""
+        """What the agent calls the login that it uses, or the empty string.
+        It is the label of the one account that is in use, or of the only
+        account that there is.  Nothing else is taken for it."""
+        active = [account for account in self.accounts if account.active]
+        if len(active) == 1:
+            return active[0].label
+        if not active and len(self.accounts) == 1:
+            return self.accounts[0].label
+        return ""
 
 
 def auth_status(raw: Any) -> AuthStatus:

@@ -686,6 +686,9 @@ def _status() -> dict[str, Any]:
 
 
 def _auth_status(agent: Agent, message: dict[str, Any]) -> None:
+    if _signed_in() and os.environ.get("ACPKIT_SLOW_STATUS"):
+        # An agent that takes its time to say who is signed in.
+        time.sleep(float(os.environ["ACPKIT_SLOW_STATUS"]))
     agent.result(message, _status())
 
 

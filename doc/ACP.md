@@ -1811,14 +1811,18 @@ of section 21 shows that.
   open, as the tab of any program that failed does.
 - A way of the type `agent` runs as a task, because the agent may wait for a
   browser for as long as the person takes. After `authenticate`, the same
-  process is asked `session/new` again.
+  process is asked `session/new` again. No other sign-in can be started
+  until that has been answered.
 - F4, the other case: an agent that answers `auth/status` with
   `unauthenticated` and then refuses `session/new` with another error than
   -32000 is `signed_out` too.
 - The conversation lists the ways when a login is wanted, each on a line.
 
 **Signing out.** `agent.logout` calls `logout` when the agent advertises
-it, and the session is then `signed_out`. Otherwise a message names the
+it, and the session is then `signed_out`. The mode, the options, the
+commands and the usage of the session that went with the login are
+forgotten, so that the session that the next sign-in opens says its own.
+Otherwise a message names the
 profile's `sign_out` command. Rig does not run it. `agy` 1.5.24 has no
 command that signs out, so for Antigravity the message says that its own
 program signs out.
@@ -1831,9 +1835,10 @@ program signs out.
   not how the session is billed, which Rig does not know.
 - The last line has what the agent says of its login and then the plan's
   limit: "Signed in: LABEL · Plan limit: not reported". The label is the
-  one that the agent gives for the account that is in use. With two accounts
-  of which none is marked as in use, no label is shown. An agent that says
-  nothing of its login has "Plan limit: not reported" alone.
+  one that the agent gives for the one account that is in use, or for the
+  only account that there is. In any other case no label is shown: an
+  account that is not in use is never named. An agent that says nothing of
+  its login has "Plan limit: not reported" alone.
 - "Billed through Bedrock" takes the place of the plan's limit when a
   variable of `providers` is set to anything but nothing, `0`, `false`, `no`
   or `off`.

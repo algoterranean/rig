@@ -147,6 +147,10 @@ def test_the_label_of_the_login_that_is_used() -> None:
     # Two logins of which none is said to be the one in use: Rig does not guess.
     assert label(acp.Account("Pro plan"), acp.Account("Team")) == ""
     assert label(acp.Account("", active=True)) == ""
+    # The account in use is chosen first: one that is not in use is never named for it.
+    assert label(acp.Account("", active=True), acp.Account("Console")) == ""
+    assert label(acp.Account(""), acp.Account("Console")) == ""
+    assert label(acp.Account("Pro plan", active=True), acp.Account("Team", active=True)) == ""
 
 
 def test_the_answer_to_auth_status() -> None:

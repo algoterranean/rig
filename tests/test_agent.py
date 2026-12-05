@@ -790,6 +790,21 @@ def test_signing_in_by_the_agent(ui: HeadlessUI, project: Path, tmp_path: Path) 
     assert "Signed in to Scripted agent" in ui.message
 
 
+def test_one_sign_in_at_a_time(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
+    # The agent has signed the user in, and is slow to say so.  Until the
+    # session is open, another sign-in cannot be started.
+    login = signin(ui, project, tmp_path, env={"ACPKIT_SLOW_STATUS": "1.5"})
+    ui.call("agent.login", "browser")
+    until(ui, login.exists)
+    assert state(ui) == "signed_out"
+    ui.call("agent.login", "browser")
+    assert "Scripted agent is signing in already" in ui.message
+    wait_for(ui, "idle")
+    sent = methods(tmp_path)
+    assert (sent.count("authenticate"), sent.count("session/new")) == (1, 2)
+    assert value(ui, f"{S}.signing_in") is False
+
+
 def test_an_agent_that_refuses_with_an_error_of_its_own(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:
@@ -804,15 +819,27 @@ def test_signing_out(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
     login = signin(ui, project, tmp_path, wanted="idle")
     until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan · Plan limit: not reported")
     assert methods(tmp_path)[:3] == ["initialize", "auth/status", "session/new"]
+    ui.call("agent.mode", "plan")
+    until(ui, lambda: header(ui)[0].endswith(" · mode: Plan · model: Large"))
     ui.call("agent.logout")
     wait_for(ui, "signed_out")
     assert "logout" in methods(tmp_path) and not login.exists()
     assert "Signed out of Scripted agent" in ui.message
     assert "\nSigned out of Scripted agent. agent.login signs in again.\n" in text(ui)
     assert header(ui)[-1] == "Not signed in · Plan limit: not reported"
+    # What the session that has gone was set to is not the new session's.
+    assert value(ui, f"({S}.session_id, {S}.mode, {S}.commands, {S}.unguarded)") == (
+        None,
+        None,
+        (),
+        False,
+    )
+    assert " · mode: " not in header(ui)[0]
     # Signing in again opens a new session with the same process.
     ui.call("agent.login", "browser")
     wait_for(ui, "idle")
+    assert value(ui, f"{S}.mode") == ("default", "Default")
+    assert header(ui)[0].endswith(" · mode: Default · model: Large")
     send(ui, "say back")
     wait_for(ui, "idle")
     assert "\n▍Scripted agent\nback \n" in text(ui)

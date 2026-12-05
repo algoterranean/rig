@@ -370,18 +370,21 @@ class Session:
             raise RigError(f"{self.title} is not waiting for a login")
         if self.signing_in:
             raise RigError(f"{self.title} is signing in already")
+        # Until the session is open, or is known not to be: the state is
+        # `signed_out` for all of that time, and a second sign-in would open
+        # a second session.
         self.signing_in = True
         try:
             await acp.authenticate(peer, way.ident)
+            if self.state != "signed_out" or self._peer is not peer:
+                return  # closed, or started again, meanwhile
+            try:
+                await self._ask_auth(peer)
+                await self._open(peer)
+            except (RemoteError, acp.Malformed) as exc:
+                self._refused(exc)
         finally:
             self.signing_in = False
-        if self.state != "signed_out" or self._peer is not peer:
-            return  # closed, or started again, meanwhile
-        try:
-            await self._ask_auth(peer)
-            await self._open(peer)
-        except (RemoteError, acp.Malformed) as exc:
-            self._refused(exc)
 
     def restart(self) -> None:
         """Stop the agent's process and start it again, with a new session
@@ -414,7 +417,12 @@ class Session:
         if self.state in ("working", "asking"):
             raise RigError(f"{self.title} is still working: agent.cancel stops it")
         await acp.logout(peer)
-        self._set_auth(acp.AuthStatus("unauthenticated"))
+        # The session of the protocol went with the login.  What it was set
+        # to is forgotten, so that the next one says what it is set to.
+        self.opened = None
+        self.modes, self.options, self.commands, self.usage = None, (), (), None
+        self.auth = acp.AuthStatus("unauthenticated")
+        self._write_header()
         if self.state == "idle":
             self._set_state("signed_out")
             self.note(f"Signed out of {self.title}. agent.login signs in again.")
