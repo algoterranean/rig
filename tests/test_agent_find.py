@@ -306,6 +306,52 @@ def test_what_is_missing_is_said(tmp_path: Path) -> None:
     assert find.launch(adapter_profile(), base).missing == ""
 
 
+@needs_sh
+def test_how_what_is_missing_is_installed(tmp_path: Path) -> None:
+    bin = tmp_path / "bin"
+    base = {"PATH": f"{bin}{os.pathsep}{os.defpath}"}
+    profile = adapter_profile(install="npm i trial-acp", needs_install="curl trial.example | sh")
+    # The command is for the program that is missing, and not for the other.
+    assert find.launch(profile, base).install == "npm i trial-acp"
+    script(bin, "trial-acp", "true")
+    assert find.launch(profile, base).install == "curl trial.example | sh"
+    script(bin, "trial", 'echo "2.1.99"')
+    found = find.launch(profile, base)
+    assert "is too old" in found.missing and found.install == "curl trial.example | sh"
+    script(bin, "trial", 'echo "2.1.400"')
+    assert find.launch(profile, base).install == ""
+    # A profile that does not say how the vendor's program is installed shows nothing for it.
+    (bin / "trial").unlink()
+    assert find.launch(adapter_profile(install="npm i trial-acp"), base).install == ""
+    # One program that is both, as `agy` is, is installed as the profile says.
+    one = Profile("one", "One", ("one", "acp"), needs="one", install="curl one.example | sh")
+    found = find.launch(one, base)
+    assert found.missing == "one is not installed, or is not on the PATH"
+    assert found.install == "curl one.example | sh"
+
+
+@needs_sh
+def test_a_variable_that_selects_a_cloud_provider(tmp_path: Path) -> None:
+    bin = tmp_path / "bin"
+    script(bin, "trial-acp", "true")
+    script(bin, "trial", 'echo "2.1.400"')
+    base = {"PATH": f"{bin}{os.pathsep}{os.defpath}", "TRIAL_API_KEY": "sk-1"}
+    profile = adapter_profile(
+        providers={"TRIAL_USE_BEDROCK": "Bedrock", "TRIAL_USE_VERTEX": "Vertex"}
+    )
+    assert find.launch(profile, base).provider == ""
+    found = find.launch(profile, {**base, "TRIAL_USE_VERTEX": "1"})
+    # The variable is left alone, because an organisation sets it on purpose.
+    assert found.provider == "Vertex" and found.environment["TRIAL_USE_VERTEX"] == "1"
+    for off in ("", "0", "false", "No"):
+        assert find.launch(profile, {**base, "TRIAL_USE_BEDROCK": off}).provider == ""
+    # A key that the profile keeps is passed on, and the launch says which.
+    assert (found.removed, found.kept) == (("TRIAL_API_KEY",), ())
+    kept = find.launch(adapter_profile(keep=("TRIAL_API_KEY",)), base)
+    assert (kept.removed, kept.kept) == ((), ("TRIAL_API_KEY",))
+    assert kept.environment["TRIAL_API_KEY"] == "sk-1"
+
+
 # -- profiles -----------------------------------------------------------------------------
 
 
@@ -324,6 +370,30 @@ def test_the_builtin_profiles() -> None:
     assert (agy.command, agy.needs, agy.busy) == (("agy", "acp"), "agy", "send")
     assert agy.sign_in == ("agy", "acp", "--login") and agy.unguarded == ()
     assert agy.install == "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+    # What stage 4 added: how each signs out, which of its ways are billed
+    # per token, and the variables that select a cloud provider.
+    assert (claude.sign_out, codex.sign_out, agy.sign_out) == (
+        ("claude", "auth", "logout"),
+        ("codex", "logout"),
+        (),  # `agy` has no command that signs out
+    )
+    assert (claude.per_token, codex.per_token, agy.per_token) == (
+        ("console-login",),
+        ("api-key",),
+        ("gemini-api-key",),
+    )
+    assert claude.providers == {
+        "CLAUDE_CODE_USE_BEDROCK": "Bedrock",
+        "CLAUDE_CODE_USE_VERTEX": "Vertex AI",
+        "CLAUDE_CODE_USE_FOUNDRY": "Foundry",
+    }
+    assert codex.providers == {} and "GOOGLE_GENAI_USE_VERTEXAI" in agy.providers
+    # The vendor's own program is installed otherwise than its adapter is.
+    assert claude.needs_install and codex.needs_install and not agy.needs_install
+    # No built-in profile passes an argument that turns off an agent's questions.
+    for profile in BUILTIN.values():
+        words = " ".join((*profile.command, *profile.sign_in)).lower()
+        assert "skip-permissions" not in words and "bypass" not in words and "yolo" not in words
     # Anthropic does not allow this name in another product's feature.
     assert all("Claude Code" not in profile.title for profile in BUILTIN.values())
     with pytest.raises(AttributeError):
@@ -367,6 +437,8 @@ def test_the_option_changes_a_builtin_profile_and_leaves_the_rest() -> None:
         ({"command": ["x"], "remove": [1]}, "agents.x.remove must be a list of strings"),
         ({"command": ["x"], "title": 3}, "agents.x.title must be a string"),
         ({"command": ["x"], "env": {"A": 1}}, "agents.x.env must be a table of strings"),
+        ({"command": ["x"], "providers": ["A"]}, "agents.x.providers must be a table of strings"),
+        ({"command": ["x"], "sign_out": "x out"}, "agents.x.sign_out must be a list of strings"),
         ({"command": ["x"], "busy": "drop"}, "agents.x.busy must be one of queue, send"),
         ({"command": ["x"], "comand": ["y"]}, "agents.x has no field comand"),
     ],

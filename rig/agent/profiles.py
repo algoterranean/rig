@@ -38,7 +38,10 @@ class Profile:
     needs: str = ""
     needs_version: str = ""
     # How it is installed, as text to show.  Rig does not run it (decision A7).
+    # `install` is for the program of `command`, and `needs_install` for the
+    # program of `needs` where that is another program.
     install: str = ""
+    needs_install: str = ""
     # Variables that the program is given.  `{needs}` in a value is the path
     # of the user's own copy of `needs`, which the adapter is pointed at (R1).
     env: Mapping[str, str] = field(default_factory=dict[str, str])
@@ -48,6 +51,16 @@ class Profile:
     keep: tuple[str, ...] = ()
     # The vendor's command that signs in, to run in a terminal.
     sign_in: tuple[str, ...] = ()
+    # The vendor's command that signs out, as text to show where the agent
+    # cannot be told to sign out.  Rig does not run it.
+    sign_out: tuple[str, ...] = ()
+    # The agent's ways to sign in that are billed per token and not to a
+    # plan, by their identifiers.  They are listed last, and marked.
+    per_token: tuple[str, ...] = ()
+    # Variables that select a cloud provider, each with the provider's name.
+    # They are left alone, because an organisation sets one on purpose, and
+    # a session that has one says how it is billed.
+    providers: Mapping[str, str] = field(default_factory=dict[str, str])
     # The modes in which the agent asks no permission.  Rig never selects one.
     unguarded: tuple[str, ...] = ()
     # What a prompt does while a turn is running: `queue` or `send`.
@@ -64,9 +77,17 @@ BUILTIN: dict[str, Profile] = {
             needs="claude",
             needs_version="2.1.328",
             install="npm install -g @agentclientprotocol/claude-agent-acp",
+            needs_install="curl -fsSL https://claude.ai/install.sh | bash",
             env={"CLAUDE_CODE_EXECUTABLE": NEEDS, "CLAUDE_AGENT_ACP_PROTOCOL": "v1"},
             remove=("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"),
             sign_in=("claude", "auth", "login"),
+            sign_out=("claude", "auth", "logout"),
+            per_token=("console-login",),
+            providers={
+                "CLAUDE_CODE_USE_BEDROCK": "Bedrock",
+                "CLAUDE_CODE_USE_VERTEX": "Vertex AI",
+                "CLAUDE_CODE_USE_FOUNDRY": "Foundry",
+            },
             unguarded=("bypassPermissions",),
             busy="queue",
         ),
@@ -76,9 +97,12 @@ BUILTIN: dict[str, Profile] = {
             command=("codex-acp",),
             needs="codex",
             install="npm install -g @agentclientprotocol/codex-acp",
+            needs_install="npm install -g @openai/codex",
             env={"CODEX_PATH": NEEDS},
             remove=("OPENAI_API_KEY", "CODEX_API_KEY"),
             sign_in=("codex", "login"),
+            sign_out=("codex", "logout"),
+            per_token=("api-key",),
             unguarded=("agent-full-access",),
             busy="queue",
         ),
@@ -90,14 +114,21 @@ BUILTIN: dict[str, Profile] = {
             install="curl -fsSL https://antigravity.google/cli/install.sh | bash",
             remove=("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_AI_API_KEY"),
             sign_in=("agy", "acp", "--login"),
+            # `agy` has no command that signs out (1.5.24).
+            per_token=("gemini-api-key",),
+            providers={
+                "GOOGLE_GENAI_USE_VERTEXAI": "Vertex AI",
+                "GOOGLE_GENAI_USE_ENTERPRISE": "Gemini Enterprise",
+            },
             busy="send",
         ),
     )
 }
 
-_TEXTS = ("title", "needs", "needs_version", "install")
-_LISTS = ("command", "remove", "keep", "sign_in", "unguarded")
-FIELDS = (*_TEXTS, *_LISTS, "env", "busy")
+_TEXTS = ("title", "needs", "needs_version", "install", "needs_install")
+_LISTS = ("command", "remove", "keep", "sign_in", "sign_out", "per_token", "unguarded")
+_TABLES = ("env", "providers")
+FIELDS = (*_TEXTS, *_LISTS, *_TABLES, "busy")
 
 
 def from_option(name: str, entry: Any, base: Profile | None = None) -> Profile:
@@ -128,13 +159,14 @@ def from_option(name: str, entry: Any, base: Profile | None = None) -> Profile:
             if not all(isinstance(item, str) for item in items):
                 raise ProfileError(f"agents.{name}.{key} must be a list of strings")
             changes[key] = tuple(items)
-    if "env" in entry:
-        if not isinstance(entry["env"], Mapping):
-            raise ProfileError(f"agents.{name}.env must be a table of strings")
-        env = cast("Mapping[Any, Any]", entry["env"])
-        if not all(isinstance(key, str) and isinstance(value, str) for key, value in env.items()):
-            raise ProfileError(f"agents.{name}.env must be a table of strings")
-        changes["env"] = dict(env)
+    for key in _TABLES:
+        if key in entry:
+            if not isinstance(entry[key], Mapping):
+                raise ProfileError(f"agents.{name}.{key} must be a table of strings")
+            pairs = cast("Mapping[Any, Any]", entry[key])
+            if not all(isinstance(k, str) and isinstance(v, str) for k, v in pairs.items()):
+                raise ProfileError(f"agents.{name}.{key} must be a table of strings")
+            changes[key] = dict(pairs)
     if "busy" in entry:
         if entry["busy"] not in BUSY:
             raise ProfileError(f"agents.{name}.busy must be one of {', '.join(BUSY)}")

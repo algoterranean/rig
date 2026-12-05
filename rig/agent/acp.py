@@ -290,6 +290,50 @@ def initialized(raw: Any) -> Initialized:
     )
 
 
+# The states of a login, as the extension `auth/status` names them.
+AUTH_STATES = ("authenticated", "unauthenticated", "unknown")
+
+
+@dataclass(frozen=True)
+class Account:
+    """A login that the agent has, as the agent describes it.  `label` is
+    what the agent calls the source of the login, such as the name of a
+    plan.  Nothing else of an account is kept: not its address, and not
+    its organisation."""
+
+    label: str
+    active: bool = False
+
+
+@dataclass(frozen=True)
+class AuthStatus:
+    """The answer to the extension `auth/status`, and what the
+    notification `auth/status_update` carries."""
+
+    state: str
+    accounts: tuple[Account, ...] = ()
+
+    @property
+    def label(self) -> str:
+        """What the agent calls the login that it uses, or the empty string."""
+        named = [account for account in self.accounts if account.label]
+        chosen = next((account for account in named if account.active), None)
+        if chosen is None and len(named) == 1:
+            chosen = named[0]
+        return chosen.label if chosen is not None else ""
+
+
+def auth_status(raw: Any) -> AuthStatus:
+    """The record of the answer to `auth/status`."""
+    found = _table(raw)
+    state = _need(found, "state")
+    accounts = tuple(
+        Account(_text(item, "label").strip(), item.get("active") is True)
+        for item in _tables(found, "accounts")
+    )
+    return AuthStatus(state if state in AUTH_STATES else "unknown", accounts)
+
+
 def client_capabilities(*, read_files: bool = False, forms: bool = False) -> dict[str, Any]:
     """What Rig says that it can do.  `fs` and `terminal` are left out, so
     that an agent uses its own tools to read, write and run.  READ_FILES
@@ -1017,7 +1061,15 @@ async def authenticate(peer: Peer, method_id: str) -> None:
 
 
 async def logout(peer: Peer) -> None:
+    """Have the agent sign the user out.  Only an agent that advertises
+    `auth.logout` has this."""
     await peer.request("logout", {})
+
+
+async def get_auth_status(peer: Peer) -> AuthStatus:
+    """Ask the agent whether it is signed in, and how.  Only an agent that
+    advertises `auth.status` has this."""
+    return auth_status(await peer.request("auth/status", {}))
 
 
 def _setup(cwd: str, mcp_servers: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

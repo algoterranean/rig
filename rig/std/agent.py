@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Annotated, Any, cast
 
 from rig import apropos, completion, history, outline, paths, project, trust
-from rig.agent import acp, profiles, status
+from rig.agent import acp, find, login, profiles, status
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.session import Asking, Session
@@ -32,6 +32,7 @@ from rig.options import Option
 from rig.std import diff as diff_commands
 from rig.std import files
 from rig.std import mouse as mouse_commands
+from rig.std import terminal as terminal_commands
 from rig.text.buffer import Buffer, buffer_killed
 from rig.window import Frame, View
 from rig.workspace import Workspace, workspaces_changed
@@ -1048,15 +1049,22 @@ def agent_previous() -> None:
 # -- modes and options (doc/ACP.md 13) -------------------------------------------------------
 
 
-async def _pick(label: str, offered: list[tuple[str, str, str]], given: str = "") -> str:
+async def _pick(
+    label: str, offered: list[tuple[str, str, str]], given: str = "", *, ordered: bool = False
+) -> str:
     """One of OFFERED, each a value, its name and what is said of it: the
-    one that GIVEN names, or else the one that the user chooses."""
+    one that GIVEN names, or else the one that the user chooses.  With
+    ORDERED the candidates stay in the order of OFFERED, which says something."""
     if not given:
         ranked = [Candidate(name, note) for _, name, note in offered]
+
+        def found(text: str) -> list[Candidate]:
+            if not ordered:
+                return completion.rank(ranked, text)
+            return [c for c in ranked if completion.matches(c.text, text, "substring")]
+
         given = await ed.minibuffer.read(
-            label,
-            completer=completion.FunctionCompleter(lambda text: completion.rank(ranked, text)),
-            submit_selects=True,
+            label, completer=completion.FunctionCompleter(found), submit_selects=True
         )
     wanted = given.strip().casefold()
     for value, name, _ in offered:
@@ -1143,6 +1151,151 @@ async def agent_set(option: str = "", value: str = "") -> None:
             return
         await _told(session, session.set_option(ident, chosen))
     ed.message(f"{session.title}: {found.name} is {chosen}")
+
+
+# -- signing in and out (doc/ACP.md 8) -------------------------------------------------------
+
+
+@command(name="agent.login")
+async def agent_login(way: str = "") -> None:
+    """Sign in to the agent of this conversation, with the vendor's own
+    program.  It asks which way, if the agent has more than one: a way that
+    is billed per token is listed last, and says so.  A way that runs in a
+    terminal opens a tab of the terminal panel, and the agent is started
+    again when the sign-in has finished.  Rig does not see the login."""
+    session = _here()
+    if session.state not in ("signed_out", "failed"):
+        if session.state == "starting":
+            raise RigError(f"{session.title} is still starting")
+        if session.state == "ended":
+            raise RigError(f"This session with {session.title} has ended")
+        raise RigError(f"{session.title} is signed in already: agent.logout signs out")
+    if session.signing_in:
+        raise RigError(f"{session.title} is signing in already")
+    launch = session.launch
+    if launch is not None and launch.missing:
+        # There is nothing to sign in to until it is installed.
+        raise RigError(f"{session.title} cannot be started: {launch.missing}")
+    offered = session.ways()
+    if session.state == "failed":
+        # There is no process to tell: only a terminal can sign in.
+        offered = [found for found in offered if found.kind == "terminal"]
+    if not offered:
+        raise RigError(f"{session.title} offers no way to sign in: use its own program")
+    if not way and len(offered) == 1 and not offered[0].per_token:
+        way = offered[0].ident
+    # The order says which way is meant to be used: it is kept.
+    named = [(w.ident, w.name, w.note) for w in offered]
+    ident = await _pick("Sign in: ", named, way, ordered=True)
+    chosen = next(found for found in offered if found.ident == ident)
+    if session.state not in ("signed_out", "failed") or session.signing_in:
+        return  # it changed while the question was open
+    if chosen.kind == "terminal":
+        _sign_in_terminal(session, chosen)
+    else:
+        ed.message(f"{session.title}: signing in with {chosen.name}")
+        ed.start_task(
+            _sign_in_agent(session, chosen),
+            name=f"agent {session.label} sign-in",
+            frame=_frame(),
+            owner="rig.agent",
+        )
+
+
+def _sign_in_terminal(session: Session, way: login.Way) -> None:
+    """Run WAY in a new tab of the terminal panel, and start the agent of
+    SESSION again when its program has exited with status 0."""
+    launch = session.launch
+    assert launch is not None  # a session has no ways before it has one
+
+    def exited(status: int) -> None:
+        session.signing_in = False
+        if session.detached or session.state not in ("signed_out", "failed"):
+            return
+        if status == 0:
+            session.note(f"The sign-in has finished. {session.title} is starting again.")
+            session.restart()
+            return
+        how = f"was stopped by signal {-status}" if status < 0 else f"exited with status {status}"
+        session.note(
+            f"The sign-in did not finish: {way.name} {how}. agent.login tries again.", "warning"
+        )
+
+    # The program is given what the agent is given: its `PATH`, and no API key.
+    terminal_commands.open_terminal(
+        _frame(),
+        list(way.argv),
+        cwd=session.root,
+        env=way.env,
+        environment=launch.environment,
+        on_exit=exited,
+    )
+    session.signing_in = True
+
+
+async def _sign_in_agent(session: Session, way: login.Way) -> None:
+    """Have the agent of SESSION sign the user in by WAY, and say how it went."""
+    try:
+        await session.authenticate(way)
+    except RemoteError as exc:
+        session.note(f"The sign-in did not finish: {exc.message} ({exc.code})", "warning")
+        ed.message(f"{session.title} did not sign in: {exc.message}", "error")
+    except Gone:
+        return  # the process went: the conversation says so
+    else:
+        if session.state == "idle":
+            ed.message(f"Signed in to {session.title}")
+
+
+@command(name="agent.logout")
+async def agent_logout() -> None:
+    """Sign out of the agent of this conversation, if the agent can be told
+    to.  For an agent that cannot, it says which command of the vendor's
+    signs out: Rig does not run it."""
+    session = _here()
+    try:
+        told = await session.logout()
+    except RemoteError as exc:
+        raise RigError(f"{session.title} refused: {exc.message}") from None
+    except Gone:
+        raise RigError(f"{session.title} has stopped") from None
+    if told:
+        ed.message(f"Signed out of {session.title}")
+        return
+    how = session.profile.sign_out
+    if how:
+        ed.message(
+            f"{session.title} cannot be told to sign out: `{' '.join(how)}` in a terminal signs out"
+        )
+    else:
+        ed.message(f"{session.title} cannot be told to sign out: its own program signs out")
+
+
+def _look(table: dict[str, Profile]) -> dict[str, find.Launch]:
+    return {name: find.launch(profile) for name, profile in table.items()}
+
+
+@command(name="agent.refresh")
+async def agent_refresh() -> None:
+    """Read the PATH of your login shell again, and look again for each
+    agent's programs and their versions.  Use it after installing an agent
+    or changing the shell's settings: a conversation that is started after
+    it uses what was found."""
+    table = _table()
+    find.refresh()
+    # The shell and each program are run and waited for.
+    found = await ed.in_thread(_look, table)
+    said: list[str] = []
+    for name, launch in found.items():
+        title = table[name].title
+        if launch.missing:
+            said.append(f"{title}: {launch.missing}")
+        elif launch.version is not None:
+            said.append(f"{title}: ready, with {table[name].needs} {launch.version}")
+        else:
+            said.append(f"{title}: ready")
+    problem = find.problem()
+    ed.message("; ".join(([problem] if problem else []) + said), "warning" if problem else "info")
 
 
 @command(name="agent.close")

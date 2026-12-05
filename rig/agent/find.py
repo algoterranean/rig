@@ -182,6 +182,19 @@ def cleaned(environment: Mapping[str, str], profile: Profile) -> tuple[dict[str,
     return {name: value for name, value in environment.items() if name not in removed}, removed
 
 
+_OFF = ("", "0", "false", "no", "off")
+
+
+def provider(environment: Mapping[str, str], profile: Profile) -> str:
+    """The name of the cloud provider that a variable of ENVIRONMENT
+    selects for PROFILE's agent, or the empty string.  A variable that is
+    set to nothing, or to a word for no, selects none."""
+    for name, title in profile.providers.items():
+        if environment.get(name, "").strip().lower() not in _OFF:
+            return title
+    return ""
+
+
 @dataclass(frozen=True)
 class Launch:
     """How a profile's agent is started on this machine, or why it cannot be."""
@@ -194,6 +207,14 @@ class Launch:
     version: str | None = None  # of `needs`, if it was read
     # A sentence that says what is missing, or the empty string.
     missing: str = ""
+    # How what is missing is installed, as text to show, if the profile says.
+    install: str = ""
+    # The cloud provider that a variable of the environment selects, or the
+    # empty string: the session is then billed through it.
+    provider: str = ""
+    # The variables that hold an API key and were passed on, because the
+    # profile's `keep` names them: the session may be billed per token.
+    kept: tuple[str, ...] = ()
 
 
 def launch(profile: Profile, base: Mapping[str, str] | None = None) -> Launch:
@@ -209,11 +230,17 @@ def launch(profile: Profile, base: Mapping[str, str] | None = None) -> Launch:
     adapter = program(profile.command[0], cleared)
     needs = program(profile.needs, cleared) if profile.needs else None
     found: str | None = None
-    missing = ""
+    missing = install = ""
+    # The program of `needs` may be the program of `command`, as `agy` is.
+    needs_install = profile.needs_install or (
+        profile.install if profile.needs == profile.command[0] else ""
+    )
     if adapter is None:
         missing = f"{profile.command[0]} is not installed, or is not on the PATH"
+        install = profile.install
     elif profile.needs and needs is None:
         missing = f"{profile.needs} is not installed, or is not on the PATH"
+        install = needs_install
     elif needs is not None and profile.needs_version:
         found = version(needs, cleared)
         # A version that cannot be read stops nothing: the agent says what
@@ -223,6 +250,7 @@ def launch(profile: Profile, base: Mapping[str, str] | None = None) -> Launch:
                 f"{profile.needs} {found} is too old: "
                 f"{profile.title} needs {profile.needs_version} or newer"
             )
+            install = needs_install
     for name, value in profile.env.items():
         if NEEDS in value and needs is not None:
             cleared[name] = value.replace(NEEDS, needs)
@@ -233,4 +261,7 @@ def launch(profile: Profile, base: Mapping[str, str] | None = None) -> Launch:
         needs=needs,
         version=found,
         missing=missing,
+        install=install,
+        provider=provider(cleared, profile),
+        kept=tuple(name for name in profile.remove if name in cleared),
     )

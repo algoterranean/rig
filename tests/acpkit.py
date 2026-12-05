@@ -26,6 +26,11 @@ a plan and changes it, `think` reasons before it answers, `notice` sends a
 notice and a compaction, `output` uses a tool that gives twelve lines,
 `usage` says how much of the context is used, `title` names the session,
 and `form` has a form filled in.
+
+The login of stage 4: the script `signin` is signed in while the file that
+`ACPKIT_STATE` names is there.  `acpkit signin --login` makes the file and
+exits, as a vendor's sign-in in a terminal does, `authenticate` makes it
+too, and `logout` removes it.
 """
 
 from __future__ import annotations
@@ -598,8 +603,114 @@ def _newer_version(agent: Agent, message: dict[str, Any]) -> None:
     agent.result(message, {"protocolVersion": 2})
 
 
+# The scripted login.  The file that `ACPKIT_STATE` names is the login: the
+# agent is signed in while the file is there.  It holds how the login was
+# made, so that a test can read what the program that made it was given.
+STATE = "ACPKIT_STATE"
+INTERNAL_ERROR = -32603
+
+
+def _signed_in() -> bool:
+    return bool(os.environ.get(STATE)) and os.path.exists(os.environ[STATE])
+
+
+def _sign_in(way: str) -> None:
+    made = {"way": way, "login": os.environ.get("ACPKIT_LOGIN"), "environment": sorted(os.environ)}
+    Path(os.environ[STATE]).write_text(json.dumps(made), encoding="utf-8")
+
+
+def login(argv: list[str]) -> int:
+    """What `acpkit SCRIPT --login` does, which a terminal runs: it signs in
+    and exits.  With `ACPKIT_LOGIN_EXIT` it exits with that status, signed
+    in only if the status is 0."""
+    status = int(os.environ.get("ACPKIT_LOGIN_EXIT", "0"))
+    if status == 0:
+        _sign_in("terminal")
+        print("acpkit: signed in")
+    else:
+        print("acpkit: the login was refused")
+    return status
+
+
 def _wants_login(agent: Agent, message: dict[str, Any]) -> None:
-    agent.error(message, AUTH_REQUIRED, "Authentication required", {"hint": "run the login"})
+    if _signed_in():
+        new_session(agent, message)
+    elif os.environ.get("ACPKIT_REFUSAL"):
+        # An agent that does not use the protocol's error for it (F4).
+        agent.error(message, INTERNAL_ERROR, os.environ["ACPKIT_REFUSAL"])
+    else:
+        agent.error(message, AUTH_REQUIRED, "Authentication required", {"hint": "run the login"})
+
+
+def _signin_initialize(agent: Agent, message: dict[str, Any]) -> None:
+    """An agent that says whether it is signed in, and has a way that
+    reads an API key, which it lists first."""
+    agent.client = message.get("params") or {}
+    agent.result(
+        message,
+        {
+            "protocolVersion": 1,
+            "agentInfo": {"name": "acpkit", "version": VERSION},
+            "agentCapabilities": {
+                "sessionCapabilities": {"close": {}},
+                "auth": {"logout": {}, "status": {}},
+            },
+            "authMethods": [
+                {"id": "api-key", "name": "Use an API key"},
+                {"id": "browser", "name": "Sign in with a browser"},
+                {"id": "refused", "name": "Sign in with a passkey"},
+                {
+                    "id": "login",
+                    "type": "terminal",
+                    "name": "Sign in here",
+                    "args": ["--login"],
+                    "env": {"ACPKIT_LOGIN": "1"},
+                },
+            ],
+        },
+    )
+
+
+def _status() -> dict[str, Any]:
+    if not _signed_in():
+        return {"state": "unauthenticated", "accounts": []}
+    # An account as Claude's agent describes one (doc/ACP.md 26.1).
+    account = {
+        "label": "Kit plan",
+        "active": True,
+        "email": "someone@example.com",
+        "organization": "Example",
+        "_meta": {"kit": {"kind": "account"}},
+    }
+    return {"state": "authenticated", "accounts": [account]}
+
+
+def _auth_status(agent: Agent, message: dict[str, Any]) -> None:
+    agent.result(message, _status())
+
+
+def _signin_session(agent: Agent, message: dict[str, Any]) -> None:
+    signed_in = _signed_in()
+    _wants_login(agent, message)
+    if signed_in:
+        # The vendors' agents send the notification under this name too.
+        agent.notify("_auth/status_update", _status())
+
+
+def _authenticate(agent: Agent, message: dict[str, Any]) -> None:
+    way = (message.get("params") or {}).get("methodId")
+    if way == "refused":
+        agent.error(message, INTERNAL_ERROR, "The passkey was not accepted")
+        return
+    _sign_in(str(way))
+    agent.result(message, {})
+
+
+def _logout(agent: Agent, message: dict[str, Any]) -> None:
+    if os.environ.get(STATE) and os.path.exists(os.environ[STATE]):
+        os.remove(os.environ[STATE])
+    agent.result(message, {})
+    agent.notify("auth/status_update", {"state": "unauthenticated", "accounts": []})
 
 
 def _garbage(agent: Agent, message: dict[str, Any]) -> None:
@@ -649,6 +760,14 @@ SCRIPTS: dict[str, dict[str, Handler]] = {
     "bare": {"initialize": _bare_initialize, "session/new": _bare_session},
     "newer": {"initialize": _newer_version},
     "login": {"session/new": _wants_login},
+    # An agent that can be signed in to and out of.
+    "signin": {
+        "initialize": _signin_initialize,
+        "session/new": _signin_session,
+        "auth/status": _auth_status,
+        "authenticate": _authenticate,
+        "logout": _logout,
+    },
     "garbage": {"initialize": _garbage},
     "silent": {"initialize": _silent},
     "crash": {"initialize": _crash},
@@ -676,6 +795,8 @@ def main(argv: list[str]) -> int:
     if not argv or argv[0] not in SCRIPTS:
         sys.stderr.write(f"acpkit: the scripts are {', '.join(SCRIPTS)}\n")
         return 2
+    if "--login" in argv:
+        return login(argv)
     record = argv[argv.index("--record") + 1] if "--record" in argv else None
     # ACP is UTF-8 whatever the locale is.
     for stream in (sys.stdin, sys.stdout):
