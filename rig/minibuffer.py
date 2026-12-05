@@ -146,6 +146,8 @@ class Minibuffer:
         self._waiters: list[asyncio.Future[str]] = []
         self._history_index: int | None = None
         self._completion: asyncio.Task[None] | None = None
+        # The input and the place of the cursor that the candidates were found for.
+        self._completed: tuple[str, int] | None = None
         self._previous_focus: View | None = None
         self.closed = False
         self.buffer.add_listener(self._changed)
@@ -206,7 +208,15 @@ class Minibuffer:
                 and chosen.value is None
                 and any(c.text == text for c in self.candidates)
             )
-            if not exact:
+            part = chosen.value
+            if isinstance(part, Part):
+                # A candidate for one word of the input: the answer is the
+                # input with that word replaced.  One that was found for
+                # another place of the cursor is no longer what Return means.
+                if self._current():
+                    text = text[: part.start] + part.text + text[part.end :]
+                    self.chosen = chosen
+            elif not exact:
                 if chosen.annotation == "directory" and not self.submit_selects:
                     # A directory is somewhere to go on from, not an answer.
                     self.text = chosen.text
@@ -306,16 +316,22 @@ class Minibuffer:
     async def _complete(self) -> None:
         completer = self.completer
         assert completer is not None
-        text = self.text
-        try:
-            found = await completer.candidates(text, self.view.cursor.pos)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            self.frame.editor.report_exception("completing", exc)
-            found = []
-        if self.closed or self.text != text:
-            return
+        while True:
+            text, pos = self.text, self.view.cursor.pos
+            try:
+                found = await completer.candidates(text, pos)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.frame.editor.report_exception("completing", exc)
+                found = []
+            if self.closed or self.text != text:
+                return
+            # Candidates for one word are for where the cursor was.  If it
+            # moved while they were looked for, they are looked for again.
+            if self.view.cursor.pos == pos or not any(isinstance(c.value, Part) for c in found):
+                break
+        self._completed = (text, pos)
         self.candidates = list(found)[: self.max_candidates]
         # Where Return takes the highlighted candidate, one always is.  Where
         # it takes what was typed (a file name may be a new one), none is
@@ -341,6 +357,12 @@ class Minibuffer:
         self.frame.popup_changed()
         self.on_select.run(self.highlighted)
 
+    def _current(self) -> bool:
+        """Whether the candidates were found for the input as it is and for
+        the cursor where it is.  A candidate for one word of the input (a
+        `Part`) names places in the input, and is used only while this holds."""
+        return self._completed == (self.text, self.view.cursor.pos)
+
     def accept_candidate(self) -> bool:
         """Put the highlighted candidate in the minibuffer.  False if there is none."""
         if not self.candidates:
@@ -348,6 +370,13 @@ class Minibuffer:
         chosen = self.candidates[max(0, min(self.selected, len(self.candidates) - 1))]
         part = chosen.value
         if isinstance(part, Part):
+            if not self._current():
+                # The cursor has moved to another word since these were
+                # found: the candidates for that word are looked for.
+                self.candidates = []
+                self.frame.popup_changed()
+                self.refresh_candidates()
+                return True
             # A candidate for one word of the input: the rest stays.
             self.buffer.replace(part.start, part.end, part.text)
             end = part.start + len(part.text)

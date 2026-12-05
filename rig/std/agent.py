@@ -553,8 +553,14 @@ async def _elicit(session: Session, form: acp.Elicitation) -> dict[str, Any]:
     )
     try:
         answer: Any = await info.task
-    except Quit, asyncio.CancelledError:
+    except Quit:
         answer = None
+    except asyncio.CancelledError:
+        if not info.task.done():
+            # The form was taken away with its turn: its question goes too.
+            info.task.cancel()
+            raise
+        answer = None  # the task of the form was stopped by something else
     # A task that was stopped has no answer: the form was not filled in.
     return cast(dict[str, Any], answer) if isinstance(answer, dict) else acp.declined()
 
@@ -754,6 +760,10 @@ async def agent_send() -> None:
     if not isinstance(cell, Minibuffer) or cell.closed:
         await _prompt(session)
         return
+    if cell.candidates and cell.selected >= 0:
+        # A candidate is highlighted: <return> takes it, and sends nothing yet.
+        cell.accept_candidate()
+        return
     text = cell.text
     if not text.strip():
         return
@@ -893,18 +903,25 @@ def _compare(session: Session, entry: Entry) -> None:
     shown = diff_commands.open_diff(old, new, title=f"{session.title}: {name}", made=[old, new])
     frame, window = shown.frame, shown.new
 
-    def back() -> None:
-        """The comparison has ended: its window shows the conversation
-        again, if nothing does, and the conversation has the keyboard."""
-        if session.detached or frame.id not in ed.frames:
+    def back(closed: bool) -> None:
+        """The comparison was closed: the window that showed the new text
+        shows the conversation again, if nothing does, and the conversation
+        has the keyboard if that window had it.  A comparison that ended
+        because the user showed something else in one of its windows leaves
+        what the user showed, and the keyboard, where they are."""
+        if not closed or session.detached or frame.id not in ed.frames:
             return
         if frame.workspace is not session.workspace or window not in frame.windows():
             return
+        if window.buffer is not new:
+            return  # the user has put something else there
+        there = frame.focus is window
         if not _on_screen(session, frame):
             window.show(session.buffer)
-        view = next(w for w in frame.windows() if w.buffer is session.buffer)
-        cell = _cell(session, frame, view)
-        frame.focus_view(cell.view if cell is not None else view)
+        if there:
+            view = next(w for w in frame.windows() if w.buffer is session.buffer)
+            cell = _cell(session, frame, view)
+            frame.focus_view(cell.view if cell is not None else view)
 
     shown.on_end = back
 
@@ -1068,18 +1085,27 @@ async def agent_mode(mode: str = "") -> None:
     if not offered:
         raise RigError(f"{session.title} offers no modes")
     chosen = await _pick("Mode: ", offered, mode)
-    if chosen in session.profile.unguarded:
-        # Rig cannot make an agent ask.  It can say when one will not (11.3).
-        answer = await files.choice(
-            f"{session.title} will not ask before it acts. Use this mode? (y yes, n no) ",
-            {"y": "yes"},
-        )
-        if answer != "yes":
-            ed.message("The mode was not changed")
-            return
+    if not await _unguarded_agreed(session, chosen):
+        return
     await _told(session, session.set_mode(chosen))
     now = session.mode
     ed.message(f"{session.title}: mode {now[1] if now else chosen}")
+
+
+async def _unguarded_agreed(session: Session, mode: str) -> bool:
+    """Whether MODE may be selected.  A mode in which the agent does not ask
+    before it acts is asked about first, each time (doc/ACP.md 11.3)."""
+    if mode not in session.profile.unguarded:
+        return True
+    # Rig cannot make an agent ask.  It can say when one will not.
+    answer = await files.choice(
+        f"{session.title} will not ask before it acts. Use this mode? (y yes, n no) ",
+        {"y": "yes"},
+    )
+    if answer != "yes":
+        ed.message("The mode was not changed")
+        return False
+    return True
 
 
 @command(name="agent.model")
@@ -1112,6 +1138,9 @@ async def agent_set(option: str = "", value: str = "") -> None:
     else:
         offered = [(c.value, c.name, c.description or "") for c in found.choices]
         chosen = await _pick(f"{found.name}: ", offered, value)
+        # The option that holds the modes is asked about as `agent.mode` asks.
+        if found.category == "mode" and not await _unguarded_agreed(session, chosen):
+            return
         await _told(session, session.set_option(ident, chosen))
     ed.message(f"{session.title}: {found.name} is {chosen}")
 

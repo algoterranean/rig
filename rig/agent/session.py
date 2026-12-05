@@ -160,6 +160,8 @@ class Session:
         self.initialized: acp.Initialized | None = None
         self.opened: acp.Opened | None = None
         self.requests: list[Asking] = []
+        # The forms that are being filled in for the agent.
+        self._forms: list[asyncio.Future[dict[str, Any]]] = []
         # What the agent has said of itself since the session was opened.
         self.modes: acp.Modes | None = None
         self.options: tuple[acp.ConfigOption, ...] = ()
@@ -440,6 +442,8 @@ class Session:
         if reason != "end_turn":
             # A tool call that was running when the turn stopped will not finish.
             self.transcript.cancel_tools()
+        for asked in list(self._forms):
+            asked.cancel()  # a form that outlived its turn has nobody to answer to
         self.flush()
         if self.state in ("working", "asking"):
             self._set_state("idle")
@@ -556,7 +560,19 @@ class Session:
             raise RemoteError(INVALID_PARAMS, f"Rig does not offer the mode {form.mode!r}")
         if not self.alive:
             return acp.declined()
-        return await self.elicit(self, form)
+        # The form is asked in a task of its own, so that it can be taken
+        # away when its turn is cancelled or ends, as a request is.
+        asked = asyncio.ensure_future(self.elicit(self, form))
+        self._forms.append(asked)
+        try:
+            return await asked
+        except asyncio.CancelledError:
+            if asked.cancelled():
+                return acp.declined()  # taken away with its turn
+            asked.cancel()  # the connection has gone
+            raise
+        finally:
+            self._forms.remove(asked)
 
     def answer(self, asking: Asking, option_id: str) -> None:
         """Answer a permission request with one of its options."""
@@ -572,6 +588,9 @@ class Session:
                     asking.answer.set_result(acp.cancelled())
                 else:
                     asking.answer.cancel()
+        # A form that is being filled in is for work that has stopped.
+        for asked in list(self._forms):
+            asked.cancel()
 
     # -- the conversation's buffer -----------------------------------------------------
 

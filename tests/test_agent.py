@@ -965,6 +965,14 @@ def test_a_change_is_seen_before_it_is_allowed(
     assert (
         value(ui, "[b.name for b in ed.buffers if 'before' in b.name or 'after' in b.name]") == []
     )
+    # A comparison that ends because the user shows a file in its window
+    # leaves the file there, and the keyboard with it.
+    ui.keys("C-c", "C-d")
+    assert value(ui, "_f.diff is not None") is True
+    ui.call("files.find", str(project / "notes.txt"))
+    assert value(ui, "_f.diff") is None
+    assert value(ui, "(_f.focus.buffer.file.name, _f.focus is _f.window)") == ("notes.txt", True)
+    ui.call("agent.show")
     # `d` on the tool call, and the link, do the same; a second comparison takes the first's place.
     go_to(ui, "  ○ Edit   notes.txt")
     ui.keys("d")
@@ -1144,9 +1152,29 @@ def test_modes_that_are_an_option(ui: HeadlessUI, project: Path, tmp_path: Path)
     ui.type("Plan")
     ui.keys("<return>")
     until(ui, lambda: " · mode: Plan · model: Large\n" in text(ui))
+    sent = [m for m in recorded(record) if m.get("method", "").startswith("session/set")]
+    assert [m["method"] for m in sent] == ["session/set_config_option"]
+    # A mode that does not ask is asked about by whichever command selects it:
+    # `agent.set` reaches the same option as `agent.mode`.
+    for command in (("agent.set", "Mode", "No questions"), ("agent.mode", "yolo")):
+        ui.client.notify("engine.call", command[0], list(command[1:]))
+        until(ui, lambda: "will not ask before it acts. Use this mode?" in ui.prompt_label())
+        ui.type("n")
+        ui.keys("<return>")
+        until(ui, lambda: "The mode was not changed" in ui.message)
+        assert value(ui, f"{S}.unguarded") is False
+        ui.eval("ed.message('')")
+    ui.client.notify("engine.call", "agent.set", ["Mode", "No questions"])
+    until(ui, lambda: "Use this mode?" in ui.prompt_label())
+    ui.type("y")
+    ui.keys("<return>")
+    until(ui, lambda: value(ui, f"{S}.unguarded") is True)
+    # Any other option is set with no question.
+    ui.call("agent.set", "Fast", "on")
+    assert value(ui, f"dict((o.id, o.current) for o in {S}.options)['fast']") is True
     assert [
         m["method"] for m in recorded(record) if m.get("method", "").startswith("session/set")
-    ] == ["session/set_config_option"]
+    ] == ["session/set_config_option"] * 3
 
 
 def test_a_mode_that_does_not_ask(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
@@ -1234,6 +1262,15 @@ def test_the_completer_of_the_input_cell(ui: HeadlessUI, project: Path) -> None:
     ui.keys("<tab>")
     assert value(ui, f"{S}.cell.text") == "look at @src/marker.py  first"
     assert value(ui, f"{S}.cell.view.cursor.pos") == len("look at @src/marker.py ")
+    # <return> on a highlighted candidate takes it, and sends nothing yet.
+    ui.eval(f"{S}.cell.text = 'explain @mark'")
+    until(ui, lambda: offered() == [["@src/marker.py", ""]])
+    ui.keys("<down>", "<return>")
+    assert value(ui, f"({S}.cell.text, {S}.state)") == ("explain @src/marker.py ", "idle")
+    until(ui, lambda: offered() == [])
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    assert "▍You\nexplain @src/marker.py \n" in text(ui)
     # With nothing offered, the arrow keys move by a line.
     ui.eval(f"{S}.cell.text = 'one\\ntwo'")
     until(ui, lambda: offered() == [])
@@ -1341,6 +1378,14 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     ui.keys("C-g")
     wait_for(ui, "idle")
     assert answers(record)[-1] == {"action": "cancel"}
+    # A form goes with its turn: cancelling the turn takes the question away.
+    send(ui, "form")
+    until(ui, lambda: "Branch name" in ui.prompt_label())
+    ui.eval(f"{S}.cancel()")
+    until(ui, lambda: ui.prompt_label() == "")
+    wait_for(ui, "idle")
+    assert answers(record)[-1] == {"action": "cancel"}
+    assert value(ui, f"({S}._forms, [i.name for i in ed.tasks if 'form' in i.name])") == ([], [])
     # A mode that was not offered is refused with the error of the protocol.
     send(ui, "form url")
     wait_for(ui, "idle")

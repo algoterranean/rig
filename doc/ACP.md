@@ -1590,12 +1590,17 @@ the bells and makes no sound.
 **Comparisons and tool calls.**
 
 - The counts of a `diff` are the lines that the new text adds and the lines
-  that it removes, as `+3 -1` after the title. Two texts with more than
-  20,000 lines between them are counted line by line without being compared,
-  because a comparison of that size would hold the loop.
+  that it removes, as `+3 -1` after the title. The lines that both texts
+  begin with and end with are set aside first. If what is left has more
+  than 500,000 pairs of lines, one from each text, the lines are counted and
+  not compared, because a comparison of that size would hold the loop. A
+  line then counts as kept as often as both texts have it.
 - `agent.diff` makes the buffers `*NAME: before*` and `*NAME: after*`. When
-  the comparison ends, its window shows the conversation again and the
-  input cell has the keyboard. `rig.diff.Diff` gained `on_end` for this.
+  the comparison is closed, its window shows the conversation again, and
+  the input cell has the keyboard if that window had it. A comparison that
+  ends because the user showed another buffer in one of its windows leaves
+  that buffer and the keyboard where they are. `rig.diff.Diff` gained
+  `on_end` for this, which is told whether the diff was closed.
 - `agent.open` is the command of `<return>` in a conversation. On an option
   it answers, on the line that counts the hidden output it shows all of the
   output in `*agent output: NAME*`, and on a tool call it opens the file of
@@ -1629,7 +1634,9 @@ the bells and makes no sound.
 - `agent.mode` takes the mode from the option of the category `mode` when
   the agent has one, and otherwise from `modes`. `agent.model` needs the
   option of the category `model`. `agent.set` asks for an option and then
-  for a value, and a boolean option is `on` or `off`.
+  for a value, and a boolean option is `on` or `off`. `agent.set` asks the
+  question of section 11.3 too, when the option is the one that holds the
+  modes and the value is an unguarded mode.
 - Each of the three commands takes its choice as an argument too, by
   identifier or by name, so that a key or a script can make it.
 - A title from the agent replaces the title of the window's tab. When the
@@ -1642,7 +1649,12 @@ and leaves the rest. The completer of a prompt uses this for a file after an
 cell `<tab>` accepts a candidate, and the arrow keys, `C-n` and `C-p` choose
 one. With no candidates those keys move by a line: `minibuffer.next` and
 `minibuffer.previous` do that in a field of several lines. At most 50 files
-are offered at once.
+are offered at once. `<return>` on a highlighted candidate takes it in the
+input cell and sends nothing, and in the prompt area it answers with the
+prompt in which that word is replaced. A candidate for a word is used only
+while the cursor is where it was when the candidate was found. If the
+cursor has moved, `<tab>` looks for the candidates of the word that it is
+now at.
 
 **Usage and the status bar.**
 
@@ -1664,7 +1676,10 @@ prompt area of the frame that was used last. The first question begins with
 the form's message. A field with choices is completed by the names of its
 choices, a boolean field takes yes or no, and a field of several values
 takes them with commas between them. An answer that is not a value of the
-field is asked again. `C-g` answers the form with `cancel`. A request in the
+field is asked again. `C-g` answers the form with `cancel`. Cancelling the
+turn, the end of the turn and the end of the session take the question away
+and answer the form with `cancel`, as they answer a permission request. A
+request in the
 `url` mode is refused with the error -32602, because that mode is not
 offered. The shape of the request is taken from the protocol's RFD for
 elicitation, since the page of the protocol could not be read: fact F17

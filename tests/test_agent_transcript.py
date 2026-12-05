@@ -4,6 +4,7 @@ Nothing here starts an engine."""
 from __future__ import annotations
 
 import random
+import time
 
 from rig.agent import acp
 from rig.agent.transcript import (
@@ -295,10 +296,17 @@ def test_a_comparison_shows_as_its_counts() -> None:
     # A file that is new has nothing before it, and a change of nothing counts nothing.
     assert counts("", "a\nb\n") == (2, 0) and counts("a\n", "a\n") == (0, 0)
     assert counts("a\nb\nc\n", "a\nc\n") == (0, 1)
-    # Two long texts are counted and not compared, which would take too long.
+    # What both texts begin and end with is not looked at, however long it is.
     long = "".join(f"line {number}\n" for number in range(15_000))
     assert counts(long, long + "one more\n") == (1, 0)
     assert counts(long, long.replace("line 7\n", "seven\n")) == (1, 1)
+    # A change that would take too long to compare is counted and not compared:
+    # the same line 9,000 times would be 81 million pairs.  A line counts as
+    # kept as often as both texts have it.
+    same = "x\n" * 9_000
+    started = time.perf_counter()
+    assert counts(same, "first\n" + "x\n" * 8_999 + "last\n") == (2, 1)
+    assert time.perf_counter() - started < 0.5
 
 
 def test_the_output_of_a_tool_is_cut_to_its_first_lines() -> None:

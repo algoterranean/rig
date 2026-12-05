@@ -54,9 +54,12 @@ PLAN_SIGNS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 
 # A line of a tool's output that is longer than this is cut.
 OUTPUT_WIDTH = 200
-# Two texts with more lines than this between them are not compared line by
-# line for their counts, which would hold the loop: the lines are counted.
-COUNT_LINES = 20_000
+# What counting a change may cost: the number of pairs of lines, one from
+# each text, among the lines that differ.  A comparison takes time in
+# proportion to it, about 30 ms at this many (as in `rig/diff.py`), and it
+# is made while an entry is drawn.  A change that would cost more has its
+# lines counted and not compared.
+COUNT_WORK = 500_000
 
 # A tool call's kind as a word.  A kind that is not here is shown as it came.
 KINDS = {
@@ -485,8 +488,17 @@ def option_keys(options: tuple[acp.PermissionOption, ...]) -> dict[str, acp.Perm
 def counts(old: str, new: str) -> tuple[int, int]:
     """How many lines NEW adds to OLD, and how many it takes away."""
     a, b = old.splitlines(), new.splitlines()
-    if len(a) + len(b) > COUNT_LINES:
-        # Too long to compare: a line counts as kept as often as both have it.
+    # The lines that both begin with and both end with are neither added nor
+    # removed, and most of a file is among them.
+    start = 0
+    while start < len(a) and start < len(b) and a[start] == b[start]:
+        start += 1
+    end = 0
+    while end < len(a) - start and end < len(b) - start and a[-1 - end] == b[-1 - end]:
+        end += 1
+    a, b = a[start : len(a) - end], b[start : len(b) - end]
+    if len(a) * len(b) > COUNT_WORK:
+        # Too much to compare: a line counts as kept as often as both have it.
         kept = sum((Counter(a) & Counter(b)).values())
         return len(b) - kept, len(a) - kept
     added = removed = 0

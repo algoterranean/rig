@@ -711,8 +711,17 @@ def test_a_candidate_for_one_word_of_the_input(ui: HeadlessUI) -> None:
     ui.keys("<down>", "<down>", "<tab>")
     ui.type("x")  # the cursor is after what was put in
     assert ui.prompt == "Say: look at @beta.py x"
-    # A candidate with no such value is the whole input, as before.
+    # <return> on a highlighted candidate answers with the input, that word replaced.
     ui.keys("C-g")
+    ui.eval(
+        "async def _ask():\n"
+        "    log.append(await ed.minibuffer.read('Say: ', completer=FunctionCompleter(_words)))\n"
+        "ed.start_task(_ask())"
+    )
+    ui.type("look at @")
+    ui.keys("<down>", "<return>")
+    assert ui.client.eval("log") == "['look at @alpha.py ']"
+    # A candidate with no such value is the whole input, as before.
     ui.eval(
         "ed.start_task(ed.minibuffer.read('Say: ', completer=FunctionCompleter(lambda t: ['whole'])))"
     )
@@ -720,6 +729,36 @@ def test_a_candidate_for_one_word_of_the_input(ui: HeadlessUI) -> None:
     ui.keys("<tab>")
     assert ui.prompt == "Say: whole"
     ui.keys("C-g")
+
+
+def test_a_candidate_for_a_word_is_not_used_after_the_cursor_has_moved(ui: HeadlessUI) -> None:
+    # The candidates name places in the input.  When the cursor has gone to
+    # another word since they were found, <tab> looks for that word's
+    # candidates and replaces nothing, and <return> answers with what was typed.
+    ui.eval(
+        "from rig.completion import Candidate, Part\n"
+        "class _AtCursor:\n"
+        "    async def candidates(self, text, pos):\n"
+        "        start = text.rfind(' ', 0, pos) + 1\n"
+        "        word = text[start:pos]\n"
+        "        return [Candidate(word + '!', '', Part(start, pos, word + '!'))] if word else []\n"
+        "async def _ask():\n"
+        "    log.append(await ed.minibuffer.read('Say: ', completer=_AtCursor()))\n"
+        "ed.start_task(_ask())"
+    )
+    ui.type("one two")
+    assert ui.candidates() == ["two!"]
+    ui.keys("C-a", "M-f")  # to the end of the first word, with nothing typed
+    ui.keys("<tab>")
+    assert ui.prompt == "Say: one two" and ui.candidates() == ["one!"]
+    ui.keys("<tab>")
+    assert ui.prompt == "Say: one! two"
+    # <return> with a candidate highlighted that was found for another place.
+    ui.keys("C-e")
+    ui.type("x")
+    assert ui.candidates() == ["twox!"]
+    ui.keys("<down>", "C-a", "<return>")
+    assert ui.client.eval("log") == "['one! twox']"
 
 
 def test_the_keys_of_candidates_in_a_field_of_several_lines(ui: HeadlessUI) -> None:
