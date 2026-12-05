@@ -43,7 +43,7 @@ follow from them, from decision A14 of `doc/ACP.md`, or from the research.
 | S2 | A session can have a git worktree of its own, which Rig makes, tracks, brings back and removes. This is a design of its own, and it is built before the views. | The owner's decision. Ten sessions in one repository need ten working trees. |
 | S3 | The project sidebar shows on each project how many of its sessions wait. The file tree gets no marks for the files that turns touch. | The owner's decision. Sessions in separate worktrees cannot collide on a file, so the marks would warn of little. |
 | S4 | The design is measured in two ways: counts that a test makes, and runs that the owner supervises by hand. | The owner's decision. A count can be checked again at any time, and only a person gives times. |
-| S5 | The owner reads this document before the tickets of section 13 are filed. | The owner's decision. |
+| S5 | The owner reads this document before the tickets of section 13 are filed. | The owner's decision. The tickets were filed on 2026-12-05. |
 | S6 | Every view is a buffer, or an item in a region that exists already. | Decision A14. The count of S3 is an item in the project sidebar. |
 | S7 | Rig never reorders the list of sessions. Urgency is a mark on a line. | Air traffic controllers ignored flight strips that sorted themselves, because arranging the strips was how they stayed oriented. |
 | S8 | Every summary has a path of one step to what it summarises: the entry of the conversation, or the comparison. | Summaries made reviewers faster and more confident without making them more accurate. |
@@ -340,25 +340,25 @@ gains **Tools/Agents/Sessions** and **Tools/Agents/Next Waiting**.
 Each stage is one ticket, one branch and one pull request, ends in
 something that runs, and adds its "as built" notes to section 15.
 
-1. **Worktrees for sessions** (section 9). A design first, as a new section
+1. **Worktrees for sessions** (ALG-58, section 9). A design first, as a new section
    of `doc/ACP.md`, and then the code. It depends on nothing here, and it
    can be built beside stages 2 to 5.
-2. **Attention and the queue** (sections 4 and 5). `rig/agent/attention.py`
+2. **Attention and the queue** (ALG-59, sections 4 and 5). `rig/agent/attention.py`
    with when the user last looked, since when a session waits, and the
    record of events. `agent.next_waiting`, the summary item in the status
    bar, and the prefix `C-c a` with its key menu. Terminal sessions are in
    the queue.
-3. **The board** (section 6, without the user's order). The mode, the
+3. **The board** (ALG-60, section 6, without the user's order). The mode, the
    lines, what changed since, the plan, `<return>` at the first entry that
    was not seen, answering from the line, and writing the board again as
    sessions change. The benchmark runs with thirty sessions.
-4. **The user's order on the board** (section 6). Moving, pinning, notes
+4. **The user's order on the board** (ALG-61, section 6). Moving, pinning, notes
    and groups, kept in the session file.
-5. **The budget for interruptions** (section 7). Holding, boundaries, the
+5. **The budget for interruptions** (ALG-62, section 7). Holding, boundaries, the
    one message, the count, and the two options.
-6. **The count on each project** (section 8). The field of the protocol,
+6. **The count on each project** (ALG-63, section 8). The field of the protocol,
    the TypeScript and the smoke test.
-7. **The measurement** (section 11). The script `busy`, the counts, the
+7. **The measurement** (ALG-64, section 11). The script `busy`, the counts, the
    commands for a run by hand, and the numbers in section 15.
 
 Stage 3 needs stage 2, and stage 4 needs stage 3. Stages 5 and 6 need
