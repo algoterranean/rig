@@ -606,6 +606,8 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.close` | `q` closes the window; `s-w` ends the session | Ends the session and stops its process. |
 | `agent.log` | | Shows the agent's error output. |
 | `agent.list` | | Lists every session, with its project and state. |
+| `agent.review` | `v` | Lists what the last turn changed, to compare, restore or comment on (section 27). |
+| `agent.comment`, `agent.send_comments` | `C-c = c`; `C-c C-c` in the list | Attaches a comment to a line, and sends the comments as a prompt (section 27.6). |
 | `agent.refresh` | | Reads the shell's `PATH` and the programs' versions again. |
 | `agent.terminal` | | Starts an agent's own program in the terminal panel (section 15). |
 | `agent.show_terminal` | a click on the item in the status bar | Shows the tab of an agent that runs in the terminal panel. |
@@ -949,6 +951,7 @@ status bar's items are items, and the bell is the bell.
 | `agent_tool_output_lines` | 8 | How many lines of a tool's output are shown. |
 | `agent_notify` | on | Rings the bell when a session that is not on screen needs the user or ends a turn. |
 | `agent_claude_status_line` | on | Section 15.4. |
+| `agent_snapshot` | on | Records the working tree in git when a turn starts (section 27.1). A project option. |
 
 ## 20. Stages
 
@@ -1065,8 +1068,8 @@ comparison, and the comments are sent together as the next prompt. Restoring
 files does not change what the agent remembers, so the conversation tells
 the agent what was restored. A snapshot belongs to a turn, so it cannot tell
 apart two agents that work in one project at once. A project with no git
-repository gets no snapshot. Its ticket is ALG-56. It has no stage number,
-because it needs a design of its own first.
+repository gets no snapshot. Its ticket is ALG-56, and its design is
+section 27.
 
 **The supervision of many sessions** (ALG-57) is a design that is still to
 be written. The user decided on 2026-12-04 that it aims at 10 to 30
@@ -2258,3 +2261,249 @@ These parts are not built, or not verified.
 - Whether `codex -c` can carry hooks for one run (F11).
 - The smoke test has no check for a terminal session. Nothing in the
   protocol or in the Electron frontend changed.
+
+## 27. The review of a turn (ALG-56)
+
+Checking an agent's work is what limits how many agents one person can
+supervise. Sections 11.2 and 12.3 show one change at a time, and a change
+that a shell command made is shown nowhere. This section adds three things:
+a list of everything that a turn changed, a way to take any of it back, and
+a way to answer by pointing at lines.
+
+### 27.1 The snapshot
+
+Rig records the working tree as a commit when a turn starts. The commit
+holds the tracked files as they are on disk, and the untracked files that
+git does not ignore. Only git's object store and one reference change in the
+repository. The user's index, `HEAD`, branches and stashes stay as they
+were.
+
+A snapshot is made with these steps, each of which is one run of git
+(`rig/agent/snapshot.py`).
+
+1. The user's index file is copied to a temporary directory. Every later
+   step has `GIT_INDEX_FILE` set to the copy. The copy keeps what git knows
+   about each file's size and time, so that only the files that changed are
+   read again.
+2. `git add --update` records the tracked files that changed or were
+   deleted.
+3. `git ls-files --others --exclude-standard` lists the untracked files.
+   Those under 10 MB are added. A larger one is left out, and the list of
+   27.3 names the files that were left out.
+4. `git write-tree` writes the tree, and `git commit-tree` writes a commit
+   whose parent is `HEAD`, where there is one. The author is given as
+   `Rig`, so that a repository with no `user.name` still works, and the
+   commit is never signed.
+5. `git update-ref` points `refs/rig/agent/KEY/NUMBER` at the commit, where
+   `KEY` is a random name of the session and `NUMBER` counts the session's
+   snapshots. The reference keeps the commit from being collected.
+
+The same steps without the commit give the tree of the working tree as it is
+now, which the list compares with a snapshot.
+
+A snapshot has these limits, and the document states each one because the
+list cannot show them.
+
+- **A file that git ignores** is in no snapshot. A change to one is not
+  listed and cannot be restored.
+- **A submodule** is recorded as the commit that it has checked out. The
+  list shows that the commit changed, and nothing inside the submodule is
+  compared or restored.
+- **`git log --all`** shows the snapshots, as it shows stashes. `git push
+  --mirror` would push them. No branch or tag points to them.
+- **A snapshot belongs to a turn and not to an agent.** It holds what every
+  program and the user wrote before that moment. When another session works
+  in the same project, the list says that it cannot tell the two apart.
+  Telling them apart needs git worktrees (section 23).
+
+**A turn waits for its snapshot.** The prompt is sent when the snapshot is
+done. A snapshot that takes longer than 5 seconds is given up, the prompt is
+sent, and the turn has no snapshot. In a repository of a hundred thousand
+files the steps take well under a second, because nothing is read that did
+not change. `agent.cancel` during the wait ends the turn before the prompt
+is sent.
+
+A prompt that is sent while a turn runs (`busy = send`) steers that turn,
+and no snapshot is made for it. The option `agent_snapshot`, a project
+option that is on by default, turns the snapshots off.
+
+**A turn has no snapshot** when the project is not in a git repository, when
+the option is off, when git failed, or when the snapshot took too long. The
+list of 27.3 then holds only the files of the tool calls that sent a `diff`,
+and says why. Nothing can be restored in that case, because a `diff` of an
+agent may hold a part of a file and not the whole of it.
+
+### 27.2 What a session keeps
+
+Each session has a `rig.agent.review.Review`. It holds the session's
+snapshots, the comparisons that were opened, the files that were restored
+since the last prompt, and the comments. All of it is in memory (decision
+A10). A session that is continued after Rig was started again has no
+snapshots of its earlier turns.
+
+A session keeps its last 20 snapshots. The reference of an older one is
+removed when a new one is made.
+
+### 27.3 The list (`agent.review`, `v` in a conversation)
+
+`agent.review` shows the buffer `*agent review: LABEL*`, which lists every
+file that differs from the snapshot of the session's last turn. The list is
+made by `git diff-tree` between the snapshot and the tree of the working
+tree as it is now, so it holds untracked files and deleted files too.
+
+```
+Claude: changed since turn 3 began (14:02)
+
+  ✓ M  rig/git.py           +12  -3
+    A  rig/agent/new.py     +40
+    D  old.txt                   -7
+    M  logo.png             binary
+    M  vendor/lib           submodule
+
+Not recorded, because each is over 10 MB: data/big.bin
+```
+
+| Key | Command | What it does |
+|---|---|---|
+| `<return>` | `agent.review_open` | Opens the comparison of the snapshot with the file now. On a comment, goes to its line. |
+| `r` | `agent.review_restore` | Restores the file at the cursor to the snapshot. |
+| `R` | `agent.review_restore_all` | Restores every file of the list, after a question. |
+| `g` | `agent.review` | Makes the list again. |
+| `[`, `]` | `agent.review_earlier`, `agent.review_later` | Shows the list for an earlier or a later snapshot. |
+| `k` | `agent.uncomment` | Removes the comment at the cursor. |
+| `C-c C-c` | `agent.send_comments` | Sends the comments as a prompt (27.6). |
+| `q` | `quit_window` | Closes the window. |
+
+The comparison is the view of WORKSPACE 8. Its left side is a temporary
+read-only buffer with the snapshot's text, and its right side is the buffer
+that visits the file, so the user can edit the file while reading the
+change. A file that was deleted has an empty temporary buffer at the right.
+A file that is not text is not compared.
+
+**A line is marked with `✓` once its comparison has been opened.** The mark
+is taken away when the file changes again, because the user has not seen
+that change. Rig knows this from the file's object name in the tree.
+
+The list is made again when a turn of the session ends and after a restore.
+`[` goes to the snapshot of an earlier turn, whose list holds everything
+that changed since that turn began.
+
+### 27.4 Restoring
+
+`r` makes the file at the cursor what it was in the snapshot, and `R` does
+so for every file of the list.
+
+- **A file that a buffer visits** is restored through the buffer. The lines
+  that differ are replaced inside `buf.undo.group()`, with the comparison of
+  `rig/disk.py`, and the buffer is saved. One undo takes the restore back,
+  and also brings back text of the user's that was not saved.
+- **A file that no buffer visits** is written to a temporary file in the
+  same directory, which is renamed over the target. It gets the mode that
+  the snapshot records.
+- **A file that the snapshot does not hold** was made since, and is
+  deleted. A buffer that visits it is left as it is.
+- **A symbolic link** is made again. A submodule is left alone.
+
+The text comes from `git cat-file --filters`, so a file gets the line
+endings and the filters that a checkout would give it.
+
+**Every restore first records the working tree as a snapshot of its own.**
+A snapshot cannot tell the agent's changes from the user's, so "restore all"
+also takes back what the user wrote in those files during the turn. The
+question of `R` says so. The snapshot that the restore made is the newest
+one, and `]` shows it. Its list holds the files that were restored, and
+restoring from it undoes the restore. Nothing is lost by a restore, with or
+without a buffer.
+
+### 27.5 Telling the agent
+
+Restoring files does not change what the agent remembers. The next prompt
+that is sent therefore begins with a text block of this form.
+
+```
+I restored these files to an earlier state, so they no longer hold your
+changes: rig/git.py, old.txt. Read them again before you change them.
+```
+
+The conversation shows "Restored: rig/git.py, old.txt" under the prompt, so
+that nothing is sent that is not shown (A11). A prompt that was queued
+carries the line when it is sent.
+
+### 27.6 Comments
+
+`agent.comment` attaches a comment to the line of the cursor. It asks for
+the words in the prompt area. It works in either side of a comparison that
+the list opened, and in any buffer that visits a file of a project with a
+session. Run again on the same line, it changes the comment, and an empty
+answer removes it. The key is `C-c = c`, beside the other keys of a
+comparison.
+
+A comment is a span in the layer `agent-comments` of its buffer, with the
+face `agent-comment` over the line. The span moves with the text, so a
+comment keeps its line while the file is edited. The list of 27.3 shows the
+comments under the files, each with its file, its line and its words. No
+TypeScript is needed (A14).
+
+`agent.send_comments` sends them together as one prompt. What the input
+cell holds goes first. Each comment has its file and line, the text of that
+line, and the words.
+
+```
+rig/git.py:42
+> return await proc.run(
+Why does this not use the timeout?
+
+old.txt:3, before the change
+> the third line
+This line was still needed.
+```
+
+The prompt is sent as any prompt is: the question about unsaved buffers is
+asked, and a turn that is running queues it. The comments and their marks
+are removed when the prompt has been sent.
+
+### 27.7 Clearing up
+
+When a session is closed, its references are removed with one `git
+update-ref --stdin`. A session that was not closed, because Rig was killed,
+leaves its references. Each time that a session makes its first snapshot in
+a repository, the references under `refs/rig/agent/` whose commits are
+older than 7 days are removed. The commits and their files are then
+collected by git in its own time.
+
+### 27.8 What is recorded for the supervision design
+
+Section 20.1 wants the share of changes that were accepted without a
+comparison being opened. When a turn starts, Rig compares the snapshot of
+the turn before it with the new one, and keeps for the earlier turn the
+number of files that changed and the number of those whose comparison was
+opened. `Review.records` gives these numbers for every turn of the session,
+and `rig.agent.review.share_unopened` gives the share. Nothing shows the
+number yet: ALG-57 decides where it goes.
+
+### 27.9 Changes elsewhere
+
+- `Session._prompt` waits for the snapshot before it sends the prompt, and
+  `Session._send` puts the line of 27.5 before the prompt.
+- `rig.agent.context.Prompt` gains `restored`, the names of the files that
+  the line names.
+- The mode `agent` binds `v` to `agent.review`, and the keys under `C-c =`
+  gain `c`. The application menu gains **Tools/Agents/Review Changes**.
+- The theme `base` gains the face `agent-comment`.
+- The options gain `agent_snapshot`.
+
+### 27.10 How it is checked
+
+- `tests/test_agent_snapshot.py`, with a real git in a temporary directory:
+  a snapshot holds untracked files and leaves out ignored and large ones;
+  the index, `HEAD`, the branches and the stashes are as they were; the
+  list of changes; restoring a changed, a deleted and an added file; the
+  references are removed.
+- `tests/test_agent_review.py`, unit tests of the pure parts: the parsing
+  of git's output, the lines of the list, the text of the comments, the
+  share of 27.8.
+- `tests/test_agent_review.py`, under `HeadlessUI` with the scripted agent:
+  a turn that edits two files and runs a command that changes a third gives
+  a list of three; a comparison marks its line; a file that a buffer visits
+  is restored as one undo step; a restored file is named in the next
+  prompt; two comments become the next prompt.
