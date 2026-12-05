@@ -282,6 +282,16 @@ def all_of(sock: socket.socket) -> bytes:
     return data
 
 
+def refusal_of(sock: socket.socket) -> bytes:
+    """What a refused SOCK was sent before it was closed.  It is nothing when
+    SOCK had sent more than the engine read: the engine's closing then resets
+    the connection, on Linux, and the line it sent may be lost."""
+    try:
+        return all_of(sock)
+    except ConnectionResetError:
+        return b""
+
+
 def test_a_token_has_256_random_bits_and_no_two_are_alike() -> None:
     first, second = transport.new_token(), transport.new_token()
     assert first != second and len(first) >= 43 and " " not in first
@@ -324,10 +334,7 @@ def test_a_connection_without_the_token_is_refused(door: Door, first: bytes, why
     assert why in door.refused[0]
     # The reason repeats nothing that was sent, and no part of the token.
     assert "not-the-token" not in door.refused[0] and door.token not in door.refused[0]
-    try:
-        told = all_of(sock)
-    except ConnectionResetError:
-        told = b""  # it had sent more than was read, so the line may be lost
+    told = refusal_of(sock)
     if told:
         reply = json.loads(told)
         assert reply["id"] is None and reply["error"]["code"] == TOKEN_REFUSED
@@ -373,7 +380,9 @@ def test_connections_that_send_nothing_cannot_use_up_the_checks_or_stop_the_list
         fourth = door.connect(token_line(door.token))
         assert door.settled.acquire(timeout=5)
         assert not door.admitted and "too many connections" in door.refused[0]
-        assert json.loads(all_of(fourth))["error"]["code"] == TOKEN_REFUSED
+        # Its token was not read, so the line that refuses it may be lost.
+        for line in refusal_of(fourth).splitlines():
+            assert json.loads(line)["error"]["code"] == TOKEN_REFUSED
         fourth.close()
         # When one of them goes there is room again: the listener still accepts.
         silent[0].close()
@@ -460,10 +469,7 @@ def test_the_engine_handles_no_request_from_a_connection_without_the_token(
     sock.settimeout(10)
     sock.connect(str(engine_path))
     sock.sendall(first + json.dumps(request).encode() + b"\n")
-    try:
-        told = all_of(sock)
-    except ConnectionResetError:
-        told = b""
+    told = refusal_of(sock)
     sock.close()
     # It was sent the refusal at most, and never an answer to its request.
     for line in told.splitlines():
