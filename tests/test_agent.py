@@ -8,6 +8,7 @@ import json
 import os
 import time
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -321,10 +322,6 @@ def test_cancelling_a_turn(ui: HeadlessUI, project: Path, tmp_path: Path) -> Non
     send(ui, "wait")
     wait_for(ui, "working")
     until(ui, lambda: "sleep 600  running" in text(ui))
-    # A prompt cannot be sent while the agent works, and stays in the cell.
-    ui.type("more")
-    ui.keys("<return>")
-    assert "still working" in ui.message and value(ui, f"{S}.cell.text") == "more"
     ui.keys("C-c", "C-c")
     wait_for(ui, "idle")
     assert text(ui).split("\n\n", 1)[1] == (
@@ -639,6 +636,7 @@ def test_a_process_that_dies_in_the_middle_of_a_turn(ui: HeadlessUI, project: Pa
         "\nScripted agent stopped: its process exited with status 3.\n"
         "The last of what it wrote:\n"
         "acpkit: it broke\n"
+        "agent.restart starts it again and continues the session.\n"
         f"\n{RULE}\n"
     )
     assert "Scripted agent stopped" in ui.message
@@ -647,7 +645,7 @@ def test_a_process_that_dies_in_the_middle_of_a_turn(ui: HeadlessUI, project: Pa
     assert value(ui, "ed.buffers.get('*agent log: kit*').text") == "acpkit: it broke\n"
     ui.eval(f"_f.focus_view({S}.cell.view)")
     send(ui, "hello")
-    assert "has ended" in ui.message and state(ui) == "failed"
+    assert "has stopped: agent.restart starts it again" in ui.message and state(ui) == "failed"
     # The conversation stays to be read, until it is closed.
     ui.call("agent.close")
     assert value(ui, "(_agent.sessions(), ed.buffers.get('*agent log: kit*'))") == ([], None)
@@ -1691,6 +1689,544 @@ def test_the_outline_of_a_conversation(ui: HeadlessUI, project: Path) -> None:
     ui.call("view.toggle_options_sidebar")
     described = value(ui, "_outline.describe(_f)")
     assert [row[0] for row in described["symbols"]] == [name for name, _, _ in symbols()]
+
+
+# -- what a prompt carries (doc/ACP.md 12.1) ---------------------------------------------------
+
+
+def prompts(record: Path) -> list[Any]:
+    """The content blocks of each prompt that the agent was sent, in order."""
+    return [m["params"]["prompt"] for m in recorded(record) if m.get("method") == "session/prompt"]
+
+
+def open_notes(ui: HeadlessUI, project: Path, selected: tuple[int, int] | None = None) -> None:
+    """Visit the project's file in the window that has the keyboard, and
+    select a part of it."""
+    ui.call("files.find", str(project / "notes.txt"))
+    if selected is not None:
+        ui.eval(f"_f.window.selections.set([{selected!r}])")
+    ui.idle()
+
+
+def test_a_file_and_a_selection_are_attached(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
+    record = tmp_path / "record"
+    open_notes(ui, project, (0, 5))
+    start(ui, project, record=record)
+    ui.type("Read")
+    ui.call("agent.add_file", "notes.txt")
+    assert value(ui, f"{S}.cell.text") == "Read @notes.txt "
+    ui.type("and")
+    ui.call("agent.add_selection")
+    assert value(ui, f"{S}.cell.text") == "Read @notes.txt and @notes.txt:1 "
+    assert value(ui, f"_f.focus is {S}.cell.view") is True
+    ui.type("please")
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    address = (project / "notes.txt").as_uri()
+    assert prompts(record) == [
+        [
+            {"type": "text", "text": "Read "},
+            {"type": "resource_link", "uri": address, "name": "notes.txt"},
+            {"type": "text", "text": " and "},
+            # The scripted agent takes whole resources.
+            {"type": "resource", "resource": {"uri": f"{address}#L1-L1", "text": "hello"}},
+            {"type": "text", "text": " please"},
+        ]
+    ]
+    # The conversation shows what was typed, and the selection is kept no longer.
+    assert "\n▍You\nRead @notes.txt and @notes.txt:1 please\n" in text(ui)
+    assert value(ui, f"{S}.attached") == {}
+    # A file that is not there is not attached, and neither is no selection.
+    ui.eval("_f.windows()[0].selections.set([(2, 2)])")
+    ui.call("agent.add_file", "missing.txt")
+    assert "There is no file" in ui.message
+    ui.call("agent.add_selection")
+    assert "Nothing is selected in notes.txt" in ui.message
+
+
+def test_the_option_attaches_the_file_and_the_selection(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    open_notes(ui, project, (0, 5))
+    # An agent that sends only what the protocol requires takes no resources.
+    start(ui, project, "bare", record=record)
+    send(ui, "one")
+    wait_for(ui, "idle")
+    ui.eval("ed.options.agent_context = 'file'")
+    send(ui, "two")
+    wait_for(ui, "idle")
+    ui.eval("ed.options.agent_context = 'selection'")
+    send(ui, "three")
+    wait_for(ui, "idle")
+    link = {"type": "resource_link", "uri": (project / "notes.txt").as_uri(), "name": "notes.txt"}
+    fenced = {"type": "text", "text": "\nnotes.txt, line 1:\n```\nhello\n```\n"}
+    assert prompts(record) == [
+        [{"type": "text", "text": "one"}],  # nothing is attached unasked by default (A11)
+        [{"type": "text", "text": "two"}, link],
+        [{"type": "text", "text": "three"}, link, fenced],
+    ]
+    shown = text(ui)
+    assert "\n▍You\none\n\n▍Scripted agent" in shown
+    assert "\n▍You\ntwo\n\nAttached: notes.txt\n" in shown
+    assert "\n▍You\nthree\n\nAttached: notes.txt, line 1 of notes.txt\n" in shown
+
+
+def test_a_file_is_attached_where_there_is_no_input_cell(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    ui.eval("ed.options.agent_input = 'prompt'")
+    start(ui, project, record=record)
+    # A token is a word of its own, whatever the prompt begins with already.
+    ui.eval(f"{S}.draft = 'see this'")
+    ui.call("agent.add_file", "notes.txt")
+    assert value(ui, f"{S}.draft") == "see this @notes.txt "
+    ui.eval(f"{S}.draft = ''")
+    ui.call("agent.add_file", "notes.txt")
+    ui.keys("i")
+    assert value(ui, "_f.prompts[-1].text") == "@notes.txt "
+    ui.type("is short")
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    assert [block["type"] for block in prompts(record)[0]] == ["resource_link", "text"]
+    assert value(ui, f"{S}.draft") == ""
+
+
+# -- unsaved buffers, and the files that an agent changes (doc/ACP.md 12.2 and 12.3) -----------
+
+NOTES = "ed.buffers.find_file(_notes)"
+QUESTION = "changes that Scripted agent will not see: s save all, i ignore, q cancel "
+
+
+def type_in_notes(ui: HeadlessUI, project: Path) -> None:
+    """Visit the project's file and leave a change in its buffer unsaved."""
+    open_notes(ui, project)
+    ui.eval(f"_notes = {str(project / 'notes.txt')!r}; {NOTES}.insert(0, 'new ')")
+    ui.idle()
+
+
+def answer(ui: HeadlessUI, key: str) -> None:
+    ui.type(key)
+    ui.keys("<return>")
+
+
+def test_unsaved_buffers_are_asked_about(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
+    record = tmp_path / "record"
+    type_in_notes(ui, project)
+    start(ui, project, record=record)
+    send(ui, "one")
+    assert ui.prompt_label() == f"1 buffer has {QUESTION}"
+    # `q`, and anything that is not an answer, sends nothing: the prompt stays in the cell.
+    answer(ui, "q")
+    assert "The prompt was not sent" in ui.message
+    assert value(ui, f"({S}.cell.text, {S}.state)") == ("one", "idle")
+    assert prompts(record) == []
+    # `i` sends the prompt, and the buffer is as it was.
+    ui.keys("<return>")
+    answer(ui, "i")
+    wait_for(ui, "idle")
+    assert prompts(record) == [[{"type": "text", "text": "one"}]]
+    assert value(ui, f"{NOTES}.modified") is True
+    assert (project / "notes.txt").read_text() == "hello\n"
+    # `s` saves, and then sends.
+    send(ui, "two")
+    answer(ui, "s")
+    wait_for(ui, "idle")
+    assert (project / "notes.txt").read_text() == "new hello\n"
+    assert value(ui, f"{NOTES}.modified") is False
+    # With nothing unsaved, nothing is asked.
+    send(ui, "three")
+    wait_for(ui, "idle")
+    assert [blocks[0]["text"] for blocks in prompts(record)] == ["one", "two", "three"]
+
+
+def test_unsaved_buffers_are_saved_or_ignored_as_the_option_says(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    type_in_notes(ui, project)
+    ui.eval("ed.options.agent_unsaved = 'ignore'")
+    start(ui, project, record=record)
+    send(ui, "one")
+    wait_for(ui, "idle")
+    assert (project / "notes.txt").read_text() == "hello\n"
+    # The project's settings file says more than the user's option does.
+    (project / ".rig").mkdir()
+    (project / ".rig" / "settings.toml").write_text('[options]\nagent_unsaved = "save"\n')
+    send(ui, "two")
+    wait_for(ui, "idle")
+    assert (project / "notes.txt").read_text() == "new hello\n"
+    assert value(ui, f"{NOTES}.modified") is False
+    assert len(prompts(record)) == 2
+    # A file that another program wrote since is not written over, and nothing is sent.
+    ui.eval(f"{NOTES}.insert(0, 'newer ')")
+    (project / "notes.txt").write_text("written by another program, and longer\n")
+    send(ui, "three")
+    assert "notes.txt changed on disk and was not saved. The prompt was not sent" in ui.message
+    assert value(ui, f"({S}.cell.text, {S}.state)") == ("three", "idle")
+    assert len(prompts(record)) == 2
+
+
+def test_a_file_that_is_written_while_a_save_waits_is_not_written_over(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    type_in_notes(ui, project)
+    ui.eval("ed.options.agent_unsaved = 'save'")
+    # What runs before a save may wait, and another program writes the file meanwhile.
+    ui.eval(
+        "from rig.text.buffer import about_to_save as _ats; from pathlib import Path as _P\n"
+        "def _late(buffer):\n"
+        "    _P(_notes).write_text('written while the save waited\\n')\n"
+        "_ats.add(_late)"
+    )
+    start(ui, project, record=record)
+    send(ui, "one")
+    assert "notes.txt changed on disk and was not saved. The prompt was not sent" in ui.message
+    assert (project / "notes.txt").read_text() == "written while the save waited\n"
+    assert value(ui, f"({S}.cell.text, {NOTES}.modified)") == ("one", True)
+    assert prompts(record) == []
+    ui.eval("_ats.remove(_late)")
+
+
+def test_a_prompt_of_the_prompt_area_is_kept_when_it_is_not_sent(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    type_in_notes(ui, project)
+    ui.eval("ed.options.agent_input = 'prompt'")
+    start(ui, project, record=record)
+    ui.keys("i")
+    ui.type("a long prompt")
+    ui.keys("<return>")
+    assert ui.prompt_label() == f"1 buffer has {QUESTION}"
+    answer(ui, "q")
+    assert value(ui, f"{S}.draft") == "a long prompt" and prompts(record) == []
+    # The prompt area starts with it the next time, and it is kept no longer once it is sent.
+    in_conversation(ui)
+    ui.keys("i")
+    assert value(ui, "_f.prompts[-1].text") == "a long prompt"
+    ui.keys("<return>")
+    answer(ui, "i")
+    wait_for(ui, "idle")
+    assert value(ui, f"{S}.draft") == "" and len(prompts(record)) == 1
+
+
+def no_poll(ui: HeadlessUI) -> None:
+    """Have the disk looked at only when something asks, and not every two
+    seconds, so that a test sees who asked."""
+    ui.eval("ed.options.auto_revert_interval = 600\ned.disk._timer.cancel()\ned.disk._arm()")
+
+
+def test_a_buffer_comes_up_to_date_when_the_agent_has_written_its_file(
+    ui: HeadlessUI, project: Path
+) -> None:
+    open_notes(ui, project)
+    ui.eval(f"_notes = {str(project / 'notes.txt')!r}")
+    no_poll(ui)
+    start(ui, project)
+    send(ui, "edit notes.txt")
+    # The tool call has ended and the turn has not: the buffer is read again now.
+    until(ui, lambda: value(ui, f"{NOTES}.text") == acpkit.NEW_TEXT)
+    assert value(ui, f"({S}.state, {NOTES}.modified)") == ("working", False)
+    ui.eval(f"{S}.flush()")
+    assert "  ● Edit   notes.txt  +2 -0  done\n" in text(ui)
+    assert "differs from your unsaved text" not in text(ui)
+    # The agent's edit is one step to undo (doc/ACP.md 21, item 3).
+    ui.eval("_f.focus_view(_f.windows()[0])")
+    ui.call("undo")
+    assert value(ui, f"({NOTES}.text, {NOTES}.modified)") == ("hello\n", True)
+    ui.call("agent.cancel")
+    wait_for(ui, "idle")
+
+
+def test_the_disk_is_looked_at_when_a_turn_ends(ui: HeadlessUI, project: Path) -> None:
+    open_notes(ui, project)
+    ui.eval(f"_notes = {str(project / 'notes.txt')!r}")
+    no_poll(ui)
+    start(ui, project)
+    # The agent says nothing of the file: it was written by something that it ran.
+    (project / "notes.txt").write_text("written during the turn\n")
+    send(ui, "say done")
+    until(ui, lambda: value(ui, f"{NOTES}.text") == "written during the turn\n")
+
+
+def test_an_edit_that_collides_with_unsaved_text(ui: HeadlessUI, project: Path) -> None:
+    type_in_notes(ui, project)
+    no_poll(ui)
+    ui.eval("ed.options.agent_unsaved = 'ignore'")
+    start(ui, project)
+    send(ui, "edit notes.txt")
+    until(ui, lambda: "It is written." in text(ui))
+    # The buffer is left alone, and the conversation says so under the tool call.
+    assert value(ui, f"({NOTES}.text, {NOTES}.modified)") == ("new hello\n", True)
+    assert (
+        "  ● Edit   notes.txt  +2 -0  done\n      differs from your unsaved text: notes.txt\n"
+    ) in text(ui)
+    # The line is a link to a comparison: the file on disk at the left of the buffer.
+    click(ui, "differs from your unsaved text")
+    assert value(ui, "_f.diff is not None and not _f.diff.ended") is True
+    assert value(ui, "(_f.diff.old_buffer.text, _f.diff.new_buffer.text)") == (
+        acpkit.NEW_TEXT,
+        "new hello\n",
+    )
+    assert value(ui, f"_f.diff.new_buffer is {NOTES}") is True
+    # The conversation is still on screen beside it.
+    assert value(ui, f"any(w.buffer is {S}.buffer for w in _f.windows())") is True
+    ui.call("diff.close")
+    # <return> on the line does the same.
+    go_to(ui, "differs from your unsaved text")
+    ui.keys("<return>")
+    assert value(ui, f"_f.diff is not None and _f.diff.new_buffer is {NOTES}") is True
+    ui.call("diff.close")
+    ui.call("agent.cancel")
+    wait_for(ui, "idle")
+
+
+def test_following_the_agent(ui: HeadlessUI, project: Path) -> None:
+    (project / "other.txt").write_text("one\ntwo\nthree\n")
+    ui.call("files.find", str(project / "other.txt"))
+    start(ui, project)
+    # The option is off unless it is set: the window keeps what it shows.
+    send(ui, "tool")
+    wait_for(ui, "idle")
+    assert value(ui, "_f.windows()[0].buffer.name") == "other.txt"
+    ui.eval("ed.options.agent_follow = True")
+    # The file holds what the agent will write, so that the cursor is not
+    # moved by the lines that change when the buffer is read again.
+    (project / "notes.txt").write_text(acpkit.NEW_TEXT)
+    send(ui, "edit notes.txt")
+    until(ui, lambda: value(ui, "_f.windows()[0].buffer.name") == "notes.txt")
+    # The cursor is at the tool call's line, and the keyboard stays in the cell.
+    assert value(ui, "_f.windows()[0].buffer.line_of(_f.windows()[0].cursor.pos)") == 2
+    assert value(ui, f"_f.focus is {S}.cell.view") is True
+    ui.call("agent.cancel")
+    wait_for(ui, "idle")
+
+
+# -- a prompt while a turn runs (doc/ACP.md 9.3) -----------------------------------------------
+
+
+def test_a_prompt_that_is_sent_while_a_turn_runs_is_queued(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, record=record)  # the `busy` of a profile is `queue` unless it says
+    send(ui, "wait")
+    until(ui, lambda: "sleep 600  running" in text(ui))
+    send(ui, "say later")
+    assert "Queued until Scripted agent has finished" in ui.message
+    ui.eval(f"{S}.flush()")
+    # It is shown as queued, above the input cell, and the agent has not been sent it.
+    assert text(ui).endswith(f"sleep 600  running\n\n▍You · queued\nsay later\n\n{RULE}\n")
+    assert value(ui, f"({S}.cell.text, {S}.state)") == ("", "working")
+    assert len(prompts(record)) == 1
+    send(ui, "a third")
+    ui.eval(f"{S}.flush()")
+    assert text(ui).endswith(f"\n▍You · queued\nsay later\n\n▍You · queued\na third\n\n{RULE}\n")
+    # C-c C-u takes the last one back into the cell, in front of what is typed there.
+    ui.type("typed since")
+    ui.keys("C-c", "C-u")
+    assert value(ui, f"{S}.cell.text") == "a third\ntyped since"
+    ui.keys("C-c", "C-u")
+    assert value(ui, f"{S}.cell.text") == "say later\na third\ntyped since"
+    ui.eval(f"{S}.flush()")
+    assert "queued" not in text(ui)
+    ui.keys("C-c", "C-u")
+    assert "No prompt is queued for Scripted agent" in ui.message
+    # A prompt that is still queued when the turn ends is sent then.
+    ui.eval(f"{S}.cell.text = ''")
+    send(ui, "say later")
+    ui.keys("C-c", "C-c")
+    until(ui, lambda: len(prompts(record)) == 2)
+    wait_for(ui, "idle")
+    assert text(ui).split("\n\n", 1)[1] == (
+        "▍You\nwait\n"
+        "\n▍Scripted agent\nWorking on it.\n"
+        "\n  ⊘ Run    sleep 600  cancelled\n"
+        "\nstopped: cancelled\n"
+        "\n▍You\nsay later\n"
+        "\n▍Scripted agent\nlater \n"
+        f"\n{RULE}\n"
+    )
+    assert value(ui, f"{S}.queued") == []
+
+
+def test_what_a_turn_still_says_goes_above_a_queued_prompt(ui: HeadlessUI, project: Path) -> None:
+    start(ui, project)
+    send(ui, "stream 0.5")
+    wait_for(ui, "working")
+    send(ui, "after")
+    wait_for(ui, "idle")
+    shown = text(ui)
+    assert "queued" not in shown
+    assert shown.index("The end.") < shown.index("▍You\nafter\n") < shown.index("You said: after")
+
+
+def test_a_prompt_is_sent_at_once_to_an_agent_that_takes_one(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, record=record, busy="send")
+    send(ui, "wait")
+    until(ui, lambda: "sleep 600  running" in text(ui))
+    send(ui, "hello")
+    # The agent has the second prompt while the first turn runs.
+    until(ui, lambda: len(prompts(record)) == 2)
+    ui.eval(f"{S}.flush()")
+    assert state(ui) == "working" and "queued" not in text(ui)
+    assert text(ui).endswith(f"\n▍You\nhello\n\n{RULE}\n")
+    # The session works until the last of the two has been answered.
+    ui.keys("C-c", "C-c")
+    wait_for(ui, "idle")
+    assert "\nstopped: cancelled\n" in text(ui)
+    assert "\n▍You\nhello\n\n▍Scripted agent\nYou said: hello\n" in text(ui)
+
+
+# -- continuing a session (doc/ACP.md 14) ------------------------------------------------------
+
+
+def local(stamp: str) -> str:
+    """When an agent says that a session was last used, as it is offered."""
+    return datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def methods_sent(record: Path) -> list[str]:
+    """The requests of the protocol about sessions that the agent was sent."""
+    found = [str(m.get("method")) for m in recorded(record)]
+    return [name for name in found if name.startswith("session/") and name != "session/close"]
+
+
+LOADED = (
+    "\n▍You\nWhat is {0} about?\n"
+    "\n  ● Edit   notes.txt  done\n"
+    "  ⊘ Run    make  cancelled\n"
+    "\n▍Scripted agent\nIt is about: {1}.\n"
+)
+
+
+def test_resuming_lists_the_sessions_and_loads_the_one_that_is_chosen(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    define(ui, record=record)
+    trust(ui, project)
+    ui.eval("ed.options.agent_follow = True")
+    ui.call("agent.resume", "kit")
+    until(ui, lambda: ui.prompt_label() == "Continue Scripted agent: ")
+    # The sessions of this project, newest first, each with its title and its date.
+    assert value(ui, "[(c.text, c.annotation) for c in _f.prompts[-1].candidates]") == [
+        ("Fix the tests", local("2026-12-03T09:30:00Z")),
+        ("The first talk", local("2026-12-01T10:00:00Z")),
+    ]
+    assert state(ui) == "starting"
+    ui.type("first")
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    # Both pages of the list were asked for, with the project's root, and no new session.
+    assert methods_sent(record) == ["session/list", "session/list", "session/load"]
+    asked_for = [m["params"] for m in recorded(record) if m.get("method") == "session/list"]
+    assert asked_for == [{"cwd": str(project)}, {"cwd": str(project), "cursor": "page-2"}]
+    load = next(m for m in recorded(record) if m.get("method") == "session/load")
+    assert load["params"] == {"sessionId": "session-1", "cwd": str(project), "mcpServers": []}
+    # The agent sent the conversation again, and the buffer is filled from that.
+    # A tool call that the earlier process left running is not running now.
+    assert value(ui, f"{S}.session_id") == "session-1"
+    head, rest = text(ui).split("\n", 1)
+    assert head.startswith("Scripted agent · The first talk · ")
+    assert rest.split("\n", 1)[1] == LOADED.format("session-1", "The first talk") + f"\n{RULE}\n"
+    # What was sent again happened before: nothing follows it.
+    assert value(ui, "_f.windows()[0].buffer.file") is None
+    # The session goes on from there.
+    send(ui, "say on")
+    wait_for(ui, "idle")
+    assert text(ui).endswith(f"\n▍You\nsay on\n\n▍Scripted agent\non \n\n{RULE}\n")
+    sent = next(m for m in recorded(record) if m.get("method") == "session/prompt")
+    assert sent["params"]["sessionId"] == "session-1"
+
+
+def test_resuming_with_no_session_chosen_leaves_nothing(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    define(ui, record=record)
+    trust(ui, project)
+    ui.call("agent.resume", "kit")
+    until(ui, lambda: ui.prompt_label() == "Continue Scripted agent: ")
+    pid = value(ui, f"{S}.pid")
+    ui.keys("C-g")
+    until(ui, lambda: value(ui, "_agent.sessions()") == [])
+    assert "No session was continued" in ui.message
+    assert value(ui, "ed.buffers.get('*agent: kit*')") is None
+    gone(pid)
+    assert methods_sent(record) == ["session/list", "session/list"]
+    # An agent that keeps no list has nothing to continue either.
+    define(ui, "forgets", "other")
+    trust(ui, project, "other")
+    ui.call("agent.resume", "other")
+    until(ui, lambda: "Scripted agent does not list its earlier sessions" in ui.message)
+    until(ui, lambda: value(ui, "_agent.sessions()") == [])
+
+
+def test_resuming_with_an_agent_that_does_not_send_the_conversation_again(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    define(ui, "resumes", record=record)
+    trust(ui, project)
+    # A session that is named is continued with no question.
+    ui.call("agent.resume", "kit", "session-2")
+    wait_for(ui, "idle")
+    assert methods_sent(record) == ["session/resume"]
+    assert value(ui, f"{S}.session_id") == "session-2"
+    assert text(ui).split("\n", 2)[2] == (
+        f"\nEarlier messages are kept by Scripted agent and are not shown here.\n\n{RULE}\n"
+    )
+    # A session that the agent does not have is said, and nothing is started in its place.
+    ui.call("agent.close")
+    ui.call("agent.resume", "kit", "session-7")
+    wait_for(ui, "failed")
+    assert "answered with an error: There is no session session-7 (-32002)" in text(ui)
+    assert "session/new" not in methods_sent(record)
+
+
+def test_restarting_after_the_process_stopped_continues_the_session(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, record=record)
+    ui.call("agent.restart")
+    assert "Scripted agent is running: agent.close ends the session" in ui.message
+    first = value(ui, f"{S}.pid")
+    send(ui, "die")
+    wait_for(ui, "failed")
+    gone(first)
+    assert "agent.restart starts it again and continues the session." in text(ui)
+    ui.call("agent.restart")
+    wait_for(ui, "idle")
+    assert methods_sent(record) == ["session/new", "session/prompt", "session/load"]
+    assert value(ui, f"{S}.pid") != first and alive(value(ui, f"{S}.pid"))
+    # The conversation is what the agent sent again, and not what was there.
+    shown = text(ui)
+    assert shown.split("\n", 2)[2] == LOADED.format("session-1", "The first talk") + f"\n{RULE}\n"
+    assert "Before it broke." not in shown
+    assert value(ui, "len(_agent.sessions())") == 1
+    send(ui, "say on")
+    wait_for(ui, "idle")
+    assert text(ui).endswith(f"\n▍You\nsay on\n\n▍Scripted agent\non \n\n{RULE}\n")
+
+
+def test_restarting_an_agent_that_cannot_continue(ui: HeadlessUI, project: Path) -> None:
+    start(ui, project, "bare")
+    ui.eval(f"{S}._transport.kill()")
+    wait_for(ui, "failed")
+    ui.call("agent.restart")
+    wait_for(ui, "idle")
+    assert "\nScripted agent cannot continue a session. This is a new one.\n" in text(ui)
+    send(ui, "hello")
+    wait_for(ui, "idle")
+    assert text(ui).endswith(f"\n▍Scripted agent\nYou said: hello\n\n{RULE}\n")
 
 
 def test_the_menu_has_the_agents(ui: HeadlessUI) -> None:

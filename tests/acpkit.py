@@ -27,6 +27,16 @@ notice and a compaction, `output` uses a tool that gives twelve lines,
 `usage` says how much of the context is used, `title` names the session,
 and `form` has a form filled in.
 
+The turn of stage 5: `edit NAME` writes the file NAME in its working
+directory, as an agent's own tool does, says so with a tool call, and then
+works until it is cancelled.
+
+Continuing a session, of stage 5: `session/list` gives three sessions on two
+pages, one of them another directory's.  `session/load` sends a short
+conversation again, which names the session, and `session/resume` sends
+nothing.  The script `resumes` is an agent that cannot send a conversation
+again, and `forgets` is one that can neither list nor continue.
+
 The login of stage 4: the script `signin` is signed in while the file that
 `ACPKIT_STATE` names is there.  `acpkit signin --login` makes the file and
 exits, as a vendor's sign-in in a terminal does, `authenticate` makes it
@@ -66,6 +76,7 @@ class Agent:
         # The options that the session has, and the value of each.
         self.offered: list[dict[str, Any]] = list(OPTIONS)
         self.values: dict[str, Any] = {}
+        self.session = SESSION  # the session that updates are about
 
     def write(self, text: str) -> None:
         sys.stdout.write(text)
@@ -102,8 +113,8 @@ class Agent:
     def notify(self, method: str, params: Any) -> None:
         self.send({"method": method, "params": params})
 
-    def update(self, update: dict[str, Any], session: str = SESSION) -> None:
-        self.notify("session/update", {"sessionId": session, "update": update})
+    def update(self, update: dict[str, Any], session: str | None = None) -> None:
+        self.notify("session/update", {"sessionId": session or self.session, "update": update})
 
     def ask(self, method: str, params: Any) -> dict[str, Any]:
         """Send a request to the client and wait for its answer, which is
@@ -235,6 +246,70 @@ def new_session(agent: Agent, message: dict[str, Any]) -> None:
 
 def close_session(agent: Agent, message: dict[str, Any]) -> None:
     agent.result(message, {})
+
+
+# The sessions that can be continued: what each is called, and when it was last used.
+SESSIONS = {
+    "session-1": ("The first talk", "2026-12-01T10:00:00Z"),
+    "session-2": ("Fix the tests", "2026-12-03T09:30:00Z"),
+}
+RESOURCE_NOT_FOUND = -32002
+
+
+def list_sessions(agent: Agent, message: dict[str, Any]) -> None:
+    """Several sessions to list, on two pages.  The second page has a
+    session of another directory, as an agent may that lists them all."""
+    params = message.get("params") or {}
+    cwd = params.get("cwd", "")
+    found = [
+        {"sessionId": ident, "cwd": cwd, "title": title, "updatedAt": when}
+        for ident, (title, when) in SESSIONS.items()
+    ]
+    if params.get("cursor") is None:
+        agent.result(message, {"sessions": found[:1], "nextCursor": "page-2"})
+        return
+    elsewhere = {"sessionId": "session-9", "cwd": "/somewhere/else", "title": "Not this project's"}
+    agent.result(message, {"sessions": [*found[1:], elsewhere]})
+
+
+def _continue(agent: Agent, message: dict[str, Any]) -> str | None:
+    """The session that MESSAGE continues, if it is one that there is."""
+    ident = message["params"]["sessionId"]
+    if ident not in SESSIONS:
+        agent.error(message, RESOURCE_NOT_FOUND, f"There is no session {ident}")
+        return None
+    agent.session = ident
+    agent.values = {option["id"]: option["currentValue"] for option in agent.offered}
+    return ident
+
+
+def load_session(agent: Agent, message: dict[str, Any]) -> None:
+    """A load that sends the conversation again, as updates, before it answers."""
+    ident = _continue(agent, message)
+    if ident is None:
+        return
+    title = SESSIONS[ident][0]
+    agent.update(
+        {
+            "sessionUpdate": "user_message_chunk",
+            "content": {"type": "text", "text": f"What is {ident} about?"},
+        }
+    )
+    tool(
+        agent, "edit-0", title="notes.txt", kind="edit", status="completed",
+        locations=[{"path": "notes.txt", "line": 1}],
+    )  # fmt: skip
+    # A tool call that was running when the earlier process stopped.
+    tool(agent, "run-0", title="make", kind="execute", status="in_progress")
+    say(agent, f"It is about: {title}.")
+    agent.result(message, {"modes": MODES, "configOptions": OPTIONS})
+    agent.update({"sessionUpdate": "available_commands_update", "availableCommands": COMMANDS})
+
+
+def resume_session(agent: Agent, message: dict[str, Any]) -> None:
+    """Continues a session and sends nothing of it."""
+    if _continue(agent, message) is not None:
+        agent.result(message, {"modes": MODES, "configOptions": OPTIONS})
 
 
 def set_mode(agent: Agent, message: dict[str, Any]) -> None:
@@ -395,6 +470,29 @@ def _turn_ask_diff(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+def _turn_edit(agent: Agent, rest: str) -> str:
+    """Writes the file that REST names, as an agent's own tool does, and
+    then works until it is cancelled, so that a test sees what the client
+    does about the file before the turn ends."""
+    name = rest or "notes.txt"
+    path = Path(name)
+    tool(
+        agent, "edit-1", title=name, kind="edit", status="in_progress",
+        locations=[{"path": name, "line": 2}],
+    )  # fmt: skip
+    old = path.read_text(encoding="utf-8") if path.is_file() else None
+    # The file is replaced whole, so that a client that reads it now reads
+    # what it held or what it holds, and never a file that is half written.
+    written = path.with_name(f".{path.name}.acpkit")
+    written.write_text(NEW_TEXT, encoding="utf-8")
+    os.replace(written, path)
+    change = {"type": "diff", "path": name, "oldText": old, "newText": NEW_TEXT}
+    tool(agent, "edit-1", status="completed", content=[change])
+    say(agent, "It is written.")
+    agent.wait_for("session/cancel")
+    return "cancelled"
+
+
 def _plan(agent: Agent, *entries: tuple[str, str]) -> None:
     agent.update(
         {
@@ -545,6 +643,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "ask": _turn_ask,
     "asktwo": _turn_ask_two,
     "askdiff": _turn_ask_diff,
+    "edit": _turn_edit,
     "plan": _turn_plan,
     "think": _turn_think,
     "notice": _turn_notice,
@@ -577,6 +676,9 @@ def prompt(agent: Agent, message: dict[str, Any]) -> None:
 BASE: dict[str, Handler] = {
     "initialize": initialize,
     "session/new": new_session,
+    "session/list": list_sessions,
+    "session/load": load_session,
+    "session/resume": resume_session,
     "session/close": close_session,
     "session/prompt": prompt,
     "session/set_mode": set_mode,
@@ -716,6 +818,13 @@ def _logout(agent: Agent, message: dict[str, Any]) -> None:
     agent.notify("auth/status_update", {"state": "unauthenticated", "accounts": []})
 
 
+def _resumes_initialize(agent: Agent, message: dict[str, Any]) -> None:
+    """An agent that continues a session and cannot send it again."""
+    agent.client = message.get("params") or {}
+    capabilities = {"sessionCapabilities": {"list": {}, "resume": {}, "close": {}}}
+    agent.result(message, {"protocolVersion": 1, "agentCapabilities": capabilities})
+
+
 def _garbage(agent: Agent, message: dict[str, Any]) -> None:
     initialize(agent, message)
     agent.write("this line is not JSON\n")
@@ -771,6 +880,10 @@ SCRIPTS: dict[str, dict[str, Handler]] = {
         "authenticate": _authenticate,
         "logout": _logout,
     },
+    # An agent that continues a session without sending it again.
+    "resumes": {"initialize": _resumes_initialize},
+    # An agent that keeps no session: `bare` says that it can do none of it.
+    "forgets": {"initialize": _bare_initialize},
     "garbage": {"initialize": _garbage},
     "silent": {"initialize": _silent},
     "crash": {"initialize": _crash},

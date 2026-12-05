@@ -23,9 +23,11 @@ from typing import TYPE_CHECKING, Any
 import rig
 from rig import paths
 from rig.agent import acp, find, lines, login
+from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.transcript import (
+    FINISHED,
     NO_APPROVALS,
     PLAN_SERIAL,
     Entry,
@@ -56,7 +58,12 @@ MIN_PIECE = 4_096  # the least of a long text that a write begins with
 GRACE = 2.0  # seconds that an agent is given to stop, at each step of stopping it
 LOG_LINES = 8  # of the agent's error output that a conversation shows when it stops
 AUTH_LIMIT = 5.0  # seconds that an agent is given to say whether it is signed in
+LIST_PAGES = 20  # of an agent's list of sessions that are asked for
+# What a conversation says of a session that is continued without being sent again.
+NOT_SHOWN = "Earlier messages are kept by {title} and are not shown here."
 LAYER = "agent"  # the faces of a conversation
+# The kinds of tool call that may change a file (doc/ACP.md 12.3).
+CHANGES = ("edit", "delete", "move", "execute")
 
 agent_session_started = Hook(
     "agent_session_started",
@@ -128,6 +135,14 @@ class Session:
     session and an `Asking` when the agent asks for a permission.  ELICIT is
     called with the session and a form that the agent wants filled in, and
     gives the answer of the protocol: a session that has none offers no forms.
+    LOCATED is called with the session and a tool call when the tool call
+    first names a place in a file, or names another.
+
+    CONTINUES is the identifier of an earlier session of the agent's, which
+    this one continues and does not start anew (doc/ACP.md 14).  With PICK
+    the agent is asked for its sessions of the project, and CHOOSE is called
+    with the session and that list and gives the identifier of the one to
+    continue, or None for none.
     """
 
     def __init__(
@@ -143,6 +158,10 @@ class Session:
         tail: str = "",
         requested: Callable[[Session, Asking], None] | None = None,
         elicit: Callable[[Session, acp.Elicitation], Awaitable[dict[str, Any]]] | None = None,
+        located: Callable[[Session, Entry], None] | None = None,
+        continues: str | None = None,
+        pick: bool = False,
+        choose: Callable[[Session, list[acp.SessionInfo]], Awaitable[str | None]] | None = None,
     ) -> None:
         self.editor = editor
         self.profile = profile
@@ -154,6 +173,12 @@ class Session:
         self.frame = frame
         self.requested = requested
         self.elicit = elicit
+        self.located = located
+        self.continues = continues
+        self.pick = pick
+        self.choose = choose
+        # The session that the agent is sending again, while it does.
+        self._loading: str | None = None
         self.state = "starting"
         self.transcript = Transcript(profile.title)
         self.log: Buffer | None = None
@@ -185,6 +210,15 @@ class Session:
         self._turn: Any = None
         # The input cell, if the conversation has one: a `rig.minibuffer.Minibuffer`.
         self.cell: Any = None
+        # The selections that were attached to the prompt that is being
+        # typed, each by the token that stands for it (doc/ACP.md 12.1).
+        self.attached: dict[str, Selection] = {}
+        # What the next prompt begins with, where there is no input cell.
+        self.draft = ""
+        # The prompts that were submitted while a turn ran and wait for it
+        # to end, oldest first (doc/ACP.md 9.3).
+        self.queued: list[Prompt] = []
+        self._turns = 0  # the prompts that the agent has not answered yet
         self._before_asking = "working"
         self._closing: asyncio.Task[None] | None = None
         self.tail = tail
@@ -307,11 +341,15 @@ class Session:
             self._fail(f"The answer of {self.title} is not right: {exc}")
 
     async def _open(self, peer: Peer) -> None:
-        """Open a session of the protocol, which is step 1 of doc/ACP.md 8.
-        An agent that wants a login refuses, and the session is then
+        """Open a session of the protocol, which is step 1 of doc/ACP.md 8:
+        a new one, or an earlier one that this conversation continues.  An
+        agent that wants a login refuses, and the session is then
         `signed_out` until `agent.login` has signed in."""
         try:
-            opened = self.opened = await acp.new_session(peer, str(self.root))
+            opened = await self._opened(peer)
+            if opened is None:
+                return  # there was nothing to continue: the conversation has gone
+            self.opened = opened
         except RemoteError as exc:
             # An agent that says it is signed out, and then refuses with
             # another error than the protocol's, wants a login too (F4).
@@ -329,6 +367,145 @@ class Session:
         if self.state in ("starting", "signed_out"):
             self._set_state("idle")
             agent_session_started.run(self)
+
+    # -- continuing a session (doc/ACP.md 14) ------------------------------------------
+
+    async def _opened(self, peer: Peer) -> acp.Opened | None:
+        """The answer to the request that opens the session.  None if a
+        session was to be chosen and none was."""
+        root = str(self.root)
+        assert self.initialized is not None
+        capabilities = self.initialized.capabilities
+        ident = self.continues
+        if ident is None and self.pick:
+            ident = await self._pick(peer, capabilities)
+            if ident is None:
+                return None
+            # A sign-in that comes between does not ask again.
+            self.continues = ident
+        if ident is None:
+            return await acp.new_session(peer, root)
+        if capabilities.load_session:
+            # The agent sends the whole conversation again, as updates.
+            self._reset()
+            self._loading = ident
+            try:
+                opened = await acp.load_session(peer, ident, root)
+            finally:
+                self._loading = None
+            # A tool call that the earlier process left running will not finish.
+            self.transcript.cancel_tools()
+            self._dirty()
+        elif capabilities.resume_session:
+            opened = await acp.resume_session(peer, ident, root)
+            if not self.transcript.turns():
+                self._reset()
+                self.note(NOT_SHOWN.format(title=self.title))
+        else:
+            self.note(f"{self.title} cannot continue a session. This is a new one.", "warning")
+            opened = await acp.new_session(peer, root)
+        self.continues, self.pick = None, False
+        return opened
+
+    async def _pick(self, peer: Peer, capabilities: acp.Capabilities) -> str | None:
+        """Ask the agent for its sessions of the project, and the user for
+        one of them.  With none to choose, or none chosen, the conversation
+        is closed: it was opened to continue one."""
+        if not capabilities.list_sessions or self.choose is None:
+            self._leave(f"{self.title} does not list its earlier sessions", "error")
+            return None
+        found: list[acp.SessionInfo] = []
+        cursor: str | None = None
+        for _ in range(LIST_PAGES):
+            page = await acp.list_sessions(peer, cwd=str(self.root), cursor=cursor)
+            found += page.sessions
+            cursor = page.next_cursor
+            if cursor is None:
+                break
+        # An agent may list every project's sessions, whatever it was asked for.
+        # A directory that is reached through a link is the same directory.
+        root = self.root.resolve()
+        same = {cwd: Path(cwd).resolve() == root for cwd in {info.cwd for info in found} if cwd}
+        here = [info for info in found if not info.cwd or same[info.cwd]]
+        here.sort(key=lambda info: info.updated_at or "", reverse=True)
+        if not here:
+            self._leave(f"{self.title} has no earlier session in {paths.abbreviate(self.root)}")
+            return None
+        ident = await self.choose(self, here)
+        if self.state != "starting" or self._peer is not peer:
+            return None  # closed, or started again, while the question was open
+        chosen = next((info for info in here if info.session_id == ident), None)
+        if chosen is None:
+            self._leave("No session was continued")
+            return None
+        if chosen.title:
+            self._name(chosen.title)
+        return chosen.session_id
+
+    def _leave(self, text: str, kind: str = "info") -> None:
+        """Close the conversation, and say why."""
+        self.editor.message(text, kind, frame=self.frame)
+        if not self.detached:
+            self.editor.buffers.kill(self.buffer)
+
+    def _reset(self) -> None:
+        """Forget what the conversation shows, so that it can be filled
+        again.  The header stays, and so do the prompts that are queued."""
+        buffer = self.buffer
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        for spans in self._spans.values():
+            for span in spans:
+                span.remove()
+        self._drawn.clear()
+        self._length.clear()
+        self._spans.clear()
+
+        def clear() -> None:
+            buffer.delete(0, len(buffer) - len(self.tail))
+
+        if not self.detached:
+            self._unlocked(clear)
+        old = self.transcript
+        self.transcript = Transcript(self.profile.title)
+        self.transcript.show_thoughts = old.show_thoughts
+        self.transcript.output_lines = old.output_lines
+        self._write_header()
+        if self.queued:
+            self._show_queue()
+        self.flush()
+
+    @property
+    def resting(self) -> bool:
+        """Whether the session waits to be continued: it was brought back
+        with the windows, and nobody has asked for its agent yet."""
+        return self.state == "ended" and self._closing is None and not self.detached
+
+    def rest(self, text: str, *, title: str | None = None) -> None:
+        """Make this a session that has no process and starts none until it
+        is asked to: `restart` then continues the session that `continues`
+        names.  TEXT is what the conversation says meanwhile, and TITLE is
+        what the agent called the session."""
+        self._set_state("ended")
+        if title:
+            self._name(title)
+        self.note(text)
+        self.flush()
+
+    def kept(self) -> dict[str, Any] | None:
+        """What the session file keeps of the conversation: the agent, the
+        session of the protocol, the project and the title, and no text
+        (decision A10).  None for a session that has nothing to continue."""
+        ident = self.session_id or self.continues
+        if ident is None or self.detached or self._closing is not None:
+            return None
+        return {
+            "agent": self.profile.name,
+            "session": ident,
+            "root": str(self.root),
+            "title": self.named or "",
+        }
 
     # -- signing in and out (doc/ACP.md 8) ---------------------------------------------
 
@@ -386,13 +563,18 @@ class Session:
         finally:
             self.signing_in = False
 
-    def restart(self) -> None:
+    def restart(self, *, continues: str | None = None) -> None:
         """Stop the agent's process and start it again, with a new session
         of the protocol.  A sign-in that ran in a terminal ends with this,
         because an agent reads its login when it starts.  The conversation
-        keeps what it shows."""
-        if self.state == "ended" or self.detached:
+        keeps what it shows.
+
+        With CONTINUES, the new process continues the session of that
+        identifier (doc/ACP.md 14): an agent that can send a conversation
+        again fills the conversation anew."""
+        if self.detached or self._closing is not None:
             return
+        self.continues = continues if continues is not None else self.continues
         task, peer = self.task, self._peer
         # What the old process still says, and its going, are not this session's.
         self._transport = self._peer = None
@@ -470,7 +652,8 @@ class Session:
             why = f"its process exited with status {status}"
         said = [row for row in self._log_tail if row.strip()][-LOG_LINES:]
         last = "\nThe last of what it wrote:\n" + "\n".join(said) if said else ""
-        self._fail(f"{self.title} stopped: {why}.{last}")
+        again = "\nagent.restart starts it again and continues the session." if self.opened else ""
+        self._fail(f"{self.title} stopped: {why}.{last}{again}")
 
     def _fail(self, text: str) -> None:
         if self.state in ("ended", "failed"):
@@ -529,38 +712,85 @@ class Session:
 
     # -- a turn ------------------------------------------------------------------------
 
+    @property
+    def busy(self) -> bool:
+        """Whether a turn is running."""
+        return self.state in ("working", "asking")
+
     def check_ready(self) -> None:
-        """Raise an error that says why a prompt cannot be sent now."""
-        if self.state == "idle":
+        """Raise an error that says why a prompt cannot be submitted now.
+        One that is submitted while a turn runs is queued or is sent at
+        once, as the profile's `busy` says."""
+        if self.state == "idle" or self.busy:
             return
-        if self.state in ("working", "asking"):
-            raise RigError(f"{self.title} is still working: agent.cancel stops it")
         if self.state == "starting":
             raise RigError(f"{self.title} is still starting")
         if self.state == "signed_out":
             raise RigError(f"Not signed in to {self.title}: agent.login signs in")
+        if self.state == "failed" or self.resting:
+            raise RigError(f"{self.title} has stopped: agent.restart starts it again")
         raise RigError(f"This session with {self.title} has ended")
 
-    def send(self, text: str) -> None:
-        """Send TEXT as a prompt, which starts a turn."""
+    def send(self, prompt: str | Prompt) -> bool:
+        """Send PROMPT, which starts a turn.  A prompt that is only text
+        carries the files that it names, and nothing else.
+
+        While a turn runs, what happens is the profile's `busy`: with
+        `queue` the prompt is kept and is sent when the turn ends, and with
+        `send` it is sent at once, for the agent to make of it what it does.
+        False if the prompt was queued."""
+        if isinstance(prompt, str):
+            prompt = Prompt(prompt)
         self.check_ready()
-        if not text.strip():
+        if not prompt.text.strip():
             raise RigError("There is nothing to send")
-        self.transcript.user(text)
-        self._set_state("working")
+        if self.busy and self.profile.busy == "queue":
+            self.queued.append(prompt)
+            self._show_queue()
+            return False
+        self._send(prompt)
+        return True
+
+    def unqueue(self) -> Prompt | None:
+        """Take back the prompt that was queued last.  None if none is queued."""
+        if not self.queued:
+            return None
+        prompt = self.queued.pop()
+        self._show_queue()
+        return prompt
+
+    def _show_queue(self) -> None:
+        self.transcript.queue([prompt.shown(self.root) for prompt in self.queued])
+        self._dirty()
+
+    def _send(self, prompt: Prompt) -> None:
+        self.transcript.user(prompt.shown(self.root))
+        self._turns += 1
+        if self.state == "idle":
+            self._set_state("working")
         self.flush()
         self._turn = self.editor.start_task(
-            self._prompt(text), name=f"agent {self.label} turn", frame=self.frame, owner="rig.agent"
+            self._prompt(prompt),
+            name=f"agent {self.label} turn",
+            frame=self.frame,
+            owner="rig.agent",
         )
 
-    async def _prompt(self, text: str) -> None:
+    def blocks(self, prompt: Prompt) -> list[dict[str, Any]]:
+        """The content blocks that PROMPT is sent as (doc/ACP.md 12.1)."""
+        found = self.initialized
+        embedded = found is not None and found.capabilities.embedded_context
+        return prompt.blocks(self.root, embedded=embedded)
+
+    async def _prompt(self, prompt: Prompt) -> None:
         peer, session_id = self._peer, self.session_id
         assert peer is not None and session_id is not None
         reason = ""
         try:
-            result = await acp.prompt(peer, session_id, [acp.text_block(text)])
+            result = await acp.prompt(peer, session_id, self.blocks(prompt))
         except Gone:
             # The process went: `_exited` has said so, and the state is `failed`.
+            self._turns -= 1
             agent_turn_ended.run(self, "")
             return
         except RemoteError as exc:
@@ -570,15 +800,27 @@ class Session:
             words = stop_reason(reason)
             if words:
                 self.note(words, "warning")
-        if reason != "end_turn":
-            # A tool call that was running when the turn stopped will not finish.
-            self.transcript.cancel_tools()
-        for asked in list(self._forms):
-            asked.cancel()  # a form that outlived its turn has nobody to answer to
+        self._turns -= 1
+        # A prompt that was sent while this one ran is still being answered
+        # (`busy = send`): the session works until the last of them ends.
+        last = self._turns <= 0
+        if last:
+            if reason != "end_turn":
+                # A tool call that was running when the turn stopped will not finish.
+                self.transcript.cancel_tools()
+            for asked in list(self._forms):
+                asked.cancel()  # a form that outlived its turn has nobody to answer to
         self.flush()
-        if self.state in ("working", "asking"):
+        # What the turn wrote is seen now, and not at the next poll (12.3).
+        self._look()
+        if last and self.busy:
             self._set_state("idle")
         agent_turn_ended.run(self, reason)
+        if self.state == "idle" and self.queued:
+            # The oldest prompt that waited is sent, and the others wait for its turn.
+            prompt = self.queued.pop(0)
+            self._show_queue()
+            self._send(prompt)
 
     def cancel(self) -> bool:
         """Ask the agent to stop the turn.  False if no turn is running.
@@ -600,9 +842,11 @@ class Session:
             found = acp.session_update(params)
         except acp.Malformed:
             return
-        if found.session_id != self.session_id and self.session_id is not None:
+        expected = self.session_id or self._loading
+        if expected is not None and found.session_id != expected:
             return  # of a session that is not this one
         update = found.update
+        loading = self._loading is not None
         if isinstance(update, acp.AvailableCommands):
             self.commands = update.commands
         elif isinstance(update, acp.CurrentMode):
@@ -617,11 +861,61 @@ class Session:
         elif isinstance(update, acp.Usage):
             self.usage = update
             self.editor.update_frames()  # the status bar says it
-        elif self.transcript.apply(update) is not None:
+        elif isinstance(update, (acp.ToolCall, acp.ToolCallUpdate)):
+            before = self.transcript.tool(update.id)
+            was = (before.status, before.locations[:1]) if before is not None else ("", ())
+            entry = self.transcript.apply(update)
+            assert entry is not None
             self._dirty()
-            if isinstance(update, acp.Notice):
+            if not loading:  # what is sent again happened before
+                self._tool_changed(entry, *was)
+        elif self.transcript.apply(update, loading=loading) is not None:
+            self._dirty()
+            if isinstance(update, acp.Notice) and not loading:
                 kind = SEVERITIES.get(update.severity, "info")
                 self.editor.message(f"{self.title}: {update.title}", kind, frame=self.frame)
+
+    def _tool_changed(self, entry: Entry, status: str, place: tuple[acp.Location, ...]) -> None:
+        """A tool call was announced or changed.  STATUS and PLACE are what
+        it had before: its status, and the first place that it named."""
+        if entry.locations and entry.locations[:1] != place and self.located is not None:
+            self.editor.guard("following an agent", self.located, self, entry)
+        ends = entry.status in FINISHED and status not in FINISHED
+        if ends and entry.status != "cancelled" and entry.tool_kind in CHANGES:
+            self._look(entry)
+
+    def _look(self, entry: Entry | None = None) -> None:
+        """The agent may have changed files: the disk is looked at now, and
+        the file tree and the git panel are brought up to date.  A buffer
+        with nothing unsaved then holds what its file holds, as one undo
+        step (`rig/disk.py`).  ENTRY is the tool call that has just ended."""
+        from rig import filetree
+
+        if entry is not None:
+            self._collisions(entry)
+        filetree.changed(self.editor)
+
+    def path(self, name: str) -> Path:
+        """The file that an agent calls NAME, which it may give from the
+        project's root."""
+        file = Path(name).expanduser()
+        return file if file.is_absolute() else self.root / file
+
+    def _collisions(self, entry: Entry) -> None:
+        """Note the files that the tool call ENTRY names and that were
+        written under a buffer with unsaved text.  The buffer is left alone,
+        and the conversation says so under the tool call (doc/ACP.md 12.3)."""
+        named = [place.path for place in entry.locations]
+        named += [item.path for item in entry.content if isinstance(item, acp.Diff)]
+        found: list[str] = []
+        for name in dict.fromkeys(named):
+            buffer = self.editor.buffers.find_file(self.path(name))
+            if buffer is not None and buffer.modified and buffer.changed_on_disk():
+                found.append(name)
+        if tuple(found) != entry.collides:
+            entry.collides = tuple(found)
+            self.transcript.touch(entry)
+            self._dirty()
 
     def _name(self, title: str | None) -> None:
         """The agent has given the session a title, or has taken it away.

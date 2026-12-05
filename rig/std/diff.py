@@ -152,6 +152,11 @@ def compare_with_file() -> None:
     shown: diffs.Diff | None = frame.diff
     # Run in a diff, it is about the side that is somebody's file.
     buffer = shown.new_buffer if shown is not None and shown.side(frame.focus) == 0 else ed.buffer
+    with_file(buffer)
+
+
+def with_file(buffer: Buffer) -> diffs.Diff:
+    """Show the file of BUFFER as it is on the disk at the left of BUFFER."""
     if buffer.file is None:
         raise RigError("The buffer has no file")
     if not buffer.file.is_file():
@@ -165,7 +170,7 @@ def compare_with_file() -> None:
         raise RigError(f"{name} on disk cannot be compared with the buffer: {error}") from None
     name = buffer.file.name
     old = temporary(f"*{name} (on disk)*", text, name)
-    open_diff(old, buffer, title=f"{name}: on disk ↔ buffer", made=[old])
+    return open_diff(old, buffer, title=f"{name}: on disk ↔ buffer", made=[old])
 
 
 # -- moving between the blocks (WORKSPACE 8.3) -----------------------------------------

@@ -1629,9 +1629,12 @@ export async function runSmoke(
 
     // -- a conversation with an agent: its input cell (doc/ACP.md 22, F1) --
     // The scripted agent of the engine's tests answers.  The cell is a
-    // multi-line minibuffer embedded at the end of the conversation.
+    // multi-line minibuffer embedded at the end of the conversation.  The
+    // checks before this one leave buffers unsaved, and the question about
+    // them (doc/ACP.md 12.2) is the engine's tests' to check: it is not asked here.
     await control.eval(
       `import sys, tempfile, pathlib, rig\nfrom rig.std import agent as _agent\nfrom rig.agent.profiles import Profile as _Profile\n` +
+        `_au = ed.options.agent_unsaved\ned.options.agent_unsaved = 'ignore'\n` +
         `_kit = pathlib.Path(rig.__file__).parent.parent / 'tests' / 'acpkit.py'\n_ad = pathlib.Path(tempfile.mkdtemp()).resolve()\n` +
         `_w0 = ${win}\n_as = _agent.open_session(${fr}, _Profile('kit', 'Scripted agent', (sys.executable, str(_kit), 'plain')), _ad) if _kit.exists() else None`,
     );
@@ -1732,6 +1735,7 @@ export async function runSmoke(
       await settle();
       check("agent.input_cell_goes", (await arrangement()).views.every((v) => !v.inline) && (await pyText("_as.cell")) === "None");
     }
+    await control.eval("ed.options.agent_unsaved = _au");
 
     // -- images, through the private resource scheme --
     // A real picture: 8 by 8, solid orange.
@@ -3265,8 +3269,9 @@ export async function runSmoke(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
         // The fifteen of how text is shown and typed, the names of its builds (ENGINE 11.4)
         // and of what it debugs (DEBUG.md 6), whether it is formatted when it is saved (LSP.md 9.3),
-        // and the agent that it is worked on with (ACP.md 19).
-        s.on === "Project (sproj)" && s.rows.length === 19 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "agent_default") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        // the agent that it is worked on with, and what is done about its unsaved buffers
+        // when an agent is sent a prompt (ACP.md 19).
+        s.on === "Project (sproj)" && s.rows.length === 20 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "agent_default") && s.rows.some((r) => r.name === "agent_unsaved") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },

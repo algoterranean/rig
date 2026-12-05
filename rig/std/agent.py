@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
+from urllib.parse import quote
 
 from rig import apropos, completion, history, outline, paths, project, trust
-from rig.agent import acp, find, login, profiles, status
+from rig import session as session_file
+from rig.agent import acp, context, find, login, profiles, status
+from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.session import Asking, Session
@@ -23,6 +27,7 @@ from rig.commands import Ask, command
 from rig.completion import Candidate, Part
 from rig.editor import ed
 from rig.errors import Quit, RigError
+from rig.hooks import window_changed
 from rig.keymap import Keymap
 from rig.live import keep
 from rig.live.run import SpecialMode, finish_special, open_location, special_buffer
@@ -33,8 +38,8 @@ from rig.std import diff as diff_commands
 from rig.std import files
 from rig.std import mouse as mouse_commands
 from rig.std import terminal as terminal_commands
-from rig.text.buffer import Buffer, buffer_killed
-from rig.window import Frame, View
+from rig.text.buffer import Buffer, about_to_save, buffer_killed
+from rig.window import Frame, View, Window
 from rig.workspace import Workspace, workspaces_changed
 
 ROLE = "agent"
@@ -45,6 +50,9 @@ RULE = "─" * 40
 # line, a rule, and the line that the cell is in.
 TAIL = f"\n{RULE}\n"
 LIST = "*agents*"
+KIND = "agent"  # of a conversation, in the session file (rig/session.py)
+# What a conversation says that was brought back with the windows.
+RESTING = "This session stopped when Rig stopped. Press <return> to continue it."
 MAX_FILES = 50  # of the project's files that the completer offers at once
 
 # The kinds of answer to a permission request, as the commands name them.
@@ -85,6 +93,35 @@ Option(
     "Where a prompt for an agent is typed: `inline` for the input cell at the end of "
     "the conversation, or `prompt` for the prompt area.",
     choices=("inline", "prompt"),
+    group="Agents",
+)
+Option(
+    "agent_context",
+    str,
+    "none",
+    "What every prompt for an agent carries without being asked to: `none`, `file` for a "
+    "link to the file of the window that was last used, or `selection` for that and the "
+    "text that is selected there. The conversation says what was attached.",
+    choices=("none", "file", "selection"),
+    group="Agents",
+)
+Option(
+    "agent_unsaved",
+    str,
+    "ask",
+    "What happens when a prompt is sent while buffers of the project have changes that "
+    "are not saved, which an agent does not see: `ask`, `save` to save them, or `ignore` "
+    "to send the prompt as it is.",
+    choices=("ask", "save", "ignore"),
+    project=True,
+    group="Agents",
+)
+Option(
+    "agent_follow",
+    bool,
+    False,
+    "Whether the window that was last used shows the file and the line of each tool call "
+    "of an agent as it starts.",
     group="Agents",
 )
 
@@ -162,6 +199,7 @@ for _key, _name in {
     "<return>": "agent.open",
     "<mouse-1>": "agent.click",
     "C-c C-c": "agent.cancel",
+    "C-c C-u": "agent.unqueue",
     "a": "agent.allow",
     "A": "agent.allow_always",
     "r": "agent.reject",
@@ -186,6 +224,7 @@ for _key, _name in {
     "C-p": "minibuffer.previous",
     "C-n": "minibuffer.next",
     "C-c C-c": "agent.cancel",
+    "C-c C-u": "agent.unqueue",
     "C-c C-a": "agent.allow",
     "C-c C-r": "agent.reject",
     "C-c C-d": "agent.diff",
@@ -263,6 +302,67 @@ def _draws_cell(frame: Frame) -> bool:
     return frame.draws_workbench
 
 
+# -- the window that was last used (doc/ACP.md 12.1) --------------------------------------
+
+
+def _used() -> dict[int, int]:
+    """For each frame, the window that had the keyboard last among those
+    that show no conversation."""
+    return keep("agent last windows", dict[int, int])
+
+
+def _window_changed(frame: Frame) -> None:
+    if session_of(frame.window.buffer) is None:
+        _used()[frame.id] = frame.window.id
+
+
+window_changed.add(_window_changed)
+
+
+def last_window(frame: Frame) -> Window | None:
+    """The window of FRAME that was last used for something that is not a
+    conversation: what a prompt means by "this file".  None if every window
+    shows a conversation."""
+    windows = [w for w in frame.windows() if session_of(w.buffer) is None]
+    used = _used().get(frame.id)
+    return next((w for w in windows if w.id == used), windows[0] if windows else None)
+
+
+def _selected(window: Window, root: Path) -> Selection | None:
+    """The text that is selected in WINDOW, or None if nothing is."""
+    buffer, primary = window.buffer, window.selections.primary
+    if primary.empty:
+        return None
+    start, end = primary.start, primary.end
+    first, last = buffer.line_of(start), buffer.line_of(end)
+    if last > first and end == buffer.line_start(last):
+        last -= 1  # the selection ends where that line begins
+    file = buffer.file
+    if file is not None:
+        name, uri = context.name_of(file, root), file.as_uri()
+    else:
+        name, uri = buffer.name, f"buffer:{quote(buffer.name)}"
+    return Selection(name, uri, first, last, buffer[start:end])
+
+
+def _as_prompt(session: Session, text: str) -> Prompt:
+    """TEXT as a prompt of SESSION, with the selections that were attached
+    to it and with what the option `agent_context` attaches."""
+    kept = {token: found for token, found in session.attached.items() if token in text}
+    files: tuple[Path, ...] = ()
+    extra: tuple[Selection, ...] = ()
+    wanted = ed.options.agent_context
+    frame = ed.frame
+    window = last_window(frame) if frame is not None and wanted != "none" else None
+    if window is not None:
+        if window.buffer.file is not None:
+            files = (window.buffer.file,)
+        found = _selected(window, session.root) if wanted == "selection" else None
+        if found is not None:
+            extra = (found,)
+    return Prompt(text, kept, files, extra)
+
+
 # -- starting ---------------------------------------------------------------------------
 
 
@@ -295,9 +395,38 @@ def _label(name: str) -> str:
     return label
 
 
-def open_session(frame: Frame, profile: Profile, root: Path) -> Session:
+def open_session(
+    frame: Frame,
+    profile: Profile,
+    root: Path,
+    *,
+    continues: str | None = None,
+    pick: bool = False,
+) -> Session:
     """Make a conversation with PROFILE's agent in ROOT, show it in FRAME,
-    and start the agent."""
+    and start the agent.  With CONTINUES the agent continues its session of
+    that identifier, and with PICK the one that the user chooses among those
+    that the agent lists (doc/ACP.md 14)."""
+    session = make_session(frame, profile, root, continues=continues, pick=pick)
+    view = ed.show(session.buffer, ROLE, focus=True)
+    view.selections.set([(len(session.buffer), len(session.buffer))])
+    if session.tail:
+        _add_cell(session, frame, view)
+    session.start()
+    return session
+
+
+def make_session(
+    frame: Frame,
+    profile: Profile,
+    root: Path,
+    *,
+    continues: str | None = None,
+    pick: bool = False,
+    workspace: Workspace | None = None,
+) -> Session:
+    """Make a conversation with PROFILE's agent in ROOT, for FRAME.  It is
+    not shown, and its agent is not started."""
     label = _label(profile.name)
     buffer = ed.buffers.new(f"*agent: {label}*")
     buffer.set_mode(AgentMode)
@@ -307,7 +436,7 @@ def open_session(frame: Frame, profile: Profile, root: Path) -> Session:
     session = Session(
         ed,
         profile,
-        frame.workspace,
+        workspace if workspace is not None else frame.workspace,
         root,
         buffer,
         label=label,
@@ -315,23 +444,46 @@ def open_session(frame: Frame, profile: Profile, root: Path) -> Session:
         tail=TAIL if inline else "",
         requested=_requested,
         elicit=_elicit,
+        located=_located,
+        continues=continues,
+        pick=pick,
+        choose=_choose_session,
     )
     session.style(
         show_thoughts=bool(ed.options.agent_show_thoughts),
         output_lines=int(ed.options.agent_tool_output_lines),
     )
     buffer.locals["agent_session"] = session
+    # The session file keeps what continues the session, and no text (14).
+    buffer.locals[session_file.KIND] = KIND
+    buffer.locals[session_file.STATE] = session.kept
     # The turns, the tool calls and the plan are the outline (doc/ACP.md 10.6).
     buffer.locals[outline.SOURCE] = session.symbols
     # What a tab says: `Claude`, and `Claude <2>` for a second conversation.
     buffer.locals["tab_title"] = f"{profile.title} {label[len(profile.name) :]}".strip()
     sessions().append(session)
-    view = ed.show(buffer, ROLE, focus=True)
-    view.selections.set([(len(buffer), len(buffer))])
-    if inline:
-        _add_cell(session, frame, view)
-    session.start()
     return session
+
+
+def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
+    """Make again the conversation that the session file kept as STATE, for
+    a window of FRAME.  It has one line, which says how to continue, and no
+    process: nothing starts an agent but a person (rule R6)."""
+    name, ident, where = state.get("agent"), state.get("session"), state.get("root")
+    if not isinstance(name, str) or not isinstance(ident, str) or not isinstance(where, str):
+        return None
+    profile = _table().get(name)
+    root = Path(where)
+    workspace = next((w for w in ed.workspaces if w.root == root), None)
+    if profile is None or workspace is None or not root.is_dir():
+        return None  # the agent is no longer defined, or the project has gone
+    session = make_session(frame, profile, root, continues=ident, workspace=workspace)
+    title = state.get("title")
+    session.rest(RESTING, title=title if isinstance(title, str) else None)
+    return session.buffer
+
+
+session_file.register(KIND, _brought_back)
 
 
 def _add_cell(session: Session, frame: Frame, view: View, initial: str = "") -> None:
@@ -679,8 +831,9 @@ class _Completer:
         if word.startswith("@"):
             listed = await apropos.files_of(ed, self.session.root)
             ranked = completion.rank((Candidate(name) for name in listed), word[1:], "fuzzy")
+            # A name with white space in it is put in as a token is written.
             return [
-                Candidate(f"@{c.text}", "", Part(start, pos, f"@{c.text} "))
+                Candidate(f"@{c.text}", "", Part(start, pos, f"{context.named(c.text)} "))
                 for c in ranked[:MAX_FILES]
             ]
         return []
@@ -700,15 +853,76 @@ async def agent_new(agent: Annotated[str, Ask.choice("Agent: ", _names)] = "") -
         open_session(frame, profile, root)
 
 
-def _default(root: Path) -> str:
-    """The agent that `agent_default` names for the project in ROOT."""
+def _of_root(root: Path, name: str) -> str:
+    """The value of the option NAME, which is text, for the project in
+    ROOT: what the project's settings file says, or else what the user set.
+    A conversation is no file of the project, so the file is asked here."""
     file = root / project.DIRECTORY / project.FILE
     with contextlib.suppress(OSError):
         if file.is_file():
-            found: Any = project.read(root).general.get("agent_default")
+            found: Any = project.read(root).general.get(name)
             if isinstance(found, str) and found:
                 return found
-    return str(ed.options.agent_default)
+    return str(getattr(ed.options, name))
+
+
+def _default(root: Path) -> str:
+    """The agent that `agent_default` names for the project in ROOT."""
+    return _of_root(root, "agent_default")
+
+
+# -- unsaved buffers (doc/ACP.md 12.2) -------------------------------------------------------
+
+
+def unsaved(session: Session) -> list[Buffer]:
+    """The buffers of the project of SESSION that visit a file and have
+    changes that are not saved.  An agent reads files, so it sees none of
+    those changes."""
+    listed = ed.workspaces.listed(session.workspace)
+    return [buffer for buffer in listed if buffer.file is not None and buffer.modified]
+
+
+async def _settled(session: Session) -> bool:
+    """Whether a prompt may be sent to the agent of SESSION, as far as
+    unsaved buffers go.  The option `agent_unsaved` says what is done about
+    them: with `ask`, the user says."""
+    found = unsaved(session)
+    if not found:
+        return True
+    wanted = _of_root(session.root, "agent_unsaved")
+    if wanted not in ("save", "ignore"):
+        count = "1 buffer has" if len(found) == 1 else f"{len(found)} buffers have"
+        wanted = await files.choice(
+            f"{count} changes that {session.title} will not see: s save all, i ignore, q cancel ",
+            {"s": "save", "i": "ignore"},
+        )
+        if wanted not in ("save", "ignore"):
+            ed.message("The prompt was not sent")
+            return False
+    if wanted == "ignore":
+        return True
+    # Those that were saved meanwhile, by whatever means, need nothing.
+    for buffer in [buffer for buffer in found if buffer.modified and buffer.file is not None]:
+        if buffer.changed_on_disk():
+            # Another program wrote the file: a save would write over that.
+            raise RigError(
+                f"{buffer.name} changed on disk and was not saved. The prompt was not sent"
+            )
+        try:
+            await about_to_save.arun(buffer, buffer=buffer)
+            if buffer.changed_on_disk():
+                # A formatter may wait for a language server, and the file
+                # was written meanwhile: by an agent that is working, perhaps.
+                raise RigError(
+                    f"{buffer.name} changed on disk and was not saved. The prompt was not sent"
+                )
+            buffer.save()
+        except OSError as exc:
+            raise RigError(
+                f"{buffer.name} could not be saved: {exc}. The prompt was not sent"
+            ) from None
+    ed.update_frames()
+    return True
 
 
 @command(name="agent.show")
@@ -757,6 +971,9 @@ async def agent_send() -> None:
     """Send the prompt that the input cell holds.  Where there is no input
     cell, ask for the prompt in the prompt area."""
     session = _here()
+    if session.resting:
+        await _restart(session)
+        return
     cell = session.cell
     if not isinstance(cell, Minibuffer) or cell.closed:
         await _prompt(session)
@@ -769,19 +986,43 @@ async def agent_send() -> None:
     if not text.strip():
         return
     session.check_ready()
+    if not await _settled(session):
+        return
+    # The question about unsaved buffers may have been open for a while.
+    text = cell.text
+    if cell.closed or not text.strip():
+        return
+    session.check_ready()
+    prompt = _as_prompt(session, text)
     cell.submit()  # which keeps the prompt in the history
     cell.text = ""
-    session.send(text)
+    session.attached.clear()
+    _send(session, prompt)
+
+
+def _send(session: Session, prompt: Prompt) -> None:
+    if not session.send(prompt):
+        ed.message(f"Queued until {session.title} has finished: agent.unqueue takes it back")
 
 
 async def _prompt(session: Session) -> None:
     session.check_ready()
     history.in_memory(ed).add(HISTORY)
     text = await ed.minibuffer.read(
-        f"{session.title}: ", history=HISTORY, completer=_Completer(session)
+        f"{session.title}: ",
+        history=HISTORY,
+        completer=_Completer(session),
+        initial=session.draft,
     )
-    if text.strip():
-        session.send(text)
+    # What was typed is kept until it has been sent or queued: the question
+    # about unsaved buffers may be left, and a save may fail.
+    session.draft = text if text.strip() else ""
+    if text.strip() and await _settled(session):
+        session.check_ready()
+        prompt = _as_prompt(session, text)
+        session.attached.clear()
+        session.draft = ""
+        _send(session, prompt)
 
 
 @command(name="agent.prompt")
@@ -789,6 +1030,10 @@ async def agent_prompt() -> None:
     """Move to the input cell of the conversation, or ask for a prompt in
     the prompt area where there is no input cell."""
     session = _here()
+    if session.resting:
+        # The conversation was brought back with the windows: this is the asking.
+        await _restart(session)
+        return
     frame = _frame()
     view = ed.show(session.buffer, ROLE, focus=True)
     cell = _cell(session, frame, view)
@@ -796,6 +1041,83 @@ async def agent_prompt() -> None:
         frame.focus_view(cell.view)
         return
     await _prompt(session)
+
+
+def _attach(session: Session, token: str) -> None:
+    """Put TOKEN in the prompt that is being typed for SESSION: at the
+    cursor of the input cell, or, where there is no input cell, at the end
+    of what the next prompt begins with."""
+    frame = _frame()
+    view = ed.show(session.buffer, ROLE, focus=True)
+    cell = _cell(session, frame, view)
+    attached = token[1:].strip('"')  # the name, as it is said
+    if cell is None:
+        draft = session.draft
+        between = "" if not draft or draft[-1].isspace() else " "
+        session.draft = f"{draft}{between}{token} "
+        ed.message(f"Attached {attached}: agent.prompt asks for the prompt")
+        return
+    buffer, pos = cell.buffer, cell.view.cursor.pos
+    before = "" if pos == 0 or buffer[pos - 1].isspace() else " "
+    after = "" if pos < len(buffer) and buffer[pos].isspace() else " "
+    added = f"{before}{token}{after}"
+    buffer.insert(pos, added)
+    cell.view.selections.set([(pos + len(added), pos + len(added))])
+    frame.focus_view(cell.view)
+    ed.message(f"Attached {attached}")
+
+
+@command(name="agent.add_file")
+def agent_add_file(path: Annotated[Path, Ask.file("Attach file: ")]) -> None:
+    """Attach a file to the prompt for this project's agent: a token such
+    as `@rig/git.py` is put in the input cell, and the prompt carries a link
+    to the file when it is sent.  The agent reads the file itself."""
+    session = _here()
+    file = Path(path).expanduser()
+    if not file.is_absolute():
+        inside = session.root / file
+        file = inside if inside.is_file() else file.resolve()
+    if not file.is_file():
+        raise RigError(f"There is no file {paths.abbreviate(file)}")
+    _attach(session, context.token(file, session.root))
+
+
+@command(name="agent.add_selection")
+def agent_add_selection() -> None:
+    """Attach the text that is selected in the window that was last used to
+    the prompt for this project's agent.  A token such as `@rig/git.py:10-20`
+    is put in the input cell, and the prompt carries the text as it was when
+    it was attached."""
+    session = _here()
+    window = last_window(_frame())
+    found = _selected(window, session.root) if window is not None else None
+    if found is None:
+        where = f" in {window.buffer.name}" if window is not None else ""
+        raise RigError(f"Nothing is selected{where}")
+    session.attached[found.token] = found
+    _attach(session, found.token)
+
+
+@command(name="agent.unqueue")
+def agent_unqueue() -> None:
+    """Take the prompt that was queued last back into the input cell, in
+    front of what is typed there.  A prompt is queued when it is sent while
+    the agent works, and is sent when the turn ends."""
+    session = _here()
+    prompt = session.unqueue()
+    if prompt is None:
+        raise RigError(f"No prompt is queued for {session.title}")
+    session.attached.update(prompt.selections)
+    frame = _frame()
+    view = ed.show(session.buffer, ROLE, focus=True)
+    cell = _cell(session, frame, view)
+    if cell is None:
+        session.draft = f"{prompt.text}\n{session.draft}" if session.draft else prompt.text
+        ed.message("Taken back: agent.prompt asks for the prompt")
+        return
+    typed = cell.text
+    cell.text = f"{prompt.text}\n{typed}" if typed.strip() else prompt.text
+    frame.focus_view(cell.view)
 
 
 @command(name="agent.cancel")
@@ -878,6 +1200,8 @@ def _follow(session: Session, pos: int) -> bool:
         _compare(session, entry)
     elif what[0] == "output":
         _show_output(session, entry)
+    elif what[0] == "unsaved":
+        _compare_unsaved(session, what[1])
     return True
 
 
@@ -925,6 +1249,43 @@ def _compare(session: Session, entry: Entry) -> None:
             frame.focus_view(cell.view if cell is not None else view)
 
     shown.on_end = back
+
+
+def _compare_unsaved(session: Session, name: str) -> None:
+    """Show the file that the agent calls NAME as it is on the disk at the
+    left of its buffer, whose unsaved text the agent wrote under
+    (doc/ACP.md 12.3)."""
+    file = session.path(name)
+    buffer = ed.buffers.find_file(file)
+    if buffer is None:
+        raise RigError(f"No buffer visits {paths.abbreviate(file)} any more")
+    _elsewhere(session)
+    diff_commands.with_file(buffer)
+
+
+def _located(session: Session, entry: Entry) -> None:
+    """A tool call of the agent of SESSION names a place in a file.  With
+    the option `agent_follow`, the window that was last used shows it.  The
+    keyboard stays where it is."""
+    if not ed.options.agent_follow or not entry.locations:
+        return
+    frame = session.frame
+    if frame is None or frame.id not in ed.frames or frame.workspace is not session.workspace:
+        return
+    window = last_window(frame)
+    place = entry.locations[0]
+    file = session.path(place.path)
+    if window is None or not file.is_file():
+        return
+    try:
+        buffer = ed.buffers.visit(file)
+    except OSError:
+        return
+    window.show(buffer)
+    pos = buffer.line_start(max(1, min(buffer.line_count, place.line or 1)))
+    window.selections.set([(pos, pos)])
+    window.reveal(pos, "center")
+    frame.schedule_update()
 
 
 def _show_output(session: Session, entry: Entry) -> None:
@@ -1296,6 +1657,97 @@ async def agent_refresh() -> None:
             said.append(f"{title}: ready")
     problem = find.problem()
     ed.message("; ".join(([problem] if problem else []) + said), "warning" if problem else "info")
+
+
+# -- continuing a session (doc/ACP.md 14) ----------------------------------------------------
+
+
+def _when(stamp: str | None) -> str:
+    """When a session was last used, as an agent's list says it, in the
+    time of this machine."""
+    if not stamp:
+        return ""
+    try:
+        return datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return stamp
+
+
+def offered_sessions(found: list[acp.SessionInfo]) -> list[tuple[str, str, str]]:
+    """The sessions FOUND as they are offered: for each its identifier, its
+    title, and when it was last used.  Two that have one title are told
+    apart by a number."""
+    offered: list[tuple[str, str, str]] = []
+    seen: dict[str, int] = {}
+    for info in found:
+        title = one_line(info.title or "") or "Untitled"
+        seen[title] = seen.get(title, 0) + 1
+        name = title if seen[title] == 1 else f"{title} ({seen[title]})"
+        offered.append((info.session_id, name, _when(info.updated_at)))
+    return offered
+
+
+async def _choose_session(session: Session, found: list[acp.SessionInfo]) -> str | None:
+    """Ask which of the sessions FOUND the conversation of SESSION
+    continues, in the prompt area.  None if the question was left."""
+    frame = ed.last_frame if ed.last_frame is not None else session.frame
+    if frame is None or frame.id not in ed.frames:
+        return None
+    # The newest is first, and the order is kept: it says something.
+    asking = _pick(f"Continue {session.title}: ", offered_sessions(found), ordered=True)
+    info = ed.start_task(
+        asking, name=f"agent {session.label} sessions", frame=frame, owner=__name__
+    )
+    try:
+        chosen: Any = await info.task
+    except Quit, RigError:
+        return None
+    except asyncio.CancelledError:
+        if not info.task.done():
+            info.task.cancel()  # the session was closed: its question goes too
+            raise
+        return None
+    return chosen if isinstance(chosen, str) else None
+
+
+@command(name="agent.resume")
+async def agent_resume(
+    agent: Annotated[str, Ask.choice("Agent: ", _names)] = "", session: str = ""
+) -> None:
+    """Continue an earlier session of an agent in this project.  The agent
+    is started and lists its sessions of the project, newest first, by title
+    and date, and the one that is chosen is continued in a new conversation.
+    An agent that can send a conversation again fills the conversation with
+    it.  SESSION names one by its identifier, and nothing is then asked."""
+    frame = _frame()
+    profile = _profile(agent)
+    root = _root(frame)
+    if await _agreed(profile, root):
+        open_session(frame, profile, root, continues=session.strip() or None, pick=not session)
+
+
+async def _restart(session: Session) -> None:
+    """Start the agent of SESSION again, and continue the session that it had."""
+    if session.alive:
+        raise RigError(f"{session.title} is running: agent.close ends the session")
+    if not (session.state == "failed" or session.resting):
+        raise RigError(f"This session with {session.title} has ended")
+    if not await _agreed(session.profile, session.root):
+        return
+    if session.alive or not (session.state == "failed" or session.resting):
+        return  # it changed while the question was open
+    session.restart(continues=session.session_id)
+    _show(session)
+    ed.message(f"{session.title} is starting again")
+
+
+@command(name="agent.restart")
+async def agent_restart() -> None:
+    """Start the agent of this conversation again, and continue the
+    session that it had: for a session whose process stopped, and for one
+    that stopped when Rig did.  An agent that can send a conversation again
+    fills the conversation with it."""
+    await _restart(_here())
 
 
 @command(name="agent.close")

@@ -440,3 +440,162 @@ def test_the_last_build_line_of_a_project_is_kept(tmp_path: Path, tree: Path) ->
         stop(ui)
     with engine(data) as ui:
         assert value(ui, "[w.build_line for w in ed.workspaces]") == ["", "make -k test"]
+
+
+# -- a buffer with no file that says what it is (doc/ACP.md 14 and 17) ---------------------
+
+
+def agent_settings(tmp_path: Path, record: Path) -> dict[str, str]:
+    """The environment of an engine whose settings define the scripted
+    agent as `kit`: an option that is set in a running engine is not kept."""
+    import acpkit
+
+    config = tmp_path / "config"
+    config.mkdir()
+    entry = {"command": list(acpkit.command("plain", "--record", str(record))), "title": "Kit"}
+    (config / "init.py").write_text(
+        f"from rig import ed\n\ned.options.agents = {{'kit': {entry!r}}}\n"
+    )
+    return {"RIG_CONFIG_DIR": str(config), "SHELL": "/bin/sh"}
+
+
+def sent(record: Path, method: str) -> list[dict[str, Any]]:
+    found = [json.loads(line) for line in record.read_text().splitlines()]
+    return [message for message in found if message.get("method") == method]
+
+
+def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
+    tmp_path: Path, tree: Path
+) -> None:
+    data, record = tmp_path / "data", tmp_path / "record"
+    env = agent_settings(tmp_path, record)
+    root = tree / "alpha"
+    last = "_agent.sessions()[-1]"
+    with engine(data, env=env) as ui:
+        ui.call("project.add", str(root))
+        ui.open(root / "one.txt")
+        ui.eval(
+            "from rig.std import agent as _agent; from rig import trust as _trust; "
+            "from pathlib import Path as _Path; "
+            f"_trust.agree('trusted-agents.json', 'agents', _Path({str(root)!r}), 'kit', 'yes')"
+        )
+        ui.call("agent.new", "kit")
+        wait_for(lambda: value(ui, f"{last}.state") == "idle", "the agent to start")
+        ui.type("title Fix the tests")  # the scripted agent gives the session a title
+        ui.keys("<return>")
+        wait_for(lambda: value(ui, f"{last}.named") is not None, "the title")
+        wait_for(lambda: value(ui, f"{last}.state") == "idle", "the turn to end")
+        title = value(ui, f"{last}.named")
+        pid = value(ui, f"{last}.pid")
+        stop(ui)
+    # The file has what continues the session, and none of the conversation's text.
+    written = (data / "session.json").read_text()
+    kept = {"agent": "kit", "session": "session-1", "root": str(root), "title": title}
+    index = str(saved(data)["frames"][0]["current"])
+    windows = saved(data)["frames"][0]["arrangements"][index]["tree"]["children"]
+    assert [tab[0] for tab in windows[1]["tabs"] if isinstance(tab[0], dict)] == [
+        {"kind": "agent", "state": kept}
+    ]
+    assert windows[1]["active"] is None and "active_at" in windows[1]
+    assert "▍You" not in written and "The session was named" not in written
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)  # the agent stopped with the engine
+    assert len(sent(record, "initialize")) == 1
+    with engine(data, env=env) as ui:
+        ui.eval("from rig.std import agent as _agent")
+        # The window shows a conversation of one line, and no process was started.
+        assert value(ui, "[w.buffer.name for w in _f.windows()]") == ["one.txt", "*agent: kit*"]
+        assert value(ui, f"({last}.state, {last}.resting, {last}.pid, {last}.task)") == (
+            "ended",
+            True,
+            None,
+            None,
+        )
+        head, rest = value(ui, f"{last}.buffer.text").split("\n", 1)
+        assert head.startswith(f"Kit · {title} · ")
+        assert rest.startswith(
+            "\nThis session stopped when Rig stopped. Press <return> to continue it.\n"
+        )
+        assert value(ui, f"{last}.buffer.locals['tab_title']") == title
+        ui.idle()
+        time.sleep(0.3)
+        assert len(sent(record, "initialize")) == 1
+        assert value(ui, "[t.name for t in ed.tasks if t.name.startswith('agent ')]") == []
+        # It is written again as it is, so a second restart brings it back too.
+        ui.eval("_f.schedule_update()")
+        time.sleep(0.2)
+        assert json.dumps(kept) in json.dumps(saved(data))
+        # <return> in the conversation is the asking: the agent starts and loads the session.
+        assert value(ui, f"_f.focus.buffer is {last}.buffer") is True
+        ui.keys("<return>")
+        wait_for(lambda: value(ui, f"{last}.state") == "idle", "the session to be continued")
+        assert len(sent(record, "initialize")) == 2
+        assert [m["params"]["sessionId"] for m in sent(record, "session/load")] == ["session-1"]
+        assert len(sent(record, "session/new")) == 1
+        ui.eval(f"{last}.flush()")
+        shown = value(ui, f"{last}.buffer.text")
+        assert "What is session-1 about?" in shown and "Rig stopped" not in shown
+        assert value(ui, f"_f.focus is {last}.cell.view") is True
+
+
+def test_a_showing_tab_with_no_file_is_kept_when_tabs_are_over_the_limit(
+    tmp_path: Path, tree: Path
+) -> None:
+    data = tmp_path / "data"
+    with engine(data) as ui:
+        ui.call("project.add", str(tree / "alpha"))
+        for name in ("one.txt", "two.txt", "three.txt"):
+            ui.open(tree / "alpha" / name)
+        ui.eval("_b = ed.buffers.new('*made up*'); _f.window.show(_b)")
+        ui.eval("_b.locals['session_kind'] = 'made-up'; _b.locals['session_state'] = {'n': 1}")
+        ui.eval("import rig.session as _sm; _sm.MAX_FILES = 2")
+        # The tabs that are left out do not make the window forget which one shows.
+        kept = value(ui, "ed.session.take()['frames'][0]['arrangements']['1']['tree']")
+        assert [
+            tab[0] if isinstance(tab[0], dict) else Path(tab[0]).name for tab in kept["tabs"]
+        ] == [
+            "three.txt",
+            {"kind": "made-up", "state": {"n": 1}},
+        ]
+        assert (kept["active"], kept["active_at"]) == (None, 1)
+
+
+def test_a_buffer_with_no_file_is_kept_if_it_says_what_it_is(tmp_path: Path, tree: Path) -> None:
+    data = tmp_path / "data"
+    with engine(data) as ui:
+        ui.call("project.add", str(tree / "alpha"))
+        ui.open(tree / "alpha" / "one.txt")
+        ui.eval("_b = ed.buffers.new('*made up*'); _f.window.show(_b)")
+        ui.eval("_f.schedule_update()")
+        time.sleep(0.2)
+        assert "made" not in (data / "session.json").read_text()
+        # The state is a table, or a function that gives one when the session is taken.
+        ui.eval(
+            "_b.locals['session_kind'] = 'made-up'; _b.locals['session_state'] = lambda: {'n': 1}"
+        )
+        wait_for(lambda: "made-up" in (data / "session.json").read_text(), "it to be written")
+        stop(ui)
+    # A module registers the function that makes a buffer of the kind again.
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "init.py").write_text(
+        "from rig import ed, session\n\n\n"
+        "def make(frame, state):\n"
+        "    buffer = ed.buffers.new('*made again*', f'state {state[\"n\"]} in frame {frame.id}')\n"
+        "    buffer.locals['session_kind'] = 'other'\n"
+        "    buffer.locals['session_state'] = {}\n"
+        "    return buffer\n\n\n"
+        "session.register('made-up', make)\n"
+    )
+    with engine(data, env={"RIG_CONFIG_DIR": str(config)}) as ui:
+        # It is a tab of the window that it was a tab of, and it is the one that shows.
+        assert value(ui, "[[b.name for b in w.tabs] for w in _f.windows()]") == [
+            ["one.txt", "*made again*"]
+        ]
+        assert value(ui, "_f.window.buffer.text") == f"state 1 in frame {ui.frame_id}"
+        wait_for(lambda: '"other"' in (data / "session.json").read_text(), "it to be written")
+        stop(ui)
+    with engine(data) as ui:
+        # Nothing has registered that kind: the window shows the file that was its other tab.
+        assert value(ui, "[w.buffer.name for w in _f.windows()]") == ["one.txt"]
+        assert value(ui, "[b.name for b in ed.buffers if 'made' in b.name]") == []
