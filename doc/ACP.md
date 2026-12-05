@@ -1103,12 +1103,13 @@ apart two agents that work in one project at once. A project with no git
 repository gets no snapshot. Its ticket is ALG-56, and its design is
 section 27.
 
-**The supervision of many sessions** (ALG-57) is a design that is still to
-be written. The user decided on 2026-12-04 that it aims at 10 to 30
-sessions of one person first, and not at hundreds under an orchestrator. The buffer of
-`agent.list` is the home of the view of many sessions (A14). Marks in the
-project sidebar and the details sidebar wait for that design, because they
-need new protocol and TypeScript. The research behind it is
+**The supervision of many sessions** (ALG-57) has a design of its own,
+`doc/SUPERVISION.md`. The user decided on 2026-12-04 that it aims at 10 to
+30 sessions of one person first, and not at hundreds under an orchestrator.
+The buffer of `agent.list` is the home of the view of many sessions (A14).
+The user decided on 2026-12-05 that a session can have a git worktree of
+its own, that the project sidebar shows how many sessions of each project
+wait, and that the file tree gets no marks. The research behind it is
 `reports/Visual interfaces for supervising agents.md`, which is not tracked
 by git.
 
