@@ -16,6 +16,8 @@ from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
+from rig.rpc.transport import TOKEN_REFUSED, token_line, token_of
+
 
 class RemoteError(Exception):
     """An error reply from the engine."""
@@ -32,13 +34,39 @@ class NotReady(Exception):
     still not ready when the time allowed runs out."""
 
 
-class Client:
-    """Connects to an engine socket.  Replies and notifications arrive on a thread."""
+class Refused(ConnectionError):
+    """The engine closed the connection because it was not given the
+    socket's token (ENGINE 4.1)."""
 
-    def __init__(self, path: Path | str, *, timeout: float = 10.0) -> None:
+
+class EnginePath(Path):
+    """The path of an engine's socket, with the token that a connection to
+    it must present (ENGINE 4.1).  `running_engine` yields one, so that a
+    client made from it needs nothing more.  A path that is derived from
+    it, such as its parent, carries no token."""
+
+    token: str = ""
+
+
+class Client:
+    """Connects to an engine socket.  Replies and notifications arrive on a thread.
+
+    TOKEN is the socket's token, which is presented first.  Without it the
+    token is the one that PATH carries, if `running_engine` made PATH.
+    """
+
+    def __init__(
+        self, path: Path | str, *, timeout: float = 10.0, token: str | None = None
+    ) -> None:
         self.timeout = timeout
+        if token is None and isinstance(path, EnginePath):
+            token = path.token
         self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._sock.connect(str(path))
+        if token:
+            self._sock.sendall(token_line(token))
+        # What the engine said when it refused this connection, if it did.
+        self.refusal: str | None = None
         self._file = self._sock.makefile("rb")
         self._next_id = 1
         self._replies: dict[int, queue.SimpleQueue[dict[str, Any]]] = {}
@@ -72,6 +100,10 @@ class Client:
                         if self.on_notification is not None:
                             self.on_notification(msg["method"], params)
                         self.notifications.put((msg["method"], params))
+                elif msg.get("id") is None:
+                    error: dict[str, Any] = msg.get("error") or {}
+                    if error.get("code") == TOKEN_REFUSED:
+                        self.refusal = str(error.get("message"))
                 elif "id" in msg:
                     waiter = self._replies.get(msg["id"])
                     if waiter is not None:
@@ -80,6 +112,9 @@ class Client:
             pass
         finally:
             self.closed.set()
+            # Nobody will answer those who wait now.
+            for waiter in list(self._replies.values()):
+                waiter.put({"closed": True})
 
     def _answer(self, msg: dict[str, Any], deadline: float | None = None) -> None:
         handler = self.request_handlers.get(msg["method"])
@@ -127,13 +162,28 @@ class Client:
             self._next_id += 1
         waiter: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
         self._replies[msgid] = waiter
-        self._send({"jsonrpc": "2.0", "id": msgid, "method": method, "params": list(params)})
         try:
+            try:
+                self._send(
+                    {"jsonrpc": "2.0", "id": msgid, "method": method, "params": list(params)}
+                )
+            except OSError:
+                # The engine has closed the connection.  If it refused the
+                # token, the reader has that to say, or is about to.
+                self.closed.wait(1.0)
+                if self.refusal is None:
+                    raise
+            if self.closed.is_set():
+                waiter.put({"closed": True})
             msg = waiter.get(timeout=timeout if timeout is not None else self.timeout)
         except queue.Empty:
             raise TimeoutError(f"no reply to {method}") from None
         finally:
             self._replies.pop(msgid, None)
+        if msg.get("closed"):
+            if self.refusal is not None:
+                raise Refused(self.refusal)
+            raise ConnectionError(f"the engine closed the connection: no reply to {method}")
         if msg.get("error") is not None:
             raise RemoteError(msg["error"])
         return msg.get("result")
@@ -189,8 +239,9 @@ def short_tempdir() -> Path:
 @contextlib.contextmanager
 def running_engine(
     *, env: dict[str, str] | None = None, args: list[str] | None = None
-) -> Generator[Path]:
-    """Run an engine in a child process; yield its socket path."""
+) -> Generator[EnginePath]:
+    """Run an engine in a child process; yield its socket path, which has
+    the socket's token on it."""
     tmp = short_tempdir()
     path = tmp / "e.sock"
     full_env = dict(os.environ)
@@ -218,10 +269,13 @@ def running_engine(
     try:
         assert proc.stdout is not None
         line = proc.stdout.readline()
-        if not line.startswith("RIG-LISTENING"):
+        token = token_of(line)
+        if token is None:
             err = proc.stderr.read() if proc.stderr is not None else ""
             raise RuntimeError(f"engine did not start: {line!r}\n{err}")
-        yield path
+        ready = EnginePath(path)
+        ready.token = token
+        yield ready
     finally:
         proc.terminate()
         try:

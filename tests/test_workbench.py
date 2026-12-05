@@ -243,8 +243,8 @@ def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
 
 def test_a_new_window_starts_plain_when_the_option_says_so(ui: HeadlessUI) -> None:
     ui.eval("ed.options.workbench = False")
-    path = value(ui, "str(ed.listen_path)")
-    with HeadlessUI(path, rows=10, cols=60, attach=WORKBENCH) as second:
+    path, token = value(ui, "(str(ed.listen_path), ed.listen_token)")
+    with HeadlessUI(path, rows=10, cols=60, attach=WORKBENCH, token=token) as second:
         assert not any(region["shown"] for region in second.model.regions.values())
         second.call("view.toggle_status_bar")
         assert second.model.regions["status"]["shown"] is True

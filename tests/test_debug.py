@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from rig.rpc.transport import token_of
 from rig.testing import Client, running_engine
 from rig.testing.client import short_tempdir
 from rig.testing.headless import HeadlessUI
@@ -497,8 +498,10 @@ def test_an_engine_that_is_paused_still_exits_when_told() -> None:
         stdout=subprocess.PIPE,
         text=True,
     )
-    assert proc.stdout is not None and proc.stdout.readline().startswith("RIG-LISTENING")
-    with Client(tmp / "e.sock") as c:
+    assert proc.stdout is not None
+    token = token_of(proc.stdout.readline())
+    assert token is not None
+    with Client(tmp / "e.sock", token=token) as c:
         c.notify("engine.eval", "breakpoint()")
         while c.eval("ed.debugger.paused") != "True":
             pass
