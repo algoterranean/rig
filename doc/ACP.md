@@ -2230,15 +2230,16 @@ such as `◆ claude: needs you`. The name is the name of the tab.
 - Codex keeps a list of groups of hooks for each event, under `hooks`. Rig
   adds one group to each of its events, after the groups that are there.
 - The Antigravity CLI keeps named sets of hooks. Rig's set is named `rig`.
-  A set of that name that Rig did not write is left alone, and the command
-  says so.
+  What a user adds to that set stays when Rig's hooks are replaced or taken
+  out, and the set goes only when nothing else is in it.
 - The lines are shown in the buffer `*agent hooks*`, each with `+` or `-`
   before it, and the question is asked in the prompt area. The file keeps
   its own indentation, so the lines that are shown are the lines that
   change.
 - The file is read again after the answer. If it changed meanwhile, nothing
   is written. The file is written to a new file beside it, which then takes
-  its place.
+  its place. A file that was there keeps its mode, and a file that Rig makes
+  has mode 0600.
 - A file that is not JSON, or whose `hooks` are not what the vendor reads,
   is left alone, and the command says why.
 - `agent.remove_hooks` removes the file when nothing else was in it.

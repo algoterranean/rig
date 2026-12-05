@@ -325,6 +325,7 @@ def test_the_hooks_of_codex_are_installed_when_the_user_agrees(
     theirs = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}
     before = json.dumps(theirs, indent=4) + "\n"
     file.write_text(before)
+    file.chmod(0o640)
     # Without Rig's hooks the program runs, and says nothing to Rig.
     start(ui)
     assert ui.message == (
@@ -355,6 +356,8 @@ def test_the_hooks_of_codex_are_installed_when_the_user_agrees(
     assert hooks.has_hooks(file.read_text(), hooks.VENDORS["codex"], command)
     assert json.loads(file.read_text())["hooks"]["Stop"][0] == theirs["hooks"]["Stop"][0]
     assert [path.name for path in file.parent.iterdir()] == ["hooks.json"]
+    # The file keeps who may read it.
+    assert stat.S_IMODE(file.stat().st_mode) == 0o640
     ask(ui, "agent.install_hooks")
     until(ui, lambda: ui.message == f"{file} has Rig's hooks already")
     # A program that is started now reports, and the user's own hook still runs.
@@ -386,6 +389,8 @@ def test_the_hooks_of_antigravity_are_working_and_done(
 ) -> None:
     define(ui, tmp_path, "antigravity")
     file = home / ".gemini" / "config" / "hooks.json"
+    # Whatever the engine's mask for new files is, the file is the user's alone.
+    ui.eval("__import__('os').umask(0o022)")
     ask(ui, "agent.install_hooks")
     until(ui, lambda: "Add these lines to" in ui.prompt_label())
     shown = value(ui, "ed.buffers.get('*agent hooks*').text")
@@ -396,6 +401,8 @@ def test_the_hooks_of_antigravity_are_working_and_done(
     answer(ui, "y")
     until(ui, lambda: ui.message == "Rig's hooks are in ~/.gemini/config/hooks.json")
     assert sorted(json.loads(file.read_text())) == ["rig"]
+    # A file that Rig makes is the user's alone.
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
     start(ui)
     typed(ui, "SessionStart")
     typed(ui, "PreInvocation")

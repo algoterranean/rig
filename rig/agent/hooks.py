@@ -406,12 +406,22 @@ def _strip(data: dict[str, Any], vendor: Vendor) -> dict[str, Any]:
     data = copy.deepcopy(data)
     if vendor.named:
         entry: Any = data.get(NAME)
-        if isinstance(entry, dict) and any(
-            _is_ours(item)
-            for items in cast("dict[str, Any]", entry).values()
-            if isinstance(items, list)
-            for item in cast("list[Any]", items)
-        ):
+        if not isinstance(entry, dict):
+            return data
+        entry = cast("dict[str, Any]", entry)
+        found = False
+        for event, items in list(entry.items()):
+            if not isinstance(items, list):
+                continue
+            rest = [item for item in cast("list[Any]", items) if not _is_ours(item)]
+            if len(rest) != len(cast("list[Any]", items)):
+                found = True
+                if rest:
+                    entry[event] = rest
+                else:
+                    del entry[event]
+        # What a user added to the set stays, and keeps the set.
+        if found and not entry:
             del data[NAME]
         return data
     events: Any = data.get("hooks")
@@ -447,9 +457,16 @@ def _strip(data: dict[str, Any], vendor: Vendor) -> dict[str, Any]:
 def _add(data: dict[str, Any], vendor: Vendor, text: str, where: str) -> dict[str, Any]:
     """DATA, which has no hooks of Rig's, with them."""
     if vendor.named:
-        if NAME in data:
-            raise HooksError(f'{where} has hooks named "{NAME}" that Rig did not write')
-        data[NAME] = {event: [handler(text)] for event in vendor.events}
+        entry: Any = data.setdefault(NAME, {})
+        if not isinstance(entry, dict):
+            raise HooksError(f"{where} has `{NAME}` that is not a table, so it is left alone")
+        for event in vendor.events:
+            items: Any = cast("dict[str, Any]", entry).setdefault(event, [])
+            if not isinstance(items, list):
+                raise HooksError(
+                    f"{where} has `{NAME}.{event}` that is not a list, so it is left alone"
+                )
+            cast("list[Any]", items).append(handler(text))
         return data
     events: Any = data.setdefault("hooks", {})
     if not isinstance(events, dict):

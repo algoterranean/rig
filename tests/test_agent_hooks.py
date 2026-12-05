@@ -519,14 +519,40 @@ def test_hooks_for_antigravity_are_a_named_set() -> None:
     assert hooks.with_hooks(made, AGY, COMMAND, "f") is made
     assert json.loads(hooks.without(made, AGY, "f") or "") == theirs
     assert hooks.without(hooks.with_hooks(None, AGY, COMMAND, "f"), AGY, "f") is None
-    # A set that an older command made is replaced, and one of the user's
-    # that has Rig's name is not touched.
+    # A set that an older command made is replaced.
     old = hooks.with_hooks(None, AGY, OLD, "f")
     assert json.loads(hooks.with_hooks(old, AGY, COMMAND, "f"))["rig"] == data["rig"]
-    named = json.dumps({"rig": {"Stop": [{"command": "~/bin/rig-build.sh"}]}})
-    with pytest.raises(hooks.HooksError, match='f has hooks named "rig" that Rig did not write'):
-        hooks.with_hooks(named, AGY, COMMAND, "f")
+
+
+def test_what_a_user_added_to_rigs_set_for_antigravity_stays() -> None:
+    mine = {"command": "~/bin/rig-build.sh"}
+    group = {"matcher": "run_command", "hooks": [mine]}
+    added = json.loads(hooks.with_hooks(None, AGY, OLD, "f"))
+    added["rig"]["Stop"].append(mine)
+    added["rig"]["PreToolUse"] = [group]
+    added["rig"]["enabled"] = True
+    text = json.dumps(added)
+    # Installing again replaces Rig's hooks and nothing else.
+    again = json.loads(hooks.with_hooks(text, AGY, COMMAND, "f"))["rig"]
+    assert again["Stop"] == [mine, hooks.handler(COMMAND)]
+    assert again["PreToolUse"] == [group] and again["enabled"] is True
+    assert again["PreInvocation"] == [hooks.handler(COMMAND)]
+    # Taking Rig's hooks out leaves the set with what the user added.
+    assert json.loads(hooks.without(text, AGY, "f") or "") == {
+        "rig": {"Stop": [mine], "PreToolUse": [group], "enabled": True}
+    }
+    # A set of the user's that has Rig's name gains Rig's hooks, and loses only them.
+    named = json.dumps({"rig": {"Stop": [mine]}})
     assert hooks.without(named, AGY, "f") is named
+    both = hooks.with_hooks(named, AGY, COMMAND, "f")
+    assert json.loads(both)["rig"]["Stop"] == [mine, hooks.handler(COMMAND)]
+    assert json.loads(hooks.without(both, AGY, "f") or "") == json.loads(named)
+    for text, said in (
+        ('{"rig": []}', "f has `rig` that is not a table"),
+        ('{"rig": {"Stop": {}}}', "f has `rig.Stop` that is not a list"),
+    ):
+        with pytest.raises(hooks.HooksError, match=said):
+            hooks.with_hooks(text, AGY, COMMAND, "f")
 
 
 @pytest.mark.parametrize(

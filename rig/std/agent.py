@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import json
 import os
+import stat
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -2049,10 +2050,20 @@ async def _change_hooks(agent: str, *, add: bool) -> None:
             file.unlink()
         else:
             file.parent.mkdir(parents=True, exist_ok=True)
+            # A file that was there keeps who may read it, and a new one is
+            # the user's alone: a hook's command may hold a secret.
+            mode = stat.S_IMODE(file.stat().st_mode) if file.exists() else 0o600
             # Written whole or not at all: the vendor's program reads it.
             scratch = file.with_name(f".{file.name}.rig-{os.getpid()}")
-            scratch.write_text(new, encoding="utf-8")
-            os.replace(scratch, file)
+            try:
+                with open(
+                    os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w"
+                ) as out:
+                    out.write(new)
+                scratch.chmod(mode)
+                os.replace(scratch, file)
+            finally:
+                scratch.unlink(missing_ok=True)
     except OSError as exc:
         raise RigError(f"{where} cannot be written: {exc}") from None
     if add:
