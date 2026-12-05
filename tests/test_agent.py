@@ -321,10 +321,6 @@ def test_cancelling_a_turn(ui: HeadlessUI, project: Path, tmp_path: Path) -> Non
     send(ui, "wait")
     wait_for(ui, "working")
     until(ui, lambda: "sleep 600  running" in text(ui))
-    # A prompt cannot be sent while the agent works, and stays in the cell.
-    ui.type("more")
-    ui.keys("<return>")
-    assert "still working" in ui.message and value(ui, f"{S}.cell.text") == "more"
     ui.keys("C-c", "C-c")
     wait_for(ui, "idle")
     assert text(ui).split("\n\n", 1)[1] == (
@@ -1953,6 +1949,85 @@ def test_following_the_agent(ui: HeadlessUI, project: Path) -> None:
     assert value(ui, f"_f.focus is {S}.cell.view") is True
     ui.call("agent.cancel")
     wait_for(ui, "idle")
+
+
+# -- a prompt while a turn runs (doc/ACP.md 9.3) -----------------------------------------------
+
+
+def test_a_prompt_that_is_sent_while_a_turn_runs_is_queued(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, record=record)  # the `busy` of a profile is `queue` unless it says
+    send(ui, "wait")
+    until(ui, lambda: "sleep 600  running" in text(ui))
+    send(ui, "say later")
+    assert "Queued until Scripted agent has finished" in ui.message
+    ui.eval(f"{S}.flush()")
+    # It is shown as queued, above the input cell, and the agent has not been sent it.
+    assert text(ui).endswith(f"sleep 600  running\n\n▍You · queued\nsay later\n\n{RULE}\n")
+    assert value(ui, f"({S}.cell.text, {S}.state)") == ("", "working")
+    assert len(prompts(record)) == 1
+    send(ui, "a third")
+    ui.eval(f"{S}.flush()")
+    assert text(ui).endswith(f"\n▍You · queued\nsay later\n\n▍You · queued\na third\n\n{RULE}\n")
+    # C-c C-u takes the last one back into the cell, in front of what is typed there.
+    ui.type("typed since")
+    ui.keys("C-c", "C-u")
+    assert value(ui, f"{S}.cell.text") == "a third\ntyped since"
+    ui.keys("C-c", "C-u")
+    assert value(ui, f"{S}.cell.text") == "say later\na third\ntyped since"
+    ui.eval(f"{S}.flush()")
+    assert "queued" not in text(ui)
+    ui.keys("C-c", "C-u")
+    assert "No prompt is queued for Scripted agent" in ui.message
+    # A prompt that is still queued when the turn ends is sent then.
+    ui.eval(f"{S}.cell.text = ''")
+    send(ui, "say later")
+    ui.keys("C-c", "C-c")
+    until(ui, lambda: len(prompts(record)) == 2)
+    wait_for(ui, "idle")
+    assert text(ui).split("\n\n", 1)[1] == (
+        "▍You\nwait\n"
+        "\n▍Scripted agent\nWorking on it.\n"
+        "\n  ⊘ Run    sleep 600  cancelled\n"
+        "\nstopped: cancelled\n"
+        "\n▍You\nsay later\n"
+        "\n▍Scripted agent\nlater \n"
+        f"\n{RULE}\n"
+    )
+    assert value(ui, f"{S}.queued") == []
+
+
+def test_what_a_turn_still_says_goes_above_a_queued_prompt(ui: HeadlessUI, project: Path) -> None:
+    start(ui, project)
+    send(ui, "stream 0.5")
+    wait_for(ui, "working")
+    send(ui, "after")
+    wait_for(ui, "idle")
+    shown = text(ui)
+    assert "queued" not in shown
+    assert shown.index("The end.") < shown.index("▍You\nafter\n") < shown.index("You said: after")
+
+
+def test_a_prompt_is_sent_at_once_to_an_agent_that_takes_one(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, record=record, busy="send")
+    send(ui, "wait")
+    until(ui, lambda: "sleep 600  running" in text(ui))
+    send(ui, "hello")
+    # The agent has the second prompt while the first turn runs.
+    until(ui, lambda: len(prompts(record)) == 2)
+    ui.eval(f"{S}.flush()")
+    assert state(ui) == "working" and "queued" not in text(ui)
+    assert text(ui).endswith(f"\n▍You\nhello\n\n{RULE}\n")
+    # The session works until the last of the two has been answered.
+    ui.keys("C-c", "C-c")
+    wait_for(ui, "idle")
+    assert "\nstopped: cancelled\n" in text(ui)
+    assert "\n▍You\nhello\n\n▍Scripted agent\nYou said: hello\n" in text(ui)
 
 
 def test_the_menu_has_the_agents(ui: HeadlessUI) -> None:

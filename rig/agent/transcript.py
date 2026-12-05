@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import difflib
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -23,6 +23,7 @@ from rig.agent import acp
 USER = "▍You"
 BAR = "▍"
 PLAN = "▍Plan"
+QUEUED = "queued"  # what is said of a prompt that waits for the turn to end
 THINKING = "Thinking"
 NO_APPROVALS = "no approvals"
 
@@ -134,6 +135,9 @@ class Entry:
     options: tuple[acp.PermissionOption, ...] = ()
     # The plan.
     plan: tuple[acp.PlanEntry, ...] = ()
+    # The prompts that wait for the turn to end, which are shown after the
+    # plan and are a part of its entry: both stay above the input cell.
+    queued: tuple[str, ...] = ()
     # A header of a session whose agent does not ask before it acts.
     unguarded: bool = False
     # The files that a tool call changed under a buffer with unsaved text
@@ -296,14 +300,32 @@ class Transcript:
             return self._compacted(update)
         return None
 
-    def _planned(self, plan: acp.Plan) -> Entry:
-        """The plan, whole.  Its entry is the last, whatever is added later."""
+    def _foot(self) -> Entry:
+        """The entry that is the last, whatever is added later: it holds the
+        plan and the prompts that are queued."""
         entry = self._plan
         if entry is None:
             entry = self._plan = Entry("plan", serial=PLAN_SERIAL)
             entry.after = self.entries[-1].kind if self.entries else None
             self.entries.append(entry)
+        return entry
+
+    def _planned(self, plan: acp.Plan) -> Entry:
+        """The plan, whole."""
+        entry = self._foot()
         entry.plan = plan.entries
+        self.touch(entry)
+        return entry
+
+    def queue(self, prompts: Sequence[str]) -> Entry | None:
+        """PROMPTS are the prompts that wait for the turn to end, in the
+        order in which they will be sent (doc/ACP.md 9.3).  They are shown
+        after everything else, because what the turn still says goes above
+        them."""
+        if not prompts and self._plan is None:
+            return None
+        entry = self._foot()
+        entry.queued = tuple(prompts)
         self.touch(entry)
         return entry
 
@@ -613,13 +635,32 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
 
 def _plan(entry: Entry) -> Drawn:
     """The plan: a heading and one line for each of its entries.  A plan
-    with no entries is nothing."""
-    if not entry.plan:
-        return Drawn("")
-    gap = "" if entry.after is None else "\n"
-    rows = [f"  {PLAN_SIGNS.get(item.status, '·')} {one_line(item.content)}" for item in entry.plan]
-    text = f"{gap}{PLAN}\n" + "".join(f"{row}\n" for row in rows)
-    return Drawn(text, ((len(gap), len(gap) + len(PLAN), FACE_AGENT),))
+    with no entries is nothing.  The prompts that are queued are after it,
+    each under a heading that says that it waits."""
+    text: list[str] = []
+    spans: list[tuple[int, int, str]] = []
+    at = 0
+    above = entry.after is not None
+    if entry.plan:
+        gap = "\n" if above else ""
+        rows = [
+            f"  {PLAN_SIGNS.get(item.status, '·')} {one_line(item.content)}" for item in entry.plan
+        ]
+        text.append(f"{gap}{PLAN}\n" + "".join(f"{row}\n" for row in rows))
+        spans.append((len(gap), len(gap) + len(PLAN), FACE_AGENT))
+        at += len(text[-1])
+        above = True
+    for prompt in entry.queued:
+        gap = "\n" if above else ""
+        note = f" · {QUEUED}"
+        body = prompt.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+        text.append(f"{gap}{USER}{note}\n{body}\n")
+        start = at + len(gap)
+        spans.append((start, start + len(USER), FACE_USER))
+        spans.append((start + len(USER), start + len(USER) + len(note), FACE_HEADER))
+        at += len(text[-1])
+        above = True
+    return Drawn("".join(text), tuple(spans))
 
 
 def draw(entry: Entry, title: str, *, show_thoughts: bool = False, output_lines: int = 8) -> Drawn:

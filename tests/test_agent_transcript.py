@@ -436,3 +436,50 @@ def test_the_outline_of_a_conversation() -> None:
         ("thanks", "heading", None),
         ("Plan", "section", None),
     ]
+
+
+def test_queued_prompts_are_after_the_plan_and_after_what_arrives_later() -> None:
+    transcript = Transcript("Scripted agent")
+    assert transcript.queue([]) is None  # nothing is queued, and nothing is made for it
+    transcript.user("first")
+    transcript.apply(chunk("Working"))
+    foot = transcript.queue(["second\n", "third"])
+    assert foot is not None and foot.kind == "plan"
+    assert transcript.draw(foot).text == "\n▍You · queued\nsecond\n\n▍You · queued\nthird\n"
+    assert faces(transcript, -1) == [
+        ("▍You", "agent-user"),
+        (" · queued", "dim"),
+        ("▍You", "agent-user"),
+        (" · queued", "dim"),
+    ]
+    # What the turn still says goes above them, and so does the plan.
+    transcript.apply(acp.ToolCall("t1", "notes.txt", "read", "pending"))
+    transcript.apply(acp.Plan((acp.PlanEntry("Read the file", "high", "pending"),)))
+    assert [entry.kind for entry in transcript.entries] == ["user", "agent", "tool", "plan"]
+    assert whole(transcript).endswith(
+        "notes.txt  waiting\n\n▍Plan\n  · Read the file\n\n▍You · queued\nsecond\n"
+        "\n▍You · queued\nthird\n"
+    )
+    # A prompt that is sent is queued no longer, and is in its place among the turns.
+    transcript.queue(["third"])
+    transcript.user("second")
+    assert whole(transcript).endswith(
+        "\n▍You\nsecond\n\n▍Plan\n  · Read the file\n\n▍You · queued\nthird\n"
+    )
+    transcript.queue([])
+    assert whole(transcript).endswith("\n▍You\nsecond\n\n▍Plan\n  · Read the file\n")
+    # The plan alone is in the outline.
+    assert [name for _, name, _, _ in transcript.outline()][-1] == "Plan"
+
+
+def test_an_edit_under_unsaved_text_is_said_under_the_tool_call() -> None:
+    transcript = Transcript("Scripted agent")
+    entry = transcript.apply(acp.ToolCall("t1", "notes.txt", "edit", "completed"))
+    assert entry is not None
+    entry.collides = ("notes.txt",)
+    drawn = transcript.draw(entry)
+    line = "differs from your unsaved text: notes.txt"
+    assert drawn.text == f"  ● Edit   notes.txt  done\n      {line}\n"
+    assert [(drawn.text[a:b], props[LINK]) for a, b, props in drawn.links] == [
+        (line, ("unsaved", "notes.txt"))
+    ]

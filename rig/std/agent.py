@@ -194,6 +194,7 @@ for _key, _name in {
     "<return>": "agent.open",
     "<mouse-1>": "agent.click",
     "C-c C-c": "agent.cancel",
+    "C-c C-u": "agent.unqueue",
     "a": "agent.allow",
     "A": "agent.allow_always",
     "r": "agent.reject",
@@ -218,6 +219,7 @@ for _key, _name in {
     "C-p": "minibuffer.previous",
     "C-n": "minibuffer.next",
     "C-c C-c": "agent.cancel",
+    "C-c C-u": "agent.unqueue",
     "C-c C-a": "agent.allow",
     "C-c C-r": "agent.reject",
     "C-c C-d": "agent.diff",
@@ -930,7 +932,12 @@ async def agent_send() -> None:
     cell.submit()  # which keeps the prompt in the history
     cell.text = ""
     session.attached.clear()
-    session.send(prompt)
+    _send(session, prompt)
+
+
+def _send(session: Session, prompt: Prompt) -> None:
+    if not session.send(prompt):
+        ed.message(f"Queued until {session.title} has finished: agent.unqueue takes it back")
 
 
 async def _prompt(session: Session) -> None:
@@ -947,7 +954,7 @@ async def _prompt(session: Session) -> None:
         session.check_ready()
         prompt = _as_prompt(session, text)
         session.attached.clear()
-        session.send(prompt)
+        _send(session, prompt)
 
 
 @command(name="agent.prompt")
@@ -1014,6 +1021,28 @@ def agent_add_selection() -> None:
         raise RigError(f"Nothing is selected{where}")
     session.attached[found.token] = found
     _attach(session, found.token)
+
+
+@command(name="agent.unqueue")
+def agent_unqueue() -> None:
+    """Take the prompt that was queued last back into the input cell, in
+    front of what is typed there.  A prompt is queued when it is sent while
+    the agent works, and is sent when the turn ends."""
+    session = _here()
+    prompt = session.unqueue()
+    if prompt is None:
+        raise RigError(f"No prompt is queued for {session.title}")
+    session.attached.update(prompt.selections)
+    frame = _frame()
+    view = ed.show(session.buffer, ROLE, focus=True)
+    cell = _cell(session, frame, view)
+    if cell is None:
+        session.draft = f"{prompt.text}\n{session.draft}" if session.draft else prompt.text
+        ed.message("Taken back: agent.prompt asks for the prompt")
+        return
+    typed = cell.text
+    cell.text = f"{prompt.text}\n{typed}" if typed.strip() else prompt.text
+    frame.focus_view(cell.view)
 
 
 @command(name="agent.cancel")

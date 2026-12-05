@@ -198,6 +198,10 @@ class Session:
         self.attached: dict[str, Selection] = {}
         # What the next prompt begins with, where there is no input cell.
         self.draft = ""
+        # The prompts that were submitted while a turn ran and wait for it
+        # to end, oldest first (doc/ACP.md 9.3).
+        self.queued: list[Prompt] = []
+        self._turns = 0  # the prompts that the agent has not answered yet
         self._before_asking = "working"
         self._closing: asyncio.Task[None] | None = None
         self.tail = tail
@@ -542,31 +546,60 @@ class Session:
 
     # -- a turn ------------------------------------------------------------------------
 
+    @property
+    def busy(self) -> bool:
+        """Whether a turn is running."""
+        return self.state in ("working", "asking")
+
     def check_ready(self) -> None:
-        """Raise an error that says why a prompt cannot be sent now."""
-        if self.state == "idle":
+        """Raise an error that says why a prompt cannot be submitted now.
+        One that is submitted while a turn runs is queued or is sent at
+        once, as the profile's `busy` says."""
+        if self.state == "idle" or self.busy:
             return
-        if self.state in ("working", "asking"):
-            raise RigError(f"{self.title} is still working: agent.cancel stops it")
         if self.state == "starting":
             raise RigError(f"{self.title} is still starting")
         if self.state == "signed_out":
             raise RigError(f"Not signed in to {self.title}: agent.login signs in")
         raise RigError(f"This session with {self.title} has ended")
 
-    def send(self, prompt: str | Prompt) -> None:
+    def send(self, prompt: str | Prompt) -> bool:
         """Send PROMPT, which starts a turn.  A prompt that is only text
-        carries the files that it names, and nothing else."""
+        carries the files that it names, and nothing else.
+
+        While a turn runs, what happens is the profile's `busy`: with
+        `queue` the prompt is kept and is sent when the turn ends, and with
+        `send` it is sent at once, for the agent to make of it what it does.
+        False if the prompt was queued."""
         if isinstance(prompt, str):
             prompt = Prompt(prompt)
         self.check_ready()
         if not prompt.text.strip():
             raise RigError("There is nothing to send")
+        if self.busy and self.profile.busy == "queue":
+            self.queued.append(prompt)
+            self._show_queue()
+            return False
         self._send(prompt)
+        return True
+
+    def unqueue(self) -> Prompt | None:
+        """Take back the prompt that was queued last.  None if none is queued."""
+        if not self.queued:
+            return None
+        prompt = self.queued.pop()
+        self._show_queue()
+        return prompt
+
+    def _show_queue(self) -> None:
+        self.transcript.queue([prompt.shown(self.root) for prompt in self.queued])
+        self._dirty()
 
     def _send(self, prompt: Prompt) -> None:
         self.transcript.user(prompt.shown(self.root))
-        self._set_state("working")
+        self._turns += 1
+        if self.state == "idle":
+            self._set_state("working")
         self.flush()
         self._turn = self.editor.start_task(
             self._prompt(prompt),
@@ -589,6 +622,7 @@ class Session:
             result = await acp.prompt(peer, session_id, self.blocks(prompt))
         except Gone:
             # The process went: `_exited` has said so, and the state is `failed`.
+            self._turns -= 1
             agent_turn_ended.run(self, "")
             return
         except RemoteError as exc:
@@ -598,17 +632,27 @@ class Session:
             words = stop_reason(reason)
             if words:
                 self.note(words, "warning")
-        if reason != "end_turn":
-            # A tool call that was running when the turn stopped will not finish.
-            self.transcript.cancel_tools()
-        for asked in list(self._forms):
-            asked.cancel()  # a form that outlived its turn has nobody to answer to
+        self._turns -= 1
+        # A prompt that was sent while this one ran is still being answered
+        # (`busy = send`): the session works until the last of them ends.
+        last = self._turns <= 0
+        if last:
+            if reason != "end_turn":
+                # A tool call that was running when the turn stopped will not finish.
+                self.transcript.cancel_tools()
+            for asked in list(self._forms):
+                asked.cancel()  # a form that outlived its turn has nobody to answer to
         self.flush()
         # What the turn wrote is seen now, and not at the next poll (12.3).
         self._look()
-        if self.state in ("working", "asking"):
+        if last and self.busy:
             self._set_state("idle")
         agent_turn_ended.run(self, reason)
+        if self.state == "idle" and self.queued:
+            # The oldest prompt that waited is sent, and the others wait for its turn.
+            prompt = self.queued.pop(0)
+            self._show_queue()
+            self._send(prompt)
 
     def cancel(self) -> bool:
         """Ask the agent to stop the turn.  False if no turn is running.
