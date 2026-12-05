@@ -16,3 +16,6 @@ sentence that says what to do, with the pull request that prompted it.
 - A changed command, option or public name has the manifest updated
   (`python -m rig.tools.manifest --write`).
 - Names of the regions of the interface are the canonical ones of `CLAUDE.md`.
+- A workflow that is new, or that has a new trigger, has been started by
+  GitHub: report it as a `risk` when nothing in the pull request shows a run,
+  because GitHub can refuse to start a workflow before any job runs (#38).
