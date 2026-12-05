@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,7 +14,7 @@ import pytest
 import rig.std  # noqa: F401 - the standard commands, for the check of the standard menus
 from rig.commands import commands
 from rig.frontends import keymenu as rows_module
-from rig.keymenu import Item, KeyMenu, KeyMenus, parse_settings
+from rig.keymenu import Item, KeyMenu, KeyMenus, Open, parse_settings
 from rig.std.keymenus import MENUS, install
 from rig.testing import running_engine
 from rig.testing.headless import HeadlessUI
@@ -525,25 +527,53 @@ def test_the_time_of_an_idle_menu_does_not_run_out_under_a_question(ui: Headless
     )
     ui.type("abc")
     ui.keys("C-x", "h")
-    ui.eval("ed.options.key_menu_timeout = 0.1")
+    # The time is long, and is made to run out by hand: nothing here depends
+    # on how quickly one request follows another.
+    ui.eval("ed.options.key_menu_timeout = 300.0")
+    out = "ed.key_menus._timed_out(_f, _f.key_menu)"
     ui.call("keymenu.open", "t")
     ui.keys("r")  # the command asks for one key, and says so where keys are shown
-    time.sleep(0.4)
+    ui.eval(out)
     ui.idle()
     with ui.lock:
         assert "Copy to register" in ui.model.keys  # the question is still there
-    assert value(ui, "_f.key_menu is not None and len(_f.key_waiters)") == 1
+    assert value(ui, "len(_f.key_waiters)") == 1
+    assert value(ui, "_f.key_menu.timer is not None")  # and the time has started again
     ui.keys("r")
     assert "Copied to register r" in ui.message
     ui.keys("x")  # and the same under a prompt
-    time.sleep(0.4)
+    ui.eval(out)
     ui.idle()
-    assert ui.prompt is not None and value(ui, "_f.key_menu is not None")
+    assert ui.prompt is not None and value(ui, "_f.key_menu.timer is not None")
     ui.keys("C-g")
-    deadline = time.monotonic() + 5
-    while value(ui, "_f.key_menu is not None"):  # the keys are the menu's again: it runs out
-        assert time.monotonic() < deadline
-        time.sleep(0.02)
+    assert ui.prompt is None and shown(ui) is not None
+    ui.eval(out)  # the keys are the menu's again: now it is dismissed
+    assert shown(ui) is None and value(ui, "_f.key_menu is None")
+
+
+def test_a_timer_does_not_go_on_for_a_frame_that_is_gone() -> None:
+    loop = asyncio.new_event_loop()
+    try:
+        options = SimpleNamespace(key_menu_timeout=300.0)
+        editor = SimpleNamespace(frames={}, options=options, loop=loop)
+        frame: Any = SimpleNamespace(
+            id=1,
+            editor=editor,
+            key_waiters=[object()],  # a command of the frame's still waits for a key
+            focus=SimpleNamespace(id=5),
+            minibuffers={},
+            key_menu=Open("t"),
+        )
+        menus = KeyMenus()
+        editor.frames[1] = frame
+        menus._timed_out(frame, frame.key_menu)  # pyright: ignore[reportPrivateUsage]
+        assert frame.key_menu.timer is not None  # under a question: the time starts again
+        frame.key_menu.timer.cancel()
+        del editor.frames[1]  # the frame is deleted, with the question never answered
+        menus._timed_out(frame, frame.key_menu)  # pyright: ignore[reportPrivateUsage]
+        assert frame.key_menu.timer is None
+    finally:
+        loop.close()
 
 
 def test_a_title_can_be_worked_out_each_time(ui: HeadlessUI) -> None:
