@@ -244,8 +244,9 @@ area, over the windows. The panel is not a region (`CLAUDE.md`), and the
 windows keep their size under it. `frontend/src/renderer/keymenu.ts` holds
 the panel. The columns are laid out by CSS and wrap when the main area is
 narrow, and the panel scrolls when it would be taller than half of the main
-area. An item that opens a menu has `›` after its label, an item that stays
-open has a dot before its key, and an item that cannot run is dimmed. A
+area. An item that opens a menu has `›` after its label, and the key of an
+item that stays open has a dotted line under it. An item is dimmed when it
+cannot run, or when the keys typed so far no longer lead to it. A
 click on an item sends its keys.
 
 ## 7. The standard menus
