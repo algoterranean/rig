@@ -6,10 +6,15 @@ name: Review
 # The variable REVIEW_ENGINE of the repository is the switch between this
 # reviewer and Greptile (`doc/REVIEW.md`, section 10):
 #
-# - `rig`: this review runs, and `automerge.yml` merges on its score.  The
-#   label `review: rig` asks Greptile to leave the pull request.
+# - `rig`, not set, or any other value: this review runs, and `automerge.yml`
+#   merges on its score.
 # - `both`: this review runs beside Greptile's and decides nothing.
-# - `greptile`, any other value, or not set: this review does not run.
+# - `greptile`: this review does not run.
+#
+# GitHub does not start this workflow until the owner allows it (section 9).
+# Until then the same review is run on the owner's machine, with the command
+# `/rig-review` (`.claude/scripts/rig-review.sh`, section 12).  The flags of
+# `claude -p` below are also in that script, and a test keeps the two alike.
 #
 # It needs the secret CLAUDE_CODE_OAUTH_TOKEN, which `claude setup-token`
 # prints.  REVIEW_MODEL, a variable, names the model; without it the reviewer
@@ -41,7 +46,7 @@ jobs:
     # `automerge.py` knows this name (REVIEW_CHECK).
     name: rig review
     if: >-
-      (vars.REVIEW_ENGINE == 'rig' || vars.REVIEW_ENGINE == 'both')
+      vars.REVIEW_ENGINE != 'greptile'
       && github.event.pull_request.draft == false
       && github.event.pull_request.user.login == github.repository_owner
       && github.event.pull_request.head.repo.full_name == github.repository
@@ -49,24 +54,11 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: write # to write the review and the summary comment, and to label
+      pull-requests: write # to write the review and the summary comment
     env:
       BASE: ${{ github.event.pull_request.base.sha }}
       HEAD: ${{ github.event.pull_request.head.sha }}
     steps:
-      # Greptile leaves a pull request that has this label (`greptile.json`).  It is the
-      # first step, because Greptile starts when the pull request opens.  Without the label
-      # Greptile reviews too, which costs a review and decides nothing, so a failure here
-      # is a warning.  `automerge.py` takes the label off when the engine is not `rig`.
-      - name: Ask Greptile to leave this pull request
-        if: vars.REVIEW_ENGINE == 'rig'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LABELS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels
-        run: |
-          gh api --silent -X POST "$LABELS" -f "labels[]=review: rig" \
-            || echo "::warning::the label was not put on, so Greptile may review this too"
-
       # The default branch's prompt, rules, settings and script.
       - uses: actions/checkout@v4
         with:

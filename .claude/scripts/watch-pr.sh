@@ -7,11 +7,12 @@
 # while it waits), once for each push.  It prints nothing while it waits, so
 # it costs nothing to wait for.
 #
-# There are two reviewers: Greptile, and the rig review (`doc/REVIEW.md`),
-# which writes as the bot of GitHub Actions.  The variable REVIEW_ENGINE of
-# the repository says whose score merges, and that is the reviewer that is
-# waited for: the rig review when it is `rig`, and Greptile otherwise.  The
-# account has what both wrote.
+# There are two reviewers: the rig review (`doc/REVIEW.md`) and Greptile.
+# The variable REVIEW_ENGINE of the repository says whose score merges:
+# Greptile's when it is `greptile` or `both`, and the rig review's otherwise.
+# Greptile is waited for when its score merges.  The rig review is not waited
+# for: someone runs it by hand (`/rig-review`), or it is one of the checks.
+# The account has what both wrote.
 #
 # It exits 0 with an account that is whole, and 1 when GitHub could not be
 # asked for part of it: an account with a part missing is said to be one.
@@ -21,14 +22,20 @@ minutes="${2:-40}"
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) || exit 1
 sha=$(gh pr view "$pr" --json headRefOid -q .headRefOid) || exit 1
 
-# A variable that is not set, or that cannot be read, leaves Greptile.
-engine=$(gh variable get REVIEW_ENGINE 2>/dev/null) || engine=""
-case "$engine" in [Rr][Ii][Gg]) decides="the rig review" ;; *) decides="Greptile" ;; esac
+# A variable that is not set, or that cannot be read, leaves the rig review.
+engine=$(gh variable get REVIEW_ENGINE 2>/dev/null | tr '[:upper:]' '[:lower:]') || engine=""
+case "$engine" in greptile | both) decides="Greptile" ;; *) decides="the rig review" ;; esac
 
 # Parts of the questions that are put to GitHub (jq): what the two reviewers
 # wrote, the name of the one that wrote it, and the score in a summary comment.
-bots='select(.user.type=="Bot") | select(.user.login|test("^(greptile-apps|github-actions)\\["))'
-name='(if (.user.login|test("^greptile")) then "Greptile" else "the rig review" end)'
+# The rig review writes as the bot of GitHub Actions, or as the owner of the
+# repository when it is run on the owner's machine.  The owner writes other
+# comments too, so a text of the rig review's is known by a mark in it.
+owner=${repo%%/*}
+greptile='(.user.type=="Bot" and (.user.login|test("^greptile-apps\\[")))'
+rig="((.user.login==\"github-actions[bot]\" or .user.login==\"$owner\") and (.body|test(\"<!-- rig_review(_score: *[0-9]+)? -->|^Rig review of \")))"
+bots="select($greptile or $rig)"
+name="(if $greptile then \"Greptile\" else \"the rig review\" end)"
 marker='(?:greptile_confidence_score|rig_review_score): *([0-9]+)'
 
 # What each reviewer has made of the last commit, one fact to a line, such as
@@ -67,7 +74,7 @@ while [ "$i" -lt "$tries" ]; do
   if listed=$(checks) && found=$(reviews); then
     pending=$(printf '%s\n' "$listed" | awk -F'\t' '$2=="pending"' | grep -c . || true)
     if [ "$pending" = "0" ]; then
-      # The rig review is one of the checks, so it has finished when they have.
+      # The rig review is run by hand or is one of the checks, so there is nothing more to wait for.
       [ "$decides" = Greptile ] || break
       # Greptile does not review every push: after a third of the wait, the checks alone are enough.
       if printf '%s\n' "$found" | grep -q '^Greptile' || [ "$i" -gt $((tries / 3)) ]; then break; fi
@@ -106,10 +113,10 @@ else
   status=1
 fi
 # The rig review puts a finding in its summary when the diff does not show the line.
-# Only its own bot is asked for: Greptile quotes what it reviews, so a comment of
+# Only its own authors are asked for: Greptile quotes what it reviews, so a comment of
 # Greptile's can hold the marker.
 if summary=$(gh api --paginate "repos/$repo/issues/$pr/comments" \
-  --jq ".[] | select(.user.type==\"Bot\" and .user.login==\"github-actions[bot]\")
+  --jq ".[] | select($rig)
     | select(.body|contains(\"rig_review_score:\")) | select(.body|contains(\"/commit/$sha\"))
     | .body | split(\"## Confidence score: \")[-1] | split(\"<!-- rig_review_score\")[0]"); then
   if [ -n "$summary" ]; then

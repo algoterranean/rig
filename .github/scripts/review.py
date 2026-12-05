@@ -18,7 +18,9 @@ and one summary comment that it rewrites at each review.  The summary names
 the score and the commit in the form that `automerge.py` looks for.
 
 `post` needs the `gh` command and a token in `GH_TOKEN`.  With `--dry-run` it
-prints what it would write.
+prints what it would write.  `.claude/scripts/rig-review.sh` runs the same
+three steps on the owner's machine, and gives `post` the owner's login as
+`--author`, because the review is then written with the owner's own token.
 """
 
 from __future__ import annotations
@@ -37,6 +39,9 @@ HERE = Path(__file__).parent.parent / "review"
 # The directory that holds `pr/` and `trusted/`: this file is `trusted/.github/scripts/review.py`.
 ROOT = Path(__file__).resolve().parents[3]
 BOT = "github-actions[bot]"
+# The end of each comment on a line.  The owner writes other comments under the same name
+# as a review that is run on the owner's machine, and this tells the review's apart.
+MARK = "<!-- rig_review -->"
 SEVERITIES = ("bug", "risk", "nit")
 # GitHub refuses a comment body longer than 65536 characters.
 LONGEST = 60000
@@ -412,20 +417,27 @@ def gh(*args: str, send: Json | None = None) -> str:
     return done.stdout
 
 
-def post(repo: str, number: int, head: str, inline: list[Json], body: str) -> None:
+def post(
+    repo: str, number: int, head: str, inline: list[Json], body: str, author: str = BOT
+) -> None:
     """Write the review of HEAD, if it has comments, and make BODY the one summary comment.
+
+    AUTHOR is the login that the token writes as.  The summary of an earlier
+    review is looked for among that author's comments.
 
     Raises ValueError, and writes nothing, when a text to be written holds
     the start of a token: anyone can read the pull request.
     """
     if TOKEN in body or TOKEN in json.dumps(inline):
         raise ValueError("the review holds the start of a token: revoke the token")
+    if not re.fullmatch(r"[A-Za-z0-9-]+(\[bot\])?", author):
+        raise ValueError(f"`{author}` is not a login")
     if inline:
         review = {
             "commit_id": head,
             "event": "COMMENT",
             "body": f"Rig review of {head[:8]}: {len(inline)} comments on the diff.",
-            "comments": inline,
+            "comments": [each | {"body": f"{each['body']}\n\n{MARK}"} for each in inline],
         }
         gh("api", "-X", "POST", f"repos/{repo}/pulls/{number}/reviews", send=review)
     old = gh(
@@ -433,7 +445,8 @@ def post(repo: str, number: int, head: str, inline: list[Json], body: str) -> No
         "--paginate",
         f"repos/{repo}/issues/{number}/comments?per_page=100",
         "--jq",
-        f'.[] | select(.user.login == "{BOT}" and (.body | contains("rig_review_score:"))) | .id',
+        f'.[] | select(.user.login == "{author}" and (.body | contains("rig_review_score:")))'
+        " | .id",
     ).split()
     if old:
         gh("api", "-X", "PATCH", f"repos/{repo}/issues/comments/{old[-1]}", send={"body": body})
@@ -453,6 +466,7 @@ def main() -> int:
     parser.add_argument("--changed", help="a file of the changed paths, one to a line")
     parser.add_argument("--result", help="what `claude -p --output-format stream-json` printed")
     parser.add_argument("--diff", help="the unified diff of the pull request")
+    parser.add_argument("--author", default=BOT, help="the login that the token writes as")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -507,7 +521,7 @@ def main() -> int:
         print(body)
         return 0
     try:
-        post(repo, pr["number"], head, inline, body)
+        post(repo, pr["number"], head, inline, body, args.author)
     except ValueError as error:
         print(f"no review was written: {error}", file=sys.stderr)
         return 1

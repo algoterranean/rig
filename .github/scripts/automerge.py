@@ -20,22 +20,24 @@ rules of the merge, the workflows and what the reviewer is told are there.  A
 pull request that weakens them would otherwise be judged by the old ones and
 then merged by them.
 
-The reviewer is Greptile or the rig review (`doc/REVIEW.md`).  The variable
+The reviewer is the rig review or Greptile (`doc/REVIEW.md`).  The variable
 `REVIEW_ENGINE` of the repository says whose score counts, and the workflow
 passes it in the environment:
 
-- `rig`: the rig review's score counts.  Its check, `rig review`, is then a
-  check like any other.
-- `greptile`, `both`, any other value, or no value: Greptile's score counts.
-  The check `rig review` is left out, so that a rig review that is still
-  running, or that failed, keeps nothing back.
+- `rig`, no value, or any value that is not one of the two below: the rig
+  review's score counts.  Its summary counts when the bot of GitHub Actions
+  wrote it, and when the owner of the repository did: a review that is run
+  on the owner's machine (`.claude/scripts/rig-review.sh`) writes as the
+  owner.  The check `rig review` is then a check like any other.
+- `greptile` or `both`: Greptile's score counts.  The check `rig review` is
+  left out, so that a rig review that is still running, or that failed,
+  keeps nothing back.
 
 Each of the owner's pull requests that the reviewer has scored also gets a
-label, `greptile 4/5` or `rig 4/5`, so that the score is in the list of pull
+label, `rig 4/5` or `greptile 4/5`, so that the score is in the list of pull
 requests.  The label is the last score that the reviewer gave, even when a
 push has come since.  A pull request that is merged by hand gets the label
-too.  The label `review: rig`, which asks Greptile to leave a pull request,
-is taken off when the rig review's score does not count.
+too.
 
 It needs the `gh` command and a token in `GH_TOKEN`.  With `--dry-run` it
 says what it would do, and merges and labels nothing.
@@ -70,24 +72,25 @@ class Engine(NamedTuple):
     author: str  # the bot that writes its summary comment
     score: re.Pattern[str]  # the marker of the score in that comment
     checked: bool  # whether the check REVIEW_CHECK counts
+    local: bool  # whether a summary that the owner of the repository wrote counts too
 
 
 GREPTILE = "greptile-apps[bot]"
 SCORE = re.compile(r"<!--\s*greptile_confidence_score:\s*(\d+)\s*-->")
-BY_GREPTILE = Engine("greptile", "Greptile", GREPTILE, SCORE, checked=False)
-# `review.py` writes the rig review's summary with the token of its workflow (`marker`, `BOT`).
+BY_GREPTILE = Engine("greptile", "Greptile", GREPTILE, SCORE, checked=False, local=False)
+# `review.py` writes the rig review's summary (`marker`).  In the workflow it writes with the
+# workflow's token (`BOT`), and on the owner's machine with the owner's own login.
 BY_RIG = Engine(
     "rig",
     "the rig reviewer",
     "github-actions[bot]",
     re.compile(r"<!--\s*rig_review_score:\s*(\d+)\s*-->"),
     checked=True,
+    local=True,
 )
-# The values of `REVIEW_ENGINE` that have a meaning.  Only `rig` changes what this script does.
+# The values of `REVIEW_ENGINE` that have a meaning.  `greptile` and `both` make Greptile's
+# score the one that counts.
 VALUES = ("greptile", "rig", "both")
-# `greptile.json` makes Greptile leave a pull request that has this label.  `review.yml`
-# puts it on when the engine is `rig`.
-SKIP = "review: rig"
 
 # The foot of the summary: `Last reviewed commit: ["title"](https://github.com/o/r/commit/SHA)`.
 REVIEWED = (
@@ -104,29 +107,39 @@ Json = dict[str, Any]
 def chosen(value: str | None) -> Engine:
     """The engine that the value of `REVIEW_ENGINE` names.
 
-    Greptile for every value but `rig`, so that a value with a mistake in it
-    changes nothing.  GitHub compares the value without regard to case in
+    The rig review is the default: it is the engine for every value but
+    `greptile` and `both`, so that a value with a mistake in it changes
+    nothing.  GitHub compares the value without regard to case in
     `review.yml`, and so does this.
     """
-    return BY_RIG if (value or "").lower() == "rig" else BY_GREPTILE
+    return BY_GREPTILE if (value or "").lower() in ("greptile", "both") else BY_RIG
 
 
-def review(comments: list[Json], repo: str, engine: Engine = BY_GREPTILE) -> tuple[int, str] | None:
+def wrote(comment: Json, engine: Engine, owner: str) -> bool:
+    """Whether COMMENT is by an author whose summary counts for ENGINE.
+
+    That is the engine's bot.  For an engine that is also run on the owner's
+    machine it is OWNER too, the owner of the repository.
+    """
+    user = comment["user"]
+    if user["login"] == engine.author and user["type"] == "Bot":
+        return True
+    return engine.local and bool(owner) and user["login"] == owner
+
+
+def review(
+    comments: list[Json], repo: str, engine: Engine, owner: str = ""
+) -> tuple[int, str] | None:
     """The score and the reviewed commit in the summary of ENGINE on a pull request.
 
     None when the engine has not scored it.  The commit is "" when the summary
     does not name one.  A reviewer keeps one summary and rewrites it at each
     review; if there are several, the one changed last is the one that counts.
     The last score and the last commit in the summary count: a reviewer writes
-    them at the end, after any text that it quotes.
+    them at the end, after any text that it quotes.  OWNER is the owner of
+    the repository, whose summary counts for the rig review (`wrote`).
     """
-    scored = [
-        c
-        for c in comments
-        if c["user"]["login"] == engine.author
-        and c["user"]["type"] == "Bot"
-        and engine.score.search(c["body"])
-    ]
+    scored = [c for c in comments if wrote(c, engine, owner) and engine.score.search(c["body"])]
     if not scored:
         return None
     body = max(scored, key=lambda c: c["updated_at"])["body"]
@@ -134,20 +147,15 @@ def review(comments: list[Json], repo: str, engine: Engine = BY_GREPTILE) -> tup
     return int(engine.score.findall(body)[-1]), commits[-1] if commits else ""
 
 
-def relabel(
-    labels: list[str], score: int | None, engine: Engine = BY_GREPTILE
-) -> tuple[str | None, list[str]]:
+def relabel(labels: list[str], score: int | None, engine: Engine) -> tuple[str | None, list[str]]:
     """The score's label to add to a pull request that has LABELS, and the ones to remove.
 
     A pull request has one label of the score at most, which names ENGINE, and
     none when there is no score.  The label to add is None when it is there
-    already.  SKIP is removed when Greptile is the engine: Greptile would
-    otherwise leave the pull request, and nothing would score it.
+    already.
     """
     wanted = None if score is None else f"{engine.label} {score}/5"
     stale = [name for name in labels if LABEL.fullmatch(name) and name != wanted]
-    if engine is not BY_RIG and SKIP in labels:
-        stale.append(SKIP)
     return (None if wanted in labels else wanted), stale
 
 
@@ -180,7 +188,7 @@ def decide(
     owner: str,
     repo: str,
     branch: str,
-    engine: Engine = BY_GREPTILE,
+    engine: Engine,
 ) -> tuple[bool, str]:
     """Whether to merge PR, and the reason, which is for a person to read.
 
@@ -194,7 +202,7 @@ def decide(
     if pr["base"]["ref"] != branch:
         return False, f"it is for {pr['base']['ref']}, not {branch}"
     who = engine.name
-    found = review(comments, repo, engine)
+    found = review(comments, repo, engine, owner)
     if found is None:
         return False, f"{who} has not scored it"
     score, commit = found
@@ -289,7 +297,7 @@ def main() -> int:
         pr = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
         head = pr["head"]["sha"]
         comments = rows(f"repos/{repo}/issues/{number}/comments?per_page=100")
-        found = review(comments, repo, engine)
+        found = review(comments, repo, engine, owner)
         try:
             label(repo, pr, found[0] if found else None, engine, args.dry_run)
         except subprocess.CalledProcessError as error:  # the label is not worth a merge
