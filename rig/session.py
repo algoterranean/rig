@@ -190,13 +190,12 @@ class Session:
         pairs = [(b, self._tab(node, b)) for b in node.tabs]
         tabs = [tab for _, tab in pairs if tab is not None]
         active = str(node.buffer.file) if node.buffer.file is not None else None
-        # The one showing, if it visits no file and is kept: it has no name to go by.
+        # The tab that is showing, if the buffer that shows is one that is kept.
         showing = next((tab for b, tab in pairs if b is node.buffer and tab is not None), None)
         if len(tabs) > MAX_FILES:
             # The latest are kept, and the one showing whichever it is: it
             # need not be among the latest, and is the one that matters most.
             kept = tabs[-MAX_FILES:]
-            showing = next((tab for tab in tabs if tab[0] == active), None)
             if showing is not None and showing not in kept:
                 kept = [showing, *kept[1:]] if MAX_FILES > 1 else [showing]
             tabs = [tab for tab in tabs if tab in kept]

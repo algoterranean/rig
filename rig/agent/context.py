@@ -20,8 +20,9 @@ from typing import Any
 
 from rig.agent.acp import text_block
 
-# A token is an `@` at the start of a word, and the rest of the word.
-TOKEN = re.compile(r"(?<!\S)@(\S+)")
+# A token is an `@` at the start of a word, and the rest of the word.  A
+# name with white space in it is between double quotes: `@"my notes.txt"`.
+TOKEN = re.compile(r'(?<!\S)@(?:"([^"\n]+)"|(\S+))')
 # What may end a sentence after a token, and is not part of the file's name.
 AFTER = ".,;:!?)]}'\""
 
@@ -43,7 +44,7 @@ class Selection:
     def token(self) -> str:
         """What stands for the selection in a prompt."""
         lines = str(self.first) if self.first == self.last else f"{self.first}-{self.last}"
-        return f"@{self.name}:{lines}"
+        return named(f"{self.name}:{lines}")
 
     @property
     def lines(self) -> str:
@@ -87,19 +88,19 @@ class Prompt:
 
         for match in TOKEN.finditer(self.text):
             start, end = match.span()
-            selection = self.selections.get(match.group(0))
-            file = None if selection is not None else _file(root, match.group(1))
-            if selection is None and file is None:
+            quoted, word = match.group(1), match.group(2)
+            what = self._named(root, quoted, exact=True) if quoted else self._named(root, word)
+            if what is None:
                 continue  # an `@` that names nothing is a part of the words
             words(start)
-            if selection is not None:
-                found.append(selection_block(selection, embedded=embedded))
+            named_by, length = what
+            if isinstance(named_by, Selection):
+                found.append(selection_block(named_by, embedded=embedded))
             else:
-                assert file is not None
-                path, length = file
-                end = start + 1 + length  # what ends the sentence is not the file's
-                linked.add(path)
-                found.append(link_block(path, name_of(path, root)))
+                linked.add(named_by)
+                found.append(link_block(named_by, name_of(named_by, root)))
+            if not quoted:
+                end = start + 1 + length  # what ends the sentence is not the name's
             at = end
         words(len(self.text))
         for path in self.files:
@@ -108,6 +109,25 @@ class Prompt:
                 found.append(link_block(path, name_of(path, root)))
         found += [selection_block(selection, embedded=embedded) for selection in self.extra]
         return found
+
+    def _named(
+        self, root: Path, name: str, *, exact: bool = False
+    ) -> tuple[Selection | Path, int] | None:
+        """What NAME names: a selection that was attached, or a file.  The
+        number is how much of NAME is the name, because a sentence may end
+        just after a token.  With EXACT, all of NAME is the name."""
+        tried = name
+        while tried:
+            selection = self.selections.get(named(tried))
+            if selection is not None:
+                return selection, len(tried)
+            path = _file(root, tried)
+            if path is not None:
+                return path, len(tried)
+            if exact or tried[-1] not in AFTER:
+                return None
+            tried = tried[:-1]
+        return None
 
     def shown(self, root: Path) -> str:
         """What the conversation shows of the prompt: its words, and a line
@@ -128,28 +148,26 @@ def name_of(path: Path, root: Path) -> str:
         return str(path)
 
 
+def named(name: str) -> str:
+    """The token that stands for NAME, which is what `TOKEN` then finds: a
+    name with white space in it is between double quotes."""
+    return f'@"{name}"' if any(char.isspace() for char in name) else f"@{name}"
+
+
 def token(path: Path, root: Path) -> str:
     """The token that names the file PATH in a prompt."""
-    return f"@{name_of(path, root)}"
+    return named(name_of(path, root))
 
 
-def _file(root: Path, name: str) -> tuple[Path, int] | None:
-    """The file that NAME names, and how much of NAME is its name: a
-    sentence may end just after a token.  None if no file has that name."""
-    tried = name
-    while tried:
-        path = Path(tried).expanduser()
-        if not path.is_absolute():
-            path = root / path
-        try:
-            if path.is_file():
-                return path, len(tried)
-        except OSError:
-            return None
-        if tried[-1] not in AFTER:
-            return None
-        tried = tried[:-1]
-    return None
+def _file(root: Path, name: str) -> Path | None:
+    """The file that NAME names, or None if no file has that name."""
+    path = Path(name).expanduser()
+    if not path.is_absolute():
+        path = root / path
+    try:
+        return path if path.is_file() else None
+    except OSError:
+        return None
 
 
 def link_block(path: Path, name: str) -> dict[str, Any]:

@@ -1863,6 +1863,51 @@ def test_unsaved_buffers_are_saved_or_ignored_as_the_option_says(
     assert len(prompts(record)) == 2
 
 
+def test_a_file_that_is_written_while_a_save_waits_is_not_written_over(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    type_in_notes(ui, project)
+    ui.eval("ed.options.agent_unsaved = 'save'")
+    # What runs before a save may wait, and another program writes the file meanwhile.
+    ui.eval(
+        "from rig.text.buffer import about_to_save as _ats; from pathlib import Path as _P\n"
+        "def _late(buffer):\n"
+        "    _P(_notes).write_text('written while the save waited\\n')\n"
+        "_ats.add(_late)"
+    )
+    start(ui, project, record=record)
+    send(ui, "one")
+    assert "notes.txt changed on disk and was not saved. The prompt was not sent" in ui.message
+    assert (project / "notes.txt").read_text() == "written while the save waited\n"
+    assert value(ui, f"({S}.cell.text, {NOTES}.modified)") == ("one", True)
+    assert prompts(record) == []
+    ui.eval("_ats.remove(_late)")
+
+
+def test_a_prompt_of_the_prompt_area_is_kept_when_it_is_not_sent(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    type_in_notes(ui, project)
+    ui.eval("ed.options.agent_input = 'prompt'")
+    start(ui, project, record=record)
+    ui.keys("i")
+    ui.type("a long prompt")
+    ui.keys("<return>")
+    assert ui.prompt_label() == f"1 buffer has {QUESTION}"
+    answer(ui, "q")
+    assert value(ui, f"{S}.draft") == "a long prompt" and prompts(record) == []
+    # The prompt area starts with it the next time, and it is kept no longer once it is sent.
+    in_conversation(ui)
+    ui.keys("i")
+    assert value(ui, "_f.prompts[-1].text") == "a long prompt"
+    ui.keys("<return>")
+    answer(ui, "i")
+    wait_for(ui, "idle")
+    assert value(ui, f"{S}.draft") == "" and len(prompts(record)) == 1
+
+
 def no_poll(ui: HeadlessUI) -> None:
     """Have the disk looked at only when something asks, and not every two
     seconds, so that a test sees who asked."""

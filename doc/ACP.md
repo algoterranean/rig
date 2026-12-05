@@ -1928,8 +1928,12 @@ the text, the selections that were kept, and which files exist.
   it was. The words before it and after it are `text` blocks, and a piece
   that is only white space is left out.
 - A name is read from the project's root, or is absolute. A full stop or a
-  comma after a token is not part of the name. A token that names no file
-  stays in the words, so an address such as `a@b.example` is sent as typed.
+  comma after a token is not part of the name, for a file and for a
+  selection. A token that names no file stays in the words, so an address
+  such as `a@b.example` is sent as typed.
+- A name with white space in it is written between double quotes, as in
+  `@"my notes.txt"`. Both commands and the completer of the input cell write
+  it so.
 - `agent.add_selection` puts a token such as `@rig/git.py:10-20` in the
   input cell, and the session keeps the text under that token. The text is
   sent if the token is still in the prompt. A token of that form that was
@@ -1959,7 +1963,12 @@ and so before a prompt is queued.
   the input cell.
 - `save` runs the hook `about_to_save` and saves each buffer. A buffer whose
   file changed on disk since it was read is not saved, and the prompt is
-  then not sent: a save would write over what another program wrote.
+  then not sent: a save would write over what another program wrote. The
+  file is looked at before the hook and again after it, because a formatter
+  may wait for a language server.
+- A prompt that was typed in the prompt area stays in `Session.draft` until
+  it has been sent or queued. The prompt area starts with it again if the
+  question was left or a save failed.
 - The project's settings file is read for `agent_unsaved` as it is for
   `agent_default`, because a conversation is no file of the project.
 

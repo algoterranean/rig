@@ -341,8 +341,7 @@ def _selected(window: Window, root: Path) -> Selection | None:
     if file is not None:
         name, uri = context.name_of(file, root), file.as_uri()
     else:
-        name = "_".join(buffer.name.split())
-        uri = f"buffer:{quote(buffer.name)}"
+        name, uri = buffer.name, f"buffer:{quote(buffer.name)}"
     return Selection(name, uri, first, last, buffer[start:end])
 
 
@@ -832,8 +831,9 @@ class _Completer:
         if word.startswith("@"):
             listed = await apropos.files_of(ed, self.session.root)
             ranked = completion.rank((Candidate(name) for name in listed), word[1:], "fuzzy")
+            # A name with white space in it is put in as a token is written.
             return [
-                Candidate(f"@{c.text}", "", Part(start, pos, f"@{c.text} "))
+                Candidate(f"@{c.text}", "", Part(start, pos, f"{context.named(c.text)} "))
                 for c in ranked[:MAX_FILES]
             ]
         return []
@@ -910,6 +910,12 @@ async def _settled(session: Session) -> bool:
             )
         try:
             await about_to_save.arun(buffer, buffer=buffer)
+            if buffer.changed_on_disk():
+                # A formatter may wait for a language server, and the file
+                # was written meanwhile: by an agent that is working, perhaps.
+                raise RigError(
+                    f"{buffer.name} changed on disk and was not saved. The prompt was not sent"
+                )
             buffer.save()
         except OSError as exc:
             raise RigError(
@@ -1008,11 +1014,14 @@ async def _prompt(session: Session) -> None:
         completer=_Completer(session),
         initial=session.draft,
     )
-    session.draft = ""
+    # What was typed is kept until it has been sent or queued: the question
+    # about unsaved buffers may be left, and a save may fail.
+    session.draft = text if text.strip() else ""
     if text.strip() and await _settled(session):
         session.check_ready()
         prompt = _as_prompt(session, text)
         session.attached.clear()
+        session.draft = ""
         _send(session, prompt)
 
 
@@ -1041,9 +1050,10 @@ def _attach(session: Session, token: str) -> None:
     frame = _frame()
     view = ed.show(session.buffer, ROLE, focus=True)
     cell = _cell(session, frame, view)
+    attached = token[1:].strip('"')  # the name, as it is said
     if cell is None:
         session.draft = f"{session.draft}{token} "
-        ed.message(f"Attached {token[1:]}: agent.prompt asks for the prompt")
+        ed.message(f"Attached {attached}: agent.prompt asks for the prompt")
         return
     buffer, pos = cell.buffer, cell.view.cursor.pos
     before = "" if pos == 0 or buffer[pos - 1].isspace() else " "
@@ -1052,7 +1062,7 @@ def _attach(session: Session, token: str) -> None:
     buffer.insert(pos, added)
     cell.view.selections.set([(pos + len(added), pos + len(added))])
     frame.focus_view(cell.view)
-    ed.message(f"Attached {token[1:]}")
+    ed.message(f"Attached {attached}")
 
 
 @command(name="agent.add_file")

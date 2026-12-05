@@ -129,3 +129,34 @@ def test_what_the_option_attaches_comes_after_the_words(root: Path) -> None:
 def test_a_file_that_is_named_is_not_linked_twice(root: Path) -> None:
     prompt = Prompt("Fix @rig/git.py", files=(root / "rig" / "git.py",))
     assert prompt.blocks(root) == [{"type": "text", "text": "Fix "}, link(root, "rig/git.py")]
+
+
+def test_a_name_with_white_space_is_between_quotes(root: Path) -> None:
+    file = root / "my notes.txt"
+    file.write_text("x\n")
+    assert token(file, root) == '@"my notes.txt"'
+    assert Prompt('Read @"my notes.txt", then stop').blocks(root) == [
+        {"type": "text", "text": "Read "},
+        link(root, "my notes.txt"),
+        {"type": "text", "text": ", then stop"},
+    ]
+    # A selection in such a file is found by its token too.
+    found = Selection("my notes.txt", file.as_uri(), 1, 1, "x")
+    assert found.token == '@"my notes.txt:1"'
+    blocks = Prompt(f"Explain {found.token}.", {found.token: found}).blocks(root, embedded=True)
+    assert [block["type"] for block in blocks] == ["text", "resource", "text"]
+    # Quotes that name nothing are words.
+    text = 'She said @"hello there" twice'
+    assert Prompt(text).blocks(root) == [{"type": "text", "text": text}]
+
+
+def test_what_ends_a_sentence_after_a_selection_is_not_part_of_its_token(root: Path) -> None:
+    found = selection(root)
+    prompt = Prompt(f"Explain {found.token}, please. And {found.token}.", {found.token: found})
+    blocks = prompt.blocks(root, embedded=True)
+    assert [block["type"] for block in blocks] == ["text", "resource", "text", "resource", "text"]
+    assert [block["text"] for block in blocks if block["type"] == "text"] == [
+        "Explain ",
+        ", please. And ",
+        ".",
+    ]

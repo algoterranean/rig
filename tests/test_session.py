@@ -538,6 +538,28 @@ def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
         assert value(ui, f"_f.focus is {last}.cell.view") is True
 
 
+def test_a_showing_tab_with_no_file_is_kept_when_tabs_are_over_the_limit(
+    tmp_path: Path, tree: Path
+) -> None:
+    data = tmp_path / "data"
+    with engine(data) as ui:
+        ui.call("project.add", str(tree / "alpha"))
+        for name in ("one.txt", "two.txt", "three.txt"):
+            ui.open(tree / "alpha" / name)
+        ui.eval("_b = ed.buffers.new('*made up*'); _f.window.show(_b)")
+        ui.eval("_b.locals['session_kind'] = 'made-up'; _b.locals['session_state'] = {'n': 1}")
+        ui.eval("import rig.session as _sm; _sm.MAX_FILES = 2")
+        # The tabs that are left out do not make the window forget which one shows.
+        kept = value(ui, "ed.session.take()['frames'][0]['arrangements']['1']['tree']")
+        assert [
+            tab[0] if isinstance(tab[0], dict) else Path(tab[0]).name for tab in kept["tabs"]
+        ] == [
+            "three.txt",
+            {"kind": "made-up", "state": {"n": 1}},
+        ]
+        assert (kept["active"], kept["active_at"]) == (None, 1)
+
+
 def test_a_buffer_with_no_file_is_kept_if_it_says_what_it_is(tmp_path: Path, tree: Path) -> None:
     data = tmp_path / "data"
     with engine(data) as ui:
