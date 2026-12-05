@@ -78,7 +78,7 @@ def test_a_session_gives_the_modes_the_options_and_the_commands(tmp_path: Path) 
     said = text(report)
     assert "other notifications: auth/status_update x1" in said
     assert "the agent wanted no login" in said
-    assert "modes     default, plan  (now default)" in said
+    assert "modes     default, plan, yolo  (now default)" in said
     assert "option    model (select, model) = 'large': large, small" in said
     assert "option    fast (boolean) = False" in said
     assert "command   /review  Review the changes  [what to review]" in said

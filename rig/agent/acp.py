@@ -290,16 +290,20 @@ def initialized(raw: Any) -> Initialized:
     )
 
 
-def client_capabilities(*, read_files: bool = False) -> dict[str, Any]:
+def client_capabilities(*, read_files: bool = False, forms: bool = False) -> dict[str, Any]:
     """What Rig says that it can do.  `fs` and `terminal` are left out, so
     that an agent uses its own tools to read, write and run.  READ_FILES
-    offers `fs/read_text_file`, which only a trial does (doc/ACP.md 22, F7)."""
+    offers `fs/read_text_file`, which only a trial does (doc/ACP.md 22, F7).
+    FORMS offers `elicitation/create` in the form mode, which a client that
+    has someone to ask does."""
     found: dict[str, Any] = {
         "auth": {"terminal": True},
         "session": {"configOptions": {"boolean": {}}, "notices": {}, "compaction": {}},
     }
     if read_files:
         found["fs"] = {"readTextFile": True}
+    if forms:
+        found["elicitation"] = {"form": {}}
     return found
 
 
@@ -889,6 +893,96 @@ def permission_request(params: Any) -> PermissionRequest:
     return PermissionRequest(
         _text(found, "sessionId"), tool_call_update(found.get("toolCall")), options
     )
+
+
+@dataclass(frozen=True)
+class FormField:
+    """One thing that a form asks for.  The kind is `string`, `number`,
+    `integer`, `boolean` or `array`.  `choices` are the values that it may
+    have, each with what it is called, and a field of the kind `array`
+    takes several of them."""
+
+    name: str
+    kind: str = "string"
+    title: str = ""
+    description: str | None = None
+    default: Any = None
+    choices: tuple[tuple[str, str], ...] = ()
+    required: bool = False
+
+
+@dataclass(frozen=True)
+class Elicitation:
+    """The parameters of `elicitation/create`.  The mode is `form` or `url`."""
+
+    mode: str
+    message: str
+    fields: tuple[FormField, ...] = ()
+    session_id: str | None = None
+    tool_call_id: str | None = None
+
+
+def _choices(raw: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    """The values that a field may have: a plain list, or a list of values
+    that each have a title."""
+    found: list[tuple[str, str]] = []
+    for value in _list(raw.get("enum")):
+        if isinstance(value, str):
+            found.append((value, value))
+    for key in ("oneOf", "anyOf"):
+        for item in _tables(raw, key):
+            value = item.get("const")
+            if isinstance(value, str):
+                found.append((value, _text(item, "title", value)))
+    return tuple(found)
+
+
+def elicitation(params: Any) -> Elicitation:
+    """The record of a request for the user to fill in a form.  Raises
+    `Malformed` if a form has no schema of fields."""
+    found = _table(params)
+    mode = _text(found, "mode", "form")
+    fields: list[FormField] = []
+    if mode == "form":
+        schema = _table(found.get("requestedSchema"))
+        if not isinstance(schema.get("properties"), dict):
+            raise Malformed("a form with no fields")
+        required = set(_texts(schema, "required"))
+        for name, raw in _table(schema["properties"]).items():
+            if not isinstance(raw, dict):
+                continue
+            field_ = _table(raw)
+            kind = _text(field_, "type", "string")
+            choices = _choices(_table(field_.get("items")) if kind == "array" else field_)
+            fields.append(
+                FormField(
+                    name=name,
+                    kind=kind,
+                    title=_text(field_, "title", name),
+                    description=_maybe(field_, "description"),
+                    default=field_.get("default"),
+                    choices=choices,
+                    required=name in required,
+                )
+            )
+    return Elicitation(
+        mode=mode,
+        message=_text(found, "message"),
+        fields=tuple(fields),
+        session_id=_maybe(found, "sessionId"),
+        tool_call_id=_maybe(found, "toolCallId"),
+    )
+
+
+def accepted(content: Mapping[str, Any]) -> dict[str, Any]:
+    """The answer to a form that the user filled in."""
+    return {"action": "accept", "content": dict(content)}
+
+
+def declined(action: str = "cancel") -> dict[str, Any]:
+    """The answer to a form that the user did not fill in: `cancel` for one
+    that was left, and `decline` for one that was refused."""
+    return {"action": action}
 
 
 def selected(option_id: str) -> dict[str, Any]:

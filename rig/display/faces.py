@@ -52,6 +52,7 @@ UI_FACES = (
     "hue-magenta", "hue-grey",
     "popup", "popup-selected", "popup-note", "prompt", "toast", "shadow",
     "media-backdrop",
+    "agent-unguarded",
 )  # fmt: skip
 
 

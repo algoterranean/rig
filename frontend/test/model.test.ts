@@ -108,6 +108,15 @@ test("unknown events are refused", () => {
   assert.throws(() => new FrameModel().apply([["mystery", 1]]), ProtocolError);
 });
 
+test("the bell is counted, so that whoever draws can ring it once (ENGINE 4.3)", () => {
+  const model = new FrameModel();
+  assert.equal(model.bells, 0);
+  model.apply([["bell"]] as unknown as RedrawEvent[]);
+  model.apply([["bell"], ["title", "rig"]] as unknown as RedrawEvent[]);
+  assert.equal(model.bells, 2);
+  assert.equal(model.title, "rig");
+});
+
 test("a popup may carry text for beside its list, or text alone (doc/LSP.md 7)", () => {
   const model = new FrameModel();
   model.apply([["popup_show", [["name", "function"]], 0, 3, 4, 2, { doc: "what it does" }]] as unknown as RedrawEvent[]);

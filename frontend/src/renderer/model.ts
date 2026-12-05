@@ -199,6 +199,8 @@ export interface StatusItem {
   icon?: string;
   /** For an item with an icon: in colour if true, greyed if not. */
   on?: boolean;
+  /** The face that the item's text is drawn in, where that is not the status bar's own. */
+  face?: string;
 }
 
 export class FrameModel {
@@ -209,6 +211,8 @@ export class FrameModel {
   statusRight: StatusItem[] = [];
   /** How many times the engine has said file listings may be stale. */
   filesChanged = 0;
+  /** How many times the engine has rung the bell (ENGINE 4.3). */
+  bells = 0;
   /** What the settings view shows, while the engine has it open (doc/SETTINGS.md). */
   settings: SettingsDescription | null = null;
   /** The current project's repository as git describes it; null when it is in none. */
@@ -333,6 +337,9 @@ export class FrameModel {
         }
         case "title":
           this.title = a[0] as string;
+          break;
+        case "bell":
+          this.bells += 1;
           break;
         case "focus":
           this.focus = a[0] as number;

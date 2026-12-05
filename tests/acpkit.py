@@ -20,6 +20,12 @@ works until it is cancelled, `die`
 exits in the middle, `refuse` refuses, `fail` answers with an error,
 `stream SECONDS` streams text for that long, and `big MEGABYTES` sends one
 message of that size.  Any other prompt is said back.
+
+The turns of stage 3: `askdiff` asks about a change to a file, `plan` sends
+a plan and changes it, `think` reasons before it answers, `notice` sends a
+notice and a compaction, `output` uses a tool that gives twelve lines,
+`usage` says how much of the context is used, `title` names the session,
+and `form` has a form filled in.
 """
 
 from __future__ import annotations
@@ -52,6 +58,9 @@ class Agent:
         self.client: dict[str, Any] = {}  # the parameters of `initialize`
         self._kept: list[dict[str, Any]] = []  # read while an answer was waited for
         self._next = 0
+        # The options that the session has, and the value of each.
+        self.offered: list[dict[str, Any]] = list(OPTIONS)
+        self.values: dict[str, Any] = {}
 
     def write(self, text: str) -> None:
         sys.stdout.write(text)
@@ -147,7 +156,18 @@ MODES = {
     "availableModes": [
         {"id": "default", "name": "Default", "description": "Asks before it changes a file"},
         {"id": "plan", "name": "Plan"},
+        {"id": "yolo", "name": "No questions", "description": "Asks nothing"},
     ],
+}
+
+# The modes as an option, for an agent that has its modes among its options.
+MODE_OPTION = {
+    "id": "mode",
+    "name": "Mode",
+    "category": "mode",
+    "type": "select",
+    "currentValue": "default",
+    "options": [{"value": mode["id"], "name": mode["name"]} for mode in MODES["availableModes"]],
 }
 
 OPTIONS = [
@@ -200,6 +220,7 @@ def initialize(agent: Agent, message: dict[str, Any]) -> None:
 
 
 def new_session(agent: Agent, message: dict[str, Any]) -> None:
+    agent.values = {option["id"]: option["currentValue"] for option in agent.offered}
     agent.result(message, {"sessionId": SESSION, "modes": MODES, "configOptions": OPTIONS})
     agent.update({"sessionUpdate": "available_commands_update", "availableCommands": COMMANDS})
     agent.update({"sessionUpdate": "made_up_update", "text": "a kind that no client has"})
@@ -209,6 +230,30 @@ def new_session(agent: Agent, message: dict[str, Any]) -> None:
 
 def close_session(agent: Agent, message: dict[str, Any]) -> None:
     agent.result(message, {})
+
+
+def set_mode(agent: Agent, message: dict[str, Any]) -> None:
+    """An agent that has only modes says the new one in an update as well."""
+    mode = message["params"]["modeId"]
+    if mode not in [item["id"] for item in MODES["availableModes"]]:
+        agent.error(message, -32602, f"There is no mode {mode}")
+        return
+    agent.result(message, {})
+    agent.update({"sessionUpdate": "current_mode_update", "currentModeId": mode})
+
+
+def _options(agent: Agent) -> list[dict[str, Any]]:
+    """The options of the session, each with the value that it was last given."""
+    return [{**option, "currentValue": agent.values[option["id"]]} for option in agent.offered]
+
+
+def set_config_option(agent: Agent, message: dict[str, Any]) -> None:
+    params = message["params"]
+    if params["configId"] not in agent.values:
+        agent.error(message, -32602, f"There is no option {params['configId']}")
+        return
+    agent.values[params["configId"]] = params["value"]
+    agent.result(message, {"configOptions": _options(agent)})
 
 
 # -- turns ----------------------------------------------------------------------------------
@@ -317,6 +362,142 @@ def _turn_ask_two(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+OLD_TEXT = "hello\n"
+NEW_TEXT = "hello\nand more\nand more still\n"
+
+
+def _turn_ask_diff(agent: Agent, rest: str) -> str:
+    """Asks about a change to a file, which the request carries whole."""
+    change = {"type": "diff", "path": "notes.txt", "oldText": OLD_TEXT, "newText": NEW_TEXT}
+    call = {
+        "toolCallId": "edit-1",
+        "title": "notes.txt",
+        "kind": "edit",
+        "content": [change],
+        "locations": [{"path": "notes.txt", "line": 1}],
+    }
+    tool(agent, "edit-1", title="notes.txt", kind="edit", status="pending")
+    answer = agent.ask(
+        "session/request_permission",
+        {"sessionId": SESSION, "toolCall": call, "options": PERMISSION_OPTIONS[:3]},
+    )
+    outcome = (answer.get("result") or {}).get("outcome") or {}
+    if outcome.get("outcome") != "selected":
+        return "cancelled"
+    chosen = outcome.get("optionId")
+    tool(agent, "edit-1", status="failed" if chosen == "reject" else "completed")
+    say(agent, f"The answer was {chosen}.")
+    return "end_turn"
+
+
+def _plan(agent: Agent, *entries: tuple[str, str]) -> None:
+    agent.update(
+        {
+            "sessionUpdate": "plan",
+            "entries": [
+                {"content": content, "priority": "medium", "status": status}
+                for content, status in entries
+            ],
+        }
+    )
+
+
+def _turn_plan(agent: Agent, rest: str) -> str:
+    """A plan, then a tool call and an answer, then the plan as it is afterwards."""
+    _plan(agent, ("Find the file", "in_progress"), ("Change it", "pending"))
+    tool(agent, "read-1", title="notes.txt", kind="read", status="completed")
+    say(agent, "Found it.")
+    _plan(agent, ("Find the file", "completed"), ("Change it", "in_progress"))
+    return "end_turn"
+
+
+def _turn_think(agent: Agent, rest: str) -> str:
+    for piece in ("The user wants ", "an answer.\nI will give one."):
+        agent.update(
+            {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": piece}}
+        )
+    say(agent, "Here it is.")
+    return "end_turn"
+
+
+def _turn_notice(agent: Agent, rest: str) -> str:
+    agent.update(
+        {
+            "sessionUpdate": "notice",
+            "severity": "warning",
+            "title": "Nearly out of quota",
+            "description": "Three requests are left",
+        }
+    )
+    agent.update({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "running"})
+    agent.update(
+        {"sessionUpdate": "compaction_update", "compactionId": "c1", "status": "completed"}
+    )
+    say(agent, "Done.")
+    return "end_turn"
+
+
+def _turn_output(agent: Agent, rest: str) -> str:
+    """A tool whose output has twelve lines."""
+    text = "".join(f"line {number}\n" for number in range(1, 13))
+    tool(agent, "run-1", title="seq 12", kind="execute", status="in_progress")
+    tool(
+        agent,
+        "run-1",
+        status="completed",
+        content=[{"type": "content", "content": {"type": "text", "text": text}}],
+    )
+    return "end_turn"
+
+
+def _turn_usage(agent: Agent, rest: str) -> str:
+    update: dict[str, Any] = {"sessionUpdate": "usage_update", "used": 53_000, "size": 200_000}
+    if rest != "free":
+        update["cost"] = {"amount": 0.4172, "currency": "USD"}
+    agent.update(update)
+    say(agent, "Counted.")
+    return "end_turn"
+
+
+def _turn_title(agent: Agent, rest: str) -> str:
+    agent.update({"sessionUpdate": "session_info_update", "title": rest or None})
+    say(agent, "Named.")
+    return "end_turn"
+
+
+FORM = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string", "title": "Branch name"},
+        "count": {"type": "integer", "title": "How many", "default": 2},
+        "push": {"type": "boolean", "title": "Push it"},
+        "kind": {
+            "type": "string",
+            "title": "Kind",
+            "oneOf": [{"const": "fix", "title": "A fix"}, {"const": "feat", "title": "A feature"}],
+        },
+        "note": {"type": "string", "title": "Note"},
+    },
+    "required": ["name", "count", "push", "kind"],
+}
+
+
+def _turn_form(agent: Agent, rest: str) -> str:
+    """Has a form filled in, and says what came back."""
+    answer = agent.ask(
+        "elicitation/create",
+        {
+            "sessionId": SESSION,
+            "mode": rest or "form",
+            "message": "Name the branch",
+            "requestedSchema": FORM,
+        },
+    )
+    said = answer.get("result") if "result" in answer else answer.get("error", {}).get("code")
+    say(agent, f"The form gave {json.dumps(said, sort_keys=True)}.")
+    return "end_turn"
+
+
 def _turn_die(agent: Agent, rest: str) -> str:
     say(agent, "Before it broke.")
     tool(agent, "run-1", title="make", kind="execute", status="in_progress")
@@ -358,6 +539,14 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "wait": _turn_wait,
     "ask": _turn_ask,
     "asktwo": _turn_ask_two,
+    "askdiff": _turn_ask_diff,
+    "plan": _turn_plan,
+    "think": _turn_think,
+    "notice": _turn_notice,
+    "output": _turn_output,
+    "usage": _turn_usage,
+    "title": _turn_title,
+    "form": _turn_form,
     "die": _turn_die,
     "refuse": _turn_refuse,
     "fail": _turn_fail,
@@ -385,7 +574,16 @@ BASE: dict[str, Handler] = {
     "session/new": new_session,
     "session/close": close_session,
     "session/prompt": prompt,
+    "session/set_mode": set_mode,
+    "session/set_config_option": set_config_option,
 }
+
+
+def _options_session(agent: Agent, message: dict[str, Any]) -> None:
+    """An agent whose modes are one of its options, and which has no `modes`."""
+    agent.offered = [MODE_OPTION, *OPTIONS]
+    agent.values = {option["id"]: option["currentValue"] for option in agent.offered}
+    agent.result(message, {"sessionId": SESSION, "configOptions": agent.offered})
 
 
 def _bare_initialize(agent: Agent, message: dict[str, Any]) -> None:
@@ -445,6 +643,8 @@ def _asks(agent: Agent, message: dict[str, Any]) -> None:
 SCRIPTS: dict[str, dict[str, Handler]] = {
     # An agent that has everything.
     "plain": {},
+    # An agent whose modes are among its options.
+    "options": {"session/new": _options_session},
     # An agent that sends only what the protocol requires.
     "bare": {"initialize": _bare_initialize, "session/new": _bare_session},
     "newer": {"initialize": _newer_version},

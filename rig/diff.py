@@ -14,6 +14,7 @@ import difflib
 import re
 import time
 from collections import Counter
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from rig.text.buffer import Buffer, Change
@@ -167,6 +168,11 @@ class Diff:
         self._timer: Any = None
         self._followed: dict[int, float] = {}
         self.ended = False
+        # Called when the diff ends, before the buffers that were made for it
+        # go, by whoever wants to put back what the diff took the place of.
+        # It is given whether the diff was closed: it is not when a window of
+        # the diff has gone or shows something else.
+        self.on_end: Callable[[bool], None] | None = None
         # Marks of this diff only: another frame may be comparing the same file.
         self.layer = f"{LAYER}:{frame.id}"
         for buffer in self.buffers:  # either side may be a buffer that is edited
@@ -348,6 +354,8 @@ class Diff:
         on_screen = self.old.id in frame.views and self.old in frame.windows()
         if close and on_screen and len(frame.windows()) > 1 and self.old.buffer is self.old_buffer:
             frame.delete_window(self.old)
+        if self.on_end is not None:
+            frame.editor.guard("the end of a diff", self.on_end, close)
         for buffer in self.temporary:
             frame.editor.buffers.kill(buffer)
         frame.editor.update_frames()

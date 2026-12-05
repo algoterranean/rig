@@ -47,6 +47,7 @@ interface Host {
   chooseDirectory(): Promise<string | null>;
   contextMenu(items: { id: string; label: string }[]): Promise<string | null>;
   reveal(path: string): void;
+  bell(): void;
   platform: string;
 }
 
@@ -86,6 +87,7 @@ let attachedFrame: number | null = null;
 let attaches = 0;
 let statusEl: HTMLDivElement | null = null;
 let shownMessage: { text: string; kind: string } | null = null;
+let rungBells = 0; // how many of the engine's bells have been rung here
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 const input = new Input(root, rpc, { mac, optionIsMeta: true }, () => focusedElement(), (ms) => perf.key(ms));
@@ -360,6 +362,12 @@ function render(): void {
   }
   chrome.setKeys(frame.keys);
   workbench.update(frame);
+  if (frame.bells !== rungBells) {
+    // The engine rang: a flash where a message is read, and the system's sound.
+    rungBells = frame.bells;
+    workbench.flash();
+    host.bell();
+  }
   settingsView.update(frame.settings);
   input.cursorMoved();
   if (document.title !== frame.title && frame.title) document.title = frame.title;

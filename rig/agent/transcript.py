@@ -12,20 +12,54 @@ and nothing else is written again.
 
 from __future__ import annotations
 
+import difflib
+from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from rig.agent import acp
 
 USER = "▍You"
 BAR = "▍"
+PLAN = "▍Plan"
+THINKING = "Thinking"
+NO_APPROVALS = "no approvals"
 
-# The faces, which are ones that every theme has.  Stage 3 gives a
-# conversation faces of its own (doc/ACP.md 17).
-FACE_USER = "keyword"
-FACE_AGENT = "heading"
-FACE_TOOL = "dim"
-FACE_NOTICE = "warning"
+# The faces of a conversation (doc/ACP.md 17).  The theme `base` defines
+# them, so every theme has them.
+FACE_USER = "agent-user"
+FACE_AGENT = "agent-agent"
+FACE_THOUGHT = "agent-thought"
+FACE_TOOL = "agent-tool"
+FACE_ASKING = "agent-asking"
+FACE_NOTICE = "agent-notice"
+FACE_UNGUARDED = "agent-unguarded"
 FACE_HEADER = "dim"
+FACE_LINK = "link"
+
+# The name, among the properties of a span, of what a click or <return> on
+# it does: `("answer", OPTION)`, `("diff",)` or `("output",)`.
+LINK = "agent_link"
+
+# The plan is one entry, and it is after every other (doc/ACP.md 10.2).
+PLAN_SERIAL = 1 << 62
+
+# The key that answers a permission request with the first option of a kind.
+ANSWER_KEYS = {"allow_once": "a", "allow_always": "A", "reject_once": "r", "reject_always": "R"}
+ASKING = "needs you"  # the status of a tool call that a request waits on
+
+# The sign of an entry of the plan, by its status.
+PLAN_SIGNS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
+
+# A line of a tool's output that is longer than this is cut.
+OUTPUT_WIDTH = 200
+# What counting a change may cost: the number of pairs of lines, one from
+# each text, among the lines that differ.  A comparison takes time in
+# proportion to it, about 30 ms at this many (as in `rig/diff.py`), and it
+# is made while an entry is drawn.  A change that would cost more has its
+# lines counted and not compared.
+COUNT_WORK = 500_000
 
 # A tool call's kind as a word.  A kind that is not here is shown as it came.
 KINDS = {
@@ -74,7 +108,7 @@ def stop_reason(reason: str) -> str:
 @dataclass(eq=False)
 class Entry:
     """One thing that a conversation shows.  The kind is `header`, `user`,
-    `agent`, `tool` or `note`."""
+    `agent`, `thought`, `tool`, `note` or `plan`."""
 
     kind: str
     # Its place in the conversation: a later entry has a larger number.
@@ -94,6 +128,14 @@ class Entry:
     status: str = "pending"
     content: tuple[acp.ToolContent, ...] = ()
     locations: tuple[acp.Location, ...] = ()
+    # The options of the permission request that waits on a tool call.
+    options: tuple[acp.PermissionOption, ...] = ()
+    # The plan.
+    plan: tuple[acp.PlanEntry, ...] = ()
+    # A header of a session whose agent does not ask before it acts.
+    unguarded: bool = False
+    # The counts of the comparison that was counted last, and what it was.
+    _counted: tuple[acp.Diff, int, int] | None = None
 
     @property
     def text(self) -> str:
@@ -101,25 +143,54 @@ class Entry:
             self.parts[:] = ["".join(self.parts)]
         return self.parts[0] if self.parts else ""
 
+    @property
+    def diff(self) -> acp.Diff | None:
+        """The change to a file that a tool call carries, if it carries one."""
+        return next((item for item in self.content if isinstance(item, acp.Diff)), None)
+
+    @property
+    def counts(self) -> tuple[int, int] | None:
+        """The lines that the tool call's change adds and removes."""
+        found = self.diff
+        if found is None:
+            return None
+        if self._counted is None or self._counted[0] is not found:
+            self._counted = (found, *counts(found.old_text or "", found.new_text))
+        return self._counted[1:]
+
+    @property
+    def output(self) -> list[str]:
+        """The other content of a tool call, as lines."""
+        return output_lines(self.content)
+
 
 @dataclass(frozen=True)
 class Drawn:
     """An entry as text.  The text is whole lines.  A span is a start and an
-    end in that text and the name of a face."""
+    end in that text and the name of a face.  A link is a start, an end and
+    the properties of the span that is put there: `LINK` for what a click
+    does, `jump` for a place in a file, and a face if it has one."""
 
     text: str
     spans: tuple[tuple[int, int, str], ...] = ()
+    links: tuple[tuple[int, int, Mapping[str, Any]], ...] = ()
 
 
 class Transcript:
     """The entries of one conversation, in order.
 
     TITLE is what the agent is called, which heads each of its messages.
+    `show_thoughts` and `output_lines` are the options `agent_show_thoughts`
+    and `agent_tool_output_lines`, which the drawing of an entry follows.
     """
 
     def __init__(self, title: str) -> None:
         self.title = title
+        self.show_thoughts = False
+        self.output_lines = 8
         self.entries: list[Entry] = []
+        self._plan: Entry | None = None
+        self._compactions: dict[str, Entry] = {}
         self._changed: dict[int, Entry] = {}  # by serial number
         self._serial = 0
         self._tools: dict[str, Entry] = {}
@@ -127,9 +198,10 @@ class Transcript:
 
     # -- what Rig writes itself --------------------------------------------------------
 
-    def header(self, lines: list[str]) -> Entry:
+    def header(self, lines: list[str], *, unguarded: bool = False) -> Entry:
         """The lines at the top, which say what the conversation is with.
-        There is one header: a second call replaces its lines."""
+        There is one header: a second call replaces its lines.  UNGUARDED
+        is for an agent that will not ask before it acts."""
         if self.entries and self.entries[0].kind == "header":
             entry = self.entries[0]
         else:
@@ -140,6 +212,7 @@ class Transcript:
                 self.entries[1].after = "header"
                 self.touch(self.entries[1])
         entry.parts[:] = ["\n".join(lines)]
+        entry.unguarded = unguarded
         self.touch(entry)
         return entry
 
@@ -162,8 +235,32 @@ class Transcript:
         found = [entry for entry in self._tools.values() if entry.status not in FINISHED]
         for entry in found:
             entry.status = "cancelled"
+            entry.options = ()
             self.touch(entry)
         return found
+
+    def ask(self, call: acp.ToolCallUpdate, options: tuple[acp.PermissionOption, ...]) -> Entry:
+        """A permission request waits on the tool call CALL: its OPTIONS are
+        drawn under it.  The tool call is shown, if it was not already."""
+        entry = self.tool_update(call)
+        entry.options = options
+        return entry
+
+    def answered(self, entry: Entry) -> None:
+        """The request that waited on ENTRY waits no longer."""
+        if entry.options:
+            entry.options = ()
+            self.touch(entry)
+
+    def tool(self, ident: str) -> Entry | None:
+        """The entry of the tool call IDENT."""
+        return self._tools.get(ident)
+
+    def touch_all(self) -> None:
+        """Count every entry as changed, for when what is drawn of each has
+        changed: an option was set."""
+        for entry in self.entries:
+            self.touch(entry)
 
     # -- what the agent sends ----------------------------------------------------------
 
@@ -181,7 +278,46 @@ class Transcript:
             return self._tool_call(update)
         if isinstance(update, acp.ToolCallUpdate):
             return self.tool_update(update)
+        if isinstance(update, acp.AgentThoughtChunk):
+            return self._chunk("thought", update.content, update.message_id)
+        if isinstance(update, acp.Plan):
+            return self._planned(update)
+        if isinstance(update, acp.Notice):
+            said = ": ".join(
+                piece for piece in map(one_line, (update.title, update.description or "")) if piece
+            )
+            return self.note(said, update.severity) if said else None
+        if isinstance(update, acp.Compaction):
+            return self._compacted(update)
         return None
+
+    def _planned(self, plan: acp.Plan) -> Entry:
+        """The plan, whole.  Its entry is the last, whatever is added later."""
+        entry = self._plan
+        if entry is None:
+            entry = self._plan = Entry("plan", serial=PLAN_SERIAL)
+            entry.after = self.entries[-1].kind if self.entries else None
+            self.entries.append(entry)
+        entry.plan = plan.entries
+        self.touch(entry)
+        return entry
+
+    def _compacted(self, found: acp.Compaction) -> Entry:
+        """One line for one compaction, which says how it stands."""
+        if found.status == "failed":
+            text, severity = f"Context not compacted: {found.error or 'it failed'}", "warning"
+        elif found.status == "completed":
+            text, severity = "Context compacted", "info"
+        else:
+            text, severity = "Compacting the context", "info"
+        entry = self._compactions.get(found.id)
+        if entry is None:
+            entry = self._compactions[found.id] = self.note(text, severity)
+        else:
+            entry.parts[:] = [text]
+            entry.severity = severity
+            self.touch(entry)
+        return entry
 
     def _chunk(self, kind: str, content: acp.Content, ident: str | None) -> Entry | None:
         text = words(content)
@@ -191,9 +327,9 @@ class Transcript:
         if ident is not None:
             # Chunks with one identifier are one message, wherever they arrive.
             entry = self._messages.get((kind, ident))
-        elif self.entries and self.entries[-1].kind == kind and self.entries[-1].ident is None:
+        elif (last := self._last()) is not None and last.kind == kind and last.ident is None:
             # A chunk with no identifier goes on with the message before it.
-            entry = self.entries[-1]
+            entry = last
         if entry is None:
             entry = self._add(Entry(kind, ident=ident))
             if ident is not None:
@@ -201,6 +337,13 @@ class Transcript:
         entry.parts.append(text)
         self.touch(entry)
         return entry
+
+    def _last(self) -> Entry | None:
+        """The entry that was added last.  The plan is after it, if there is one."""
+        entries = self.entries
+        if entries and entries[-1] is self._plan:
+            return entries[-2] if len(entries) > 1 else None
+        return entries[-1] if entries else None
 
     def _tool_call(self, call: acp.ToolCall) -> Entry:
         entry = self._tools.get(call.id)
@@ -238,11 +381,17 @@ class Transcript:
     # -- what changed ------------------------------------------------------------------
 
     def _add(self, entry: Entry) -> Entry:
-        entry.after = self.entries[-1].kind if self.entries else None
+        plan = self._plan
+        place = len(self.entries) - (1 if plan is not None else 0)
+        entry.after = self.entries[place - 1].kind if place else None
         self._serial += 1
         entry.serial = self._serial
-        self.entries.append(entry)
+        self.entries.insert(place, entry)
         self.touch(entry)
+        if plan is not None and plan.after != entry.kind:
+            # The plan stays the last, and now has this above it.
+            plan.after = entry.kind
+            self.touch(plan)
         return entry
 
     def touch(self, entry: Entry) -> None:
@@ -260,13 +409,15 @@ class Transcript:
         """Forget the oldest COUNT entries that are not the header, which is
         what a conversation that has grown too long does.  They are returned."""
         first = 1 if self.entries and self.entries[0].kind == "header" else 0
-        gone = self.entries[first : first + count]
-        del self.entries[first : first + count]
+        gone = [entry for entry in self.entries[first : first + count] if entry.kind != "plan"]
+        del self.entries[first : first + len(gone)]
         for entry in gone:
             if entry.kind == "tool" and entry.ident is not None:
                 self._tools.pop(entry.ident, None)
             elif entry.ident is not None:
                 self._messages.pop((entry.kind, entry.ident), None)
+        for ident in [i for i, entry in self._compactions.items() if entry in gone]:
+            del self._compactions[ident]
         for entry in gone:
             self._changed.pop(entry.serial, None)
         if gone and len(self.entries) > first:
@@ -278,7 +429,27 @@ class Transcript:
         return gone
 
     def draw(self, entry: Entry) -> Drawn:
-        return draw(entry, self.title)
+        return draw(
+            entry, self.title, show_thoughts=self.show_thoughts, output_lines=self.output_lines
+        )
+
+    def outline(self) -> list[tuple[Entry, str, str, int | None]]:
+        """The turns, the tool calls and the plan, in order (doc/ACP.md
+        10.6): for each its entry, its name, its kind as a symbol has one,
+        and the place in this list of the turn that it is part of."""
+        found: list[tuple[Entry, str, str, int | None]] = []
+        turn: int | None = None
+        for entry in self.entries:
+            if entry.kind == "user":
+                turn = len(found)
+                first = next((row for row in entry.text.split("\n") if row.strip()), "")
+                found.append((entry, one_line(first)[:80] or "You", "heading", None))
+            elif entry.kind == "tool":
+                kind = KINDS.get(entry.tool_kind, entry.tool_kind)
+                found.append((entry, f"{kind} {one_line(entry.title)}".strip(), "function", turn))
+            elif entry.kind == "plan" and entry.plan:
+                found.append((entry, "Plan", "section", None))
+        return found
 
 
 def words(content: acp.Content) -> str:
@@ -301,17 +472,149 @@ def one_line(text: str) -> str:
     return " ".join(text.split())
 
 
+def option_keys(options: tuple[acp.PermissionOption, ...]) -> dict[str, acp.PermissionOption]:
+    """The key that chooses each option: a letter for the first of each
+    kind, and a digit, by its place, for any other."""
+    found: dict[str, acp.PermissionOption] = {}
+    for place, option in enumerate(options, 1):
+        letter = ANSWER_KEYS.get(option.kind)
+        if letter is not None and letter not in found:
+            found[letter] = option
+        elif place < 10:
+            found[str(place)] = option
+    return found
+
+
+def counts(old: str, new: str) -> tuple[int, int]:
+    """How many lines NEW adds to OLD, and how many it takes away."""
+    a, b = old.splitlines(), new.splitlines()
+    # The lines that both begin with and both end with are neither added nor
+    # removed, and most of a file is among them.
+    start = 0
+    while start < len(a) and start < len(b) and a[start] == b[start]:
+        start += 1
+    end = 0
+    while end < len(a) - start and end < len(b) - start and a[-1 - end] == b[-1 - end]:
+        end += 1
+    a, b = a[start : len(a) - end], b[start : len(b) - end]
+    if len(a) * len(b) > COUNT_WORK:
+        # Too much to compare: a line counts as kept as often as both have it.
+        kept = sum((Counter(a) & Counter(b)).values())
+        return len(b) - kept, len(a) - kept
+    added = removed = 0
+    for what, a1, a2, b1, b2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if what != "equal":
+            added += b2 - b1
+            removed += a2 - a1
+    return added, removed
+
+
+def output_lines(content: tuple[acp.ToolContent, ...]) -> list[str]:
+    """The content of a tool call that is not a change to a file, as lines.
+    Blank lines at its start and its end are left out."""
+    pieces: list[str] = []
+    for item in content:
+        if isinstance(item, acp.Diff):
+            continue  # shown as its counts, and by `agent.diff`
+        if isinstance(item, acp.TerminalOutput):
+            pieces.append(f"[terminal {item.terminal_id}]")
+        elif not isinstance(item, acp.Unknown):
+            pieces.append(words(item))
+    text = "\n".join(piece for piece in pieces if piece)
+    rows = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    while rows and not rows[-1].strip():
+        rows.pop()
+    while rows and not rows[0].strip():
+        rows.pop(0)
+    return rows
+
+
 def tool_line(entry: Entry) -> str:
     """The one line of a tool call: a sign for its status, its kind as a
-    word, its title, and its status as a word."""
+    word, its title, the counts of its change, and its status as a word."""
     sign, status = STATUSES.get(entry.status, ("●", entry.status))
+    if entry.options:
+        status = ASKING
     kind = KINDS.get(entry.tool_kind, entry.tool_kind)
     title = one_line(entry.title)
+    found = entry.counts
+    if found is not None:
+        title = f"{title}  +{found[0]} -{found[1]}".strip()
     return f"  {sign} {kind:<6} {title}  {status}" if title else f"  {sign} {kind:<6} {status}"
 
 
-def draw(entry: Entry, title: str) -> Drawn:
+def _tool(entry: Entry, output_lines: int) -> Drawn:
+    """A tool call: its line, the options of the request that waits on it,
+    and the first lines of its output."""
+    gap = "" if entry.after in (None, "tool") else "\n"
+    line = tool_line(entry)
+    text = [gap, line, "\n"]
+    at = len(gap)
+    spans: list[tuple[int, int, str]] = []
+    links: list[tuple[int, int, Mapping[str, Any]]] = []
+    if entry.options:
+        # The status is what the user is wanted for, so it stands out.
+        status = at + len(line) - len(ASKING)
+        spans += [(at, status, FACE_TOOL), (status, at + len(line), FACE_ASKING)]
+    else:
+        spans.append((at, at + len(line), FACE_TOOL))
+    if entry.locations:
+        place = entry.locations[0]
+        links.append((at, at + len(line), {"jump": (place.path, place.line or 1)}))
+    at += len(line) + 1
+    if entry.options:
+        # Each option is a link.  The first of each kind also has a key.
+        keys = {id(option): key for key, option in option_keys(entry.options).items()}
+        text.append("      ")
+        at += 6
+        choices: list[tuple[str, tuple[str, ...]]] = []
+        for option in entry.options:
+            key = keys.get(id(option), "")
+            label = f"{key} {option.name}" if key.isalpha() else option.name
+            choices.append((label, ("answer", option.id)))
+        if entry.diff is not None:
+            choices.append(("d diff", ("diff",)))
+        for index, (label, what) in enumerate(choices):
+            if index:
+                text.append("   ")
+                at += 3
+            text.append(label)
+            links.append((at, at + len(label), {"face": FACE_LINK, LINK: what}))
+            at += len(label)
+        text.append("\n")
+        at += 1
+    rows = entry.output
+    shown = rows[: max(0, output_lines)]
+    for row in shown:
+        row = row if len(row) <= OUTPUT_WIDTH else row[: OUTPUT_WIDTH - 1] + "…"
+        row = f"      {row}".rstrip()
+        text += [row, "\n"]
+        spans.append((at, at + len(row), FACE_TOOL))
+        at += len(row) + 1
+    more = len(rows) - len(shown)
+    if more:
+        word = "line" if more == 1 else "lines"
+        label = f"… {more} more {word}" if shown else f"… {more} {word}"
+        text += ["      ", label, "\n"]
+        links.append((at + 6, at + 6 + len(label), {"face": FACE_LINK, LINK: ("output",)}))
+    return Drawn("".join(text), tuple(spans), tuple(links))
+
+
+def _plan(entry: Entry) -> Drawn:
+    """The plan: a heading and one line for each of its entries.  A plan
+    with no entries is nothing."""
+    if not entry.plan:
+        return Drawn("")
+    gap = "" if entry.after is None else "\n"
+    rows = [f"  {PLAN_SIGNS.get(item.status, '·')} {one_line(item.content)}" for item in entry.plan]
+    text = f"{gap}{PLAN}\n" + "".join(f"{row}\n" for row in rows)
+    return Drawn(text, ((len(gap), len(gap) + len(PLAN), FACE_AGENT),))
+
+
+def draw(entry: Entry, title: str, *, show_thoughts: bool = False, output_lines: int = 8) -> Drawn:
     """ENTRY as text and faces.  TITLE is what the agent is called.
+    SHOW_THOUGHTS shows the agent's reasoning and not one line for it, and
+    OUTPUT_LINES is how many lines of a tool's output are shown.
 
     The text depends on the entry and on the kind of the entry before it,
     and on nothing else, so an entry that has not changed need not be drawn
@@ -320,9 +623,9 @@ def draw(entry: Entry, title: str) -> Drawn:
     """
     kind = entry.kind
     if kind == "tool":
-        gap = "" if entry.after in (None, "tool") else "\n"
-        line = tool_line(entry)
-        return Drawn(f"{gap}{line}\n", ((len(gap), len(gap) + len(line), FACE_TOOL),))
+        return _tool(entry, output_lines)
+    if kind == "plan":
+        return _plan(entry)
     gap = "" if entry.after is None else "\n"
     body = entry.text
     if "\r" in body:
@@ -331,9 +634,18 @@ def draw(entry: Entry, title: str) -> Drawn:
         body = body.replace("\r\n", "\n").replace("\r", "\n")
     body = body.strip("\n")
     if kind == "header":
+        first = body.split("\n", 1)[0]
+        if entry.unguarded:
+            # The line that names the mode says that nothing will be asked.
+            rest = ((len(first), len(body), FACE_HEADER),) if len(body) > len(first) else ()
+            return Drawn(f"{body}\n", ((0, len(first), FACE_UNGUARDED), *rest))
         return Drawn(f"{body}\n", ((0, len(body), FACE_HEADER),))
     if kind == "note":
         return Drawn(f"{gap}{body}\n", ((len(gap), len(gap) + len(body), FACE_NOTICE),))
+    if kind == "thought":
+        # Folded to one line unless the user wants to read the reasoning.
+        shown = f"{THINKING}\n{body}" if show_thoughts and body else THINKING
+        return Drawn(f"{gap}{shown}\n", ((len(gap), len(gap) + len(shown), FACE_THOUGHT),))
     heading, face = (USER, FACE_USER) if kind == "user" else (f"{BAR}{title}", FACE_AGENT)
     span = (len(gap), len(gap) + len(heading), face)
     return Drawn(f"{gap}{heading}\n{body}\n" if body else f"{gap}{heading}\n", (span,))

@@ -1668,6 +1668,63 @@ export async function runSmoke(
           after !== undefined && after.focused && after.text === "" && (await pyText("_as.cell.text")) === "''",
         { started, empty, filled, typed, ended, after, said },
       );
+      // -- what a conversation shows of the rest (doc/ACP.md 18) --
+      // The conversation is in a window beside the file's, and the reply is drawn in it.
+      const fileId = Number(await pyText("_w0.id"));
+      const talkId = Number(await pyText(`next(w.id for w in ${fr}.windows() if w.buffer is _as.buffer)`));
+      const beside = await arrangement();
+      const fileView = beside.views.find((v) => v.id === fileId);
+      const talk = beside.views.find((v) => v.id === talkId);
+      check(
+        "agent.beside_the_file",
+        fileView !== undefined && talk !== undefined && fileView.id !== talk.id &&
+          (talk.rect[0] as number) >= (fileView.rect[0] as number) + (fileView.rect[2] as number) - 2 &&
+          Math.abs((talk.rect[1] as number) - (fileView.rect[1] as number)) <= 2,
+        { fileView: fileView?.rect, talk: talk?.rect },
+      );
+      check(
+        "agent.reply_is_drawn",
+        talk !== undefined && talk.text.includes("▍You\nsay one\ntwo") && talk.text.includes("▍Scripted agent\none\ntwo"),
+        { text: talk?.text },
+      );
+      // A permission request: its options are drawn under the tool call, the
+      // status bar has an item for the session, and a click on an option answers.
+      const agentItems = async () =>
+        (await js<{ workbench: { statusLeft: string[] } }>("window.rigDebug.snapshot()")).workbench.statusLeft.filter((t) => t.startsWith("◆"));
+      const quiet = await agentItems();
+      type("ask");
+      press("Return");
+      await settle();
+      const asking = await agentState("asking");
+      const waitingItems = await agentItems();
+      // The line of the first option and where it is in that line.
+      const place = JSON.parse(
+        await pyText(`(lambda t, at: [t.count('\\n', 0, at) + 1, at - t.rfind('\\n', 0, at) - 1])(_as.buffer.text, _as.buffer.text.find('a Allow'))`),
+      ) as [number, number];
+      const drawnOptions = (await arrangement()).views.find((v) => v.id === talkId)?.text ?? "";
+      const option = await pointAt(talkId, place[0], place[1]);
+      await shot("6-agent-asks");
+      if (option) await mouseAt(option.x + 2, option.y);
+      const answered = await agentState("idle");
+      const afterAnswer = await pyText("_as.buffer.text");
+      let goneItems = await agentItems();
+      for (let i = 0; i < 50 && goneItems.length > 0; i++) {
+        await frames(3);
+        goneItems = await agentItems();
+      }
+      await shot("6-agent-answered");
+      check(
+        "agent.request_answered_by_a_click",
+        asking === "'asking'" && option !== null && drawnOptions.includes("needs you") &&
+          drawnOptions.includes("a Allow   A Always allow   r Reject   Allow for this file") &&
+          answered === "'idle'" && afterAnswer.includes("The answer was allow.") && !afterAnswer.includes("A Always allow"),
+        { asking, option, place, drawnOptions, answered, afterAnswer },
+      );
+      check(
+        "agent.status_item_comes_and_goes",
+        quiet.length === 0 && waitingItems.length === 1 && waitingItems[0] === "◆ kit: needs you" && goneItems.length === 0,
+        { quiet, waitingItems, goneItems },
+      );
       await control.eval(
         `_aw = [w for w in ${fr}.windows() if w.buffer is _as.buffer]\ned.buffers.kill(_as.buffer)\n` +
           `[${fr}.delete_window(w) for w in _aw if len(${fr}.windows()) > 1]\n${fr}.focus_view(_w0)`,

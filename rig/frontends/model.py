@@ -104,6 +104,7 @@ class FrameModel:
         self.focus: int | None = None
         self.last_window: int | None = None
         self.title = ""
+        self.bells = 0  # how many times the engine has rung
         self.resets = 0
         # The workbench (WORKSPACE 6), for a frontend that claimed it.
         self.regions: dict[str, dict[str, Any]] = {}
@@ -213,6 +214,8 @@ class FrameModel:
                     self.last_window = self.focus
             elif name == "title":
                 self.title = args[0]
+            elif name == "bell":
+                self.bells += 1
             elif name == "regions":
                 self.regions = args[0]
             elif name == "workspaces":

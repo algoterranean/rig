@@ -320,6 +320,20 @@ now. In `base`: `bg` on `fg-dim`; `fg` on `bg-raised`; `fg` bold; `fg-dim`;
 | `toast` | A notice. | `fg` on `bg-raised` |
 | `shadow` (new) | Under what floats. | fg `shadow` |
 
+A conversation with an agent (doc/ACP.md 17) has seven faces. In `base`
+each is the same as another face, so a theme that defines none of them
+shows its own colours.
+
+| Face | For | In `base` |
+|---|---|---|
+| `agent-user` | The heading of the user's prompt. | the same as `keyword` |
+| `agent-agent` | The heading of the agent's answer, and of the plan. | the same as `heading` |
+| `agent-thought` | The agent's reasoning. | the same as `comment` |
+| `agent-tool` | A tool call and its output. | the same as `dim` |
+| `agent-asking` | The status of a tool call that a permission request waits on. | the same as `warning` |
+| `agent-notice` | A notice, and a line that is neither side's words. | the same as `warning` |
+| `agent-unguarded` | The header and the status bar's item of an agent that does not ask before it acts. | the same as `error` |
+
 ### 5.6 The settings view and the media view
 
 The settings view is drawn with `default`, `dim`, `input`, `button`, `link`,

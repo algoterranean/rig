@@ -228,7 +228,7 @@ Rig answers these methods.
 | Method | What Rig does |
 |---|---|
 | `session/request_permission` | Asks the user (section 11). |
-| `elicitation/create`, form mode | Asks each field of the form in a minibuffer. Planned for stage 3, and declined until then. |
+| `elicitation/create`, form mode | Asks each field of the form in a minibuffer. Built in stage 3 (section 26.3). |
 | `fs/read_text_file`, `fs/write_text_file` | Stage 7 only, and only if section 16's condition holds. |
 
 Rig handles the notification `session/update`, with these kinds of update:
@@ -253,7 +253,8 @@ how each is shown.
 - `subagents` and `plan` are left out at first. An agent then shows the work
   of a subagent as ordinary tool calls and sends its plan as the plain
   `plan` update. Both can be added later without a change to the design.
-- `elicitation` is added in stage 3.
+- Stage 3 added `"elicitation": {"form": {}}` to the capabilities of a
+  session that has a frame to ask in.
 - If the agent answers with a `protocolVersion` other than 1, Rig stops the
   process and says which version the agent speaks.
 - A capability that an agent does not send is treated as absent, which the
@@ -1108,6 +1109,7 @@ date.
 | F14 | The sentences quoted in section 4 are on the vendors' pages as quoted. | Before stage 4 is merged | The rule is rewritten from the page. |
 | F15 | Parsing the largest message that an agent sends takes less than the 50 ms of one turn of the loop. | Stage 2: parsing holds, and writing the message to the buffer did not, so it is written in pieces (26.2) | Large lines are parsed in a worker thread, in order. |
 | F16 | How each agent's own question about trusting a folder appears over ACP: as a request, not at all, or as a refusal to start. | Stage 1: none of the three asks (26.1) | If an agent skips its question, the question of section 9.2 is the only one that a person gets. |
+| F17 | `elicitation/create` has the fields that the protocol's RFD for elicitation gives: `mode`, `message`, `requestedSchema`, and an answer with `action` and `content`. The page of the protocol could not be read in stage 3. | When a vendor's agent first sends a form | The record `acp.Elicitation` and the answer are changed to what the agent sends. |
 
 ## 23. Not in this plan
 
@@ -1545,3 +1547,179 @@ as it did before. The smoke test has two checks, `agent.input_cell` and
 `agent.input_cell_goes`, which start the scripted agent, type a prompt of
 two lines in the cell, send it, and look at the reply. Stage 3 adds the
 checks that section 18 names.
+
+### 26.3 Stage 3: everything that an agent sends (ALG-49)
+
+Sections 10.2, 10.5, 10.6, 11 and 13 are built, with the differences below.
+Every test uses the scripted agent. No vendor's agent was run in this stage.
+
+**Permission requests.**
+
+- The options of a request are drawn on a line under its tool call, and the
+  status of the tool call is "needs you" in the face `agent-asking`. The
+  first option of each kind has its key before its name. Any other option
+  has its name alone, and is chosen with a click or with `<return>`.
+- A request is no longer asked in the prompt area when it arrives. Stage 2
+  asked there when the keyboard was in the conversation, and a key that was
+  meant as text could then be taken as an answer.
+- `a`, `A`, `r` and `R` in the conversation run `agent.allow`,
+  `agent.allow_always`, `agent.reject` and `agent.reject_always`. `C-c C-a`
+  and `C-c C-r` in the input cell run the first and the third. Each answers
+  the oldest request that waits. When the request has no option of that
+  kind, the command names the options that the agent offers and answers
+  nothing.
+- A click on an option answers the request that is drawn under that tool
+  call, so the second of two requests can be answered before the first.
+- `agent.answer` still asks in the prompt area, with a letter for the first
+  option of each kind and a digit for any other. It works from any buffer.
+- When the frame that was used last shows the conversation, a message says
+  what the agent asks. When it does not, the message is "TITLE needs you
+  (PROJECT)" and the bell is rung, unless `agent_notify` is off. TITLE is the
+  session's title if the agent gave one, and otherwise the agent's name.
+- The hook `agent_permission_requested` runs with the session and the
+  request. What a function of the hook returns is not used.
+- Nothing in the session answers a request. The answer is set by a command,
+  by a click, by cancelling the turn, or by the end of the session.
+
+**The bell.** The engine had no bell before this stage, although ENGINE 4.3
+lists the event. `Frame.bell()` now sends `["bell"]` with the next redraw.
+Electron flashes the status bar and plays the system's sound, and the
+terminal frontend writes the terminal's bell character. The smoke test counts
+the bells and makes no sound.
+
+**Comparisons and tool calls.**
+
+- The counts of a `diff` are the lines that the new text adds and the lines
+  that it removes, as `+3 -1` after the title. The lines that both texts
+  begin with and end with are set aside first. If what is left has more
+  than 500,000 pairs of lines, one from each text, the lines are counted and
+  not compared, because a comparison of that size would hold the loop. A
+  line then counts as kept as often as both texts have it.
+- `agent.diff` makes the buffers `*NAME: before*` and `*NAME: after*`. When
+  the comparison is closed, its window shows the conversation again, and
+  the input cell has the keyboard if that window had it. A comparison that
+  ends because the user showed another buffer in one of its windows leaves
+  that buffer and the keyboard where they are. `rig.diff.Diff` gained
+  `on_end` for this, which is told whether the diff was closed.
+- `agent.open` is the command of `<return>` in a conversation. On an option
+  it answers, on the line that counts the hidden output it shows all of the
+  output in `*agent output: NAME*`, and on a tool call it opens the file of
+  the first location at its line. Anywhere else it moves to the input cell.
+  The file opens in a window that does not show the conversation, when the
+  frame has one.
+- A click in a conversation runs `agent.click`, which puts the cursor there
+  and follows a link if one is there. A click on a tool call's line opens
+  nothing: only `<return>` does.
+- A line of output that is longer than 200 characters is cut.
+
+**The plan, thoughts, notices and compaction.**
+
+- The plan is one entry whose place is always the last. An entry that is
+  added later is written above it. A plan with no entries is not drawn.
+- A thought is the one line "Thinking", in the face `agent-thought`. With
+  `agent_show_thoughts` on, the reasoning is under that line. Setting
+  `agent_show_thoughts` or `agent_tool_output_lines` draws every
+  conversation again.
+- A notice is one line, its title and its description, and a message of the
+  same severity that begins with the agent's name.
+- A compaction is one line that changes: "Compacting the context", then
+  "Context compacted" or "Context not compacted: WHY".
+
+**Modes, options and the header.**
+
+- The header's first line is the agent's name, the session's title if it
+  has one, the directory, the mode, the model, and "no approvals" for a mode
+  that is in the profile's `unguarded` list. That line is then in the face
+  `agent-unguarded`.
+- `agent.mode` takes the mode from the option of the category `mode` when
+  the agent has one, and otherwise from `modes`. `agent.model` needs the
+  option of the category `model`. `agent.set` asks for an option and then
+  for a value, and a boolean option is `on` or `off`. `agent.set` asks the
+  question of section 11.3 too, when the option is the one that holds the
+  modes and the value is an unguarded mode.
+- Each of the three commands takes its choice as an argument too, by
+  identifier or by name, so that a key or a script can make it.
+- A title from the agent replaces the title of the window's tab. When the
+  agent takes the title away, the tab has its first title again.
+
+**The completer.** A candidate may now stand for a part of the input:
+its `value` is a `rig.completion.Part`, and accepting it replaces that part
+and leaves the rest. The completer of a prompt uses this for a file after an
+`@`, so the list shows `@rig/git.py` and not the whole prompt. In the input
+cell `<tab>` accepts a candidate, and the arrow keys, `C-n` and `C-p` choose
+one. With no candidates those keys move by a line: `minibuffer.next` and
+`minibuffer.previous` do that in a field of several lines. At most 50 files
+are offered at once. `<return>` on a highlighted candidate takes it in the
+input cell and sends nothing, and in the prompt area it answers with the
+prompt in which that word is replaced. A candidate for a word is used only
+while the cursor is where it was when the candidate was found. If the
+cursor has moved, `<tab>` looks for the candidates of the word that it is
+now at.
+
+**Usage and the status bar.**
+
+- The right of the status bar has `ctx 53k/200k`, and `$0.42 as reported`
+  when the agent sends a cost. A cost in another currency is shown with the
+  currency's code.
+- The left of the status bar has `◆ NAME: STATE` for each session of the
+  frame's project that is not idle and has not ended. NAME is the session's
+  label, such as `claude<2>`. A session in an unguarded mode also says "no
+  approvals", in the face `agent-unguarded`.
+- The sessions' items come before the tasks, and the left of the status bar
+  never has more than five items.
+- An item of the status bar may now carry `args`, which the engine passes
+  to the item's command, and `face`. The frontend still sends only the side
+  and the place of the item that was clicked.
+
+**Forms.** `elicitation/create` in the form mode asks each field in the
+prompt area of the frame that was used last. The first question begins with
+the form's message. A field with choices is completed by the names of its
+choices, a boolean field takes yes or no, and a field of several values
+takes them with commas between them. An answer that is not a value of the
+field is asked again. `C-g` answers the form with `cancel`. Cancelling the
+turn, the end of the turn and the end of the session take the question away
+and answer the form with `cancel`, as they answer a permission request. A
+request in the
+`url` mode is refused with the error -32602, because that mode is not
+offered. The shape of the request is taken from the protocol's RFD for
+elicitation, since the page of the protocol could not be read: fact F17
+below.
+
+**The faces.** Each of the seven faces is, in `base`, the same as a face
+that every theme already defines: `agent-user` is `keyword`, `agent-agent`
+is `heading`, `agent-thought` is `comment`, `agent-tool` is `dim`,
+`agent-asking` and `agent-notice` are `warning`, and `agent-unguarded` is
+`error`. The first attempt gave them colours of their own from the palette
+of `base`. The check of the shipped themes then found one or more of them
+under the contrast floor in about ten themes that define none of them. As
+the same as an existing face, each shows what the theme's author chose. The
+30 themes whose own `dim`, `comment`, `warning`, `keyword`, `heading` or
+`error` is already a listed exception now list the agent face too, in
+`tests/data/theme_contrast.toml`. `agent-unguarded` is also one of the
+faces that a frontend is sent, for the item of the status bar.
+
+**The outline.** A turn is a symbol of the kind `heading`, named by the
+first line of its prompt. A tool call is a `function` inside its turn, named
+by its kind and its title. The plan is a `section`.
+
+**The menu.** Tools/Agents has New Conversation, Show Conversation and
+Cancel.
+
+**The scripted agent.** It gained the turns `askdiff`, `plan`, `think`,
+`notice`, `output`, `usage`, `title` and `form`, the script `options` for an
+agent whose modes are an option, and answers to `session/set_mode` and
+`session/set_config_option`.
+
+**The protocol and the frontend.** Section 18 expected no change. There are
+three small ones: the event `bell` is now sent, an item of the status bar
+may have `face`, and `agent-unguarded` is among `ui_faces`. The smoke test
+gained `agent.beside_the_file`, `agent.reply_is_drawn`,
+`agent.request_answered_by_a_click` and `agent.status_item_comes_and_goes`.
+
+**Not built, or not verified.**
+
+- F17: the fields of `elicitation/create` have not been checked against a
+  vendor's agent. No vendor's agent is known to send a form yet.
+- An option of a form that is a list of several values is typed and not
+  chosen from a list.
+- The placeholder of the input cell is still not drawn.

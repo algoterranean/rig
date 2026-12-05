@@ -63,6 +63,8 @@ export interface Shell {
   /** How to answer the "engine has stopped" dialog: true starts a new one. */
   answerEngineGone: ((detail: string) => boolean) | null;
   engineRestarts: number;
+  /** How many times an engine has rung the bell (ENGINE 4.3). */
+  bells: number;
   lastEngineGoneDetail: string;
   /**
    * How to answer a context menu, in place of showing it: given the items,
@@ -92,6 +94,7 @@ const shell: Shell = {
   about: () => openAbout(),
   answerEngineGone: null,
   engineRestarts: 0,
+  bells: 0,
   lastEngineGoneDetail: "",
   answerContextMenu: null,
   askBeforeQuit: false,
@@ -360,6 +363,13 @@ ipcMain.handle("rig:context-menu", (event, items: unknown) => {
     Menu.buildFromTemplate(template).popup({ window: state.window, callback: () => setTimeout(() => resolve(chosen), 0) });
   });
 });
+ipcMain.on("rig:bell", (event) => {
+  // The engine's bell (ENGINE 4.3).  The smoke test counts it and makes no sound.
+  if (!stateOf(event.sender)) return;
+  shell.bells += 1;
+  if (!smoke) systemShell.beep();
+});
+
 ipcMain.on("rig:reveal", (event, target: unknown) => {
   if (stateOf(event.sender) && typeof target === "string" && path.isAbsolute(target)) systemShell.showItemInFolder(target);
 });

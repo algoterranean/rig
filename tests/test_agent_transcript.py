@@ -4,9 +4,19 @@ Nothing here starts an engine."""
 from __future__ import annotations
 
 import random
+import time
 
 from rig.agent import acp
-from rig.agent.transcript import Transcript, difference, draw, stop_reason, tool_line
+from rig.agent.transcript import (
+    LINK,
+    Transcript,
+    counts,
+    difference,
+    draw,
+    option_keys,
+    stop_reason,
+    tool_line,
+)
 
 
 def chunk(text: str, ident: str | None = None) -> acp.AgentMessageChunk:
@@ -35,8 +45,8 @@ def test_a_prompt_and_an_answer_are_each_under_a_heading() -> None:
         "\n▍Scripted agent\nBecause of the marker line.\n"
     )
     assert faces(transcript, 0) == [("Scripted agent · /work", "dim")]
-    assert faces(transcript, 1) == [("▍You", "keyword")]
-    assert faces(transcript, 2) == [("▍Scripted agent", "heading")]
+    assert faces(transcript, 1) == [("▍You", "agent-user")]
+    assert faces(transcript, 2) == [("▍Scripted agent", "agent-agent")]
     assert [entry.kind for entry in transcript.take_changed()] == ["header", "user", "agent"]
     assert transcript.take_changed() == []
 
@@ -85,7 +95,7 @@ def test_a_tool_call_is_one_line_that_is_drawn_again_when_it_changes() -> None:
     )
     drawn = transcript.draw(call)
     assert [(drawn.text[a:b], face) for a, b, face in drawn.spans] == [
-        ("  ● Read   rig/git.py:12  done", "dim")
+        ("  ● Read   rig/git.py:12  done", "agent-tool")
     ]
     assert [entry.ident for entry in transcript.take_changed()] == ["t1", "t2"]
 
@@ -119,7 +129,7 @@ def test_a_note_and_the_reason_that_a_turn_stopped() -> None:
     transcript.user("go")
     transcript.note(stop_reason("cancelled"), "warning")
     assert whole(transcript) == "▍You\ngo\n\nstopped: cancelled\n"
-    assert faces(transcript, 1) == [("stopped: cancelled", "warning")]
+    assert faces(transcript, 1) == [("stopped: cancelled", "agent-notice")]
     assert stop_reason("end_turn") == ""
     assert stop_reason("refusal") == "stopped: refused"
     assert stop_reason("max_tokens") == "stopped: out of tokens"
@@ -135,10 +145,11 @@ def test_content_that_is_not_text() -> None:
     transcript.apply(acp.AgentMessageChunk(acp.Image("AAAA", "image/png")))
     assert transcript.apply(acp.AgentMessageChunk(acp.Unknown({"type": "new"}))) is None
     assert whole(transcript) == "▍A\nSee [a.py](file:///work/a.py)[image]\n"
-    # What this stage shows nothing for changes nothing.
-    assert transcript.apply(acp.Plan(())) is None
-    assert transcript.apply(acp.AgentThoughtChunk(acp.Text("hm"))) is None
+    # What the text shows nothing for changes nothing.
+    assert transcript.apply(acp.AvailableCommands(())) is None
+    assert transcript.apply(acp.Usage(1, 2)) is None
     assert transcript.apply(acp.Unknown({})) is None
+    assert transcript.take_changed() == [transcript.entries[0]]
 
 
 def test_the_header_is_first_whenever_it_is_written() -> None:
@@ -206,3 +217,222 @@ def test_the_difference_of_two_texts_is_the_part_that_changed() -> None:
     # A long text that grows at its end is an addition, found quickly.
     long = "word " * 400_000
     assert difference(long + "\n", long + "more\n") == (len(long), len(long), "more")
+
+
+# -- what stage 3 shows (doc/ACP.md 10.2 and 11.1) -------------------------------------------
+
+OPTIONS = (
+    acp.PermissionOption("allow", "Allow", "allow_once"),
+    acp.PermissionOption("always", "Always allow", "allow_always"),
+    acp.PermissionOption("reject", "Reject", "reject_once"),
+    acp.PermissionOption("file", "Allow for this file", "allow_once"),
+)
+
+
+def links(transcript: Transcript, index: int) -> list[tuple[str, object]]:
+    """Each link of the entry INDEX, as its text and what it does."""
+    drawn = transcript.draw(transcript.entries[index])
+    return [(drawn.text[a:b], props.get(LINK) or props.get("jump")) for a, b, props in drawn.links]
+
+
+def test_the_options_of_a_request_are_under_its_tool_call() -> None:
+    transcript = Transcript("A")
+    transcript.apply(acp.ToolCall("t1", "notes.txt", kind="edit"))
+    transcript.take_changed()
+    entry = transcript.ask(acp.ToolCallUpdate("t1"), OPTIONS)
+    assert transcript.take_changed() == [entry]
+    # The first option of each kind has a key.  Any other is a link alone.
+    assert whole(transcript) == (
+        "  ○ Edit   notes.txt  needs you\n"
+        "      a Allow   A Always allow   r Reject   Allow for this file\n"
+    )
+    assert links(transcript, 0) == [
+        ("a Allow", ("answer", "allow")),
+        ("A Always allow", ("answer", "always")),
+        ("r Reject", ("answer", "reject")),
+        ("Allow for this file", ("answer", "file")),
+    ]
+    assert faces(transcript, 0) == [
+        ("  ○ Edit   notes.txt  ", "agent-tool"),
+        ("needs you", "agent-asking"),
+    ]
+    assert {key: option.id for key, option in option_keys(OPTIONS).items()} == {
+        "a": "allow",
+        "A": "always",
+        "r": "reject",
+        "4": "file",
+    }
+    # An answer takes the options away, and so does the end of the turn.
+    transcript.answered(entry)
+    assert whole(transcript) == "  ○ Edit   notes.txt  waiting\n"
+    assert transcript.take_changed() == [entry]
+    transcript.ask(acp.ToolCallUpdate("t1"), OPTIONS)
+    transcript.cancel_tools()
+    assert whole(transcript) == "  ⊘ Edit   notes.txt  cancelled\n"
+    # A request for a tool call that was never announced shows the tool call.
+    transcript.ask(acp.ToolCallUpdate("t2", title="Trust this folder?"), OPTIONS[:1])
+    assert whole(transcript).endswith("  ○ Tool   Trust this folder?  needs you\n      a Allow\n")
+
+
+def test_a_comparison_shows_as_its_counts() -> None:
+    transcript = Transcript("A")
+    change = acp.Diff("rig/git.py", "one\nTWO\nthree\nfour\nfive\n", "one\ntwo\nthree\n")
+    entry = transcript.apply(
+        acp.ToolCall(
+            "t1",
+            "rig/git.py",
+            kind="edit",
+            content=(change,),
+            locations=(acp.Location("rig/git.py", 12),),
+        )  # fmt: skip
+    )
+    assert entry is not None and entry.counts == (3, 1) and entry.diff is change
+    assert tool_line(entry) == "  ○ Edit   rig/git.py  +3 -1  waiting"
+    # The line is a link to the file and the line, and a request offers the comparison.
+    assert links(transcript, 0) == [("  ○ Edit   rig/git.py  +3 -1  waiting", ("rig/git.py", 12))]
+    transcript.ask(acp.ToolCallUpdate("t1"), OPTIONS[:1])
+    assert whole(transcript).endswith("      a Allow   d diff\n")
+    assert links(transcript, 0)[-1] == ("d diff", ("diff",))
+    # A file that is new has nothing before it, and a change of nothing counts nothing.
+    assert counts("", "a\nb\n") == (2, 0) and counts("a\n", "a\n") == (0, 0)
+    assert counts("a\nb\nc\n", "a\nc\n") == (0, 1)
+    # What both texts begin and end with is not looked at, however long it is.
+    long = "".join(f"line {number}\n" for number in range(15_000))
+    assert counts(long, long + "one more\n") == (1, 0)
+    assert counts(long, long.replace("line 7\n", "seven\n")) == (1, 1)
+    # A change that would take too long to compare is counted and not compared:
+    # the same line 9,000 times would be 81 million pairs.  A line counts as
+    # kept as often as both texts have it.
+    same = "x\n" * 9_000
+    started = time.perf_counter()
+    assert counts(same, "first\n" + "x\n" * 8_999 + "last\n") == (2, 1)
+    assert time.perf_counter() - started < 0.5
+
+
+def test_the_output_of_a_tool_is_cut_to_its_first_lines() -> None:
+    transcript = Transcript("A")
+    transcript.output_lines = 3
+    said = "".join(f"line {number}\n" for number in range(1, 13))
+    entry = transcript.apply(
+        acp.ToolCall("t1", "seq 12", kind="execute", status="completed", content=(acp.Text(said),))
+    )
+    assert entry is not None and len(entry.output) == 12
+    assert whole(transcript) == (
+        "  ● Run    seq 12  done\n      line 1\n      line 2\n      line 3\n      … 9 more lines\n"
+    )
+    assert links(transcript, 0) == [("… 9 more lines", ("output",))]
+    # With no lines to show, the line says how many there are.
+    assert draw(entry, "A", output_lines=0).text.endswith("      … 12 lines\n")
+    assert "more" not in draw(entry, "A", output_lines=12).text
+    # A change to a file is not output: its counts say what it is.
+    transcript.apply(acp.ToolCallUpdate("t1", content=(acp.Diff("a.py", "new\n"),)))
+    assert whole(transcript) == "  ● Run    seq 12  +1 -0  done\n"
+
+
+def test_the_plan_is_always_the_last_entry() -> None:
+    transcript = Transcript("A")
+    transcript.user("go")
+    plan = transcript.apply(
+        acp.Plan((acp.PlanEntry("Find it", status="completed"), acp.PlanEntry("Change it")))
+    )
+    assert plan is not None and plan.kind == "plan"
+    transcript.apply(chunk("Working."))
+    transcript.apply(acp.ToolCall("t1", "a.py", kind="read"))
+    assert [entry.kind for entry in transcript.entries] == ["user", "agent", "tool", "plan"]
+    assert whole(transcript) == (
+        "▍You\ngo\n\n▍A\nWorking.\n\n  ○ Read   a.py  waiting\n"
+        "\n▍Plan\n  ✓ Find it\n  · Change it\n"
+    )
+    # A message that arrives in pieces is still one message, with the plan after it.
+    transcript.apply(chunk("One "))
+    assert transcript.apply(chunk("message.")) is transcript.entries[-2]
+    assert whole(transcript).count("▍A\n") == 2 and "\n▍A\nOne message.\n\n▍Plan\n" in whole(
+        transcript
+    )
+    transcript.drop(1)
+    assert [entry.kind for entry in transcript.entries] == ["agent", "tool", "agent", "plan"]
+    transcript.drop(1)
+    # Each plan replaces the one before it, whole, and the entry is the same one.
+    transcript.take_changed()
+    again = transcript.apply(acp.Plan((acp.PlanEntry("Change it", status="in_progress"),)))
+    assert again is plan and transcript.take_changed() == [plan]
+    assert whole(transcript).endswith("\n▍Plan\n  ▸ Change it\n")
+    # What is changed is given in the order of the conversation: the plan last.
+    transcript.apply(acp.Plan(()))
+    transcript.note("stopped: cancelled")
+    assert [entry.kind for entry in transcript.take_changed()] == ["note", "plan"]
+    assert whole(transcript).endswith("\n▍A\nOne message.\n\nstopped: cancelled\n")
+    # The oldest entries can be dropped, and the plan stays.
+    transcript.drop(1)
+    assert [entry.kind for entry in transcript.entries] == ["agent", "note", "plan"]
+
+
+def test_a_thought_is_folded_to_one_line() -> None:
+    transcript = Transcript("A")
+    first = transcript.apply(acp.AgentThoughtChunk(acp.Text("The user wants ")))
+    assert (
+        transcript.apply(acp.AgentThoughtChunk(acp.Text("an answer.\nI will give one."))) is first
+    )
+    transcript.apply(chunk("Here it is."))
+    assert whole(transcript) == "Thinking\n\n▍A\nHere it is.\n"
+    assert faces(transcript, 0) == [("Thinking", "agent-thought")]
+    transcript.show_thoughts = True
+    assert whole(transcript) == (
+        "Thinking\nThe user wants an answer.\nI will give one.\n\n▍A\nHere it is.\n"
+    )
+    assert faces(transcript, 0) == [
+        ("Thinking\nThe user wants an answer.\nI will give one.", "agent-thought")
+    ]
+    # An option that changes what is drawn has every entry drawn again.
+    transcript.take_changed()
+    transcript.touch_all()
+    assert [entry.kind for entry in transcript.take_changed()] == ["thought", "agent"]
+
+
+def test_a_notice_and_a_compaction_are_each_one_line() -> None:
+    transcript = Transcript("A")
+    notice = transcript.apply(acp.Notice("warning", "Nearly out of quota", "Three\nrequests left"))
+    assert notice is not None and notice.severity == "warning"
+    assert whole(transcript) == "Nearly out of quota: Three requests left\n"
+    assert faces(transcript, 0) == [("Nearly out of quota: Three requests left", "agent-notice")]
+    running = transcript.apply(acp.Compaction("c1", "running"))
+    assert whole(transcript).endswith("\nCompacting the context\n")
+    assert transcript.apply(acp.Compaction("c1", "completed")) is running
+    assert whole(transcript).endswith("\nContext compacted\n")
+    transcript.apply(acp.Compaction("c2", "failed", error="too little to shorten"))
+    assert whole(transcript).endswith("\nContext not compacted: too little to shorten\n")
+    assert len(transcript.entries) == 3
+
+
+def test_a_header_of_an_agent_that_does_not_ask() -> None:
+    transcript = Transcript("A")
+    transcript.header(["A · /work · mode: No questions · no approvals", "Not passed to A: KEY"])
+    assert faces(transcript, 0) == [
+        ("A · /work · mode: No questions · no approvals\nNot passed to A: KEY", "dim")
+    ]
+    transcript.header(
+        ["A · /work · mode: No questions · no approvals", "Not passed to A: KEY"], unguarded=True
+    )
+    assert faces(transcript, 0) == [
+        ("A · /work · mode: No questions · no approvals", "agent-unguarded"),
+        ("\nNot passed to A: KEY", "dim"),
+    ]
+
+
+def test_the_outline_of_a_conversation() -> None:
+    transcript = Transcript("A")
+    transcript.header(["A · /work"])
+    transcript.user("\nFix the marker line\nand the test")
+    transcript.apply(chunk("I will."))
+    transcript.apply(acp.ToolCall("t1", "rig/git.py", kind="read"))
+    transcript.apply(acp.ToolCall("t2", "python -m pytest", kind="execute"))
+    transcript.apply(acp.Plan((acp.PlanEntry("Fix it"),)))
+    transcript.user("thanks")
+    named = [(name, kind, parent) for _, name, kind, parent in transcript.outline()]
+    assert named == [
+        ("Fix the marker line", "heading", None),
+        ("Read rig/git.py", "function", 0),
+        ("Run python -m pytest", "function", 0),
+        ("thanks", "heading", None),
+        ("Plan", "section", None),
+    ]

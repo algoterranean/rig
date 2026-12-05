@@ -215,6 +215,7 @@ class Tui:
         self._wake_r, self._wake_w = os.pipe()
         os.set_blocking(self._wake_w, False)
         session.on_redraw = self.wake
+        self._bells = 0  # how many of the engine's bells this terminal has rung
 
     def wake(self) -> None:
         with contextlib.suppress(OSError):
@@ -232,6 +233,10 @@ class Tui:
             main_rows = session.main_rows
             depth = self.depth
             out: list[str] = ["\x1b[?25l\x1b[H"]
+            if session.model.bells != self._bells:
+                # The engine rang: the terminal's own bell says so.
+                self._bells = session.model.bells
+                out.append("\a")
             plain = sgr({}, base, depth)
 
             def named(name: str, otherwise: str, over: str = "") -> str:

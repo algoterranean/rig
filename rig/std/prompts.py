@@ -40,21 +40,27 @@ def history_next() -> None:
 
 
 @command(name="minibuffer.previous")
-def previous() -> None:
-    """Highlight the previous candidate, or go back in history if there are none."""
+async def previous() -> None:
+    """Highlight the previous candidate.  If there are none, go back in
+    history, or up a line where the input has several lines."""
     minibuffer = _minibuffer()
     if minibuffer.candidates:
         minibuffer.select(-1)
+    elif minibuffer.multiline:
+        await minibuffer.view.move_visual(-1)
     else:
         minibuffer.history_step(-1)
 
 
 @command(name="minibuffer.next")
-def next_() -> None:
-    """Highlight the next candidate, or go forward in history if there are none."""
+async def next_() -> None:
+    """Highlight the next candidate.  If there are none, go forward in
+    history, or down a line where the input has several lines."""
     minibuffer = _minibuffer()
     if minibuffer.candidates:
         minibuffer.select(1)
+    elif minibuffer.multiline:
+        await minibuffer.view.move_visual(1)
     else:
         minibuffer.history_step(1)
 
