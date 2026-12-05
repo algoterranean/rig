@@ -86,11 +86,16 @@ def text(ui: HeadlessUI, session: str = S) -> str:
 
 
 def define(
-    ui: HeadlessUI, script: str = "plain", name: str = "kit", record: Path | None = None
+    ui: HeadlessUI,
+    script: str = "plain",
+    name: str = "kit",
+    record: Path | None = None,
+    **fields: Any,
 ) -> None:
-    """Add the scripted agent that plays SCRIPT to the agents, as NAME."""
+    """Add the scripted agent that plays SCRIPT to the agents, as NAME.
+    FIELDS are further fields of its profile."""
     argv = list(acpkit.command(script, *(["--record", str(record)] if record else [])))
-    entry = {"command": argv, "title": "Scripted agent", "unguarded": ["yolo"]}
+    entry = {"command": argv, "title": "Scripted agent", "unguarded": ["yolo"], **fields}
     ui.eval(f"ed.options.agents = {{**ed.options.agents, {name!r}: {entry!r}}}")
 
 
@@ -104,9 +109,9 @@ def trust(ui: HeadlessUI, root: Path, name: str = "kit") -> None:
 
 def start(
     ui: HeadlessUI, root: Path, script: str = "plain", *, record: Path | None = None,
-    wanted: str = "idle",
+    wanted: str = "idle", **fields: Any,
 ) -> None:  # fmt: skip
-    define(ui, script, record=record)
+    define(ui, script, record=record, **fields)
     trust(ui, root)
     ui.call("agent.new", "kit")
     wait_for(ui, wanted)
@@ -202,6 +207,8 @@ def test_a_turn_streams_into_the_conversation(
     assert text(ui) == (
         f"Scripted agent · {value(ui, f'paths.abbreviate({S}.root)')}"
         " · mode: Default · model: Large\n"
+        # The scripted agent says that it is signed in, and names no plan.
+        "Signed in · Plan limit: not reported\n"
         "\n▍You\nsay one two three\n"
         "\n▍Scripted agent\none two three \n"
         f"\n{RULE}\n"
@@ -242,7 +249,7 @@ def test_a_tool_call_is_drawn_again_in_place(ui: HeadlessUI, project: Path) -> N
     start(ui, project)
     send(ui, "tool")
     wait_for(ui, "idle")
-    assert text(ui).split("\n", 2)[2] == (
+    assert text(ui).split("\n\n", 1)[1] == (
         "▍You\ntool\n"
         "\n▍Scripted agent\nI will read it.\n"
         "\n  ● Read   notes.txt  done\n"
@@ -320,7 +327,7 @@ def test_cancelling_a_turn(ui: HeadlessUI, project: Path, tmp_path: Path) -> Non
     assert "still working" in ui.message and value(ui, f"{S}.cell.text") == "more"
     ui.keys("C-c", "C-c")
     wait_for(ui, "idle")
-    assert text(ui).split("\n", 2)[2] == (
+    assert text(ui).split("\n\n", 1)[1] == (
         "▍You\nwait\n"
         "\n▍Scripted agent\nWorking on it.\n"
         "\n  ⊘ Run    sleep 600  cancelled\n"
@@ -625,7 +632,7 @@ def test_a_process_that_dies_in_the_middle_of_a_turn(ui: HeadlessUI, project: Pa
     send(ui, "die")
     wait_for(ui, "failed")
     gone(pid)
-    assert text(ui).split("\n", 2)[2] == (
+    assert text(ui).split("\n\n", 1)[1] == (
         "▍You\ndie\n"
         "\n▍Scripted agent\nBefore it broke.\n"
         "\n  ⊘ Run    make  cancelled\n"
@@ -648,10 +655,256 @@ def test_a_process_that_dies_in_the_middle_of_a_turn(ui: HeadlessUI, project: Pa
 
 def test_an_agent_that_wants_a_login(ui: HeadlessUI, project: Path) -> None:
     start(ui, project, "login", wanted="signed_out")
-    assert text(ui).endswith(f"\nNot signed in to Scripted agent\n\n{RULE}\n")
+    # The conversation lists the ways to sign in, which `agent.login` chooses among.
+    assert text(ui).endswith(
+        "\nNot signed in to Scripted agent. agent.login signs in, by one of:\n"
+        "  Sign in here (in a terminal)\n"
+        "  Sign in with a browser (by the agent)\n"
+        f"\n{RULE}\n"
+    )
     send(ui, "hello")
-    assert "Not signed in to Scripted agent" in ui.message
+    assert "Not signed in to Scripted agent: agent.login signs in" in ui.message
     assert "▍You" not in text(ui) and value(ui, f"{S}.cell.text") == "hello"
+
+
+# -- signing in and out (doc/ACP.md 8) ---------------------------------------------------
+
+
+def signin(ui: HeadlessUI, project: Path, tmp_path: Path, **fields: Any) -> Path:
+    """Start the scripted agent that can be signed in to, signed out.  The
+    file that is given back is its login: it is there while it is signed in."""
+    login = tmp_path / "login.json"
+    env = {"ACPKIT_STATE": str(login), **fields.pop("env", {})}
+    wanted = fields.pop("wanted", "signed_out")
+    start(ui, project, "signin", record=tmp_path / "record", wanted=wanted, env=env, **fields)
+    return login
+
+
+def header(ui: HeadlessUI) -> list[str]:
+    return text(ui).split("\n\n", 1)[0].split("\n")
+
+
+def methods(tmp_path: Path) -> list[str]:
+    return [m["method"] for m in recorded(tmp_path / "record") if "method" in m]
+
+
+def test_signing_in_in_a_terminal_starts_the_agent_again(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    # An API key that the engine was started with is not the agent's, and
+    # not the sign-in's either.
+    ui.eval("import os; os.environ['KIT_API_KEY'] = 'sk-1'")
+    command = list(acpkit.command("signin", "--login"))
+    login = signin(ui, project, tmp_path, remove=["KIT_API_KEY"], sign_in=command)
+    assert header(ui)[1:] == [
+        "Not passed to Scripted agent: KIT_API_KEY",
+        "Not signed in · Plan limit: not reported",
+    ]
+    # The ways, in the order in which they are offered: a way that is
+    # billed per token is last, and says so.
+    assert value(ui, f"[(w.ident, w.note) for w in {S}.ways()]") == [
+        ("login", "in a terminal"),
+        ("browser", "by the agent"),
+        ("refused", "by the agent"),
+        ("command", "in a terminal"),
+        ("api-key", "by the agent, billed per token"),
+    ]
+    assert "  Use an API key (by the agent, billed per token)\n" in text(ui)
+    pid = value(ui, f"{S}.pid")
+    ui.call("agent.login", "login")
+    # The vendor's program runs in a tab of the terminal panel.  When it has
+    # exited with status 0, the agent's process is started again.
+    until(ui, login.exists)
+    wait_for(ui, "idle")
+    made = json.loads(login.read_text())
+    # It was given the method's variable, and the agent's environment: no key.
+    assert (made["way"], made["login"]) == ("terminal", "1")
+    assert "KIT_API_KEY" not in made["environment"] and "TERM" in made["environment"]
+    gone(pid)
+    assert value(ui, f"{S}.pid") not in (None, pid)
+    assert methods(tmp_path).count("initialize") == 2
+    assert "The sign-in has finished. Scripted agent is starting again." in text(ui)
+    # The header says what the agent calls the login, and nothing that ACP does not carry.
+    until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan · Plan limit: not reported")
+    assert "someone@example.com" not in text(ui)
+    # The tab of a sign-in that finished is closed, and a prompt can be sent.
+    assert not ui.panels()["terminal"]["tabs"]
+    ui.call("agent.show", "kit")
+    send(ui, "say signed in")
+    wait_for(ui, "idle")
+    assert "\n▍Scripted agent\nsigned in \n" in text(ui)
+    # Signed in, there is nothing for `agent.login` to do.
+    ui.call("agent.login")
+    assert "Scripted agent is signed in already: agent.logout signs out" in ui.message
+
+
+def test_a_sign_in_that_fails_leaves_the_session_signed_out(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    command = list(acpkit.command("signin", "--login"))
+    login = signin(ui, project, tmp_path, sign_in=command, env={"ACPKIT_LOGIN_EXIT": "3"})
+    pid = value(ui, f"{S}.pid")
+    # The vendor's command, which is the profile's.
+    ui.call("agent.login", "command")
+    until(ui, lambda: "The sign-in did not finish" in text(ui))
+    name = " ".join(command)
+    assert f"{name} exited with status 3. agent.login tries again." in text(ui).replace("\n", " ")
+    assert state(ui) == "signed_out" and value(ui, f"{S}.pid") == pid and not login.exists()
+    assert value(ui, f"{S}.signing_in") is False
+    # The tab stays, so that what the program said can be read.
+    assert len(ui.panels()["terminal"]["tabs"]) == 1
+
+
+def test_signing_in_by_the_agent(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
+    login = signin(ui, project, tmp_path)
+    pid = value(ui, f"{S}.pid")
+    # A way that the agent refuses changes nothing, and the conversation says why.
+    ui.call("agent.login", "refused")
+    until(ui, lambda: "The sign-in did not finish" in text(ui))
+    assert "The sign-in did not finish: The passkey was not accepted (-32603)" in text(ui)
+    assert state(ui) == "signed_out" and value(ui, f"{S}.signing_in") is False
+    # With no way named, it asks which.
+    ui.keys("M-x")
+    ui.type("agent.login")
+    ui.keys("<return>")
+    until(ui, lambda: (ui.prompt or "").startswith("Sign in: "))
+    assert ui.candidates() == [
+        "Sign in here",
+        "Sign in with a browser",
+        "Sign in with a passkey",
+        "Use an API key",
+    ]
+    ui.type("Sign in with a browser")
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    # The agent did the signing in, and the same process then opened a session.
+    assert json.loads(login.read_text())["way"] == "browser"
+    assert value(ui, f"{S}.pid") == pid
+    sent = [m for m in recorded(tmp_path / "record") if "method" in m]
+    assert [m["params"] for m in sent if m["method"] == "authenticate"] == [
+        {"methodId": "refused"},
+        {"methodId": "browser"},
+    ]
+    assert [m["method"] for m in sent].count("session/new") == 2
+    until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan · Plan limit: not reported")
+    assert "Signed in to Scripted agent" in ui.message
+
+
+def test_one_sign_in_at_a_time(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
+    # The agent has signed the user in, and is slow to say so.  Until the
+    # session is open, another sign-in cannot be started.
+    login = signin(ui, project, tmp_path, env={"ACPKIT_SLOW_STATUS": "1.5"})
+    ui.call("agent.login", "browser")
+    until(ui, login.exists)
+    assert state(ui) == "signed_out"
+    ui.call("agent.login", "browser")
+    assert "Scripted agent is signing in already" in ui.message
+    wait_for(ui, "idle")
+    sent = methods(tmp_path)
+    assert (sent.count("authenticate"), sent.count("session/new")) == (1, 2)
+    assert value(ui, f"{S}.signing_in") is False
+
+
+def test_an_agent_that_refuses_with_an_error_of_its_own(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    # An agent that says it is signed out, and then refuses a session with
+    # another error than the protocol's, wants a login all the same (F4).
+    signin(ui, project, tmp_path, env={"ACPKIT_REFUSAL": "Please run the login"})
+    assert state(ui) == "signed_out" and "Not signed in to Scripted agent." in text(ui)
+
+
+def test_signing_out(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
+    (tmp_path / "login.json").write_text("{}")  # signed in from the start
+    login = signin(ui, project, tmp_path, wanted="idle")
+    until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan · Plan limit: not reported")
+    assert methods(tmp_path)[:3] == ["initialize", "auth/status", "session/new"]
+    ui.call("agent.mode", "plan")
+    until(ui, lambda: header(ui)[0].endswith(" · mode: Plan · model: Large"))
+    ui.call("agent.logout")
+    wait_for(ui, "signed_out")
+    assert "logout" in methods(tmp_path) and not login.exists()
+    assert "Signed out of Scripted agent" in ui.message
+    assert "\nSigned out of Scripted agent. agent.login signs in again.\n" in text(ui)
+    assert header(ui)[-1] == "Not signed in · Plan limit: not reported"
+    # What the session that has gone was set to is not the new session's.
+    assert value(ui, f"({S}.session_id, {S}.mode, {S}.commands, {S}.unguarded)") == (
+        None,
+        None,
+        (),
+        False,
+    )
+    assert " · mode: " not in header(ui)[0]
+    # Signing in again opens a new session with the same process.
+    ui.call("agent.login", "browser")
+    wait_for(ui, "idle")
+    assert value(ui, f"{S}.mode") == ("default", "Default")
+    assert header(ui)[0].endswith(" · mode: Default · model: Large")
+    send(ui, "say back")
+    wait_for(ui, "idle")
+    assert "\n▍Scripted agent\nback \n" in text(ui)
+
+
+def test_an_agent_that_cannot_be_told_to_sign_out(ui: HeadlessUI, project: Path) -> None:
+    # The agent does not advertise `logout`, so Rig says which command of
+    # the vendor's signs out, and runs nothing.
+    start(ui, project, "bare", sign_out=["kit", "auth", "logout"])
+    ui.call("agent.logout")
+    assert ui.message == (
+        "Scripted agent cannot be told to sign out: `kit auth logout` in a terminal signs out"
+    )
+    assert state(ui) == "idle" and "terminal" not in ui.panels()
+    start(ui, project, "bare", sign_out=[])
+    ui.call("agent.logout")
+    assert ui.message == "Scripted agent cannot be told to sign out: its own program signs out"
+
+
+def test_a_session_that_is_billed_through_a_cloud_provider(ui: HeadlessUI, project: Path) -> None:
+    ui.eval("import os; os.environ.update(KIT_USE_CLOUD='1', KIT_API_KEY='sk-1')")
+    start(
+        ui, project, remove=["KIT_API_KEY"], keep=["KIT_API_KEY"],
+        providers={"KIT_USE_CLOUD": "Bedrock"},
+    )  # fmt: skip
+    until(ui, lambda: len(header(ui)) == 3)
+    assert header(ui)[1:] == [
+        "Passed to Scripted agent: KIT_API_KEY",
+        "Signed in · Billed through Bedrock",
+    ]
+
+
+def test_refreshing_reads_the_path_of_the_shell_again(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    entry = {"command": ["late-agent"], "title": "Late", "install": "npm i late"}
+    ui.eval(f"ed.options.agents = {{'kit': {entry!r}}}")
+    trust(ui, project)
+    ui.call("agent.new", "kit")
+    wait_for(ui, "failed")
+    assert "late-agent is not installed, or is not on the PATH.\nTo install it: npm i late" in text(
+        ui
+    )
+    # The agent is installed, in a directory that the shell's settings now name.
+    argv = " ".join(acpkit.command("plain"))
+    for name, body in (
+        ("late-agent", f"exec {argv}"),
+        ("shell", f"printf '__RIG_PATH__%s__RIG_PATH__' '{bin}:/usr/bin:/bin'"),
+    ):
+        (bin / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin / name).chmod(0o755)
+    ui.eval(f"import os; os.environ['SHELL'] = {str(bin / 'shell')!r}")
+    # Until `agent.refresh`, the PATH that was read first is the one that is used.
+    ui.call("agent.new", "kit")
+    wait_for(ui, "failed")
+    ui.call("agent.refresh")
+    until(ui, lambda: "Late: ready" in ui.message)
+    ui.call("agent.new", "kit")
+    wait_for(ui, "idle")
+    # It says what is missing, too.
+    ui.eval("ed.options.agents = {'gone': {'command': ['no-such-agent-program'], 'title': 'Gone'}}")
+    ui.call("agent.refresh")
+    until(ui, lambda: "Gone: no-such-agent-program is not installed" in ui.message)
 
 
 def test_an_agent_that_is_not_installed(ui: HeadlessUI, project: Path) -> None:
@@ -665,6 +918,9 @@ def test_an_agent_that_is_not_installed(ui: HeadlessUI, project: Path) -> None:
         "PATH.\nTo install it: npm i absent\n"
     ) in text(ui)
     assert value(ui, f"{S}.pid") is None
+    # There is nothing to sign in to.
+    ui.call("agent.login")
+    assert "Absent cannot be started: no-such-agent-program is not installed" in ui.message
 
 
 def test_the_process_is_stopped_with_the_engine(tmp_path: Path) -> None:
@@ -767,7 +1023,7 @@ def test_a_view_at_the_end_follows_and_one_scrolled_back_stays(
 def test_a_long_conversation_loses_its_oldest_entries(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
     ui.eval("ed.options.process_output_limit = 1000")
-    header = text(ui).split("\n")[0]
+    header = text(ui).split("\n\n")[0]
     for number in range(8):
         ui.eval(f"{S}.send('say turn{number} ' + 'x' * 200)")
         wait_for(ui, "idle")

@@ -147,6 +147,7 @@ class Terminal:
         *,
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
+        environment: Mapping[str, str] | None = None,
         cols: int = 80,
         rows: int = 24,
         on_exit: Callable[[Terminal], Any] | None = None,
@@ -156,6 +157,9 @@ class Terminal:
         self.argv = argv
         self.cwd = cwd
         self.env = dict(env or {})
+        # A whole environment, which the program is given in place of the
+        # editor's.  The variables of `env` are laid over either.
+        self.environment = None if environment is None else dict(environment)
         self.on_exit = on_exit
         self.screen = Screen(cols, rows)
         self.screen.reply = self.write
@@ -223,10 +227,11 @@ class Terminal:
             try:
                 termios.tcsetwinsize(master, (self.screen.rows, self.screen.cols))
                 os.set_blocking(master, False)
+                base = os.environ if self.environment is None else self.environment
                 process = await asyncio.create_subprocess_exec(
                     sys.executable, "-I", "-S", "-c", _HELPER, *self.argv,
                     stdin=slave, stdout=slave, stderr=slave,
-                    cwd=self.cwd, env={**os.environ, **self.env}, start_new_session=True,
+                    cwd=self.cwd, env={**base, **self.env}, start_new_session=True,
                 )  # fmt: skip
             except (OSError, ValueError) as exc:
                 self._failed(exc)

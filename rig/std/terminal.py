@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import shlex
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Any, cast
 
@@ -181,10 +181,17 @@ def open_terminal(
     cwd: Path | None = None,
     focus: bool = True,
     env: Mapping[str, str] | None = None,
+    environment: Mapping[str, str] | None = None,
+    on_exit: Callable[[int], Any] | None = None,
 ) -> Terminal:
     """Start a program on a terminal of its own, in a new tab of FRAME's
     terminal panel.  Without ARGV it is the user's shell.  ENV is variables
-    for the program, over the editor's and the terminal's own."""
+    for the program, over the editor's and the terminal's own.  ENVIRONMENT
+    is a whole environment, which the program is given in place of the
+    editor's.  ON_EXIT is called with the exit status when the program has
+    gone, however it went: the status of a program that a signal stopped is
+    the signal's number, negative, and that of one that could not be run is
+    not 0."""
     if not supported():
         raise RigError("Terminals need a pseudo-terminal, which this system does not have")
     options = ed.options
@@ -225,10 +232,13 @@ def open_terminal(
             "TERM_PROGRAM": "rig",
             **(env or {}),
         },
+        environment=environment,
         cols=cols,
         rows=rows,
         on_exit=_exited,
     )
+    if on_exit is not None:
+        buffer.locals["terminal_exited"] = on_exit
     buffer.saved_tick = buffer.tick
     view = panels.place(frame, buffer, ROLE, focus=focus)
     panel = frame.panels.get(PANEL)
@@ -261,9 +271,13 @@ def _tab_closed(view: View) -> None:
 def _exited(terminal: Terminal) -> None:
     """The program of a terminal has exited."""
     buffer = terminal.buffer
+    status = terminal.returncode
+    # Whoever started the program is told, also when the tab was closed first.
+    told: Any = buffer.locals.pop("terminal_exited", None)
+    if callable(told):
+        ed.guard(f"when {terminal.argv[0]} exited", told, -1 if status is None else status)
     if terminal_of(buffer) is not terminal:
         return  # closed already
-    status = terminal.returncode
     if status == 0 and terminal.error is None and ed.options.terminal_close_on_exit:
         _close(buffer)
         return

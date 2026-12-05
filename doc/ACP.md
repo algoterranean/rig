@@ -121,7 +121,7 @@ Three risks remain whatever Rig does.
 
 - **Anthropic may meter ACP use.** The adapter for Claude is built on the
   Claude Agent SDK. Anthropic's help page of 30 October 2026 says that such
-  use "still draw[s] from subscription limits", and that an announced change
+  use "still draw from your subscription limits", and that an announced change
   is paused. If the change returns, A5 is the way that stays on the plan.
 - **Google suspends accounts** that it judges to have used a token through
   other software, and its permission for ACP is on an undated page.
@@ -277,9 +277,13 @@ A profile is a frozen data class. Three are built in.
 | `command` | `claude-agent-acp` | `codex-acp` | `agy acp` |
 | `needs` | `claude`, 2.1.328 or newer | `codex` | `agy`, a version that has `agy acp` |
 | `install` | `npm install -g @agentclientprotocol/claude-agent-acp` | `npm install -g @agentclientprotocol/codex-acp` | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
+| `needs_install` | `curl -fsSL https://claude.ai/install.sh \| bash` | `npm install -g @openai/codex` | none: `needs` is the program of `command` |
 | `env` | `CLAUDE_CODE_EXECUTABLE` is the user's `claude`. `CLAUDE_AGENT_ACP_PROTOCOL` is `v1`. | `CODEX_PATH` is the user's `codex`. | none |
 | `remove` | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | `OPENAI_API_KEY`, `CODEX_API_KEY` | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_AI_API_KEY` |
 | `sign_in` | `claude auth login` | `codex login` | `agy acp --login` |
+| `sign_out` | `claude auth logout` | `codex logout` | none: `agy` has no such command (26.4) |
+| `per_token` | `console-login` | `api-key` | `gemini-api-key` |
+| `providers` | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` | none | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_GENAI_USE_ENTERPRISE` |
 | `unguarded` | `bypassPermissions` | `agent-full-access` | none: no mode of it asks no permission (26.1) |
 | `busy` | `queue` | `queue` | `send` |
 
@@ -288,7 +292,14 @@ A profile is a frozen data class. Three are built in.
   that the user installed (R1). The adapter for Claude otherwise uses a copy
   of `claude` that is packed with it.
 - `remove` is A8. `sign_in` is the command that section 8 runs in a terminal
-  when the agent offers no way of its own.
+  when the agent offers no way of its own. `sign_out` is the command that
+  `agent.logout` names, and does not run, when the agent cannot be told to
+  sign out.
+- `install` says how the program of `command` is installed, and
+  `needs_install` how the program of `needs` is. Both are text to show.
+- `per_token` lists the agent's ways to sign in that are billed per token,
+  by their identifiers. `providers` is a table from a variable that selects a
+  cloud provider to the provider's name. Section 8 uses both.
 - `unguarded` lists the modes in which the agent asks no permission. Rig
   never selects such a mode, and marks a session that is in one (section 13).
 - `busy` says what a prompt does while a turn is running (section 9.3).
@@ -1096,17 +1107,17 @@ date.
 | F1 | Electron draws an embedded multi-line minibuffer and gives it the keyboard. | Stage 2: the keyboard held and the drawing did not, and it was repaired (26.2) | The prompt area is the default input until `view.ts` is repaired. |
 | F2 | With `CLAUDE_CODE_EXECUTABLE` set to the user's `claude` and no API key in the environment, the adapter for Claude uses the user's subscription login. | Stage 1: it holds (26.1) | The profile's `env` changes, or the adapter's own copy of `claude` is used. |
 | F3 | The identifiers and types of each agent's `authMethods`, and which of them is the subscription. None of the adapters' pages states them. | Stage 1: found (26.1) | Section 8 lists every method and marks none. |
-| F4 | An agent that is signed out fails `session/new` with -32000. Only Google documents this. | Stage 1: it holds for Antigravity, and was not tried for the others (26.1) | Rig asks `auth/status` first, where it is offered. |
+| F4 | An agent that is signed out fails `session/new` with -32000. Only Google documents this. | Stage 1: it holds for Antigravity, and was not tried for the others (26.1). Stage 4 built the other case too (26.4) | Rig asks `auth/status` first, where it is offered. |
 | F5 | `agy acp` accepts `session/new` with an empty list of MCP servers, and which modes it has. | Stage 1: it holds (26.1) | The profile changes. |
 | F6 | Which agents have `loadSession`, `resume`, `list` and `close`. | Stage 1: all three have all four (26.1) | Section 14 offers less for that agent. |
 | F7 | Whether any of the three calls `fs/read_text_file` when it is offered. | Stage 1, with a trial flag: open, because it needs a turn (26.1) | Stage 7 is dropped. |
-| F8 | The shape of the answer to `auth/status`, and of `_meta.quota`. | Stage 4 | The header shows less. |
+| F8 | The shape of the answer to `auth/status`, and of `_meta.quota`. | Stage 4: `auth/status` is as stage 1 found it, and `_meta.quota` is open until a turn is run with a vendor's agent (26.4) | The header shows less. |
 | F9 | The adapters need Node.js, and which version. No page states it. | Stage 1: found (26.1) | The message about a missing program names `node` too. |
 | F10 | `claude --settings FILE` accepts `hooks` and `statusLine`. The page says only that it accepts settings keys. | Stage 6 | The hooks for Claude are installed in the user's settings, with consent. |
 | F11 | Codex can be given a hook for one run, and how its trust question appears then. | Stage 6 | `agent.install_hooks` is the only way for Codex. |
 | F12 | The hook's program starts in well under 100 ms on the engine's Python. | Stage 6 | Fewer events are hooked, or the program is written with no imports at all. |
-| F13 | The variables in each profile's `remove` are the ones that the agent reads. | Stage 4, item 2 of section 21 | The list changes. |
-| F14 | The sentences quoted in section 4 are on the vendors' pages as quoted. | Before stage 4 is merged | The rule is rewritten from the page. |
+| F13 | The variables in each profile's `remove` are the ones that the agent reads. | Stage 4: the names are in the vendors' programs (26.4). Item 2 of section 21 is still to be done by hand | The list changes. |
+| F14 | The sentences quoted in section 4 are on the vendors' pages as quoted. | Stage 4, on 2026-12-04: they are, and one was corrected by one word (26.4) | The rule is rewritten from the page. |
 | F15 | Parsing the largest message that an agent sends takes less than the 50 ms of one turn of the loop. | Stage 2: parsing holds, and writing the message to the buffer did not, so it is written in pieces (26.2) | Large lines are parsed in a worker thread, in order. |
 | F16 | How each agent's own question about trusting a folder appears over ACP: as a request, not at all, or as a refusal to start. | Stage 1: none of the three asks (26.1) | If an agent skips its question, the question of section 9.2 is the only one that a person gets. |
 | F17 | `elicitation/create` has the fields that the protocol's RFD for elicitation gives: `mode`, `message`, `requestedSchema`, and an answer with `action` and `content`. The page of the protocol could not be read in stage 3. | When a vendor's agent first sends a form | The record `acp.Elicitation` and the answer are changed to what the agent sends. |
@@ -1191,6 +1202,11 @@ Read on 2026-12-03, through a tool that summarises pages unless marked.
   the help article 15036540 on the Agent SDK and plans.
 - OpenAI: `learn.chatgpt.com/docs/hooks.md`, `learn.chatgpt.com/docs/auth`.
   OpenAI's terms of use were not read.
+
+The vendors' terms were read again on 2026-12-04, for R8 and F14:
+`code.claude.com/docs/en/legal-and-compliance`, the help article 15036540 at
+`support.claude.com`, and `antigravity.google/terms`. Section 26.4 has what
+was found. OpenAI's terms of use were still not read.
 
 The programs that `python -m rig.tools.acpcheck` was run against, for R8:
 
@@ -1723,3 +1739,165 @@ gained `agent.beside_the_file`, `agent.reply_is_drawn`,
 - An option of a form that is a list of several values is typed and not
   chosen from a list.
 - The placeholder of the input cell is still not drawn.
+
+### 26.4 Stage 4: the three vendors (ALG-50)
+
+Sections 7.2 and 8 are built, with the differences below. Every automated
+test uses the scripted agent. No vendor's agent was started in this stage:
+the checks of section 21 need an account, and are still to be done by the
+owner.
+
+**Not done: the checks by hand.** Items 1 to 5 of section 21 have not been
+done for any vendor. Until they are, the requirement is built and is not
+shown to be met: no turn has been run on a subscription from a window of
+Rig. Item 2 is also what settles F13, and a turn is what shows the shape of
+`_meta.quota` (F8).
+
+**The profiles.** A profile gained four fields, which section 7.1 now lists.
+
+- `needs_install`. A session whose `claude` was missing showed the command
+  that installs the adapter. The command that is shown is now the one for
+  the program that is missing, or for the program that is too old. A profile
+  that does not say how the vendor's program is installed shows no command
+  for it.
+- `sign_out`, `per_token` and `providers`, which signing out and the lines
+  about billing use.
+- No other field of a built-in profile changed. `remove` is as it was.
+
+**F13, as far as it can be checked without a turn.** The names of the
+variables were looked for in the vendors' programs, with `strings`, on
+2026-12-04: `claude` 2.1.334, `codex` 0.174.0 and `agy` 1.5.24.
+
+| Profile | In the program | Not in the program |
+|---|---|---|
+| `claude` | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, and the three variables of `providers` | |
+| `codex` | `OPENAI_API_KEY`, `CODEX_API_KEY` | |
+| `antigravity` | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, and the two variables of `providers` | `GOOGLE_AI_API_KEY`, which stays in `remove` because removing it costs nothing |
+
+`codex` also names `CODEX_ACCESS_TOKEN`. It is not in `remove`: it holds a
+login and not an API key, and Rig does not know how a session that uses it
+is billed. That a name is in a program does not show that the adapter passes
+the variable on, or that a session without it is billed to the plan. Item 2
+of section 21 shows that.
+
+**Signing in.**
+
+- `agent.login` works in a session that is `signed_out`. It also works in
+  one that is `failed`, with the ways that a terminal runs, because an agent
+  that is signed out may stop and not answer (F4 is not checked for Claude
+  and Codex).
+- The order of the ways is: the agent's ways of the type `terminal`, its
+  ways of the type `agent`, the profile's `sign_in` command, and last the
+  ways that are billed per token. Section 8 has the `sign_in` command last.
+  It is before the ways that are billed per token, so that every way that
+  uses a plan is above every way that does not. The question keeps this
+  order as it is typed in, where another question puts the shortest
+  candidate first.
+- A way is billed per token when the profile's `per_token` has its
+  identifier, or when its identifier or its name has the words "API key".
+  The second rule is for an agent that has no built-in profile.
+- With one way that uses a plan and no other, `agent.login` does not ask.
+- A way that a terminal runs is given the environment that the agent is
+  given, with the method's `env` over it: the `PATH` of the login shell, and
+  no API key. `open_terminal` takes `environment` for that, which is a whole
+  environment, as `Transport` does. The program of the `sign_in` command is
+  the copy that was found for the session.
+- When the program exits with status 0, `Session.restart` stops the agent's
+  process and starts another, with a new session of the protocol. The
+  conversation keeps what it shows. It is not `agent.restart` of section
+  10.5, which continues a session and belongs to stage 5.
+- With another status, or when the tab is closed, the conversation says so
+  and the session stays as it was. The tab of a sign-in that failed stays
+  open, as the tab of any program that failed does.
+- A way of the type `agent` runs as a task, because the agent may wait for a
+  browser for as long as the person takes. After `authenticate`, the same
+  process is asked `session/new` again. No other sign-in can be started
+  until that has been answered.
+- F4, the other case: an agent that answers `auth/status` with
+  `unauthenticated` and then refuses `session/new` with another error than
+  -32000 is `signed_out` too.
+- The conversation lists the ways when a login is wanted, each on a line.
+
+**Signing out.** `agent.logout` calls `logout` when the agent advertises
+it, and the session is then `signed_out`. The mode, the options, the
+commands and the usage of the session that went with the login are
+forgotten, so that the session that the next sign-in opens says its own.
+Otherwise a message names the
+profile's `sign_out` command. Rig does not run it. `agy` 1.5.24 has no
+command that signs out, so for Antigravity the message says that its own
+program signs out.
+
+**The lines about billing.** They are the header's lines after the first.
+
+- "Not passed to Claude: ANTHROPIC_API_KEY" is as stage 2 built it.
+- "Passed to Claude: ANTHROPIC_API_KEY" is new. It is shown when the
+  profile's `keep` names a variable that is set. It says what was done, and
+  not how the session is billed, which Rig does not know.
+- The last line has what the agent says of its login and then the plan's
+  limit: "Signed in: LABEL · Plan limit: not reported". The label is the
+  one that the agent gives for the one account that is in use, or for the
+  only account that there is. In any other case no label is shown: an
+  account that is not in use is never named. An agent that says nothing of
+  its login has "Plan limit: not reported" alone.
+- "Billed through Bedrock" takes the place of the plan's limit when a
+  variable of `providers` is set to anything but nothing, `0`, `false`, `no`
+  or `off`.
+- Of an account, only the label and whether it is in use are kept. The
+  address and the organisation that Claude's agent sends are dropped when
+  the answer is read.
+- The notifications `auth/status_update` and `_auth/status_update` change
+  the lines as the answer to `auth/status` does. Codex says `unknown` before
+  a session, and sends the rest in a notification.
+- F8: `_meta.quota` is not read. Its shape is not known, and no page of
+  section 25 gives it.
+
+**`open_terminal`** takes `on_exit`, which is called with the exit status,
+also when the tab was closed first: the status is then the signal's number,
+negative. It also takes `environment`, as above. `rig.terminal.term.Terminal`
+takes `environment` too.
+
+**`agent.refresh`** forgets the `PATH` of the login shell and the directory
+of npm's programs, looks for every profile's programs again in a worker
+thread, and says in one message which agents are ready and what is missing.
+A session that has failed is not started again: `agent.new` starts another.
+
+**F14: the vendors' pages, read again on 2026-12-04.** A tool fetched the
+three pages and gave their text, and the quoted sentences were looked for in
+it.
+
+- Anthropic's page of legal and compliance has the three sentences of R1,
+  R2 and R6 as they are quoted. It has no date.
+- The help article 15036540 is dated 30 October 2026. Its sentence is "still
+  draw from your subscription limits", and section 4 quoted it without
+  "your". It also says "We've paused the previously-announced changes to
+  Claude Agent SDK usage."
+- Google's terms have the three sentences of R1, R2 and R3 as they are
+  quoted, in item 6. The example is written "agent client protocol", in
+  small letters. The page has no date.
+- Anthropic's page also has two sentences that section 4 does not quote, and
+  the owner should read them: "Anthropic does not permit third-party
+  developers to offer Claude.ai login into their own applications, or to
+  route requests through Free, Pro, Max, or Ultra plan credentials on behalf
+  of their users", and "Developers building products or services that
+  interact with Claude's capabilities, including those using the Agent SDK,
+  should use API key authentication through Claude Console or a supported
+  cloud provider." Rig offers no login of its own: the vendor's program
+  signs in, in a terminal, and keeps the login (R1, R2). The adapter is
+  built on the Agent SDK, which is the first of the three risks of section 4.
+  Whether that is enough is for the owner to judge, and no rule was
+  rewritten.
+
+**The scripted agent.** `tests/acpkit.py` gained the script `signin`. It is
+signed in while the file that `ACPKIT_STATE` names is there. `acpkit signin
+--login` makes the file and exits, as a vendor's sign-in in a terminal does,
+`authenticate` makes it too, and `logout` removes it. It answers
+`auth/status` with an account as Claude's agent describes one.
+
+**Not built, or not verified.**
+
+- Items 1 to 5 of section 21, for each vendor, as said above.
+- Whether a session in a mode that decides some permissions with no person,
+  such as Claude's `auto`, is marked. Stage 1 left the question to this
+  stage, the ticket does not ask for it, and it is still open.
+- Tools/Agents in the menu has no item for signing in or out.
+- OpenAI's terms of use have still not been read.

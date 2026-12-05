@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, find, lines
+from rig.agent import acp, find, lines, login
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.transcript import (
@@ -55,6 +55,7 @@ MAX_WRITE = 100_000  # characters that one write puts in the buffer
 MIN_PIECE = 4_096  # the least of a long text that a write begins with
 GRACE = 2.0  # seconds that an agent is given to stop, at each step of stopping it
 LOG_LINES = 8  # of the agent's error output that a conversation shows when it stops
+AUTH_LIMIT = 5.0  # seconds that an agent is given to say whether it is signed in
 LAYER = "agent"  # the faces of a conversation
 
 agent_session_started = Hook(
@@ -159,6 +160,10 @@ class Session:
         self.launch: find.Launch | None = None
         self.initialized: acp.Initialized | None = None
         self.opened: acp.Opened | None = None
+        # What the agent says of its login, if it says (doc/ACP.md 8).
+        self.auth: acp.AuthStatus | None = None
+        # Whether a sign-in is going on: a terminal runs one, or the agent does.
+        self.signing_in = False
         self.requests: list[Asking] = []
         # The forms that are being filled in for the agent.
         self._forms: list[asyncio.Future[dict[str, Any]]] = []
@@ -238,15 +243,22 @@ class Session:
                 return  # closed meanwhile
             self._write_header()
             if launch.missing:
-                how = f"\nTo install it: {self.profile.install}" if self.profile.install else ""
+                # The command is text to copy: Rig does not run it (decision A7).
+                how = f"\nTo install it: {launch.install}" if launch.install else ""
                 self._fail(f"{self.title} cannot be started: {launch.missing}.{how}")
                 return
+
+            def received(message: Any) -> None:
+                # A process that was started again says nothing more here.
+                if self._transport is transport:
+                    self._received(message)
+
             transport = self._transport = Transport(
                 editor,
                 f"{self.label} process",
                 list(launch.argv),
                 self.root,
-                on_message=self._received,
+                on_message=received,
                 on_log=self._logged,
                 on_exit=self._exited,
                 kind="agent",
@@ -257,6 +269,9 @@ class Session:
             peer.handlers["session/update"] = self._update
             peer.handlers["session/request_permission"] = self._permission
             peer.handlers["elicitation/create"] = self._elicitation
+            # The vendors' agents send it under both names (26.1).
+            peer.handlers["auth/status_update"] = self._auth_update
+            peer.handlers["_auth/status_update"] = self._auth_update
             transport.start()
             found = self.initialized = await acp.initialize(
                 peer,
@@ -269,35 +284,149 @@ class Session:
                     f"and Rig speaks version {acp.PROTOCOL_VERSION}."
                 )
                 return
-            try:
-                opened = self.opened = await acp.new_session(peer, str(self.root))
-                # An update that came before the answer has said more than it.
-                self.modes = self.modes or opened.modes
-                self.options = self.options or opened.options
-                self._write_header()
-            except RemoteError as exc:
-                if exc.code != acp.AUTH_REQUIRED:
-                    raise
-                if self.state == "starting":
-                    self._set_state("signed_out")
-                    self.note(f"Not signed in to {self.title}", "warning")
-            else:
-                if self.state == "starting":
-                    self._set_state("idle")
-                    agent_session_started.run(self)
+            await self._ask_auth(peer)
+            await self._open(peer)
             # The connection is read until it closes.  `_exited` says why it did.
             await transport.wait()
         except Gone:
             pass  # the process went before it answered: `_exited` says so
-        except RemoteError as exc:
-            self._fail(f"{self.title} answered with an error: {exc.message} ({exc.code})")
-        except acp.Malformed as exc:
-            self._fail(f"The answer of {self.title} is not right: {exc}")
+        except (RemoteError, acp.Malformed) as exc:
+            self._refused(exc)
         finally:
             if transport is not None and transport.running:
                 # The session failed, or its task was cancelled: the module
                 # was disabled, or the engine is stopping.
                 transport.kill()
+
+    def _refused(self, exc: RemoteError | acp.Malformed) -> None:
+        """The agent's answer to a request that a session cannot do without
+        is an error, or is not an answer of the protocol."""
+        if isinstance(exc, RemoteError):
+            self._fail(f"{self.title} answered with an error: {exc.message} ({exc.code})")
+        else:
+            self._fail(f"The answer of {self.title} is not right: {exc}")
+
+    async def _open(self, peer: Peer) -> None:
+        """Open a session of the protocol, which is step 1 of doc/ACP.md 8.
+        An agent that wants a login refuses, and the session is then
+        `signed_out` until `agent.login` has signed in."""
+        try:
+            opened = self.opened = await acp.new_session(peer, str(self.root))
+        except RemoteError as exc:
+            # An agent that says it is signed out, and then refuses with
+            # another error than the protocol's, wants a login too (F4).
+            signed_out = self.auth is not None and self.auth.state == "unauthenticated"
+            if exc.code != acp.AUTH_REQUIRED and not signed_out:
+                raise
+            if self.state in ("starting", "signed_out"):
+                self._set_state("signed_out")
+                self.note(login.signed_out(self.title, self.ways()), "warning")
+            return
+        # An update that came before the answer has said more than it.
+        self.modes = self.modes or opened.modes
+        self.options = self.options or opened.options
+        self._write_header()
+        if self.state in ("starting", "signed_out"):
+            self._set_state("idle")
+            agent_session_started.run(self)
+
+    # -- signing in and out (doc/ACP.md 8) ---------------------------------------------
+
+    async def _ask_auth(self, peer: Peer) -> None:
+        """Ask the agent whether it is signed in, if it is one that says.
+        An agent that does not answer, or answers with an error, stops
+        nothing: the header then says less."""
+        found = self.initialized
+        if found is None or not found.capabilities.auth_status:
+            return
+        with contextlib.suppress(RemoteError, acp.Malformed, TimeoutError):
+            async with asyncio.timeout(AUTH_LIMIT):
+                self._set_auth(await acp.get_auth_status(peer))
+
+    def _auth_update(self, params: Any) -> None:
+        with contextlib.suppress(acp.Malformed):
+            self._set_auth(acp.auth_status(params))
+
+    def _set_auth(self, auth: acp.AuthStatus) -> None:
+        if auth != self.auth:
+            self.auth = auth
+            self._write_header()
+
+    def ways(self) -> list[login.Way]:
+        """The ways to sign in to the agent, in the order in which they are
+        offered.  None before the programs have been looked for."""
+        if self.launch is None:
+            return []
+        methods = self.initialized.auth_methods if self.initialized is not None else ()
+        return login.ways(self.profile, methods, self.launch)
+
+    async def authenticate(self, way: login.Way) -> None:
+        """Have the agent sign the user in by WAY, which is one that the
+        agent does itself, and then open a session.  The agent does the
+        signing in: for one it opens a browser.  Raises `RemoteError` if the
+        agent refuses, and `Gone` if its process goes."""
+        peer = self._peer
+        if self.state != "signed_out" or peer is None or peer.closed:
+            raise RigError(f"{self.title} is not waiting for a login")
+        if self.signing_in:
+            raise RigError(f"{self.title} is signing in already")
+        # Until the session is open, or is known not to be: the state is
+        # `signed_out` for all of that time, and a second sign-in would open
+        # a second session.
+        self.signing_in = True
+        try:
+            await acp.authenticate(peer, way.ident)
+            if self.state != "signed_out" or self._peer is not peer:
+                return  # closed, or started again, meanwhile
+            try:
+                await self._ask_auth(peer)
+                await self._open(peer)
+            except (RemoteError, acp.Malformed) as exc:
+                self._refused(exc)
+        finally:
+            self.signing_in = False
+
+    def restart(self) -> None:
+        """Stop the agent's process and start it again, with a new session
+        of the protocol.  A sign-in that ran in a terminal ends with this,
+        because an agent reads its login when it starts.  The conversation
+        keeps what it shows."""
+        if self.state == "ended" or self.detached:
+            return
+        task, peer = self.task, self._peer
+        # What the old process still says, and its going, are not this session's.
+        self._transport = self._peer = None
+        if peer is not None:
+            peer.close()
+        self._drop_requests()
+        if task is not None:
+            task.cancel()  # which stops the process: `_run` kills what it started
+        self.initialized = self.opened = self.auth = None
+        self.modes, self.options, self.commands, self.usage = None, (), (), None
+        self.transcript.cancel_tools()
+        self._set_state("starting")
+        self._write_header()
+        self.start()
+
+    async def logout(self) -> bool:
+        """Have the agent sign the user out.  False if the agent cannot be
+        told to: the vendor's own program then does it."""
+        peer, found = self._peer, self.initialized
+        if found is None or not found.capabilities.logout or peer is None or peer.closed:
+            return False
+        if self.state in ("working", "asking"):
+            raise RigError(f"{self.title} is still working: agent.cancel stops it")
+        await acp.logout(peer)
+        # The session of the protocol went with the login.  What it was set
+        # to is forgotten, so that the next one says what it is set to.
+        self.opened = None
+        self.modes, self.options, self.commands, self.usage = None, (), (), None
+        self.auth = acp.AuthStatus("unauthenticated")
+        self._write_header()
+        if self.state == "idle":
+            self._set_state("signed_out")
+            self.note(f"Signed out of {self.title}. agent.login signs in again.")
+        return True
 
     def _received(self, message: Any) -> None:
         started = time.perf_counter()
@@ -325,6 +454,8 @@ class Session:
 
     def _exited(self, transport: Transport) -> None:
         """The process has gone, by itself or because it was stopped."""
+        if transport is not self._transport:
+            return  # the session has started another since
         if self._peer is not None:
             self._peer.close()  # a request that waits fails with `Gone`
         self._drop_requests()
@@ -407,7 +538,7 @@ class Session:
         if self.state == "starting":
             raise RigError(f"{self.title} is still starting")
         if self.state == "signed_out":
-            raise RigError(f"Not signed in to {self.title}")
+            raise RigError(f"Not signed in to {self.title}: agent.login signs in")
         raise RigError(f"This session with {self.title} has ended")
 
     def send(self, text: str) -> None:
@@ -700,9 +831,8 @@ class Session:
         if unguarded:
             first.append(NO_APPROVALS)
         rows = [" · ".join(first)]
-        if self.launch is not None and self.launch.removed:
-            # A session is billed to the plan and not to a key (rule R4).
-            rows.append(f"Not passed to {self.title}: {', '.join(self.launch.removed)}")
+        # How the session is billed, as far as Rig knows (rule R4).
+        rows += login.billing(self.title, self.launch, self.auth)
         self.transcript.header(rows, unguarded=unguarded)
         self._dirty()
         self.editor.update_frames()  # the status bar says what the mode is

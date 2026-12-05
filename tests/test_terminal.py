@@ -259,6 +259,44 @@ def test_a_program_that_fails_leaves_its_tab_until_a_key(ui: HeadlessUI) -> None
     assert not ui.panels()["terminal"]["visible"]
 
 
+def test_whoever_started_a_program_is_told_its_exit_status(ui: HeadlessUI) -> None:
+    ui.eval("_seen = []")
+    ui.eval("open_terminal(_fr, ['/bin/sh', '-c', 'exit 3'], on_exit=_seen.append)")
+    wait_for(lambda: value(ui, "_seen") == [3])
+    ui.eval("open_terminal(_fr, ['/bin/sh', '-c', 'exit 0'], on_exit=_seen.append)")
+    wait_for(lambda: value(ui, "_seen") == [3, 0])
+    # A program that could not be run has a status that is not 0.
+    ui.eval("open_terminal(_fr, ['/no/such/program'], on_exit=_seen.append)")
+    wait_for(lambda: len(value(ui, "_seen")) == 3)
+    assert value(ui, "_seen")[2] > 0
+    # A program whose tab is closed was stopped by a signal, and that is said too.
+    ui.eval("_t = open_terminal(_fr, ['/bin/sh', '-c', 'echo up; sleep 30'], on_exit=_seen.append)")
+    wait_text(ui, "up")
+    ui.eval("ed.buffers.kill(_t.buffer)")
+    wait_for(lambda: len(value(ui, "_seen")) == 4)
+    assert value(ui, "_seen")[3] < 0
+    # A function that fails is reported, and the terminal is as it would have been.
+    ui.eval(
+        "open_terminal(_fr, ['/bin/sh', '-c', 'echo bye; exit 4'], on_exit=lambda status: 1 / 0)"
+    )
+    wait_text(ui, "exited with status 4")
+
+
+def test_a_program_that_is_given_a_whole_environment(ui: HeadlessUI) -> None:
+    ui.eval("import os; os.environ['RIG_TEST_KEY'] = 'sk-1'")
+    show = 'echo "key=${RIG_TEST_KEY:-none} only=$ONLY more=$MORE term=$TERM"; exit 3'
+    ui.eval(
+        f"open_terminal(_fr, ['/bin/sh', '-c', {show!r}], env={{'MORE': '2'}}, "
+        "environment={'PATH': os.defpath, 'ONLY': '1'})"
+    )
+    # It has what it was given and the terminal's own variables, and nothing of the editor's.
+    wait_text(ui, "key=none only=1 more=2 term=xterm-256color")
+    ui.keys("x")
+    ui.eval(f"open_terminal(_fr, ['/bin/sh', '-c', {show!r}])")
+    wait_text(ui, "key=sk-1 only= more= term=xterm-256color")
+    ui.eval("del os.environ['RIG_TEST_KEY']")
+
+
 def test_the_panel_is_shown_and_hidden_and_keeps_its_terminals(ui: HeadlessUI) -> None:
     ui.keys("C-`")
     wait_text(ui, "ready> ")
