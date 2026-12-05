@@ -191,7 +191,7 @@ function connect(state: WindowState): void {
   const contents = state.window.webContents;
   const live = state.socket !== null && !state.socket.closed;
   if (!live) {
-    const socket = new LineSocket(engine.socketPath);
+    const socket = new LineSocket(engine.socketPath, engine.token);
     state.socket = socket;
     socket.onLine = (line) => {
       noteResources(state, line);
@@ -440,7 +440,7 @@ app.on("before-quit", (event) => {
 async function launchEngine(): Promise<void> {
   const started = await startEngine(pythonPath(), repoRoot(), engineEnv);
   engine = started;
-  control = new Control(started.socketPath);
+  control = new Control(started.socketPath, started.token);
   started.process.on("exit", (code, signal) => {
     if (quitting || engine !== started) return;
     if (code === 0 && signal === null) {

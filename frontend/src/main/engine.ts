@@ -28,8 +28,35 @@ export function socketPath(): string {
 export interface Engine {
   process: ChildProcess;
   socketPath: string;
+  /**
+   * The socket's token, which each connection presents first (ENGINE 4.1).
+   * It stays in the main process: no renderer and no child process is given it.
+   */
+  token: string;
   /** The last of what the engine wrote to its standard error. */
   log: () => string;
+}
+
+/**
+ * The token on the line that the engine prints when its socket is ready,
+ * `RIG-LISTENING <path> <token>`, or null while OUT has no such whole line.
+ * The path may have spaces in it and the token has none, so the token is
+ * what follows the last space.
+ */
+export function listeningToken(out: string): string | null {
+  const lines = out.split("\n");
+  // What follows the last newline is a line that has not all arrived.
+  for (const line of lines.slice(0, -1)) {
+    const words = line.replace(/\r$/, "").split(" ");
+    const token = words[words.length - 1];
+    if (words[0] === "RIG-LISTENING" && words.length >= 3 && token) return token;
+  }
+  return null;
+}
+
+/** The first line of a connection: it presents the socket's token (ENGINE 4.1). */
+export function tokenLine(token: string): string {
+  return `RIG-TOKEN ${token}`;
 }
 
 /** Start the engine as a child and resolve once it is listening. */
@@ -43,9 +70,15 @@ export function startEngine(python: string, cwd: string, env: Record<string, str
   return new Promise((resolve, reject) => {
     let out = "";
     let err = "";
+    let listening = false;
     child.stdout?.on("data", (chunk: Buffer) => {
+      if (listening) return;
       out += chunk.toString();
-      if (out.includes("RIG-LISTENING")) resolve({ process: child, socketPath: sock, log: () => err });
+      const token = listeningToken(out);
+      if (token === null) return;
+      listening = true;
+      out = "";
+      resolve({ process: child, socketPath: sock, token, log: () => err });
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       err = (err + chunk.toString()).slice(-24000);
@@ -55,7 +88,7 @@ export function startEngine(python: string, cwd: string, env: Record<string, str
   });
 }
 
-/** A socket carrying newline-delimited messages. */
+/** A socket carrying newline-delimited messages.  It presents TOKEN before any of them. */
 export class LineSocket {
   private socket: net.Socket;
   private buffer = "";
@@ -63,9 +96,11 @@ export class LineSocket {
   onLine: (line: string) => void = () => {};
   onClose: () => void = () => {};
 
-  constructor(sock: string) {
+  constructor(sock: string, token: string) {
     this.socket = net.createConnection(sock);
     this.socket.setEncoding("utf8");
+    // Written before the connection is made, so it is sent first.
+    this.socket.write(tokenLine(token) + "\n");
     this.socket.on("data", (chunk: string) => {
       this.buffer += chunk;
       let newline: number;
@@ -99,8 +134,8 @@ export class Control {
   private nextId = 1;
   private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
-  constructor(sock: string) {
-    this.socket = new LineSocket(sock);
+  constructor(sock: string, token: string) {
+    this.socket = new LineSocket(sock, token);
     this.socket.onLine = (line) => {
       const msg = JSON.parse(line) as { id?: number; result?: unknown; error?: { message?: string } };
       if (typeof msg.id !== "number") return;
