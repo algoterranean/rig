@@ -19,7 +19,7 @@ import contextlib
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from rig import disk, filetree, project
+from rig import disk, filetree
 from rig.agent import review as reviews
 from rig.agent import snapshot
 from rig.agent.review import Comment, Point
@@ -54,8 +54,7 @@ Option(
     True,
     "Whether the working tree is recorded in git when a turn of an agent starts, so that "
     "`agent.review` can list what the turn changed and restore it. The record is a commit "
-    "that no branch points to.",
-    project=True,
+    "that no branch points to. A project's settings file cannot set it.",
     group="Agents",
 )
 
@@ -104,21 +103,11 @@ class Shown:
 # -- the option ------------------------------------------------------------------------
 
 
-def _wanted(session: Session) -> bool:
-    """Whether the turns of SESSION are to have snapshots: what the
-    project's settings file says of `agent_snapshot`, or else what the user
-    set."""
-    file = session.root / project.DIRECTORY / project.FILE
-    with contextlib.suppress(OSError):
-        if file.is_file():
-            found: Any = project.read(session.root).general.get("agent_snapshot")
-            if isinstance(found, bool):
-                return found
-    return bool(ed.options.agent_snapshot)
-
-
 def _started(session: Session) -> None:
-    session.review.wanted = lambda: _wanted(session)
+    """The turns of SESSION have snapshots while the option is on.  It is
+    the user's option and no project's: a repository must not be able to
+    turn off what lets its changes be taken back."""
+    session.review.wanted = lambda: bool(ed.options.agent_snapshot)
 
 
 agent_session_started.add(_started)
@@ -497,7 +486,7 @@ async def _restore(shown: Shown, wanted: list[Change]) -> None:
             done.append(name)
     review.restored += done
     filetree.changed(ed)
-    await _list(session, point, follows=False)
+    await _list(session, point)
     count = "1 file" if len(done) == 1 else f"{len(done)} files"
     if failed:
         raise RigError(f"Restored {count}. Not restored: {'; '.join(failed)}")
@@ -703,6 +692,32 @@ def agent_uncomment() -> None:
     raise RigError("No comment is on this line")
 
 
+def _killed(buffer: Buffer) -> None:
+    """A buffer is being killed.  A comment in it keeps its line and its
+    text.  The comments and the list of a session go with its conversation."""
+    try:
+        commented = list(_commented())
+    except LookupError:
+        return  # no editor runs: a buffer of a test, which no session knows
+    for session in commented:
+        if session.buffer is buffer:
+            _drop(session, list(session.review.comments))
+            continue
+        for comment in session.review.comments:
+            if comment.buffer is buffer:
+                _place(comment)
+                comment.span = comment.buffer = None
+    if not isinstance(buffer.mode, base.AgentMode):
+        return
+    for other in list(ed.buffers):
+        shown: Any = other.locals.get(SHOWN)
+        if isinstance(shown, Shown) and shown.session.buffer is buffer:
+            ed.buffers.kill(other)
+
+
+buffer_killed.add(_killed)
+
+
 @command(name="agent.send_comments")
 async def agent_send_comments() -> None:
     """Send the comments of a session to its agent as one prompt: each with
@@ -735,26 +750,3 @@ async def agent_send_comments() -> None:
     base._send(session, prompt)
     _drop(session, comments)
     _rewrite(session)
-
-
-def _killed(buffer: Buffer) -> None:
-    """A buffer is being killed.  A comment in it keeps its line and its
-    text.  The comments and the list of a session go with its conversation."""
-    for session in list(_commented()):
-        if session.buffer is buffer:
-            _drop(session, list(session.review.comments))
-            continue
-        for comment in session.review.comments:
-            if comment.buffer is buffer:
-                _place(comment)
-                comment.span = comment.buffer = None
-    found: Any = buffer.locals.get(SHOWN)
-    if isinstance(found, Shown):
-        return
-    for other in list(ed.buffers):
-        shown: Any = other.locals.get(SHOWN)
-        if isinstance(shown, Shown) and shown.session.buffer is buffer and other is not buffer:
-            ed.buffers.kill(other)
-
-
-buffer_killed.add(_killed)

@@ -49,6 +49,7 @@
 "gutter" = "line-number's foreground in the package (base4)"
 "placeholder" = "the package's shadow colour (base5) on widget-field's base3"
 "match" = "lazy-highlight in the package: its :distant-foreground base0 on darken(highlight, 0.3)"
+"agent-comment" = "the same face as match"
 "match-current" = "isearch inherits lazy-highlight: base0 on darken(highlight, 0.3)"
 "bracket-match" = "paren-face-match is red on base0 in the package"
 "dim" = "the package's shadow colour (base5)"
@@ -263,6 +264,7 @@
 
 [moe-dark]
 "match" = "lazy-highlight is white-1 on magenta-3 in the package"
+"agent-comment" = "the same face as match"
 "match-current" = "isearch is white-1 on orange-3 in the package"
 "comment" = "font-lock-comment-face is black-2-5 in the package"
 "git-deleted" = "the background of diff-hl-delete, red-1, on hl-line's black-4"
@@ -331,6 +333,7 @@
 "gutter" = "line-number is base1 (s-fringe-fg) on base3 in the package"
 "placeholder" = "shadow is base1 (#93a1a1) in the package; drawn on widget-field's base2"
 "match" = "lazy-highlight is base3 on yellow in the package"
+"agent-comment" = "the same face as match"
 "warning" = "the package's warning is yellow (#b58900)"
 "added" = "the package's success is green (#859900)"
 "link" = "the package's link is yellow (#b58900)"
@@ -399,6 +402,7 @@
 "gutter" = "line-number is faintest on alt-background"
 "placeholder" = "shadow is faintest, on widget-field's alt-background"
 "match" = "lazy-highlight is inverse-video cyan"
+"agent-comment" = "the same face as match"
 "match-current" = "isearch is inverse-video yellow"
 "added" = "the success face is green"
 "dim" = "shadow is faintest"

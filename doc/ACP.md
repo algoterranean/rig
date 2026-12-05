@@ -951,7 +951,7 @@ status bar's items are items, and the bell is the bell.
 | `agent_tool_output_lines` | 8 | How many lines of a tool's output are shown. |
 | `agent_notify` | on | Rings the bell when a session that is not on screen needs the user or ends a turn. |
 | `agent_claude_status_line` | on | Section 15.4. |
-| `agent_snapshot` | on | Records the working tree in git when a turn starts (section 27.1). A project option. |
+| `agent_snapshot` | on | Records the working tree in git when a turn starts (section 27.1). Not a project option. |
 
 ## 20. Stages
 
@@ -2309,6 +2309,10 @@ list cannot show them.
 - **A submodule** is recorded as the commit that it has checked out. The
   list shows that the commit changed, and nothing inside the submodule is
   compared or restored.
+- **A tracked file is recorded whatever its size.** The limit of 10 MB is
+  for untracked files only.
+- **Git's filters run** as `git add` runs them. A changed file that Git LFS
+  tracks is therefore stored by LFS, as it would be by a commit.
 - **`git log --all`** shows the snapshots, as it shows stashes. `git push
   --mirror` would push them. No branch or tag points to them.
 - **A snapshot belongs to a turn and not to an agent.** It holds what every
@@ -2324,8 +2328,10 @@ thousand files, because nothing is read that did not change. `agent.cancel`
 during the wait ends the turn before the prompt is sent.
 
 A prompt that is sent while a turn runs (`busy = send`) steers that turn,
-and no snapshot is made for it. The option `agent_snapshot`, a project
-option that is on by default, turns the snapshots off.
+and no snapshot is made for it. The option `agent_snapshot`, which is on by
+default, turns the snapshots off. A project's settings file cannot set it:
+a repository must not be able to turn off what lets its changes be taken
+back.
 
 **A turn has no snapshot** when the project is not in a git repository, when
 the option is off, when git failed, or when the snapshot took too long. The
