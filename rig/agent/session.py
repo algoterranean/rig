@@ -828,6 +828,9 @@ class Session:
             if first is None or await self._recorded(first):
                 result = await acp.prompt(peer, session_id, self.blocks(prompt))
             else:
+                # The prompt was not sent, so the agent was not told of the
+                # files that were restored: the next prompt tells it.
+                self.review.restored[:0] = prompt.restored
                 result = acp.PromptResult("cancelled")
         except Gone:
             # The process went: `_exited` has said so, and the state is `failed`.

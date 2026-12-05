@@ -16,7 +16,7 @@ private to that file.
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from rig import disk, filetree
@@ -47,6 +47,9 @@ SHOWN = "agent_review"  # in the locals of a list: what it shows
 # comparison: the session, and the file as the agent is told it.
 BEFORE = "agent_review_before"
 MEGABYTE = 1024 * 1024
+# What the list says of a file that the snapshot holds and that is too
+# large to record now.  It can be neither compared nor restored.
+TOO_LARGE = f"over {snapshot.MAX_UNTRACKED // MEGABYTE} MB now"
 
 Option(
     "agent_snapshot",
@@ -95,6 +98,10 @@ class Shown:
     changes: list[Change] = field(default_factory=list[Change])
     entries: dict[str, Entry] = field(default_factory=dict[str, Entry])
     skipped: tuple[str, ...] = ()
+    # The files that the snapshot holds and that are too large to record
+    # now, as paths from the top.  Git says that each was deleted, and it
+    # was not.
+    large: frozenset[str] = frozenset()
     note: str = ""
     follows: bool = True
     rows: dict[int, Change | Comment] = field(default_factory=dict[int, Change | Comment])
@@ -225,9 +232,9 @@ def _write(buffer: Buffer, shown: Shown) -> None:
     text.append("")
     rows: dict[int, Change | Comment] = {}
     names = [_name(shown, change) for change in shown.changes]
-    for change, line in zip(
-        shown.changes, reviews.rows(shown.changes, names, point.seen), strict=True
-    ):
+    said = dict.fromkeys(shown.large, TOO_LARGE)
+    lines_of = reviews.rows(shown.changes, names, point.seen, said)
+    for change, line in zip(shown.changes, lines_of, strict=True):
         rows[len(text) + 1] = change
         text.append(line)
     if not shown.changes:
@@ -263,7 +270,12 @@ async def _list(session: Session, point: Point, *, follows: bool | None = None) 
     found = point.snapshot
     if found is not None:
         try:
-            shown.changes, now = await review.changes(point)
+            changes, now = await review.changes(point)
+            shown.large = frozenset(now.skipped) & {change.path for change in changes}
+            shown.changes = [
+                replace(change, status="M") if change.path in shown.large else change
+                for change in changes
+            ]
             shown.skipped = tuple(dict.fromkeys((*found.skipped, *now.skipped)))
         except snapshot.Failed as exc:
             shown.note = f"Git could not list the changes: {exc}."
@@ -397,6 +409,8 @@ async def agent_review_open() -> None:
         return
     if row.submodule:
         raise RigError(f"{name} is a submodule, which is not compared")
+    if row.path in shown.large:
+        raise RigError(f"{name} is {TOO_LARGE}, and is not compared")
     if row.binary:
         raise RigError(f"{name} is not text")
     file = session.review.file(row.path)
@@ -411,7 +425,12 @@ async def agent_review_open() -> None:
     old = diff_commands.temporary(f"*{short}: before*", before, short)
     old.locals[BEFORE] = (session, name)
     made = [old]
-    if file.is_file():
+    inside = True
+    try:
+        snapshot.check_inside(found.top, row.path)
+    except snapshot.Failed:
+        inside = False  # a file somewhere else, which a link leads to, is not this file
+    if inside and file.is_file():
         new = ed.buffers.visit(file)
     else:
         new = diff_commands.temporary(f"*{short}: deleted*", "", short)
@@ -442,6 +461,7 @@ def _put(buffer: Buffer, text: str) -> None:
 async def _restore_one(session: Session, found: snapshot.Snapshot, change: Change) -> None:
     """Make the file of CHANGE what it was in the snapshot FOUND."""
     file = session.review.file(change.path)
+    await ed.in_thread(snapshot.check_inside, found.top, change.path)
     if change.status == "A":
         # The snapshot does not hold it: it was made since.
         await ed.in_thread(snapshot.remove_file, file)
@@ -469,15 +489,20 @@ async def _restore(shown: Shown, wanted: list[Change]) -> None:
         raise RigError("A submodule is not restored")
     try:
         # What the files hold now is kept, so that the restore can be taken back.
-        await review.before_restore()
+        kept = (await review.before_restore()).snapshot
     except snapshot.Failed as exc:
         raise RigError(
             f"Nothing was restored, because the files as they are now could not be recorded: {exc}"
         ) from None
+    # A file that was too large to record would be lost by the restore.
+    unkept = set(kept.skipped) if kept is not None else set[str]()
     done: list[str] = []
     failed: list[str] = []
     for change in changes:
         name = review.name(change.path)
+        if change.path in unkept:
+            failed.append(f"{name}: it is {TOO_LARGE} and could not be recorded first")
+            continue
         try:
             await _restore_one(session, found, change)
         except (snapshot.Failed, OSError, ValueError) as exc:

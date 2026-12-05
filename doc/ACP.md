@@ -2409,6 +2409,15 @@ so for every file of the list.
 - **A file that the snapshot does not hold** was made since, and is
   deleted. A buffer that visits it is left as it is.
 - **A symbolic link** is made again. A submodule is left alone.
+- **A file behind a directory that has become a symbolic link** is not
+  restored, and the command says why. The link may lead out of the
+  repository, to a file that no snapshot holds. "Restore all" removes such
+  a link first, because the snapshot does not hold it, and then writes the
+  files of the directory that it replaced.
+- **A file that is over 10 MB now** and that the snapshot holds is not
+  restored, because the snapshot that a restore makes first could not
+  record it. The list shows such a file as changed, with "over 10 MB now",
+  and it is not compared.
 
 The text comes from `git cat-file --filters`, so a file gets the line
 endings and the filters that a checkout would give it.
@@ -2538,6 +2547,13 @@ decided while building.
   newest session whose project holds the file.
 - **A comment keeps its line and its text when its buffer is killed.** The
   comments and the list of a session go when its conversation is killed.
+- **A turn that is cancelled while it waits for its snapshot** keeps the
+  names of the restored files for the next prompt, because its own prompt
+  was not sent.
+- **A session that is closed while a snapshot is being made** removes that
+  snapshot's reference when git has finished.
+- **The temporary file of a restore** has a random name, and is made in a
+  way that fails if the name is taken.
 - **The measurement** of 27.1 was made on macOS with git 2.54: 0.13 to 0.15
   seconds for a snapshot of this repository, which has 712 files, and 0.41
   seconds for one of 100,000 small files.

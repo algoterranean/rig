@@ -6,6 +6,7 @@ a real git repository."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 from collections.abc import Iterator
@@ -363,6 +364,90 @@ def test_everything_is_restored_and_the_restore_is_taken_back(
     assert not os.access(project / "tool.sh", os.X_OK)
 
 
+def test_a_file_behind_a_link_that_took_a_directorys_place_is_not_restored(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    (project / "sub").mkdir()
+    (project / "sub" / "x.txt").write_text("in the repository\n")
+    run_git(project, "add", ".")
+    run_git(project, "commit", "-q", "-m", "second")
+    begin(ui, project)
+    turn(ui, "say hello")
+    # What an agent's command can do: the directory becomes a link to another place.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "x.txt").write_text("somebody else's file\n")
+    (project / "sub" / "x.txt").unlink()
+    (project / "sub").rmdir()
+    os.symlink(elsewhere, project / "sub")
+    assert "    D  sub/x.txt" in show_list(ui)
+    on_row(ui, "sub/x.txt")
+    ui.keys("r")
+    until(ui, lambda: "Not restored: sub/x.txt: sub is a symbolic link now" in ui.message)
+    assert (elsewhere / "x.txt").read_text() == "somebody else's file\n"
+    # Its comparison does not show the other place's file as the file.
+    ui.keys("<return>")
+    until(ui, lambda: value(ui, "_f.diff is not None and not _f.diff.ended"))
+    assert value(ui, "(_f.diff.old_buffer.text, _f.diff.new_buffer.text)") == (
+        "in the repository\n",
+        "",
+    )
+    # Restoring everything takes the link away first, and then writes the file.
+    on_row(ui, "sub/x.txt")
+    ui.keys("R")
+    until(ui, lambda: ui.prompt is not None)
+    answer(ui, "y")
+    until(ui, lambda: "No file has changed." in listed(ui))
+    assert not (project / "sub").is_symlink()
+    assert (project / "sub" / "x.txt").read_text() == "in the repository\n"
+    assert (elsewhere / "x.txt").read_text() == "somebody else's file\n"
+
+
+def test_a_file_that_grew_too_large_to_record_is_not_restored(
+    ui: HeadlessUI, project: Path
+) -> None:
+    (project / "data.txt").write_text("small\n")  # not tracked
+    begin(ui, project)
+    ui.eval("from rig.agent import snapshot as _snap; _snap.MAX_UNTRACKED = 40")
+    turn(ui, "say hello")
+    large = "a line of the large file\n" * 4
+    (project / "data.txt").write_text(large)
+    shown = show_list(ui)
+    # The file is there: it is not listed as deleted.
+    assert "    M  data.txt  over 10 MB now" in shown
+    on_row(ui, "data.txt")
+    ui.keys("r")
+    until(ui, lambda: "Not restored: data.txt: it is over 10 MB now" in ui.message)
+    assert (project / "data.txt").read_text() == large
+    ui.keys("<return>")
+    until(ui, lambda: "data.txt is over 10 MB now, and is not compared" in ui.message)
+    ui.keys("R")
+    until(ui, lambda: ui.prompt is not None)
+    answer(ui, "y")
+    until(ui, lambda: "Not restored: data.txt" in ui.message)
+    assert (project / "data.txt").read_text() == large
+
+
+def test_a_session_that_is_closed_while_a_snapshot_is_made_leaves_no_reference(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, setting in GIT_ENV.items():
+        monkeypatch.setenv(name, setting)
+
+    async def play() -> Point:
+        mine = review.Review(project, "Scripted agent")
+        first = await mine.begin(1)
+        assert first.snapshot is not None
+        starting = asyncio.ensure_future(mine.begin(2))
+        await asyncio.sleep(0)  # the second snapshot is being made
+        await mine.close()
+        return await starting
+
+    point = asyncio.run(play())
+    assert (point.snapshot, point.why) == (None, "the session was closed")
+    assert refs(project) == []
+
+
 def test_comments_become_the_next_prompt(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
     record = tmp_path / "record"
     begin(ui, project, record)
@@ -526,10 +611,16 @@ def test_a_turn_that_is_cancelled_while_it_waits_sends_no_prompt(
 ) -> None:
     record = tmp_path / "record"
     begin(ui, project, record)
-    ui.eval(SLOW + "_rv.LIMIT = 1.0")
+    ui.eval(SLOW + f"_rv.LIMIT = 1.0; {R}.restored.append('a.txt')")
     send(ui, "say hello")
     until(ui, lambda: state(ui) == "working")
     ui.call("agent.cancel")
     wait_for(ui, "idle")
     assert "stopped: cancelled" in text(ui)
     assert prompts(record) == []
+    # The agent was not told of the file that was restored: the next prompt tells it.
+    assert value(ui, f"{R}.restored") == ["a.txt"]
+    ui.eval("_rv.LIMIT = 0.1")
+    turn(ui, "say again")
+    assert "your changes: a.txt." in prompts(record)[-1][0]["text"]
+    assert value(ui, f"{R}.restored") == []

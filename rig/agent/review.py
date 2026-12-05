@@ -106,6 +106,7 @@ class Review:
         # Whether a turn is to have a snapshot: the option `agent_snapshot`.
         self.wanted: Callable[[], bool] = lambda: True
         self._made = 0  # the snapshots that were made, which numbers their references
+        self._closed = False
 
     @property
     def prefix(self) -> str:
@@ -143,8 +144,17 @@ class Review:
         top = await self._top()
         if top is None:
             raise snapshot.Failed("the project is not in a git repository")
+        if self._closed:
+            raise snapshot.Failed("the session was closed")
         self._made += 1
-        point.snapshot = await snapshot.record(top, f"{self.prefix}/{self._made}", message)
+        found = await snapshot.record(top, f"{self.prefix}/{self._made}", message)
+        if self._closed:
+            # The session was closed while git worked, and its references
+            # were removed before this one was made.
+            with contextlib.suppress(snapshot.Failed):
+                await snapshot.remove(top, [found.ref])
+            raise snapshot.Failed("the session was closed")
+        point.snapshot = found
 
     async def begin(self, turn: int, first: int = 0) -> Point:
         """Record the working tree before turn number TURN, and return the
@@ -216,7 +226,9 @@ class Review:
         return await snapshot.changes(found.top, found.commit, now.oid), now
 
     async def close(self) -> None:
-        """Remove the references of the session.  This never raises."""
+        """Remove the references of the session.  This never raises.  A
+        snapshot that is being made removes its own reference when it is done."""
+        self._closed = True
         top = self.top
         if top is None or not self._made:
             return
@@ -251,15 +263,22 @@ def counts(change: Change) -> str:
     return f"{added:<5} {removed}".rstrip()
 
 
-def rows(changes: Sequence[Change], names: Sequence[str], seen: dict[str, str]) -> list[str]:
+def rows(
+    changes: Sequence[Change],
+    names: Sequence[str],
+    seen: dict[str, str],
+    said: dict[str, str] | None = None,
+) -> list[str]:
     """The lines of the list, one for each of CHANGES, which NAMES names.
     A file whose comparison was opened, and which has not changed since,
-    is marked."""
+    is marked.  SAID has what a line says in place of the counts, by the
+    path of the change."""
     width = max((len(name) for name in names), default=0)
     found: list[str] = []
     for change, name in zip(changes, names, strict=True):
         mark = SEEN if is_seen(change, seen) else " "
-        found.append(f"  {mark} {change.status}  {name:<{width}}  {counts(change)}".rstrip())
+        size = (said or {}).get(change.path) or counts(change)
+        found.append(f"  {mark} {change.status}  {name:<{width}}  {size}".rstrip())
     return found
 
 

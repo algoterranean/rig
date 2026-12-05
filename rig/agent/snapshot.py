@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import secrets
 import shutil
 import stat
 import tempfile
@@ -292,22 +293,38 @@ async def sweep(top: Path, *, keep: str = "", now: float | None = None) -> int:
 # -- writing a file as a snapshot has it ---------------------------------------------------
 
 
+def check_inside(top: Path, path: str) -> None:
+    """Raise `Failed` if a directory on the way from TOP to the file PATH
+    is a symbolic link.  The file is then not in the repository: writing or
+    deleting it would change a file somewhere else, which no snapshot
+    holds.  An agent can make such a link in place of a directory."""
+    at = top
+    for part in Path(path).parts[:-1]:
+        at = at / part
+        if at.is_symlink():
+            where = at.relative_to(top).as_posix()
+            raise Failed(f"{where} is a symbolic link now, so the file is outside the repository")
+
+
 def write_file(target: Path, data: bytes, mode: str) -> None:
     """Make TARGET hold DATA, with what MODE of a tree says of it: a
     symbolic link, or a file that can or cannot be run.  The file is
     written beside TARGET and renamed over it, so that no program reads a
     half of it.  This reads and writes the disk: run it in a worker."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    written = target.with_name(f".{target.name}.rig-restore")
-    with contextlib.suppress(FileNotFoundError):
-        os.unlink(written)
+    # A name that nothing has: a file of the user's is never written over.
+    # Both ways of making it fail if the name is taken.
+    written = target.with_name(f".{target.name}.{secrets.token_hex(8)}.rig-restore")
+    made = False
     try:
         if mode == LINK:
             os.symlink(os.fsdecode(data), written)
+            made = True
         else:
             wanted = 0o777 if mode == EXECUTABLE else 0o666
             # Made with `os.open`, so that the mode is what the user's mask allows.
             fd = os.open(written, os.O_WRONLY | os.O_CREAT | os.O_EXCL, wanted)
+            made = True
             with os.fdopen(fd, "wb") as file:
                 file.write(data)
             with contextlib.suppress(OSError):
@@ -320,8 +337,9 @@ def write_file(target: Path, data: bytes, mode: str) -> None:
                     os.chmod(written, kept)
         os.replace(written, target)
     except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(written)
+        if made:
+            with contextlib.suppress(OSError):
+                os.unlink(written)
         raise
 
 

@@ -221,6 +221,32 @@ def test_a_file_is_written_back_as_the_snapshot_has_it(repo: Path) -> None:
     assert not list(repo.glob(".*.rig-restore"))
 
 
+def test_writing_a_file_back_leaves_every_other_file_alone(repo: Path) -> None:
+    # A file with the name that a restore once wrote to is somebody's file.
+    other = repo / ".a.txt.rig-restore"
+    other.write_text("mine\n")
+    snapshot.write_file(repo / "a.txt", b"restored\n", "100644")
+    assert (repo / "a.txt").read_text() == "restored\n"
+    assert other.read_text() == "mine\n"
+    assert sorted(path.name for path in repo.glob(".*rig-restore")) == [".a.txt.rig-restore"]
+
+
+def test_a_directory_that_became_a_link_is_outside_the_repository(
+    repo: Path, tmp_path: Path
+) -> None:
+    (repo / "sub" / "deep").mkdir(parents=True)
+    snapshot.check_inside(repo, "sub/deep/x.txt")
+    snapshot.check_inside(repo, "a.txt")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (repo / "sub" / "deep").rmdir()
+    os.symlink(elsewhere, repo / "sub" / "deep")
+    with pytest.raises(snapshot.Failed, match="sub/deep is a symbolic link now"):
+        snapshot.check_inside(repo, "sub/deep/x.txt")
+    # A link that is the file itself is the repository's: it is replaced, not followed.
+    snapshot.check_inside(repo, "sub/deep")
+
+
 def test_a_file_gets_the_line_endings_of_a_checkout(repo: Path) -> None:
     (repo / ".gitattributes").write_text("*.txt text eol=crlf\n")
     (repo / "dos.txt").write_bytes(b"one\r\ntwo\r\n")
