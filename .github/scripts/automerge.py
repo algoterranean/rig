@@ -11,7 +11,8 @@ these hold:
 - the last score in Greptile's summary comment is 5;
 - the commit that the summary names as the last one reviewed is the head of
   the pull request, so that a push after the review is not merged unreviewed;
-- every check on the head has finished and none failed;
+- every check on the head has finished and none failed, apart from the rig
+  review's check, which decides nothing yet (`doc/REVIEW.md`);
 - it does not conflict with the default branch.
 
 Each of the owner's pull requests that Greptile has scored also gets a
@@ -38,6 +39,9 @@ GREPTILE = "greptile-apps[bot]"
 WANTED = 5
 # What a finished check may conclude with.  A job that an `if` left out is "skipped".
 PASSED = {"success", "skipped", "neutral"}
+# The check of the rig review, which is the name of the job in `review.yml`.  It is on the
+# head of each of the owner's pull requests, and a merge does not wait for it or need it.
+REVIEW_CHECK = "rig review"
 
 SCORE = re.compile(r"<!--\s*greptile_confidence_score:\s*(\d+)\s*-->")
 # The foot of the summary: `Last reviewed commit: ["title"](https://github.com/o/r/commit/SHA)`.
@@ -110,6 +114,7 @@ def decide(
         return False, "Greptile's summary does not name the commit that it reviewed"
     if commit != head:
         return False, f"Greptile's 5/5 is for {commit[:8]}, and the head is now {head[:8]}"
+    checks = [c for c in checks if c["name"] != REVIEW_CHECK]
     if not checks:
         return False, f"no check has run on {head[:8]}"
     running = sorted({c["name"] for c in checks if c["status"] != "completed"})

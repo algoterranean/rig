@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["score", "summary", "examined", "findings"],
+  "properties": {
+    "score": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "Confidence that the pull request is safe to merge as it is. 5: no fault found after a full investigation. 4: only small faults. 3: a fault that should be fixed first. 2: several, or one serious. 1: it must not be merged."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Two to five sentences: what the change does, and the main reason for the score."
+    },
+    "examined": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Every changed file that was read in full or whose whole diff was read, as a path from the root of the repository."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "line", "severity", "body"],
+        "properties": {
+          "path": { "type": "string", "description": "A path from the root of the repository, with no `pr/` in front." },
+          "line": { "type": "integer", "minimum": 1, "description": "A line of the file as the pull request leaves it." },
+          "severity": { "enum": ["bug", "risk", "nit"] },
+          "body": { "type": "string", "description": "What is wrong, how it was established, and what to change." }
+        }
+      }
+    }
+  }
+}
