@@ -462,8 +462,15 @@ class KeyMenus:
 
     def _timed_out(self, frame: Frame, state: Open) -> None:
         state.timer = None
-        if frame.key_menu is state:
-            self.dismiss(frame)
+        if frame.key_menu is not state or frame.id not in frame.editor.frames:
+            return  # closed meanwhile; or the frame is gone, and nothing is owed to it
+        if frame.key_waiters or frame.focus.id in frame.minibuffers:
+            # A question has the keyboard, so the keys are not the menu's and
+            # neither is a count or a key hint: the time starts again, and
+            # the menu is not dismissed under the question.
+            self._wait(frame, state)
+            return
+        self.dismiss(frame)
 
     def _foreign(self, frame: Frame, typed: str) -> None | _Pass:
         """What was typed is not in the menu: say so; or close the menu and

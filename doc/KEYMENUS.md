@@ -229,7 +229,7 @@ is on or off. The toggle menu uses it for `wrap` and four others.
 | Option | Default | Meaning |
 |---|---|---|
 | `key_menu_foreign_keys` | `"warn"` | What a key that the menu does not have does: `"warn"` or `"run"` (K6). |
-| `key_menu_timeout` | `0` | Seconds without a key after which an open menu closes. 0 means never. |
+| `key_menu_timeout` | `0` | Seconds without a key after which an open menu closes. 0 means never. The time does not run out while a prompt or a command that waits for one key has the keyboard: it starts again. |
 
 Both are in the group "Keys" of the settings view.
 
