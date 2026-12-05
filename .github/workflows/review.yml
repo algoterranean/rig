@@ -1,22 +1,15 @@
 name: Review
 
 # The rig review: the repository's own reviewer of pull requests, which runs
-# Claude Code on a Claude subscription.  `doc/REVIEW.md` describes it.
+# Claude Code on the owner's Claude subscription.  `doc/REVIEW.md` describes it.
 #
-# The repository variable REVIEW_ENGINE says who reviews:
-#
-#   greptile (or not set)   Greptile alone.  This workflow does nothing.
-#   rig                     The rig review, and its score is the one that
-#                           `automerge.yml` merges on.  Greptile is asked to
-#                           stay out by the label `review: rig`.
-#   both                    Both review.  Greptile's score still decides a
-#                           merge, so the two can be compared at no risk.
-#
-#   gh variable set REVIEW_ENGINE --body rig
+# This is stage 1.  The review is written beside Greptile's and decides
+# nothing: `automerge.yml` still merges on Greptile's score, and takes no
+# account of this workflow's check.
 #
 # It needs the secret CLAUDE_CODE_OAUTH_TOKEN, which `claude setup-token`
-# prints.  REVIEW_MODEL, another variable, names the model; without it the
-# reviewer is the default model of the subscription.
+# prints.  REVIEW_MODEL, a variable, names the model; without it the reviewer
+# is the default model of the subscription.
 #
 # `pull_request_target` runs this file, the prompt and the script as they are
 # on the default branch, so a pull request cannot change its own review.  The
@@ -24,13 +17,13 @@ name: Review
 # and Claude Code starts one directory above it, so that the settings and
 # hooks in the pull request's `.claude/` are not loaded.
 #
-# Only the owner's pull requests from this repository are reviewed: they are
-# the ones that can merge themselves, and no one else can spend the
-# subscription.
+# Only the owner's pull requests from this repository are reviewed, so that
+# no one else can spend the subscription.  A draft is not reviewed: a pull
+# request is a draft while work goes on.
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, reopened, ready_for_review, synchronize]
 
 permissions: {}
 
@@ -44,31 +37,19 @@ jobs:
     # `automerge.py` knows this name (REVIEW_CHECK).
     name: rig review
     if: >-
-      (vars.REVIEW_ENGINE == 'rig' || vars.REVIEW_ENGINE == 'both')
+      github.event.pull_request.draft == false
       && github.event.pull_request.user.login == github.repository_owner
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: write # to write the review
-      issues: write # to write the summary comment and the label
+      pull-requests: write # to write the review and the summary comment
     env:
       BASE: ${{ github.event.pull_request.base.sha }}
       HEAD: ${{ github.event.pull_request.head.sha }}
-      NUMBER: ${{ github.event.pull_request.number }}
     steps:
-      # First, because Greptile starts when the pull request opens.
-      - name: Ask Greptile to stay out
-        if: vars.REVIEW_ENGINE == 'rig'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh label create "review: rig" --repo "$GITHUB_REPOSITORY" --color 5319e7 \
-            -d "The rig review reviews this pull request, and Greptile does not" --force
-          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" -f "labels[]=review: rig" --silent
-
-      # The default branch's prompt, rules and script.
+      # The default branch's prompt, rules, settings and script.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -91,33 +72,43 @@ jobs:
             --changed "$RUNNER_TEMP/changed.txt" > "$RUNNER_TEMP/prompt.md"
           wc -l "$RUNNER_TEMP/changed.txt" "$RUNNER_TEMP/pr.diff"
 
+      # The version that the flags below were tried with (`doc/REVIEW.md`, section 7).
       - name: Install Claude Code
-        run: npm install --global @anthropic-ai/claude-code
+        run: npm install --global @anthropic-ai/claude-code@2.1.334
 
-      # The model can read and search, and run four read-only git commands.
-      # It has no token for GitHub and no tool that reaches the network.
+      # The model has four tools.  `review.py guard` is asked before each call
+      # (`settings.json`) and allows a read under `pr/` or `trusted/`, and four
+      # read-only git commands.  The model has no token for GitHub and no tool
+      # that reaches the network.  The working directory holds `pr/` and
+      # `trusted/` and nothing else.
       - name: Review
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Keeps credentials out of the environment of the commands that the model runs.
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
         run: |
           [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || { echo "::error::the secret CLAUDE_CODE_OAUTH_TOKEN is not set"; exit 1; }
-          claude -p --output-format json \
+          claude -p --output-format stream-json --verbose \
             --json-schema "$(cat trusted/.github/review/schema.json)" \
-            --permission-mode dontAsk \
-            --allowedTools "Read,Grep,Glob,Bash(git -C pr log *),Bash(git -C pr diff *),Bash(git -C pr show *),Bash(git -C pr blame *)" \
-            --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch" \
+            --settings trusted/.github/review/settings.json --setting-sources user \
+            --tools "Read,Grep,Glob,Bash" --strict-mcp-config --disable-slash-commands \
+            --allowedTools "Read(./pr/**),Read(./trusted/**),Grep,Glob,Bash(git -C pr log *),Bash(git -C pr diff *),Bash(git -C pr show *),Bash(git -C pr blame *)" \
+            --disallowedTools "mcp__*" \
             ${REVIEW_MODEL:+--model "$REVIEW_MODEL"} \
-            < "$RUNNER_TEMP/prompt.md" > "$RUNNER_TEMP/result.json" || status=$?
+            < "$RUNNER_TEMP/prompt.md" > "$RUNNER_TEMP/result.jsonl" || status=$?
           # A review that holds the token is not written on a public pull request.
-          if grep -qF "$CLAUDE_CODE_OAUTH_TOKEN" "$RUNNER_TEMP/result.json"; then
+          if grep -qF "$CLAUDE_CODE_OAUTH_TOKEN" "$RUNNER_TEMP/result.jsonl"; then
             echo "::error::the result holds the token: revoke it"; exit 1
           fi
-          [ -z "${status:-}" ] || { head -c 2000 "$RUNNER_TEMP/result.json"; exit "$status"; }
+          if [ -n "${status:-}" ]; then
+            tail -n 1 "$RUNNER_TEMP/result.jsonl" | head -c 2000
+            exit "$status"
+          fi
 
       - name: Write the review
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 trusted/.github/scripts/review.py post --changed "$RUNNER_TEMP/changed.txt" \
-            --result "$RUNNER_TEMP/result.json" --diff "$RUNNER_TEMP/pr.diff"
+            --result "$RUNNER_TEMP/result.jsonl" --diff "$RUNNER_TEMP/pr.diff"
