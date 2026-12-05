@@ -742,6 +742,12 @@ class Editor:
             )
 
     def _accept(self, sock: socket.socket) -> None:
+        if self._stop is not None and self._stop.is_set():
+            # It was admitted just before the engine began to stop, and the
+            # connections have been closed since.
+            with contextlib.suppress(OSError):
+                sock.close()
+            return
         self._conn_count += 1
         self._add_connection(Connection(self, socket_transport(sock, f"conn{self._conn_count}")))
 

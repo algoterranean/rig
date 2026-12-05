@@ -237,7 +237,7 @@ def test_retrying_a_deferred_request_does_not_hold_a_lock_while_the_handler_runs
 class Door:
     """A `Listener` in this process, with what it admitted and what it refused."""
 
-    def __init__(self, directory: Path, seconds: float) -> None:
+    def __init__(self, directory: Path, seconds: float, limit: int = 32) -> None:
         self.path = directory / "s"
         self.token = transport.new_token()
         self.admitted: list[socket.socket] = []
@@ -249,6 +249,7 @@ class Door:
             token=self.token,
             on_refuse=lambda reason: (self.refused.append(reason), self.settled.release()),
             token_seconds=seconds,
+            pending_limit=limit,
         )
         self.listener.start()
 
@@ -358,6 +359,91 @@ def test_a_connection_that_sends_nothing_is_refused_and_keeps_no_other_waiting()
         other.close()
     finally:
         door.close()
+
+
+def test_connections_that_send_nothing_cannot_use_up_the_checks_or_stop_the_listener() -> None:
+    door = Door(short_tempdir(), seconds=30.0, limit=3)
+    try:
+        silent = [door.connect() for _ in range(3)]
+        deadline = time.monotonic() + 5
+        while len(door.listener._pending) < 3:  # pyright: ignore[reportPrivateUsage]
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        # With three waiting there is no room, even for one that has the token.
+        fourth = door.connect(token_line(door.token))
+        assert door.settled.acquire(timeout=5)
+        assert not door.admitted and "too many connections" in door.refused[0]
+        assert json.loads(all_of(fourth))["error"]["code"] == TOKEN_REFUSED
+        fourth.close()
+        # When one of them goes there is room again: the listener still accepts.
+        silent[0].close()
+        assert door.settled.acquire(timeout=5)
+        assert len(door.refused) == 2 and not door.admitted
+        fifth = door.connect(token_line(door.token))
+        assert door.settled.acquire(timeout=5)
+        assert len(door.admitted) == 1
+        for sock in [*silent[1:], fifth]:
+            sock.close()
+    finally:
+        door.close()
+
+
+def test_the_listener_goes_on_when_no_thread_can_be_started(
+    door: Door, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = threading.Thread.start
+    failures = [1]
+
+    def fail_once(thread: threading.Thread) -> None:
+        if thread.name == "admit" and failures:
+            failures.pop()
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_once)
+    first = door.connect(token_line(door.token))
+    assert door.settled.acquire(timeout=5)
+    assert not door.admitted and "could not start a thread" in door.refused[0]
+    assert not door.listener._pending  # pyright: ignore[reportPrivateUsage]
+    second = door.connect(token_line(door.token))
+    assert door.settled.acquire(timeout=5)
+    assert len(door.admitted) == 1 and len(door.refused) == 1
+    first.close()
+    second.close()
+
+
+def test_a_connection_that_presents_its_token_after_the_listener_closed_goes_nowhere() -> None:
+    door = Door(short_tempdir(), seconds=30.0)
+    late = door.connect()
+    deadline = time.monotonic() + 5
+    while not door.listener._pending:  # pyright: ignore[reportPrivateUsage]
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    door.close()
+    try:
+        late.sendall(token_line(door.token))
+        assert all_of(late) == b""  # closed, with nothing said
+    except OSError:
+        pass  # closed before the token could be sent
+    late.close()
+    # Neither callback is made for it: not then, and not later.
+    assert not door.settled.acquire(timeout=0.3)
+    assert not door.admitted and not door.refused
+
+
+def test_a_connection_admitted_as_the_engine_stops_is_closed_and_not_served() -> None:
+    import asyncio
+
+    from rig.editor import Editor
+
+    editor = Editor.__new__(Editor)
+    editor._stop = asyncio.Event()  # pyright: ignore[reportPrivateUsage]
+    editor._stop.set()  # pyright: ignore[reportPrivateUsage]
+    ours, theirs = socket.socketpair()
+    editor._accept(ours)  # pyright: ignore[reportPrivateUsage]
+    theirs.settimeout(5)
+    assert theirs.recv(1) == b"" and ours.fileno() == -1
+    theirs.close()
 
 
 def marker(client: Client, name: str) -> bool:

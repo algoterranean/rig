@@ -29,6 +29,7 @@ TOKEN_WORD = "RIG-TOKEN"
 TOKEN_VARIABLE = "RIG_TOKEN"
 TOKEN_SECONDS = 5.0  # how long a connection has to present the token
 TOKEN_LINE_LIMIT = 256  # bytes of a first line, with its newline
+TOKEN_PENDING_LIMIT = 32  # connections that may be waiting to present it at one time
 TOKEN_REFUSED = -32004  # the code of the error that a refused connection is sent
 
 
@@ -249,7 +250,12 @@ class Listener:
     """Accepts connections on a Unix socket.  A connection must present TOKEN
     in its first line (ENGINE 4.1).  ON_ACCEPT is called with one that did,
     and ON_REFUSE with the reason for one that did not, which is closed.
-    Both run on a thread that belongs to that connection."""
+    Neither is called after `close` has returned.
+
+    Each connection is checked on a thread of its own.  At most PENDING_LIMIT
+    are being checked at one time, and one that comes while that many wait
+    is refused at once, so that connections which send nothing cannot use
+    up the engine's threads."""
 
     def __init__(
         self,
@@ -259,13 +265,21 @@ class Listener:
         token: str,
         on_refuse: Callable[[str], None] = lambda reason: None,
         token_seconds: float = TOKEN_SECONDS,
+        pending_limit: int = TOKEN_PENDING_LIMIT,
     ) -> None:
         self.path = path
         self._on_accept = on_accept
         self._on_refuse = on_refuse
         self._token = token
         self._token_seconds = token_seconds
+        self._pending_limit = pending_limit
         self._stop = False
+        # The connections that are being checked.  The lock is held while
+        # `_stop` is read and a callback is made, so that `close` is certain
+        # that none is made after it.  It is one that its holder may take
+        # again, because a callback may close the listener.
+        self._pending: set[socket.socket] = set()
+        self._lock = threading.RLock()
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
@@ -291,24 +305,64 @@ class Listener:
                 continue
             except OSError:
                 return
+            with self._lock:
+                room = len(self._pending) < self._pending_limit
+                if room:
+                    self._pending.add(conn)
+            if not room:
+                self._refuse(conn, "too many connections were waiting to present the token")
+                continue
             # On a thread of its own: a connection that sends nothing must
             # not keep the next one waiting.
-            threading.Thread(target=self._admit, args=(conn,), name="admit", daemon=True).start()
+            try:
+                threading.Thread(
+                    target=self._admit, args=(conn,), name="admit", daemon=True
+                ).start()
+            except RuntimeError:
+                # No thread could be started.  This loop must go on all the
+                # same, or nothing could connect from now on.
+                with self._lock:
+                    self._pending.discard(conn)
+                self._refuse(conn, "the engine could not start a thread to check its token")
 
     def _admit(self, conn: socket.socket) -> None:
         reason = check_token(conn, self._token, self._token_seconds)
-        if reason is None:
-            self._on_accept(conn)
+        with self._lock:
+            self._pending.discard(conn)
+            stopped = self._stop
+            if reason is None and not stopped:
+                self._on_accept(conn)
+                return
+        if stopped or reason is None:
+            # The listener was closed while this one was being checked.
+            with contextlib.suppress(OSError):
+                conn.close()
             return
+        self._refuse(conn, reason)
+
+    def _refuse(self, conn: socket.socket, reason: str) -> None:
+        """Close CONN, with a line that says why if it can be sent at once,
+        and tell ON_REFUSE unless the listener has been closed."""
         with contextlib.suppress(OSError):
-            conn.settimeout(1.0)
+            conn.setblocking(False)  # this may be the thread that accepts
             conn.sendall(refusal_line())
+        with contextlib.suppress(OSError):
             conn.shutdown(socket.SHUT_RDWR)
         conn.close()
-        self._on_refuse(reason)
+        with self._lock:
+            if not self._stop:
+                self._on_refuse(reason)
 
     def close(self) -> None:
-        self._stop = True
+        """Stop accepting.  No callback is made after this returns: a
+        connection that is still being checked is closed when its check ends."""
+        with self._lock:
+            self._stop = True
+            waiting = list(self._pending)
+        for conn in waiting:
+            # This ends the check's wait.  The thread that checks closes it.
+            with contextlib.suppress(OSError):
+                conn.shutdown(socket.SHUT_RDWR)
         with contextlib.suppress(OSError):
             self._sock.close()
         with contextlib.suppress(OSError):

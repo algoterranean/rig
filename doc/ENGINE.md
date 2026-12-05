@@ -204,7 +204,12 @@ frame and guards nothing.
   refusal in a message that gives the reason. The message holds no part of
   the token and no part of what the connection sent.
 - Each connection is checked on a thread of its own, so a connection that
-  sends nothing does not keep others waiting.
+  sends nothing does not keep others waiting. At most 32 connections are
+  checked at one time. A connection that comes while 32 are waiting is
+  refused at once, so that connections which send nothing cannot use up the
+  engine's threads or stop it from accepting.
+- A connection that is still being checked when the engine stops listening
+  is closed, and is not served even if its token then proves right.
 - The stdio transport has no token. Its two pipes belong to the one process
   that started the engine.
 
