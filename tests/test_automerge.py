@@ -42,6 +42,7 @@ def pull(**changes: Any) -> Any:
         "base": {"ref": "main"},
         "head": {"sha": HEAD},
         "mergeable": True,
+        "changed_files": 1,
     }
     return pr | changes
 
@@ -51,17 +52,27 @@ def check(name: str = "frontend", conclusion: str | None = "success") -> Any:
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
+def changed(name: str, was: str | None = None) -> Any:
+    """A file that a pull request changes, or one that it moved from WAS, as GitHub lists it."""
+    if was is None:
+        return {"filename": name, "status": "modified"}
+    return {"filename": name, "status": "renamed", "previous_filename": was}
+
+
 def decide(
     pr: Any = None,
     comments: list[Any] | None = None,
     checks: list[Any] | None = None,
     statuses: list[Any] | None = None,
+    files: list[Any] | None = None,
 ) -> tuple[bool, str]:
+    files = [changed("rig/git.py")] if files is None else files
     return automerge.decide(
-        pull() if pr is None else pr,
+        pull(changed_files=len(files)) if pr is None else pr,
         [summary(5)] if comments is None else comments,
         [check(), check("matrix.os", "skipped")] if checks is None else checks,
         statuses or [],
+        files,
         owner="me",
         repo="me/rig",
         branch="main",
@@ -138,6 +149,42 @@ def test_the_checks_must_have_finished_and_passed() -> None:
         "checks failed: deploy",
     )
     assert decide(statuses=[{"context": "deploy", "state": "success"}])[0]
+
+
+def test_a_change_under_dot_github_is_merged_by_hand() -> None:
+    earned = "so merge it by hand: Greptile gave ab0ef975 5/5 and its 2 checks passed"
+    # The rules of the merge themselves, with 5/5 and the checks passed.
+    assert decide(files=[changed("rig/git.py"), changed(".github/scripts/automerge.py")]) == (
+        False,
+        f"it changes .github/scripts/automerge.py, {earned}",
+    )
+    workflows = [changed(".github/workflows/ci.yml"), changed(".github/workflows/automerge.yml")]
+    assert decide(files=workflows) == (
+        False,
+        f"it changes .github/workflows/automerge.yml and 1 more under .github/, {earned}",
+    )
+    # A file that is moved out of the directory is taken from it.
+    assert decide(files=[changed("scripts/automerge.py", was=".github/scripts/automerge.py")]) == (
+        False,
+        f"it changes .github/scripts/automerge.py, {earned}",
+    )
+    # Only other files, and names that only look like the directory's.
+    others = [changed("rig/git.py"), changed("doc/.github/x.md"), changed(".githubx/y.py")]
+    assert decide(files=others) == (True, "Greptile gave ab0ef975 5/5 and its 2 checks passed")
+    assert decide(files=[changed("tests/b.py", was="tests/a.py")])[0]
+    # What keeps any pull request back is said first: this one is not ready to merge by hand.
+    assert decide(comments=[summary(4)], files=workflows) == (False, "Greptile's score is 4/5")
+
+
+def test_a_list_of_files_that_is_not_whole_is_merged_by_hand() -> None:
+    # GitHub lists 3000 files at most, and one under `.github/` could be past the end.
+    listed = [changed(f"rig/{n}.py") for n in range(3)]
+    assert decide(pull(changed_files=3001), files=listed) == (
+        False,
+        "GitHub listed 3 of the 3001 files that it changes, so merge it by hand: "
+        "Greptile gave ab0ef975 5/5 and its 2 checks passed",
+    )
+    assert not decide(pull(), files=[])[0]
 
 
 def test_the_label_of_the_score() -> None:

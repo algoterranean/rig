@@ -36,6 +36,10 @@ the pull request a draft to keep it from being merged while work goes on. If
 it was merged with comments not yet addressed, say so in the report: the
 fixes need a pull request of their own.
 
+A pull request that changes a file under `.github/` is never merged that way,
+whatever its score: the owner merges it by hand. Say in the report that it
+waits for the owner, and do not merge it yourself.
+
 ## Reaching Linear
 
 `.claude/scripts/linear_ticket.py` does this: it prints a ticket, and with
