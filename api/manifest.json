@@ -4,7 +4,7 @@
   {
    "name": "rig.agent.profiles.Profile",
    "kind": "class",
-   "signature": "(name: 'str', title: 'str', command: 'tuple[str, ...]', needs: 'str' = '', needs_version: 'str' = '', install: 'str' = '', needs_install: 'str' = '', env: 'Mapping[str, str]' = <factory>, remove: 'tuple[str, ...]' = (), keep: 'tuple[str, ...]' = (), sign_in: 'tuple[str, ...]' = (), sign_out: 'tuple[str, ...]' = (), per_token: 'tuple[str, ...]' = (), providers: 'Mapping[str, str]' = <factory>, unguarded: 'tuple[str, ...]' = (), busy: 'str' = 'queue') -> None",
+   "signature": "(name: 'str', title: 'str', command: 'tuple[str, ...]', needs: 'str' = '', needs_version: 'str' = '', install: 'str' = '', needs_install: 'str' = '', env: 'Mapping[str, str]' = <factory>, remove: 'tuple[str, ...]' = (), keep: 'tuple[str, ...]' = (), sign_in: 'tuple[str, ...]' = (), sign_out: 'tuple[str, ...]' = (), per_token: 'tuple[str, ...]' = (), providers: 'Mapping[str, str]' = <factory>, unguarded: 'tuple[str, ...]' = (), busy: 'str' = 'queue', hooks: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },

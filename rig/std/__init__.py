@@ -315,6 +315,7 @@ MENU = [
     ("Tools/Agents/New Conversation", "agent.new"),
     ("Tools/Agents/Show Conversation", "agent.show"),
     ("Tools/Agents/Cancel", "agent.cancel"),
+    ("Tools/Agents/Agent in Terminal", "agent.terminal"),
     ("Tools/Git/Stage This File", "git.stage"),
     ("Tools/Git/Unstage This File", "git.unstage"),
     ("Tools/Git/Commit…", "git.commit"),

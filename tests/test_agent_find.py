@@ -269,6 +269,29 @@ def test_how_a_profile_is_started(tmp_path: Path) -> None:
 
 
 @needs_sh
+def test_how_the_vendors_own_program_is_started_in_a_terminal(tmp_path: Path) -> None:
+    bin = tmp_path / "bin"
+    vendor = script(bin, "trial", "true")
+    base = {"PATH": f"{bin}{os.pathsep}{os.defpath}", "TRIAL_API_KEY": "sk-1", "HOME": "/h"}
+    # The adapter is not there, and is not needed: this way does not use it.
+    found = find.own(adapter_profile(), base)
+    assert found.argv == (str(vendor),) and found.needs == str(vendor)
+    assert found.missing == "" and found.removed == ("TRIAL_API_KEY",)
+    # The program has what its agent has: no key, and the profile's variables
+    # but for the one that points an adapter at the program.
+    assert found.environment == {"PATH": base["PATH"], "HOME": "/h", "TRIAL_PROTOCOL": "v1"}
+    kept = find.own(adapter_profile(keep=["TRIAL_API_KEY"]), base)
+    assert kept.removed == () and kept.kept == ("TRIAL_API_KEY",)
+    assert kept.environment["TRIAL_API_KEY"] == "sk-1"
+    # What is missing is said, with how it is installed.
+    gone = find.own(adapter_profile(needs="absent", needs_install="brew install absent"), base)
+    assert gone.missing == "absent is not installed, or is not on the PATH"
+    assert gone.install == "brew install absent" and gone.needs is None
+    bare = find.own(adapter_profile(needs=""), base)
+    assert bare.missing == "Trial has no program of its own to run in a terminal"
+
+
+@needs_sh
 def test_a_path_that_the_profile_sets_is_the_one_that_is_searched(tmp_path: Path) -> None:
     old = script(tmp_path / "old", "trial-acp", "true")
     new = script(tmp_path / "new", "trial-acp", "true")
@@ -370,6 +393,8 @@ def test_the_builtin_profiles() -> None:
     assert (agy.command, agy.needs, agy.busy) == (("agy", "acp"), "agy", "send")
     assert agy.sign_in == ("agy", "acp", "--login") and agy.unguarded == ()
     assert agy.install == "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+    # Whose hooks each one's own program has, in the terminal panel.
+    assert [profile.hooks for profile in BUILTIN.values()] == list(profiles.HOOKS)
     # What stage 4 added: how each signs out, which of its ways are billed
     # per token, and the variables that select a cloud provider.
     assert (claude.sign_out, codex.sign_out, agy.sign_out) == (
@@ -440,6 +465,10 @@ def test_the_option_changes_a_builtin_profile_and_leaves_the_rest() -> None:
         ({"command": ["x"], "providers": ["A"]}, "agents.x.providers must be a table of strings"),
         ({"command": ["x"], "sign_out": "x out"}, "agents.x.sign_out must be a list of strings"),
         ({"command": ["x"], "busy": "drop"}, "agents.x.busy must be one of queue, send"),
+        (
+            {"command": ["x"], "hooks": "cursor"},
+            "agents.x.hooks must be one of claude, codex, antigravity, or empty",
+        ),
         ({"command": ["x"], "comand": ["y"]}, "agents.x has no field comand"),
     ],
 )
