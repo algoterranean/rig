@@ -24,8 +24,10 @@ checks each call that you make and refuses the ones outside these limits:
   and `git -C pr blame`, one to a call, with the common options. Outside
   quotes a command holds only letters, digits and `_@%+=:,./^~-`, so put
   single quotes around a format or a pattern. A command has no pipe and no
-  redirection, and its paths are inside the repository. Use `Grep` to search
-  and `Read` to see part of a file.
+  redirection, and its paths are inside the repository. A word of its own
+  that starts with `/` is taken for a path outside the repository, so attach
+  such a value to its option: `-L/re/,+9:file` and `--grep=/x`. Use `Grep` to
+  search and `Read` to see part of a file.
 
 A refusal says which limit a call broke. Make the call again inside the
 limits, and do not report the refusal.
