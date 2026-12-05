@@ -642,7 +642,7 @@ export async function runSmoke(
     await settle();
     u = await ui();
     check("f2.nested_prompt", u.chrome.prompt === "Go to line: " && u.chrome.popup === null, [u.chrome.prompt, u.chrome.popup]);
-    // A shortBox label and the answer are on one line: the answer starts where the label ends.
+    // A short label and the answer are on one line: the answer starts where the label ends.
     const shortBox = u.chrome.promptBox;
     check(
       "f2.short_prompt_is_one_line",
@@ -656,7 +656,7 @@ export async function runSmoke(
     u = await ui();
     check("f2.prompt_answered", u.chrome.prompt === null && JSON.stringify(u.selections) === "[[7,0,7,0]]" && u.focus === u.mainView, [u.chrome.prompt, u.selections]);
 
-    // A longQuestion that is longer than the palette is wide, as the one that is asked before an
+    // A question that is longer than the palette is wide, as the one that is asked before an
     // agent starts in a project.  The label wraps inside the palette, and the answer is typed
     // on a line of its own under it.
     const longQuestion = "Start Claude in ~/projects/a-project-with-a-long-name? It follows the instructions in this project's files. (y yes, n no) ";
@@ -4233,11 +4233,27 @@ export async function runSmoke(
         await settle();
         await frames(4);
         interface Chooser { preview: string; width: number; previewWidth: number; listWidth: number }
-        interface ChooserUi { chrome: { prompt: string | null; popup: string[] | null; popupSelected: string | null; chooser: Chooser | null }; focus: number; mainView: number }
+        interface ChooserUi {
+          chrome: {
+            prompt: string | null; popup: string[] | null; popupSelected: string | null; chooser: Chooser | null;
+            promptBox: { palette: number[]; label: number[]; input: number[] } | null;
+          };
+          focus: number; mainView: number;
+        }
         const chooserUi = () => js<ChooserUi>("window.rigDebug.snapshot()");
         press("y", ["alt"]);
         await settle();
         const opened = await chooserUi();
+        // The prompt of a chooser has the list's column and no more.  Its label and its answer
+        // are still on one line, and the answer ends inside that column.
+        const row = opened.chrome.promptBox;
+        const column = opened.chrome.chooser?.listWidth ?? 0;
+        check(
+          "killring.chooser_prompt_is_one_line",
+          row !== null && Math.abs(row.input[1]! - row.label[1]!) <= 2 && Math.abs(row.input[0]! - (row.label[0]! + row.label[2]!)) <= 2 &&
+            row.input[2]! > 100 && row.input[0]! + row.input[2]! <= row.palette[0]! + column + 1,
+          { row, column },
+        );
         press("Down");
         await settle();
         const moved = await chooserUi();

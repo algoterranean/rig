@@ -1145,7 +1145,9 @@ body {
 
 /* The label and the answer are on one line when both fit.  A label that is
    longer than that wraps inside the palette, and the answer is then typed on
-   a line of its own under it. */
+   a line of its own under it.  The same rule holds in a chooser, and it is
+   meant to: the row there has only the list's column, so the answer moves
+   under the label at a shorter label than in the plain palette. */
 .rig-palette-row {
   display: flex;
   flex-wrap: wrap;
