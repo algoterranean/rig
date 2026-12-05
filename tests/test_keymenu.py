@@ -518,6 +518,34 @@ def test_an_idle_menu_closes_after_a_time_if_the_option_says(ui: HeadlessUI) -> 
         time.sleep(0.02)
 
 
+def test_the_time_of_an_idle_menu_does_not_run_out_under_a_question(ui: HeadlessUI) -> None:
+    ui.eval(
+        "ed.key_menus.define('t', stay=True, columns={'M': [('x', 'execute_command'),"
+        "('r', 'register.copy')]})"
+    )
+    ui.type("abc")
+    ui.keys("C-x", "h")
+    ui.eval("ed.options.key_menu_timeout = 0.1")
+    ui.call("keymenu.open", "t")
+    ui.keys("r")  # the command asks for one key, and says so where keys are shown
+    time.sleep(0.4)
+    ui.idle()
+    with ui.lock:
+        assert "Copy to register" in ui.model.keys  # the question is still there
+    assert value(ui, "_f.key_menu is not None and len(_f.key_waiters)") == 1
+    ui.keys("r")
+    assert "Copied to register r" in ui.message
+    ui.keys("x")  # and the same under a prompt
+    time.sleep(0.4)
+    ui.idle()
+    assert ui.prompt is not None and value(ui, "_f.key_menu is not None")
+    ui.keys("C-g")
+    deadline = time.monotonic() + 5
+    while value(ui, "_f.key_menu is not None"):  # the keys are the menu's again: it runs out
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
 def test_a_title_can_be_worked_out_each_time(ui: HeadlessUI) -> None:
     ui.eval("ed.key_menus.define('t', lambda: f'Wrap is {ed.options.wrap}')")
     ui.eval("ed.key_menus.menu('t').add('M', 'w', 'option.toggle', args=('wrap',), stay=True)")
