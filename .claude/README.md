@@ -48,7 +48,7 @@ ticket, and prints a short account in place of a long log.
 | Script | Does |
 |---|---|
 | `linear_ticket.py TICKET` | Prints a ticket. With `--file URL PATH` it saves an attached image. It reads the key from the environment and never prints it. |
-| `watch-pr.sh PR` | Waits for a pull request's checks and for Greptile's review of the last commit, then prints the outcome of each check, the first failing lines of each failed job, and the new review comments. |
+| `watch-pr.sh PR` | Waits for a pull request's checks and for the review of the last commit by the reviewer whose score merges (`doc/REVIEW.md`, section 10). It then prints the score of each reviewer, the outcome of each check, the first failing lines of each failed job, and the new review comments of Greptile and of the rig review. |
 | `smoke.sh` | Runs the Electron smoke test and prints the result and the failed checks. |
 
 ## `CLAUDE.md`

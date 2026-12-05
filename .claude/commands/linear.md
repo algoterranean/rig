@@ -27,10 +27,12 @@ Access Linear and look up the given ticket. Then, in a new worktree made from
 main (of this repo), implement the ticket. If it requires multiple stages,
 break it into stages and commit after each one. Otherwise, when you're
 finished and the tests pass, push the branch and cut a PR. Then monitor for
-Greptile comments, and if there are any, address them.
+the reviewer's comments, and if there are any, address them. The reviewer is
+Greptile or the rig review. The repository variable `REVIEW_ENGINE` says
+which one reviews and whose score counts (`doc/REVIEW.md`, section 10).
 
 A pull request can merge without anyone merging it. `.github/workflows/automerge.yml`
-merges one that the owner of the repository opened once Greptile gives its
+merges one that the owner of the repository opened once that reviewer gives its
 head commit 5/5 and the checks pass, even if that review left comments. Make
 the pull request a draft to keep it from being merged while work goes on. If
 it was merged with comments not yet addressed, say so in the report: the
@@ -88,8 +90,9 @@ the checks are the same, and only what they print is shorter.
 - **Use the scripts that are here** for the steps that every ticket has, and
   do not write them out again each time:
   - `.claude/scripts/linear_ticket.py TICKET` looks the ticket up.
-  - `.claude/scripts/watch-pr.sh PR` waits for the checks and for Greptile's
-    review of the last commit, and prints a short account. Run it in the
+  - `.claude/scripts/watch-pr.sh PR` waits for the checks and for the review
+    of the last commit, and prints a short account of what Greptile and the
+    rig review wrote. Run it in the
     background from the main checkout, once after each push, and do nothing
     until it reports.
   - `.claude/scripts/smoke.sh` runs the smoke test and prints the result and

@@ -1,10 +1,17 @@
 #!/bin/sh
 # watch-pr.sh PR [MINUTES]: wait until the checks of a pull request have
-# finished and Greptile has reviewed its last commit, then print a short
-# account: the checks by outcome, the first failing lines of each failed job,
-# and Greptile's comments on the last commit.  Run it in the background, from
-# the main checkout (a worktree may be removed while it waits), once for each
-# push.  It prints nothing while it waits, so it costs nothing to wait for.
+# finished and its last commit has been reviewed, then print a short account:
+# what each reviewer made of the commit, the checks by outcome, the first
+# failing lines of each failed job, and the reviewers' comments on the commit.
+# Run it in the background, from the main checkout (a worktree may be removed
+# while it waits), once for each push.  It prints nothing while it waits, so
+# it costs nothing to wait for.
+#
+# There are two reviewers: Greptile, and the rig review (`doc/REVIEW.md`),
+# which writes as the bot of GitHub Actions.  The variable REVIEW_ENGINE of
+# the repository says whose score merges, and that is the reviewer that is
+# waited for: the rig review when it is `rig`, and Greptile otherwise.  The
+# account has what both wrote.
 #
 # It exits 0 with an account that is whole, and 1 when GitHub could not be
 # asked for part of it: an account with a part missing is said to be one.
@@ -14,13 +21,30 @@ minutes="${2:-40}"
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) || exit 1
 sha=$(gh pr view "$pr" --json headRefOid -q .headRefOid) || exit 1
 
-# How many reviews Greptile has made of the last commit.  Every page is read:
-# a pull request with many reviews has more than one.  Fails if GitHub does.
+# A variable that is not set, or that cannot be read, leaves Greptile.
+engine=$(gh variable get REVIEW_ENGINE 2>/dev/null) || engine=""
+case "$engine" in [Rr][Ii][Gg]) decides="the rig review" ;; *) decides="Greptile" ;; esac
+
+# Parts of the questions that are put to GitHub (jq): what the two reviewers
+# wrote, the name of the one that wrote it, and the score in a summary comment.
+bots='select(.user.type=="Bot") | select(.user.login|test("^(greptile-apps|github-actions)\\["))'
+name='(if (.user.login|test("^greptile")) then "Greptile" else "the rig review" end)'
+marker='(?:greptile_confidence_score|rig_review_score): *([0-9]+)'
+
+# What each reviewer has made of the last commit, one fact to a line, such as
+# "Greptile scored it 4/5".  A reviewer has reviewed the commit when it wrote
+# a review of it, or when its summary comment names it as the last commit
+# reviewed: the rig review writes no review when it has no comment on a line.
+# Every page is read: a pull request with many reviews has more than one.
+# Fails if GitHub does.
 reviews() {
-  found=$(gh api --paginate "repos/$repo/pulls/$pr/reviews" \
-    --jq ".[] | select(.user.login|test(\"greptile\")) | select(.commit_id==\"$sha\") | .id") || return 1
-  # (`grep -c` exits with 1 when it counts none, which is an answer here.)
-  printf '%s\n' "$found" | grep -c . || true
+  made=$(gh api --paginate "repos/$repo/pulls/$pr/reviews" \
+    --jq ".[] | $bots | select(.commit_id==\"$sha\") | $name + \" reviewed it\"") || return 1
+  scored=$(gh api --paginate "repos/$repo/issues/$pr/comments" \
+    --jq ".[] | $bots | select(.body|test(\"$marker\")) | select(.body|contains(\"/commit/$sha\"))
+      | $name + \" scored it \" + ([.body|scan(\"$marker\")]|last|.[0]) + \"/5\"") || return 1
+  # (`grep` exits with 1 when it finds no line, which is an answer here.)
+  printf '%s\n%s\n' "$scored" "$made" | grep . | sort -u || true
 }
 
 # The checks, one to a line.  `gh pr checks` exits with 1 when a check has
@@ -37,21 +61,29 @@ checks() {
 sleep 90
 tries=$((minutes * 2))
 i=0
-reviewed=0
 while [ "$i" -lt "$tries" ]; do
   i=$((i + 1))
   # A request that fails is asked again at the next turn, and never taken for "nothing pending".
-  if listed=$(checks) && count=$(reviews); then
-    reviewed=$count
+  if listed=$(checks) && found=$(reviews); then
     pending=$(printf '%s\n' "$listed" | awk -F'\t' '$2=="pending"' | grep -c . || true)
-    # Greptile does not review every push: after a third of the wait, the checks alone are enough.
-    if [ "$pending" = "0" ] && { [ "$reviewed" != "0" ] || [ "$i" -gt $((tries / 3)) ]; }; then break; fi
+    if [ "$pending" = "0" ]; then
+      # The rig review is one of the checks, so it has finished when they have.
+      [ "$decides" = Greptile ] || break
+      # Greptile does not review every push: after a third of the wait, the checks alone are enough.
+      if printf '%s\n' "$found" | grep -q '^Greptile' || [ "$i" -gt $((tries / 3)) ]; then break; fi
+    fi
   fi
   sleep 30
 done
 
 status=0
-echo "commit $(printf %.8s "$sha"): Greptile reviews of it: $reviewed"
+echo "commit $(printf %.8s "$sha"), and the score that merges is the one of $decides:"
+if found=$(reviews); then
+  printf '%s\n' "${found:-no reviewer has reviewed it}" | sed 's/^/  /'
+else
+  echo "THE REVIEWS COULD NOT BE READ: this account is not whole"
+  status=1
+fi
 if listed=$(checks); then
   printf '%s\n' "$listed" | awk -F'\t' '{print $1 ": " $2}' | sort | uniq -c
   printf '%s\n' "$listed" | awk -F'\t' '$2=="fail" {print $1 "\t" $4}' | while IFS="$(printf '\t')" read -r name url; do
@@ -65,12 +97,24 @@ else
   echo "THE CHECKS COULD NOT BE READ: this account is not whole"
   status=1
 fi
-echo "GREPTILE COMMENTS ON THIS COMMIT:"
+echo "REVIEW COMMENTS ON THIS COMMIT:"
 if comments=$(gh api --paginate "repos/$repo/pulls/$pr/comments" \
-  --jq ".[] | select(.user.login|test(\"greptile\")) | select(.original_commit_id==\"$sha\") | \"#\(.id) \(.path):\(.line) \(.body)\""); then
+  --jq ".[] | $bots | select(.original_commit_id==\"$sha\") | \"#\(.id) [\" + $name + \"] \(.path):\(.line) \(.body)\""); then
   printf '%s\n' "$comments" | cut -c1-2000
 else
   echo "THE COMMENTS COULD NOT BE READ: this account is not whole"
+  status=1
+fi
+# The rig review puts a finding in its summary when the diff does not show the line.
+if summary=$(gh api --paginate "repos/$repo/issues/$pr/comments" \
+  --jq ".[] | $bots | select(.body|contains(\"rig_review_score:\")) | select(.body|contains(\"/commit/$sha\"))
+    | .body | split(\"## Confidence score: \")[-1] | split(\"<!-- rig_review_score\")[0]"); then
+  if [ -n "$summary" ]; then
+    echo "THE RIG REVIEW'S SUMMARY OF THIS COMMIT:"
+    printf '%s\n' "$summary" | grep . | cut -c1-2000 | head -40
+  fi
+else
+  echo "THE RIG REVIEW'S SUMMARY COULD NOT BE READ: this account is not whole"
   status=1
 fi
 [ "$i" -lt "$tries" ] || echo "THE WAIT RAN OUT after $minutes minutes: checks may still be pending"
