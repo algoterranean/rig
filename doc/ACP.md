@@ -1994,6 +1994,10 @@ and the marks in the gutter up to date.
   first names one, and again if it names another. The window is the one that
   was last used in the session's frame, and only while that frame shows the
   session's project. The keyboard stays where it is.
+- A file that is shown while an agent's tool is writing it may be read half
+  written. The look at the disk when the tool call ends reads it again, and
+  the cursor may then be at another line than the tool call's. The scripted
+  agent replaces a file whole, so the tests do not depend on this.
 
 **Queued prompts** are drawn in the entry that holds the plan, after the
 plan. An entry is only ever added at the end of a conversation, and what a

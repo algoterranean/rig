@@ -481,7 +481,11 @@ def _turn_edit(agent: Agent, rest: str) -> str:
         locations=[{"path": name, "line": 2}],
     )  # fmt: skip
     old = path.read_text(encoding="utf-8") if path.is_file() else None
-    path.write_text(NEW_TEXT, encoding="utf-8")
+    # The file is replaced whole, so that a client that reads it now reads
+    # what it held or what it holds, and never a file that is half written.
+    written = path.with_name(f".{path.name}.acpkit")
+    written.write_text(NEW_TEXT, encoding="utf-8")
+    os.replace(written, path)
     change = {"type": "diff", "path": name, "oldText": old, "newText": NEW_TEXT}
     tool(agent, "edit-1", status="completed", content=[change])
     say(agent, "It is written.")
