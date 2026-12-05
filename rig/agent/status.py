@@ -30,6 +30,7 @@ WORDS = {
     "failed": "stopped",
 }
 SERVER = "agent hook server"  # as in `rig.std.agent`
+TOOLS = "agent tool server"  # likewise
 # What is said of a terminal session in each state.  One in which no turn
 # has run has no item.
 TERMINAL_WORDS = {hooks.WORKING: "working", hooks.ASKING: "needs you", hooks.DONE: "done"}

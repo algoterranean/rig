@@ -144,6 +144,10 @@ class Session:
     the agent is asked for its sessions of the project, and CHOOSE is called
     with the session and that list and gives the identifier of the one to
     continue, or None for none.
+
+    SERVERS is called with the session before a session of the protocol is
+    opened, and gives the MCP servers that the agent is told of
+    (doc/ACP.md 28).  A session that has none tells the agent of none.
     """
 
     def __init__(
@@ -163,6 +167,7 @@ class Session:
         continues: str | None = None,
         pick: bool = False,
         choose: Callable[[Session, list[acp.SessionInfo]], Awaitable[str | None]] | None = None,
+        servers: Callable[[Session], Awaitable[list[dict[str, Any]]]] | None = None,
     ) -> None:
         self.editor = editor
         self.profile = profile
@@ -178,6 +183,10 @@ class Session:
         self.continues = continues
         self.pick = pick
         self.choose = choose
+        self.servers = servers
+        # Whether the agent has started Rig's MCP server and asked for its
+        # tools, so that it can read text that is not saved (doc/ACP.md 28.6).
+        self.has_tools = False
         # The session that the agent is sending again, while it does.
         self._loading: str | None = None
         self.state = "starting"
@@ -395,27 +404,31 @@ class Session:
                 return None
             # A sign-in that comes between does not ask again.
             self.continues = ident
+        # The agent starts the servers when the session is opened, and a
+        # process that was started again has not started them yet.
+        self.has_tools = False
+        servers = await self.servers(self) if self.servers is not None else []
         if ident is None:
-            return await acp.new_session(peer, root)
+            return await acp.new_session(peer, root, mcp_servers=servers)
         if capabilities.load_session:
             # The agent sends the whole conversation again, as updates.
             self._reset()
             self._loading = ident
             try:
-                opened = await acp.load_session(peer, ident, root)
+                opened = await acp.load_session(peer, ident, root, mcp_servers=servers)
             finally:
                 self._loading = None
             # A tool call that the earlier process left running will not finish.
             self.transcript.cancel_tools()
             self._dirty()
         elif capabilities.resume_session:
-            opened = await acp.resume_session(peer, ident, root)
+            opened = await acp.resume_session(peer, ident, root, mcp_servers=servers)
             if not self.transcript.turns():
                 self._reset()
                 self.note(NOT_SHOWN.format(title=self.title))
         else:
             self.note(f"{self.title} cannot continue a session. This is a new one.", "warning")
-            opened = await acp.new_session(peer, root)
+            opened = await acp.new_session(peer, root, mcp_servers=servers)
         self.continues, self.pick = None, False
         return opened
 
