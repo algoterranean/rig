@@ -265,6 +265,10 @@ class Transcript:
         """The entry of the tool call IDENT."""
         return self._tools.get(ident)
 
+    def turns(self) -> bool:
+        """Whether the conversation shows anything that either side said or did."""
+        return any(entry.kind in ("user", "agent", "thought", "tool") for entry in self.entries)
+
     def touch_all(self) -> None:
         """Count every entry as changed, for when what is drawn of each has
         changed: an option was set."""

@@ -8,6 +8,7 @@ import json
 import os
 import time
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -635,6 +636,7 @@ def test_a_process_that_dies_in_the_middle_of_a_turn(ui: HeadlessUI, project: Pa
         "\nScripted agent stopped: its process exited with status 3.\n"
         "The last of what it wrote:\n"
         "acpkit: it broke\n"
+        "agent.restart starts it again and continues the session.\n"
         f"\n{RULE}\n"
     )
     assert "Scripted agent stopped" in ui.message
@@ -643,7 +645,7 @@ def test_a_process_that_dies_in_the_middle_of_a_turn(ui: HeadlessUI, project: Pa
     assert value(ui, "ed.buffers.get('*agent log: kit*').text") == "acpkit: it broke\n"
     ui.eval(f"_f.focus_view({S}.cell.view)")
     send(ui, "hello")
-    assert "has ended" in ui.message and state(ui) == "failed"
+    assert "has stopped: agent.restart starts it again" in ui.message and state(ui) == "failed"
     # The conversation stays to be read, until it is closed.
     ui.call("agent.close")
     assert value(ui, "(_agent.sessions(), ed.buffers.get('*agent log: kit*'))") == ([], None)
@@ -2028,6 +2030,152 @@ def test_a_prompt_is_sent_at_once_to_an_agent_that_takes_one(
     wait_for(ui, "idle")
     assert "\nstopped: cancelled\n" in text(ui)
     assert "\n▍You\nhello\n\n▍Scripted agent\nYou said: hello\n" in text(ui)
+
+
+# -- continuing a session (doc/ACP.md 14) ------------------------------------------------------
+
+
+def local(stamp: str) -> str:
+    """When an agent says that a session was last used, as it is offered."""
+    return datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def methods_sent(record: Path) -> list[str]:
+    """The requests of the protocol about sessions that the agent was sent."""
+    found = [str(m.get("method")) for m in recorded(record)]
+    return [name for name in found if name.startswith("session/") and name != "session/close"]
+
+
+LOADED = (
+    "\n▍You\nWhat is {0} about?\n"
+    "\n  ● Edit   notes.txt  done\n"
+    "  ⊘ Run    make  cancelled\n"
+    "\n▍Scripted agent\nIt is about: {1}.\n"
+)
+
+
+def test_resuming_lists_the_sessions_and_loads_the_one_that_is_chosen(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    define(ui, record=record)
+    trust(ui, project)
+    ui.eval("ed.options.agent_follow = True")
+    ui.call("agent.resume", "kit")
+    until(ui, lambda: ui.prompt_label() == "Continue Scripted agent: ")
+    # The sessions of this project, newest first, each with its title and its date.
+    assert value(ui, "[(c.text, c.annotation) for c in _f.prompts[-1].candidates]") == [
+        ("Fix the tests", local("2026-12-03T09:30:00Z")),
+        ("The first talk", local("2026-12-01T10:00:00Z")),
+    ]
+    assert state(ui) == "starting"
+    ui.type("first")
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    # Both pages of the list were asked for, with the project's root, and no new session.
+    assert methods_sent(record) == ["session/list", "session/list", "session/load"]
+    asked_for = [m["params"] for m in recorded(record) if m.get("method") == "session/list"]
+    assert asked_for == [{"cwd": str(project)}, {"cwd": str(project), "cursor": "page-2"}]
+    load = next(m for m in recorded(record) if m.get("method") == "session/load")
+    assert load["params"] == {"sessionId": "session-1", "cwd": str(project), "mcpServers": []}
+    # The agent sent the conversation again, and the buffer is filled from that.
+    # A tool call that the earlier process left running is not running now.
+    assert value(ui, f"{S}.session_id") == "session-1"
+    head, rest = text(ui).split("\n", 1)
+    assert head.startswith("Scripted agent · The first talk · ")
+    assert rest.split("\n", 1)[1] == LOADED.format("session-1", "The first talk") + f"\n{RULE}\n"
+    # What was sent again happened before: nothing follows it.
+    assert value(ui, "_f.windows()[0].buffer.file") is None
+    # The session goes on from there.
+    send(ui, "say on")
+    wait_for(ui, "idle")
+    assert text(ui).endswith(f"\n▍You\nsay on\n\n▍Scripted agent\non \n\n{RULE}\n")
+    sent = next(m for m in recorded(record) if m.get("method") == "session/prompt")
+    assert sent["params"]["sessionId"] == "session-1"
+
+
+def test_resuming_with_no_session_chosen_leaves_nothing(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    define(ui, record=record)
+    trust(ui, project)
+    ui.call("agent.resume", "kit")
+    until(ui, lambda: ui.prompt_label() == "Continue Scripted agent: ")
+    pid = value(ui, f"{S}.pid")
+    ui.keys("C-g")
+    until(ui, lambda: value(ui, "_agent.sessions()") == [])
+    assert "No session was continued" in ui.message
+    assert value(ui, "ed.buffers.get('*agent: kit*')") is None
+    gone(pid)
+    assert methods_sent(record) == ["session/list", "session/list"]
+    # An agent that keeps no list has nothing to continue either.
+    define(ui, "forgets", "other")
+    trust(ui, project, "other")
+    ui.call("agent.resume", "other")
+    until(ui, lambda: "Scripted agent does not list its earlier sessions" in ui.message)
+    until(ui, lambda: value(ui, "_agent.sessions()") == [])
+
+
+def test_resuming_with_an_agent_that_does_not_send_the_conversation_again(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    define(ui, "resumes", record=record)
+    trust(ui, project)
+    # A session that is named is continued with no question.
+    ui.call("agent.resume", "kit", "session-2")
+    wait_for(ui, "idle")
+    assert methods_sent(record) == ["session/resume"]
+    assert value(ui, f"{S}.session_id") == "session-2"
+    assert text(ui).split("\n", 2)[2] == (
+        "\nEarlier messages are kept by Scripted agent and are not shown here.\n"
+        f"\n{RULE}\n"
+    )
+    # A session that the agent does not have is said, and nothing is started in its place.
+    ui.call("agent.close")
+    ui.call("agent.resume", "kit", "session-7")
+    wait_for(ui, "failed")
+    assert "answered with an error: There is no session session-7 (-32002)" in text(ui)
+    assert "session/new" not in methods_sent(record)
+
+
+def test_restarting_after_the_process_stopped_continues_the_session(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, record=record)
+    ui.call("agent.restart")
+    assert "Scripted agent is running: agent.close ends the session" in ui.message
+    first = value(ui, f"{S}.pid")
+    send(ui, "die")
+    wait_for(ui, "failed")
+    gone(first)
+    assert "agent.restart starts it again and continues the session." in text(ui)
+    ui.call("agent.restart")
+    wait_for(ui, "idle")
+    assert methods_sent(record) == ["session/new", "session/prompt", "session/load"]
+    assert value(ui, f"{S}.pid") != first and alive(value(ui, f"{S}.pid"))
+    # The conversation is what the agent sent again, and not what was there.
+    shown = text(ui)
+    assert shown.split("\n", 2)[2] == LOADED.format("session-1", "The first talk") + f"\n{RULE}\n"
+    assert "Before it broke." not in shown
+    assert value(ui, "len(_agent.sessions())") == 1
+    send(ui, "say on")
+    wait_for(ui, "idle")
+    assert text(ui).endswith(f"\n▍You\nsay on\n\n▍Scripted agent\non \n\n{RULE}\n")
+
+
+def test_restarting_an_agent_that_cannot_continue(ui: HeadlessUI, project: Path) -> None:
+    start(ui, project, "bare")
+    ui.eval(f"{S}._transport.kill()")
+    wait_for(ui, "failed")
+    ui.call("agent.restart")
+    wait_for(ui, "idle")
+    assert "\nScripted agent cannot continue a session. This is a new one.\n" in text(ui)
+    send(ui, "hello")
+    wait_for(ui, "idle")
+    assert text(ui).endswith(f"\n▍Scripted agent\nYou said: hello\n\n{RULE}\n")
 
 
 def test_the_menu_has_the_agents(ui: HeadlessUI) -> None:

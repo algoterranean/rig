@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
 from urllib.parse import quote
@@ -391,9 +392,38 @@ def _label(name: str) -> str:
     return label
 
 
-def open_session(frame: Frame, profile: Profile, root: Path) -> Session:
+def open_session(
+    frame: Frame,
+    profile: Profile,
+    root: Path,
+    *,
+    continues: str | None = None,
+    pick: bool = False,
+) -> Session:
     """Make a conversation with PROFILE's agent in ROOT, show it in FRAME,
-    and start the agent."""
+    and start the agent.  With CONTINUES the agent continues its session of
+    that identifier, and with PICK the one that the user chooses among those
+    that the agent lists (doc/ACP.md 14)."""
+    session = make_session(frame, profile, root, continues=continues, pick=pick)
+    view = ed.show(session.buffer, ROLE, focus=True)
+    view.selections.set([(len(session.buffer), len(session.buffer))])
+    if session.tail:
+        _add_cell(session, frame, view)
+    session.start()
+    return session
+
+
+def make_session(
+    frame: Frame,
+    profile: Profile,
+    root: Path,
+    *,
+    continues: str | None = None,
+    pick: bool = False,
+    workspace: Workspace | None = None,
+) -> Session:
+    """Make a conversation with PROFILE's agent in ROOT, for FRAME.  It is
+    not shown, and its agent is not started."""
     label = _label(profile.name)
     buffer = ed.buffers.new(f"*agent: {label}*")
     buffer.set_mode(AgentMode)
@@ -403,7 +433,7 @@ def open_session(frame: Frame, profile: Profile, root: Path) -> Session:
     session = Session(
         ed,
         profile,
-        frame.workspace,
+        workspace if workspace is not None else frame.workspace,
         root,
         buffer,
         label=label,
@@ -412,6 +442,9 @@ def open_session(frame: Frame, profile: Profile, root: Path) -> Session:
         requested=_requested,
         elicit=_elicit,
         located=_located,
+        continues=continues,
+        pick=pick,
+        choose=_choose_session,
     )
     session.style(
         show_thoughts=bool(ed.options.agent_show_thoughts),
@@ -423,11 +456,6 @@ def open_session(frame: Frame, profile: Profile, root: Path) -> Session:
     # What a tab says: `Claude`, and `Claude <2>` for a second conversation.
     buffer.locals["tab_title"] = f"{profile.title} {label[len(profile.name) :]}".strip()
     sessions().append(session)
-    view = ed.show(buffer, ROLE, focus=True)
-    view.selections.set([(len(buffer), len(buffer))])
-    if inline:
-        _add_cell(session, frame, view)
-    session.start()
     return session
 
 
@@ -1582,6 +1610,96 @@ async def agent_refresh() -> None:
             said.append(f"{title}: ready")
     problem = find.problem()
     ed.message("; ".join(([problem] if problem else []) + said), "warning" if problem else "info")
+
+
+# -- continuing a session (doc/ACP.md 14) ----------------------------------------------------
+
+
+def _when(stamp: str | None) -> str:
+    """When a session was last used, as an agent's list says it, in the
+    time of this machine."""
+    if not stamp:
+        return ""
+    try:
+        return datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return stamp
+
+
+def offered_sessions(found: list[acp.SessionInfo]) -> list[tuple[str, str, str]]:
+    """The sessions FOUND as they are offered: for each its identifier, its
+    title, and when it was last used.  Two that have one title are told
+    apart by a number."""
+    offered: list[tuple[str, str, str]] = []
+    seen: dict[str, int] = {}
+    for info in found:
+        title = one_line(info.title or "") or "Untitled"
+        seen[title] = seen.get(title, 0) + 1
+        name = title if seen[title] == 1 else f"{title} ({seen[title]})"
+        offered.append((info.session_id, name, _when(info.updated_at)))
+    return offered
+
+
+async def _choose_session(session: Session, found: list[acp.SessionInfo]) -> str | None:
+    """Ask which of the sessions FOUND the conversation of SESSION
+    continues, in the prompt area.  None if the question was left."""
+    frame = ed.last_frame if ed.last_frame is not None else session.frame
+    if frame is None or frame.id not in ed.frames:
+        return None
+    # The newest is first, and the order is kept: it says something.
+    asking = _pick(f"Continue {session.title}: ", offered_sessions(found), ordered=True)
+    info = ed.start_task(
+        asking, name=f"agent {session.label} sessions", frame=frame, owner=__name__
+    )
+    try:
+        chosen: Any = await info.task
+    except (Quit, RigError):
+        return None
+    except asyncio.CancelledError:
+        if not info.task.done():
+            info.task.cancel()  # the session was closed: its question goes too
+            raise
+        return None
+    return chosen if isinstance(chosen, str) else None
+
+
+@command(name="agent.resume")
+async def agent_resume(
+    agent: Annotated[str, Ask.choice("Agent: ", _names)] = "", session: str = ""
+) -> None:
+    """Continue an earlier session of an agent in this project.  The agent
+    is started and lists its sessions of the project, newest first, by title
+    and date, and the one that is chosen is continued in a new conversation.
+    An agent that can send a conversation again fills the conversation with
+    it.  SESSION names one by its identifier, and nothing is then asked."""
+    frame = _frame()
+    profile = _profile(agent)
+    root = _root(frame)
+    if await _agreed(profile, root):
+        open_session(frame, profile, root, continues=session.strip() or None, pick=not session)
+
+
+async def _restart(session: Session) -> None:
+    """Start the agent of SESSION again, and continue the session that it had."""
+    if session.alive:
+        raise RigError(f"{session.title} is running: agent.close ends the session")
+    if not (session.state == "failed" or session.resting):
+        raise RigError(f"This session with {session.title} has ended")
+    if not await _agreed(session.profile, session.root):
+        return
+    if session.alive or not (session.state == "failed" or session.resting):
+        return  # it changed while the question was open
+    session.restart(continues=session.session_id)
+    ed.message(f"{session.title} is starting again")
+
+
+@command(name="agent.restart")
+async def agent_restart() -> None:
+    """Start the agent of this conversation again, and continue the
+    session that it had: for a session whose process stopped, and for one
+    that stopped when Rig did.  An agent that can send a conversation again
+    fills the conversation with it."""
+    await _restart(_here())
 
 
 @command(name="agent.close")
