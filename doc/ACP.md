@@ -1,9 +1,11 @@
 # Agents (ACP)
 
-Status: stages 1 and 2 of 7 are built (ALG-47, ALG-48). Section 26 says how
-what was built differs from what is described before it, what the vendors'
-agents did when the tool of stage 1 was run against them, and what stage 2
-measured. The later stages are design, not built. Section 20 names the ticket of each stage.
+Status: stages 1 to 6 of 7 are built (ALG-47 to ALG-52). Stage 7 is cancelled
+(ALG-53), because none of the three agents calls the methods that it would
+answer (section 16). Section 26 says how what was built differs from what is
+described before it, what the vendors' agents did when the tool of stage 1
+was run against them, and what stage 2 measured. Section 20 names the ticket
+of each stage.
 Section 2 holds the decisions that were taken with the user on 2026-12-03,
 and section 24 lists the choices that I made by default and that the user
 has not confirmed. Section 22 lists the facts that the design depends on and
@@ -229,7 +231,7 @@ Rig answers these methods.
 |---|---|
 | `session/request_permission` | Asks the user (section 11). |
 | `elicitation/create`, form mode | Asks each field of the form in a minibuffer. Built in stage 3 (section 26.3). |
-| `fs/read_text_file`, `fs/write_text_file` | Stage 7 only, and only if section 16's condition holds. |
+| `fs/read_text_file`, `fs/write_text_file` | Not answered, because stage 7 is cancelled (section 16). Rig does not offer them, and a request for one gets the error -32601. |
 
 Rig handles the notification `session/update`, with these kinds of update:
 `agent_message_chunk`, `agent_thought_chunk`, `user_message_chunk`,
@@ -249,7 +251,8 @@ how each is shown.
 ```
 
 - `fs` and `terminal` are left out, so an agent uses its own tools to read,
-  write and run. Stage 7 may add `fs`.
+  write and run. Stage 7 would have added `fs`, and it is cancelled
+  (section 16).
 - `subagents` and `plan` are left out at first. An agent then shows the work
   of a subagent as ordinary tool calls and sends its plan as the plain
   `plan` update. Both can be added later without a change to the design.
@@ -856,17 +859,30 @@ protocol is not published. It was worked out by the authors of a Neovim
 plugin, and a contribution of it to Zed was reportedly closed for wanting
 Anthropic's approval. It is not part of this plan.
 
-## 16. Reading and writing through buffers (stage 7, conditional)
+## 16. Reading and writing through buffers (stage 7, cancelled)
 
-An ACP client may offer `fs/read_text_file` and `fs/write_text_file`. An
-agent that uses them reads what is in the editor and not what is on disk,
-and writes through the editor. For Rig that would mean that an agent sees
-unsaved text, and that its edits are steps in the undo tree.
+Stage 7 is cancelled, because none of the three agents calls
+`fs/read_text_file` or `fs/write_text_file`, even when Rig offers them.
+Section 26.7 says how that was found. So `initialize` still leaves `fs` out,
+and an agent reads and writes files with its own tools. The question of
+section 12.2 is still asked, and section 12.3 still looks at the disk after
+an agent's edits.
 
-This stage is built only if at least one of the three agents calls these
-methods when they are offered, which section 22 lists as unverified. ACP
-version 2 removes them, so the stage is also dropped if the agents have
-moved to version 2 by then. The design, if it is built, is this.
+An ACP client may offer the two methods. An agent that uses them reads what
+is in the editor and not what is on disk, and writes through the editor. For
+Rig that would have meant that an agent sees unsaved text, and that its
+edits are steps in the undo tree. The buffer tools over MCP (section 20,
+ALG-55) are planned to give both to every agent, and they do not use the two
+methods.
+
+The stage had two conditions. The first was that at least one of the three
+agents calls the methods when they are offered, and it does not hold. The
+second was that the agents have not moved to ACP version 2, which removes
+the methods. The adapters for Claude and for Codex now hold both versions
+of the protocol, and Rig asks for version 1.
+
+The design is kept here, because a later version of an agent may start to
+call the methods.
 
 - `fs/read_text_file` gives the text of the buffer that visits the path, and
   otherwise reads the file in a worker thread through `rig.safeio`. `line`
@@ -879,6 +895,13 @@ moved to version 2 by then. The design, if it is built, is this.
 - A path that is not absolute is refused with the error -32602.
 - The question of section 12.2 is not asked for an agent that reads through
   buffers.
+
+The design leaves two questions open, and they must be answered before it
+is built.
+
+- Whether a write may touch a path outside the project's root. An agent's
+  own tools are not held to the root, so a limit here would be new.
+- What a write does to a buffer that has unsaved changes of the user's.
 
 ## 17. Changes to the rest of the engine
 
@@ -1039,7 +1062,8 @@ writes the change.
    - Integration tests run a script in the terminal that calls the hook's
      program as a vendor would, and check the state and the status bar.
    - By hand: each vendor's program once, with section 21's list.
-7. **Reading and writing through buffers** (ALG-53), if section 16's condition holds.
+7. **Reading and writing through buffers** (ALG-53). Cancelled, because
+   section 16's condition does not hold (26.7).
 
 Stages 1 to 4 give the requirement: all three subscriptions, usable in a
 window of Rig. Stages 5 to 7 can be reordered or dropped.
@@ -1137,7 +1161,7 @@ date.
 | F4 | An agent that is signed out fails `session/new` with -32000. Only Google documents this. | Stage 1: it holds for Antigravity, and was not tried for the others (26.1). Stage 4 built the other case too (26.4) | Rig asks `auth/status` first, where it is offered. |
 | F5 | `agy acp` accepts `session/new` with an empty list of MCP servers, and which modes it has. | Stage 1: it holds (26.1) | The profile changes. |
 | F6 | Which agents have `loadSession`, `resume`, `list` and `close`. | Stage 1: all three have all four (26.1) | Section 14 offers less for that agent. |
-| F7 | Whether any of the three calls `fs/read_text_file` when it is offered. | Stage 1, with a trial flag: open, because it needs a turn (26.1) | Stage 7 is dropped. |
+| F7 | Whether any of the three calls `fs/read_text_file` when it is offered. | Stage 7, by reading the installed programs: none of the three calls it (26.7) | Stage 7 is dropped, and it was. |
 | F8 | The shape of the answer to `auth/status`, and of `_meta.quota`. | Stage 4: `auth/status` is as stage 1 found it, and `_meta.quota` is open until a turn is run with a vendor's agent (26.4) | The header shows less. |
 | F9 | The adapters need Node.js, and which version. No page states it. | Stage 1: found (26.1) | The message about a missing program names `node` too. |
 | F10 | `claude --settings FILE` accepts `hooks` and `statusLine`. The page says only that it accepts settings keys. | Stage 6: it holds (26.6) | The hooks for Claude are installed in the user's settings, with consent. |
@@ -1274,7 +1298,7 @@ removed in these runs.
 | F4 | It holds for Antigravity: signed out, it fails `session/new` with -32000, the message "Authentication required" and no data. It was not tried for Claude and Codex, because nobody was signed out for the test. |
 | F5 | It holds. Signed in, Antigravity accepts `session/new` with an empty list of MCP servers. Its modes are `default`, `accept-edits`, `auto` and `plan`, and a session starts in `default`. It has the same four as an option of the category `mode`. |
 | F6 | All three have `loadSession`, `resume`, `list` and `close`. All three also advertise `fork` and `additionalDirectories`, and Claude and Codex advertise `delete`. |
-| F7 | Open. With `--offer-files`, none of the three called `fs/read_text_file` during `initialize` and `session/new`. An agent reads a file during a turn, and the tool sends no prompt, so this says nothing yet. Stage 4 can run a turn by hand. |
+| F7 | Open. With `--offer-files`, none of the three called `fs/read_text_file` during `initialize` and `session/new`. An agent reads a file during a turn, and the tool sends no prompt, so this says nothing yet. Stage 4 can run a turn by hand. Stage 7 settled it without a turn (26.7). |
 | F9 | Both adapters are scripts that `node` runs. The package of `claude-agent-acp` states Node.js 22 or newer, and that of `codex-acp` states no version. Both ran with 26.5.0. `agy` is a native program and needs no Node.js. |
 | F16 | None of the three asks anything over ACP in a directory that it has not seen. `session/new` succeeded there, and no agent made a request. The question of section 9.2 is therefore the only one that a person gets. |
 
@@ -2258,3 +2282,41 @@ These parts are not built, or not verified.
 - Whether `codex -c` can carry hooks for one run (F11).
 - The smoke test has no check for a terminal session. Nothing in the
   protocol or in the Electron frontend changed.
+
+### 26.7 Stage 7: cancelled (ALG-53)
+
+Nothing was built. Section 16's condition does not hold: none of the three
+agents calls `fs/read_text_file` or `fs/write_text_file`. That settles F7,
+and the stage is dropped, as section 22 says.
+
+F7 was settled on 2026-12-05 by reading the programs that are installed on
+the owner's machine, and not by a turn. They are the versions that stage 1
+ran (26.1). A turn uses the owner's plan, and it shows only the tool calls
+that the agent made in that turn. The text of a program shows whether the
+program can send the request at all.
+
+| Profile | Program | What its text shows |
+|---|---|---|
+| `claude` | `@agentclientprotocol/claude-agent-acp` 0.114.0 | `dist/v1/acp-agent.js` defines `readTextFile` and `writeTextFile`, which pass a request to the client. Nothing in the package calls either of them. The adapter reads `auth`, `elicitation`, `plan`, `session` and `_meta` from the client's capabilities, and it never reads `fs`. |
+| `codex` | `@agentclientprotocol/codex-acp` 2.13.0 | The program is one file, `dist/index.js`. It names the two methods only in the tables of the ACP library that is built into it. No code calls them, and no code reads `fs` from the client's capabilities. |
+| `antigravity` | `agy` 1.5.24 | The program is a compiled binary. It holds the text `session/request_permission`, and it holds neither `read_text_file` nor `write_text_file`, so it cannot send either request. |
+
+What follows from it:
+
+- `acp.client_capabilities` still leaves `fs` out for a session, and Rig
+  registers no handler for the two methods.
+- An agent still does not see unsaved text, and its edits are still not
+  steps in the undo tree. The buffer tools over MCP (ALG-55) are the planned
+  way to both.
+- The flag `--offer-files` of `rig.tools.acpcheck` is kept. It offers
+  `fs/read_text_file` and prints the files that an agent asks for before any
+  prompt.
+
+To check a new version of an agent, search its program for the two method
+names and for a use of `fs` in the client's capabilities.
+
+What is not checked:
+
+- No turn was run with `fs` offered, so the finding rests on the text of the
+  programs.
+- Whether `agy` speaks ACP version 2 was not looked at.
