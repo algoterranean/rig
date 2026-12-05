@@ -2,7 +2,8 @@
 
 Status: stages 1 to 6 of 7 are built (ALG-47 to ALG-52). Stage 7 is cancelled
 (ALG-53), because none of the three agents calls the methods that it would
-answer (section 16). Section 26 says how what was built differs from what is
+answer (section 16). The buffer tools over MCP (ALG-55) are section 28.
+Section 26 says how what was built differs from what is
 described before it, what the vendors' agents did when the tool of stage 1
 was run against them, and what stage 2 measured. Section 20 names the ticket
 of each stage.
@@ -78,7 +79,7 @@ from them or from the vendors' terms.
 | A9 | Each session has its own agent process. Closing a conversation stops its process. | A crash, a sign-in or a restart then affects one conversation. ACP allows several sessions on one process, and section 24 names this as a choice to revisit. |
 | A10 | Rig keeps no copy of a conversation on disk. It keeps the session's identifier, and asks the agent for the conversation again. | The vendor's program already stores the conversation. A second copy would hold code and prompts with no more protection than a file mode (ENGINE 11.1). |
 | A11 | Rig sends nothing to an agent that the user did not put in the prompt. The open file and the selection are added by a command, not by default. | An agent's prompt leaves the machine. What leaves the machine is the user's decision each time. |
-| A12 | Rig gives an agent no tools of its own in this plan: the list of MCP servers that it passes is empty. | Tools that work on buffers, and evaluation of Python in the editor, each need their own design. The first is on the roadmap after stage 4 (section 20), and section 23 lists the second. |
+| A12 | Rig gives an agent no tool that evaluates Python in the editor. Until ALG-55 it gave an agent no tools at all: the list of MCP servers that it passed was empty. | Evaluation needs a design for its safety first (section 23). The tools that work on buffers have their design in section 28, and the list of MCP servers now names Rig's server for them. |
 | A13 | The same ACP client runs any agent that speaks ACP, not only the three. The three have built-in entries in a table, and the option `agents` adds others. | Nothing in the client is specific to a vendor. Gemini CLI, OpenCode and others then work with no further code. |
 | A14 | Every agent view is a buffer, or an item in a region that exists already. No new region is added. | The user's decision of 2026-12-04. Both frontends can then show it, and the three sidebars keep their meaning. |
 
@@ -713,6 +714,9 @@ buffers have changes that Claude will not see: s save all, i ignore, q
 cancel", `save` saves them, and `ignore` sends the prompt. The user confirmed
 `ask` as the default on 2026-12-04.
 
+The question is not asked for a session whose agent has the buffer tools of
+section 28, because that agent reads the unsaved text itself (28.6).
+
 ### 12.3 Files that the agent changes
 
 The agent writes files with its own tools. `rig/disk.py` already brings a
@@ -877,9 +881,8 @@ the buffer itself, even a buffer with unsaved changes. Without the methods
 an agent writes to disk. Rig then reloads a buffer that has nothing unsaved,
 and that reload is one undo step (section 12.3), so the user can already
 undo such an edit there. A buffer with unsaved changes is left alone. The
-buffer tools over MCP (section 20, ALG-55) are planned to give every agent
-unsaved text and edits in the buffer itself, and they do not use the two
-methods.
+buffer tools over MCP (section 28, ALG-55) give every agent unsaved text and
+edits in the buffer itself, and they do not use the two methods.
 
 The stage had two conditions. The first was that at least one of the three
 agents calls the methods when they are offered, and it does not hold. The
@@ -979,6 +982,7 @@ status bar's items are items, and the bell is the bell.
 | `agent_notify` | on | Rings the bell when a session that is not on screen needs the user or ends a turn. |
 | `agent_claude_status_line` | on | Section 15.4. |
 | `agent_snapshot` | on | Records the working tree in git when a turn starts (section 27.1). Not a project option. |
+| `agent_buffer_tools` | on | Gives the agent of an ACP session the tools that read and edit buffers (section 28). Not a project option. |
 
 ## 20. Stages
 
@@ -1081,9 +1085,9 @@ edit buffers, and names it in the list of MCP servers of `session/new`. An
 agent then sees unsaved text and edits through the undo tree, which no
 vendor's agent can do by itself. It does not use the `fs` methods that ACP
 version 2 removes, so it can take the place of stage 7 for an agent that
-does not call them. Its ticket is ALG-55. It has no stage number, because
-it needs a design of its own first. The evaluation of Python in the editor
-is not part of it (section 23).
+does not call them. Its ticket is ALG-55. It has no stage number, and its
+design is section 28. The evaluation of Python in the editor is not part of
+it (section 23).
 
 **Between stages 5 and 6: the review of a turn.** The user decided on
 2026-12-04 that this is on the roadmap, before stage 6. It has three parts.
@@ -1186,7 +1190,7 @@ date.
   agent. It is Rig's own idea and needs a design for its safety first: an
   evaluation has no time limit today, and a loop that never awaits cannot be
   interrupted when it arrives over RPC. The tools that read and edit buffers
-  are on the roadmap after stage 4 (section 20). The user decided on
+  are section 28. The user decided on
   2026-12-04 that evaluation stays out, and that the order of work, when it
   is taken up, is this: a time limit and an interrupt for evaluation, then a
   question of Rig's own for every evaluation by an agent, then the tool. The
@@ -2317,8 +2321,8 @@ What follows from it:
   not to a buffer. Its edit to a file is one undo step in an open buffer
   that has nothing unsaved, because Rig reloads that buffer (section 12.3).
   Its edit does not reach a buffer with unsaved changes, which is left
-  alone. The buffer tools over MCP (ALG-55) are the planned way for an agent
-  to see unsaved text and to edit a buffer directly.
+  alone. The buffer tools over MCP (ALG-55, section 28) are the way for an
+  agent to see unsaved text and to edit a buffer directly.
 - The flag `--offer-files` of `rig.tools.acpcheck` is kept. It offers
   `fs/read_text_file` and prints the files that an agent asks for before any
   prompt.
@@ -2640,3 +2644,230 @@ These parts are not built, or not verified.
 - Nothing shows the numbers of 27.8. ALG-57 decides where they go.
 - The smoke test has no check for the list. Nothing in the protocol or in
   the Electron frontend changed.
+
+## 28. Buffer tools over MCP (ALG-55)
+
+Rig gives an agent four tools that work on buffers. With them an agent reads
+the text that the editor holds, with the changes that are not saved, and its
+edit is a step in the undo tree of the buffer. The tools reach the agent
+through the Model Context Protocol (MCP): Rig names an MCP server in
+`session/new`, and the agent starts that server and offers its tools to the
+model. This section replaces decision A12 for an ACP session. A terminal
+session (A5) gets no tools.
+
+### 28.1 What was settled
+
+The ticket left seven questions for the design. The user has confirmed none
+of these answers, and 28.10 lists the ones that are choices and not facts.
+
+| Question | Answer | Reason |
+|---|---|---|
+| How is the server reached? | A program on standard input and output. | ACP requires every agent to accept such a server. A server over HTTP needs the capability `mcpCapabilities.http`, and it would make the engine listen on a network port, which ENGINE 12 excludes. |
+| Is an edit saved at once? | It is saved at once if the buffer had nothing unsaved before the edit. Otherwise it stays in the buffer, unsaved, and the agent is told so. | The agent's own tools read the disk, and so do the commands that it runs. An edit that is not on disk is one that its tests do not see. Saving a buffer that held the user's unsaved text would write that text without the user asking. |
+| What may a read give? | The text of a file under the root of the session's project, and nothing else. | An agent can already read every file under the root with its own tools. The unsaved text of those files is the only new thing that leaves the machine (A11). |
+| Is a path outside the root refused? | Yes, for a read and for an edit. | The agent has its own tools for such a path, and they ask the user as the agent's mode says. |
+| Does an agent prefer these tools? | Not known. The descriptions of the tools and the server's `instructions` ask for it. | It is a fact about each vendor's model, and only a turn shows it (F21). |
+| Is there a tool for diagnostics? | Yes: `diagnostics`. | The engine holds them already for every open buffer. |
+| Is ALG-53 cancelled? | It is cancelled already (26.7). | None of the three agents calls the `fs` methods. These tools do not use them. |
+
+### 28.2 The parts
+
+```
+agent ──starts──> rig/agent/mcp.py ──one line for each request──> socket ──> rig/agent/tools.py
+       MCP on its input and output        RIG_MCP_SOCKET, RIG_MCP_TOKEN        the engine's loop
+```
+
+- **The program** is `rig/agent/mcp.py`. The agent starts it as
+  `PYTHON -I /path/to/rig/agent/mcp.py`, where `PYTHON` is the engine's own
+  interpreter. It is run by its path and it imports nothing from `rig`, as
+  the hook's program is, because `-m rig.agent.mcp` would import the whole
+  editor (F12). The ticket proposed `-m`.
+- **The program holds no tool.** It reads one MCP message to a line. A
+  request is sent to the socket with the session's token, and the line that
+  comes back is written out as the answer. A notification is dropped. If
+  the socket cannot be reached within 60 seconds, the program answers the
+  request with the error -32603 itself.
+- **The socket** is `agent-mcp-PID.sock` in the runtime directory, which is
+  the user's alone, and its mode is 0600. One socket serves every session of
+  an engine. It is opened when the first session with tools starts.
+- **The token** is 16 random bytes for each session, as a terminal session
+  has (15.2). The agent is given the socket's path and the token in the
+  `env` of the server's entry, as `RIG_MCP_SOCKET` and `RIG_MCP_TOKEN`. A
+  line with a token that is no live session's is dropped and gets no answer.
+- **`rig/agent/tools.py`** has the socket's server, the MCP methods and the
+  four tools. It runs on the engine's loop, so a tool changes a buffer as a
+  command does.
+
+The entry in `mcpServers` is this, for `session/new`, `session/load` and
+`session/resume` alike:
+
+```json
+{"name": "rig", "command": "/path/to/python", "args": ["-I", "/path/to/rig/agent/mcp.py"],
+ "env": [{"name": "RIG_MCP_SOCKET", "value": "…"}, {"name": "RIG_MCP_TOKEN", "value": "…"}]}
+```
+
+### 28.3 What the socket accepts
+
+The socket accepts four MCP requests and nothing else: `initialize`, `ping`,
+`tools/list` and `tools/call`. Any other method is answered with the error
+-32601. It is not the engine's own socket, and nothing that it accepts
+evaluates code or runs a command (ENGINE 4.1, ALG-54). The agent is not
+given the engine's token.
+
+The token of a session lets its holder do what the four tools do, for the
+files under one root, while the session lives. The agent holds it, and so
+does any program that the agent starts and gives its environment to. Such a
+program can already read and write those files, so the token gives it one
+new thing: the unsaved text of the project's buffers.
+
+`initialize` answers with the protocol version that the agent asked for, if
+it is one of `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`, and
+with the newest of them otherwise. The answer has the capability `tools`,
+the name `rig`, and `instructions` that say when to use the tools.
+
+### 28.4 The tools
+
+A path may be absolute, or relative to the project's root. It is resolved,
+with its symbolic links, before it is compared with the root. A tool that
+fails answers with `isError` and a sentence that says what to do.
+
+| Tool | Arguments | What it gives |
+|---|---|---|
+| `read_buffer` | `path`, and optionally `line` and `limit` | The text of the buffer that visits the path, and a note that says whether the buffer has unsaved changes and which lines are given. For a path that no buffer visits, the text of the file. |
+| `edit_buffer` | `path`, `old_text`, `new_text`, and optionally `replace_all` | Replaces `old_text` with `new_text`, in the buffer if one visits the path, and in the file otherwise. |
+| `unsaved_buffers` | none | The files under the root whose buffers have unsaved changes. |
+| `diagnostics` | `path` | What the language servers say of the buffer that visits the path: the line, the severity and the message of each. |
+
+**A read** first brings a buffer with nothing unsaved up to date with its
+file, as `rig/disk.py` does, so that it never gives text that is older than
+the disk. `line` is the first line that is wanted, counted from 1, and
+`limit` is the number of lines. With no `limit`, 2,000 lines are given. A
+read gives at most 400,000 characters, and the note says which lines were
+given and how many the text has. The answer has two blocks: the note, and
+the text exactly as the buffer holds it.
+
+**An edit** needs `old_text` to be in the text exactly once. With
+`replace_all` every occurrence is replaced. An `old_text` that is not there,
+or that is there several times, is refused with the number of times that it
+was found. An empty `old_text` is accepted only for a file that does not
+exist or is empty: `new_text` is then the whole text, and the file is made.
+The line ends of both texts are read as `\n`, which is what a buffer holds.
+
+**An edit of a buffer** is made inside `buf.undo.group()`, with no command
+invocation, so one undo takes back the whole edit and nothing else. A
+buffer with nothing unsaved is brought up to date with its file first, and
+is saved after the edit with `Buffer.save`. The hook `about_to_save`, which
+runs formatters, is not run: the agent expects to find the text that it
+wrote. A buffer with unsaved changes is edited and is not saved, and the
+answer says that the edit is not on disk yet.
+
+**An edit of a file that no buffer visits** reads the file in a worker
+thread, replaces the text, and writes it as `Buffer.save` does: to a
+temporary file in the same directory, which is renamed over the target. The
+encoding, the byte order mark and the line ends of the file are kept.
+
+These are refused, each with a sentence that sends the agent to its own
+tools:
+
+- a path outside the project's root;
+- a buffer that shows a file and does not hold its text, which is an image,
+  a PDF or a notebook shown as cells;
+- an edit of a buffer that is read-only;
+- a file of more than 8 MiB that no buffer visits, and a directory.
+
+After an edit that reached the disk, the file tree and the git panel are
+brought up to date, as they are after an agent's own edit (12.3).
+
+### 28.5 What the conversation shows
+
+Rig draws nothing of its own for these tools. The agent reports a call of
+an MCP tool as it reports any tool call, with `tool_call` and
+`tool_call_update`, and section 10 draws it. This is how the user sees each
+read (A11). Whether each of the three agents reports such a call is F19.
+
+The session does not look at the disk for these calls. `tools.py` has
+already put the edit in the buffer, and a saved buffer has the stamp of the
+file that it wrote. If the agent gives the call the kind `edit`, the look of
+12.3 happens too, and it finds nothing to read.
+
+The agent's own permission rules apply to these tools, as they do to any MCP
+tool. Rig asks no question of its own. The tools carry the MCP annotations
+`readOnlyHint` for the three that change nothing, and `destructiveHint:
+false` for `edit_buffer`.
+
+The review of a turn (section 27) compares the snapshot with the files on
+disk. So it shows an edit that was saved, and it does not show an edit that
+is still unsaved in a buffer.
+
+### 28.6 The question about unsaved buffers
+
+The question of 12.2 is not asked for a session whose agent has the tools.
+An agent has them once its MCP server has asked the engine for `tools/list`
+with the session's token. Naming the server in `session/new` is not enough,
+because an agent may fail to start it. A session whose process is started
+again has the tools once the new process has asked.
+
+An agent that has the tools may still read a file with its own tool, and it
+then works from the saved text. The descriptions of the tools ask for the
+contrary, and F21 is the check. If an agent does not follow them, the
+question must come back for that agent's profile.
+
+### 28.7 The option
+
+| Option | Default | What it does |
+|---|---|---|
+| `agent_buffer_tools` | on | Gives the agent of a new ACP session the tools of this section. Not a project option. |
+
+It is read when a session's process is started. It is not a project option,
+because a project's settings file comes with the project, and this option
+decides whether unsaved text can leave the machine.
+
+### 28.8 Changes elsewhere
+
+- `Session` takes `servers`, a function that is called before a session is
+  opened and that gives the list of MCP servers. `rig/std/agent.py` gives
+  it. `Session.has_tools` says whether the agent has asked for the tools.
+- Decision A12 now speaks of the evaluation of Python only.
+- `python -m rig.tools.acpcheck NAME --session --tools` names a server of
+  the same shape in `session/new`, and prints whether the agent started it
+  and which MCP requests it sent. It sends no prompt, so it uses none of a
+  plan. It is how F18 is checked.
+
+### 28.9 Facts to verify
+
+| # | Fact that the design assumes | Checked in | If it does not hold |
+|---|---|---|---|
+| F18 | Each of the three agents accepts a stdio server in `session/new`, starts it with the `env` that it was given, and sends `initialize` and `tools/list`. | `acpcheck --tools`, with no prompt (28.12) | The option is off for that agent's profile. |
+| F19 | Each agent reports a call of an MCP tool as a `tool_call`, with the tool's name and its arguments. | By hand, one turn with each vendor | Rig writes a line in the conversation for each call, from `tools.py`. |
+| F20 | Each agent asks for permission before `edit_buffer` in a mode that asks before its own edit, and does not ask before `read_buffer`. | By hand | The annotations change, or the note in the conversation says what the user must allow. |
+| F21 | Each agent uses `read_buffer` and `edit_buffer` in place of its own tools for a file of the project. | By hand | The descriptions change. If that is not enough, the question of 12.2 is asked again for that agent. |
+| F22 | The program starts in well under 100 ms, as the hook's program does (F12). | 28.12 | Nothing: an agent starts it once for each session. |
+
+### 28.10 Choices that the user has not confirmed
+
+1. **An edit is saved at once** when the buffer had nothing unsaved, and is
+   left unsaved otherwise. The alternative is to leave every edit unsaved
+   for the user to look at, and the agent's tests would then run on the old
+   text.
+2. **The option is on by default.** The alternative is off, with the tools
+   named in the header of a conversation when they are on.
+3. **Formatters are not run** when an agent's edit is saved.
+4. **A whole file cannot be replaced** with one call, unless it is empty.
+   An agent uses its own tool for that, and Rig then reloads the buffer.
+5. **`diagnostics` is one of the tools.** What a language server says of a
+   file leaves the machine as the file's text does.
+
+### 28.11 How it is checked
+
+- Unit tests for the program: a request is passed on with the token, a
+  notification is dropped, and a socket that is not there gives an error.
+- Tests of each tool under `HeadlessUI`: a read of unsaved text, a read with
+  lines selected, an edit that is one undo step and is saved, an edit of a
+  buffer with unsaved text that is not saved, an edit of a path that no
+  buffer visits, a new file, a path outside the project, and a wrong token.
+- An integration test starts the program and speaks MCP to it as an agent
+  would, against a running engine.
+- A test with the scripted agent checks the entry in `session/new`, and that
+  the question of 12.2 is not asked once the tools were listed.
+- By hand, with the owner: one turn with each vendor's agent that reads a
+  buffer with unsaved text and edits it. Undo takes the edit back.
