@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 from typing import Any
 
-SCRIPT = Path(__file__).parent.parent / ".github" / "scripts" / "automerge.py"
+import pytest
+
+ROOT = Path(__file__).parent.parent
+SCRIPT = ROOT / ".github" / "scripts" / "automerge.py"
 spec = importlib.util.spec_from_file_location("automerge", SCRIPT)
 assert spec is not None and spec.loader is not None
 automerge = importlib.util.module_from_spec(spec)
@@ -33,6 +37,17 @@ def summary(score: int, commit: str = HEAD, *, by: str = "greptile-apps[bot]", *
         "updated_at": "2026-12-02T08:20:26Z",
         "body": body,
     } | more
+
+
+def rig_summary(score: int, commit: str = HEAD, *, by: str = "github-actions[bot]") -> Any:
+    """The rig review's summary comment, in the form that `review.py` writes."""
+    body = (
+        f"### Rig review\n\nIt adds a thing.\n\n## Confidence score: {score}/5\n\n"
+        f"The review found no faults.\n\n<!-- rig_review_score:{score} -->\n\n"
+        f"<sub>Last reviewed commit: [{commit[:8]}](https://github.com/me/rig/commit/{commit})"
+        " · `doc/REVIEW.md`</sub>"
+    )
+    return summary(0, by=by) | {"body": body}
 
 
 def pull(**changes: Any) -> Any:
@@ -65,6 +80,7 @@ def decide(
     checks: list[Any] | None = None,
     statuses: list[Any] | None = None,
     files: list[Any] | None = None,
+    **more: Any,
 ) -> tuple[bool, str]:
     files = [changed("rig/git.py")] if files is None else files
     return automerge.decide(
@@ -76,6 +92,7 @@ def decide(
         owner="me",
         repo="me/rig",
         branch="main",
+        **more,
     )
 
 
@@ -128,6 +145,103 @@ def test_the_rig_reviews_check_decides_nothing() -> None:
         assert (merge, why) == (True, "Greptile gave ab0ef975 5/5 and its 1 checks passed")
     assert decide(checks=[check("rig review")]) == (False, "no check has run on ab0ef975")
     assert not decide(checks=[check("smoke", "failure"), check("rig review")])[0]
+
+
+# -- the switch --------------------------------------------------------------------------
+
+BOTH = [summary(5), rig_summary(5)]
+
+
+@pytest.mark.parametrize("value", [None, "", "greptile", "both", "Both", "rgi", " rig", "rig,both"])
+def test_greptiles_score_merges_under_every_value_but_rig(value: str | None) -> None:
+    engine = automerge.chosen(value)
+    assert engine is automerge.BY_GREPTILE
+    assert decide(comments=BOTH, engine=engine) == (
+        True,
+        "Greptile gave ab0ef975 5/5 and its 2 checks passed",
+    )
+    # The rig review's score counts for nothing, whether it is higher or lower.
+    assert decide(comments=[summary(5), rig_summary(2)], engine=engine)[0]
+    assert decide(comments=[summary(4), rig_summary(5)], engine=engine) == (
+        False,
+        "Greptile's score is 4/5",
+    )
+    assert decide(comments=[rig_summary(5)], engine=engine) == (False, "Greptile has not scored it")
+
+
+@pytest.mark.parametrize("value", ["rig", "RIG"])
+def test_the_rig_reviews_score_merges_under_rig(value: str) -> None:
+    engine = automerge.chosen(value)
+    assert engine is automerge.BY_RIG
+    assert decide(comments=BOTH, engine=engine) == (
+        True,
+        "the rig reviewer gave ab0ef975 5/5 and its 2 checks passed",
+    )
+    # Greptile's score counts for nothing, whether it is higher or lower.
+    assert decide(comments=[summary(2), rig_summary(5)], engine=engine)[0]
+    assert decide(comments=[summary(5), rig_summary(4)], engine=engine) == (
+        False,
+        "the rig reviewer's score is 4/5",
+    )
+    assert decide(comments=[summary(5)], engine=engine) == (
+        False,
+        "the rig reviewer has not scored it",
+    )
+    assert decide(comments=[summary(5), rig_summary(5, OLDER)], engine=engine) == (
+        False,
+        "the rig reviewer's 5/5 is for 540053c0, and the head is now ab0ef975",
+    )
+    bare = rig_summary(5) | {"body": "<!-- rig_review_score:5 -->"}
+    assert decide(comments=[bare], engine=engine) == (
+        False,
+        "the rig reviewer's summary does not name the commit that it reviewed",
+    )
+
+
+def test_a_forged_marker_of_the_rig_review_is_not_counted() -> None:
+    rig = automerge.BY_RIG
+    why = "the rig reviewer has not scored it"
+    # Anyone can write the marker in a comment: only the one that the workflow's bot wrote counts.
+    assert decide(comments=[rig_summary(5, by="someone")], engine=rig) == (False, why)
+    # Greptile quotes what it reviews, so its comment could hold the marker.
+    assert decide(comments=[rig_summary(5, by="greptile-apps[bot]")], engine=rig) == (False, why)
+    person = rig_summary(5) | {"user": {"login": "github-actions[bot]", "type": "User"}}
+    assert decide(comments=[person], engine=rig) == (False, why)
+    # Greptile's own marker in the bot's comment is not the rig review's score.
+    wrong = rig_summary(5) | {"body": summary(5)["body"]}
+    assert decide(comments=[wrong], engine=rig) == (False, why)
+    forged = [rig_summary(4), rig_summary(5, by="someone"), rig_summary(5, by="greptile-apps[bot]")]
+    assert decide(comments=forged, engine=rig) == (False, "the rig reviewer's score is 4/5")
+    # And the other way: the rig review's bot cannot give Greptile's score.
+    assert decide(comments=[summary(5, by="github-actions[bot]")]) == (
+        False,
+        "Greptile has not scored it",
+    )
+
+
+def test_the_rig_reviews_check_counts_only_under_rig() -> None:
+    rig = automerge.BY_RIG
+    passed = [check(), check("rig review")]
+    assert decide(comments=BOTH, checks=passed, engine=rig) == (
+        True,
+        "the rig reviewer gave ab0ef975 5/5 and its 2 checks passed",
+    )
+    # A second review of the same commit that still runs, or that failed, keeps the merge back.
+    assert decide(comments=BOTH, checks=[check(), check("rig review", None)], engine=rig) == (
+        False,
+        "checks have not finished: rig review",
+    )
+    for conclusion in ("failure", "cancelled"):
+        failed = [check(), check("rig review", conclusion)]
+        assert decide(comments=BOTH, checks=failed, engine=rig) == (
+            False,
+            "checks failed: rig review",
+        )
+        # Under `both` the same failure keeps nothing back.
+        assert decide(comments=BOTH, checks=failed, engine=automerge.chosen("both")) == (
+            True,
+            "Greptile gave ab0ef975 5/5 and its 1 checks passed",
+        )
 
 
 def test_the_checks_must_have_finished_and_passed() -> None:
@@ -203,3 +317,39 @@ def test_the_label_of_the_score() -> None:
         ["greptile 2/5"],
     )
     assert relabel([], None) == (None, [])
+
+
+def test_the_label_names_the_engine() -> None:
+    relabel, rig = automerge.relabel, automerge.BY_RIG
+    assert relabel(["bug"], 4, rig) == ("rig 4/5", [])
+    assert relabel(["rig 4/5"], 4, rig) == (None, [])
+    assert relabel(["rig 3/5"], 5, rig) == ("rig 5/5", ["rig 3/5"])
+    # A change of engine takes the other engine's label off, with a score or without one.
+    assert relabel(["greptile 5/5", "bug"], 4, rig) == ("rig 4/5", ["greptile 5/5"])
+    assert relabel(["greptile 5/5"], None, rig) == (None, ["greptile 5/5"])
+    assert relabel(["rig 5/5", "greptile 4/5"], 4) == (None, ["rig 5/5"])
+    assert relabel(["rig 5/5"], None) == (None, ["rig 5/5"])
+    assert relabel(["rig 5/5 maybe", "rig", "trig 5/5"], None) == (None, [])
+
+
+def test_the_label_that_asks_greptile_to_skip_stays_only_under_rig() -> None:
+    relabel, skip = automerge.relabel, automerge.SKIP
+    assert relabel([skip, "rig 4/5"], 4, automerge.BY_RIG) == (None, [])
+    assert relabel([skip], None, automerge.BY_RIG) == (None, [])
+    # Under `greptile` and `both` Greptile must review, so the label comes off.
+    assert relabel([skip, "rig 4/5"], None) == (None, ["rig 4/5", skip])
+    assert relabel([skip, "bug"], 5) == ("greptile 5/5", [skip])
+
+
+def test_the_files_agree_on_the_label_and_the_workflows_on_the_switch() -> None:
+    # Greptile reads `greptile.json` from the branch of the pull request.
+    told = json.loads((ROOT / "greptile.json").read_text(encoding="utf-8"))
+    assert told == {"disabledLabels": [automerge.SKIP]}
+    workflows = ROOT / ".github" / "workflows"
+    review = (workflows / "review.yml").read_text(encoding="utf-8")
+    assert f'"labels[]={automerge.SKIP}"' in review
+    assert f"name: {automerge.REVIEW_CHECK}\n" in review
+    merge = (workflows / "automerge.yml").read_text(encoding="utf-8")
+    assert "REVIEW_ENGINE: ${{ vars.REVIEW_ENGINE }}" in merge
+    # A comment that a workflow's token writes starts no workflow, so the end of a review does.
+    assert "workflows: [CI, Review]" in merge and "name: Review\n" in review
