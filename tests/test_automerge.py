@@ -110,6 +110,15 @@ def test_the_score_must_be_for_the_head_commit() -> None:
     assert decide(comments=[elsewhere]) == (False, why)
 
 
+def test_the_rig_reviews_check_decides_nothing() -> None:
+    # The review may still run, or have failed, when Greptile's 5/5 and the other checks are in.
+    for conclusion in (None, "failure", "cancelled", "success"):
+        merge, why = decide(checks=[check(), check("rig review", conclusion)])
+        assert (merge, why) == (True, "Greptile gave ab0ef975 5/5 and its 1 checks passed")
+    assert decide(checks=[check("rig review")]) == (False, "no check has run on ab0ef975")
+    assert not decide(checks=[check("smoke", "failure"), check("rig review")])[0]
+
+
 def test_the_checks_must_have_finished_and_passed() -> None:
     assert decide(checks=[]) == (False, "no check has run on ab0ef975")
     assert decide(checks=[check(), check("smoke", None)]) == (
