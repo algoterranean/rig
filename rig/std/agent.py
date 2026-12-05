@@ -12,9 +12,11 @@ import asyncio
 import contextlib
 from pathlib import Path
 from typing import Annotated, Any, cast
+from urllib.parse import quote
 
 from rig import apropos, completion, history, outline, paths, project, trust
-from rig.agent import acp, find, login, profiles, status
+from rig.agent import acp, context, find, login, profiles, status
+from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.session import Asking, Session
@@ -23,6 +25,7 @@ from rig.commands import Ask, command
 from rig.completion import Candidate, Part
 from rig.editor import ed
 from rig.errors import Quit, RigError
+from rig.hooks import window_changed
 from rig.keymap import Keymap
 from rig.live import keep
 from rig.live.run import SpecialMode, finish_special, open_location, special_buffer
@@ -34,7 +37,7 @@ from rig.std import files
 from rig.std import mouse as mouse_commands
 from rig.std import terminal as terminal_commands
 from rig.text.buffer import Buffer, buffer_killed
-from rig.window import Frame, View
+from rig.window import Frame, View, Window
 from rig.workspace import Workspace, workspaces_changed
 
 ROLE = "agent"
@@ -85,6 +88,16 @@ Option(
     "Where a prompt for an agent is typed: `inline` for the input cell at the end of "
     "the conversation, or `prompt` for the prompt area.",
     choices=("inline", "prompt"),
+    group="Agents",
+)
+Option(
+    "agent_context",
+    str,
+    "none",
+    "What every prompt for an agent carries without being asked to: `none`, `file` for a "
+    "link to the file of the window that was last used, or `selection` for that and the "
+    "text that is selected there. The conversation says what was attached.",
+    choices=("none", "file", "selection"),
     group="Agents",
 )
 
@@ -261,6 +274,68 @@ def _draws_cell(frame: Frame) -> bool:
     there a prompt is asked in the prompt area.  No capability says this of
     itself: a frontend that draws the workbench is the one that does."""
     return frame.draws_workbench
+
+
+# -- the window that was last used (doc/ACP.md 12.1) --------------------------------------
+
+
+def _used() -> dict[int, int]:
+    """For each frame, the window that had the keyboard last among those
+    that show no conversation."""
+    return keep("agent last windows", dict[int, int])
+
+
+def _window_changed(frame: Frame) -> None:
+    if session_of(frame.window.buffer) is None:
+        _used()[frame.id] = frame.window.id
+
+
+window_changed.add(_window_changed)
+
+
+def last_window(frame: Frame) -> Window | None:
+    """The window of FRAME that was last used for something that is not a
+    conversation: what a prompt means by "this file".  None if every window
+    shows a conversation."""
+    windows = [w for w in frame.windows() if session_of(w.buffer) is None]
+    used = _used().get(frame.id)
+    return next((w for w in windows if w.id == used), windows[0] if windows else None)
+
+
+def _selected(window: Window, root: Path) -> Selection | None:
+    """The text that is selected in WINDOW, or None if nothing is."""
+    buffer, primary = window.buffer, window.selections.primary
+    if primary.empty:
+        return None
+    start, end = primary.start, primary.end
+    first, last = buffer.line_of(start), buffer.line_of(end)
+    if last > first and end == buffer.line_start(last):
+        last -= 1  # the selection ends where that line begins
+    file = buffer.file
+    if file is not None:
+        name, uri = context.name_of(file, root), file.as_uri()
+    else:
+        name = "_".join(buffer.name.split())
+        uri = f"buffer:{quote(buffer.name)}"
+    return Selection(name, uri, first, last, buffer[start:end])
+
+
+def _as_prompt(session: Session, text: str) -> Prompt:
+    """TEXT as a prompt of SESSION, with the selections that were attached
+    to it and with what the option `agent_context` attaches."""
+    kept = {token: found for token, found in session.attached.items() if token in text}
+    files: tuple[Path, ...] = ()
+    extra: tuple[Selection, ...] = ()
+    wanted = ed.options.agent_context
+    frame = ed.frame
+    window = last_window(frame) if frame is not None and wanted != "none" else None
+    if window is not None:
+        if window.buffer.file is not None:
+            files = (window.buffer.file,)
+        found = _selected(window, session.root) if wanted == "selection" else None
+        if found is not None:
+            extra = (found,)
+    return Prompt(text, kept, files, extra)
 
 
 # -- starting ---------------------------------------------------------------------------
@@ -769,19 +844,27 @@ async def agent_send() -> None:
     if not text.strip():
         return
     session.check_ready()
+    prompt = _as_prompt(session, text)
     cell.submit()  # which keeps the prompt in the history
     cell.text = ""
-    session.send(text)
+    session.attached.clear()
+    session.send(prompt)
 
 
 async def _prompt(session: Session) -> None:
     session.check_ready()
     history.in_memory(ed).add(HISTORY)
     text = await ed.minibuffer.read(
-        f"{session.title}: ", history=HISTORY, completer=_Completer(session)
+        f"{session.title}: ",
+        history=HISTORY,
+        completer=_Completer(session),
+        initial=session.draft,
     )
+    session.draft = ""
     if text.strip():
-        session.send(text)
+        prompt = _as_prompt(session, text)
+        session.attached.clear()
+        session.send(prompt)
 
 
 @command(name="agent.prompt")
@@ -796,6 +879,58 @@ async def agent_prompt() -> None:
         frame.focus_view(cell.view)
         return
     await _prompt(session)
+
+
+def _attach(session: Session, token: str) -> None:
+    """Put TOKEN in the prompt that is being typed for SESSION: at the
+    cursor of the input cell, or, where there is no input cell, at the end
+    of what the next prompt begins with."""
+    frame = _frame()
+    view = ed.show(session.buffer, ROLE, focus=True)
+    cell = _cell(session, frame, view)
+    if cell is None:
+        session.draft = f"{session.draft}{token} "
+        ed.message(f"Attached {token[1:]}: agent.prompt asks for the prompt")
+        return
+    buffer, pos = cell.buffer, cell.view.cursor.pos
+    before = "" if pos == 0 or buffer[pos - 1].isspace() else " "
+    after = "" if pos < len(buffer) and buffer[pos].isspace() else " "
+    added = f"{before}{token}{after}"
+    buffer.insert(pos, added)
+    cell.view.selections.set([(pos + len(added), pos + len(added))])
+    frame.focus_view(cell.view)
+    ed.message(f"Attached {token[1:]}")
+
+
+@command(name="agent.add_file")
+def agent_add_file(path: Annotated[Path, Ask.file("Attach file: ")]) -> None:
+    """Attach a file to the prompt for this project's agent: a token such
+    as `@rig/git.py` is put in the input cell, and the prompt carries a link
+    to the file when it is sent.  The agent reads the file itself."""
+    session = _here()
+    file = Path(path).expanduser()
+    if not file.is_absolute():
+        inside = session.root / file
+        file = inside if inside.is_file() else file.resolve()
+    if not file.is_file():
+        raise RigError(f"There is no file {paths.abbreviate(file)}")
+    _attach(session, context.token(file, session.root))
+
+
+@command(name="agent.add_selection")
+def agent_add_selection() -> None:
+    """Attach the text that is selected in the window that was last used to
+    the prompt for this project's agent.  A token such as `@rig/git.py:10-20`
+    is put in the input cell, and the prompt carries the text as it was when
+    it was attached."""
+    session = _here()
+    window = last_window(_frame())
+    found = _selected(window, session.root) if window is not None else None
+    if found is None:
+        where = f" in {window.buffer.name}" if window is not None else ""
+        raise RigError(f"Nothing is selected{where}")
+    session.attached[found.token] = found
+    _attach(session, found.token)
 
 
 @command(name="agent.cancel")

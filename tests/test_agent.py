@@ -1693,6 +1693,103 @@ def test_the_outline_of_a_conversation(ui: HeadlessUI, project: Path) -> None:
     assert [row[0] for row in described["symbols"]] == [name for name, _, _ in symbols()]
 
 
+# -- what a prompt carries (doc/ACP.md 12.1) ---------------------------------------------------
+
+
+def prompts(record: Path) -> list[Any]:
+    """The content blocks of each prompt that the agent was sent, in order."""
+    return [m["params"]["prompt"] for m in recorded(record) if m.get("method") == "session/prompt"]
+
+
+def open_notes(ui: HeadlessUI, project: Path, selected: tuple[int, int] | None = None) -> None:
+    """Visit the project's file in the window that has the keyboard, and
+    select a part of it."""
+    ui.call("files.find", str(project / "notes.txt"))
+    if selected is not None:
+        ui.eval(f"_f.window.selections.set([{selected!r}])")
+    ui.idle()
+
+
+def test_a_file_and_a_selection_are_attached(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
+    record = tmp_path / "record"
+    open_notes(ui, project, (0, 5))
+    start(ui, project, record=record)
+    ui.type("Read")
+    ui.call("agent.add_file", "notes.txt")
+    assert value(ui, f"{S}.cell.text") == "Read @notes.txt "
+    ui.type("and")
+    ui.call("agent.add_selection")
+    assert value(ui, f"{S}.cell.text") == "Read @notes.txt and @notes.txt:1 "
+    assert value(ui, f"_f.focus is {S}.cell.view") is True
+    ui.type("please")
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    address = (project / "notes.txt").as_uri()
+    assert prompts(record) == [
+        [
+            {"type": "text", "text": "Read "},
+            {"type": "resource_link", "uri": address, "name": "notes.txt"},
+            {"type": "text", "text": " and "},
+            # The scripted agent takes whole resources.
+            {"type": "resource", "resource": {"uri": f"{address}#L1-L1", "text": "hello"}},
+            {"type": "text", "text": " please"},
+        ]
+    ]
+    # The conversation shows what was typed, and the selection is kept no longer.
+    assert "\n▍You\nRead @notes.txt and @notes.txt:1 please\n" in text(ui)
+    assert value(ui, f"{S}.attached") == {}
+    # A file that is not there is not attached, and neither is no selection.
+    ui.eval("_f.windows()[0].selections.set([(2, 2)])")
+    ui.call("agent.add_file", "missing.txt")
+    assert "There is no file" in ui.message
+    ui.call("agent.add_selection")
+    assert "Nothing is selected in notes.txt" in ui.message
+
+
+def test_the_option_attaches_the_file_and_the_selection(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    open_notes(ui, project, (0, 5))
+    # An agent that sends only what the protocol requires takes no resources.
+    start(ui, project, "bare", record=record)
+    send(ui, "one")
+    wait_for(ui, "idle")
+    ui.eval("ed.options.agent_context = 'file'")
+    send(ui, "two")
+    wait_for(ui, "idle")
+    ui.eval("ed.options.agent_context = 'selection'")
+    send(ui, "three")
+    wait_for(ui, "idle")
+    link = {"type": "resource_link", "uri": (project / "notes.txt").as_uri(), "name": "notes.txt"}
+    fenced = {"type": "text", "text": "\nnotes.txt, line 1:\n```\nhello\n```\n"}
+    assert prompts(record) == [
+        [{"type": "text", "text": "one"}],  # nothing is attached unasked by default (A11)
+        [{"type": "text", "text": "two"}, link],
+        [{"type": "text", "text": "three"}, link, fenced],
+    ]
+    shown = text(ui)
+    assert "\n▍You\none\n\n▍Scripted agent" in shown
+    assert "\n▍You\ntwo\n\nAttached: notes.txt\n" in shown
+    assert "\n▍You\nthree\n\nAttached: notes.txt, line 1 of notes.txt\n" in shown
+
+
+def test_a_file_is_attached_where_there_is_no_input_cell(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    ui.eval("ed.options.agent_input = 'prompt'")
+    start(ui, project, record=record)
+    ui.call("agent.add_file", "notes.txt")
+    ui.keys("i")
+    assert value(ui, "_f.prompts[-1].text") == "@notes.txt "
+    ui.type("is short")
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    assert [block["type"] for block in prompts(record)[0]] == ["resource_link", "text"]
+    assert value(ui, f"{S}.draft") == ""
+
+
 def test_the_menu_has_the_agents(ui: HeadlessUI) -> None:
     tools = next(item for item in ui.model.menu if item["label"] == "Tools")
     agents = next(item for item in tools["children"] if item["label"] == "Agents")

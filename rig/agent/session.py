@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 import rig
 from rig import paths
 from rig.agent import acp, find, lines, login
+from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.transcript import (
@@ -185,6 +186,11 @@ class Session:
         self._turn: Any = None
         # The input cell, if the conversation has one: a `rig.minibuffer.Minibuffer`.
         self.cell: Any = None
+        # The selections that were attached to the prompt that is being
+        # typed, each by the token that stands for it (doc/ACP.md 12.1).
+        self.attached: dict[str, Selection] = {}
+        # What the next prompt begins with, where there is no input cell.
+        self.draft = ""
         self._before_asking = "working"
         self._closing: asyncio.Task[None] | None = None
         self.tail = tail
@@ -541,24 +547,39 @@ class Session:
             raise RigError(f"Not signed in to {self.title}: agent.login signs in")
         raise RigError(f"This session with {self.title} has ended")
 
-    def send(self, text: str) -> None:
-        """Send TEXT as a prompt, which starts a turn."""
+    def send(self, prompt: str | Prompt) -> None:
+        """Send PROMPT, which starts a turn.  A prompt that is only text
+        carries the files that it names, and nothing else."""
+        if isinstance(prompt, str):
+            prompt = Prompt(prompt)
         self.check_ready()
-        if not text.strip():
+        if not prompt.text.strip():
             raise RigError("There is nothing to send")
-        self.transcript.user(text)
+        self._send(prompt)
+
+    def _send(self, prompt: Prompt) -> None:
+        self.transcript.user(prompt.shown(self.root))
         self._set_state("working")
         self.flush()
         self._turn = self.editor.start_task(
-            self._prompt(text), name=f"agent {self.label} turn", frame=self.frame, owner="rig.agent"
+            self._prompt(prompt),
+            name=f"agent {self.label} turn",
+            frame=self.frame,
+            owner="rig.agent",
         )
 
-    async def _prompt(self, text: str) -> None:
+    def blocks(self, prompt: Prompt) -> list[dict[str, Any]]:
+        """The content blocks that PROMPT is sent as (doc/ACP.md 12.1)."""
+        found = self.initialized
+        embedded = found is not None and found.capabilities.embedded_context
+        return prompt.blocks(self.root, embedded=embedded)
+
+    async def _prompt(self, prompt: Prompt) -> None:
         peer, session_id = self._peer, self.session_id
         assert peer is not None and session_id is not None
         reason = ""
         try:
-            result = await acp.prompt(peer, session_id, [acp.text_block(text)])
+            result = await acp.prompt(peer, session_id, self.blocks(prompt))
         except Gone:
             # The process went: `_exited` has said so, and the state is `failed`.
             agent_turn_ended.run(self, "")
