@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from rig.completion import Candidate, Completer
+from rig.completion import Candidate, Completer, Part
 from rig.errors import NoFrame, Quit
 from rig.hooks import Hook
 from rig.keymap import Keymap
@@ -345,7 +345,15 @@ class Minibuffer:
         """Put the highlighted candidate in the minibuffer.  False if there is none."""
         if not self.candidates:
             return False
-        self.text = self.candidates[max(0, min(self.selected, len(self.candidates) - 1))].text
+        chosen = self.candidates[max(0, min(self.selected, len(self.candidates) - 1))]
+        part = chosen.value
+        if isinstance(part, Part):
+            # A candidate for one word of the input: the rest stays.
+            self.buffer.replace(part.start, part.end, part.text)
+            end = part.start + len(part.text)
+            self.view.selections.set([(end, end)])
+        else:
+            self.text = chosen.text
         return True
 
 

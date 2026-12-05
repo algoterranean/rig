@@ -695,6 +695,64 @@ def test_inline_minibuffer_moves_with_the_text(ui: HeadlessUI) -> None:
     assert ui.text_rows_shown()[1] == " 2 Search:" and ui.model.focus == ui.view.id
 
 
+def test_a_candidate_for_one_word_of_the_input(ui: HeadlessUI) -> None:
+    # A candidate whose value is a `Part` takes the place of a part of the
+    # input, and the rest stays (doc/ACP.md 10.4): a completer for one word.
+    ui.eval(
+        "from rig.completion import Candidate, FunctionCompleter, Part\n"
+        "def _words(text):\n"
+        "    start = text.rfind(' ') + 1\n"
+        "    return [Candidate('@' + n, '', Part(start, len(text), '@' + n + ' '))\n"
+        "            for n in ('alpha.py', 'beta.py') if text[start:].startswith('@')]\n"
+        "ed.start_task(ed.minibuffer.read('Say: ', completer=FunctionCompleter(_words)))"
+    )
+    ui.type("look at @")
+    assert ui.candidates() == ["@alpha.py", "@beta.py"]
+    ui.keys("<down>", "<down>", "<tab>")
+    ui.type("x")  # the cursor is after what was put in
+    assert ui.prompt == "Say: look at @beta.py x"
+    # A candidate with no such value is the whole input, as before.
+    ui.keys("C-g")
+    ui.eval(
+        "ed.start_task(ed.minibuffer.read('Say: ', completer=FunctionCompleter(lambda t: ['whole'])))"
+    )
+    ui.type("x")
+    ui.keys("<tab>")
+    assert ui.prompt == "Say: whole"
+    ui.keys("C-g")
+
+
+def test_the_keys_of_candidates_in_a_field_of_several_lines(ui: HeadlessUI) -> None:
+    # `minibuffer.next` and `minibuffer.previous` choose among candidates.
+    # With none, in a field of several lines, they move by a line.
+    ui.eval(
+        "from rig.completion import FunctionCompleter\n"
+        "from rig.keymap import Keymap\n"
+        "from rig.minibuffer import Minibuffer, MultilineMinibufferMode\n"
+        "class _ListMode(MultilineMinibufferMode):\n"
+        "    name = 'test-list'\n"
+        "    keymap = Keymap('test-list')\n"
+        "_ListMode.keymap.bind('<up>', 'minibuffer.previous')\n"
+        "_ListMode.keymap.bind('<down>', 'minibuffer.next')\n"
+        f"_f = ed.frames[{ui.frame_id}]\n"
+        "_mb = Minibuffer(_f, multiline=True, mode=_ListMode,\n"
+        "    completer=FunctionCompleter(lambda t: ['one', 'two'] if t == '?' else []))\n"
+        "_f.window.embed(_mb, 0); _f.focus_view(_mb.view)"
+    )
+    ui.type("a")
+    ui.keys("<return>")
+    ui.type("b")
+    ui.keys("<up>")
+    assert ui.client.eval("_mb.view.cursor.line") == "1"
+    ui.keys("<down>")
+    assert ui.client.eval("_mb.view.cursor.line") == "2"
+    ui.eval("_mb.text = '?'")
+    ui.idle()
+    ui.keys("<down>", "<down>")
+    assert ui.client.eval("_mb.highlighted.text") == "'two'"
+    ui.eval("_mb.close()")
+
+
 def test_a_minibuffer_takes_a_mode(ui: HeadlessUI) -> None:
     # A multi-line field starts a new line with <return>.  One that is given
     # a mode has that mode's keys: here <return> submits and C-j starts a line.

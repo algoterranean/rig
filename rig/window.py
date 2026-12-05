@@ -982,6 +982,7 @@ class Frame:
         self.last_clipboard: str | None = None
         self._sent_minibuffers: dict[int, Any] = {}
         self._messages: list[tuple[str, str]] = []
+        self._bell = False  # whether the frontend is to be told to ring
         self._keys_text: str | None = None
         self._sent_keys: str | None = None
         self._keys_timer: asyncio.TimerHandle | None = None
@@ -1281,6 +1282,13 @@ class Frame:
         del self._messages[:-20]
         self.schedule_update()
 
+    @provisional("0.1")
+    def bell(self) -> None:
+        """Have this frame's frontend ring its bell (ENGINE 4.3): for
+        something that wants the user while they look elsewhere."""
+        self._bell = True
+        self.schedule_update()
+
     def show_keys(self, text: str, *, delay: bool = False) -> None:
         """Show a pending key sequence or prefix argument."""
         if self._keys_timer is not None:
@@ -1410,6 +1418,9 @@ class Frame:
         for text, kind in self._messages:
             body.append(["message", [[None, text, 0]], kind])
         self._messages = []
+        if self._bell:
+            self._bell = False
+            body.append(["bell"])
         if self._keys_text != self._sent_keys:
             body.append(["message", [[None, self._keys_text or "", 0]], "keys"])
             self._sent_keys = self._keys_text
