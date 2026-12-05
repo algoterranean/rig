@@ -870,9 +870,13 @@ an agent's edits.
 
 An ACP client may offer the two methods. An agent that uses them reads what
 is in the editor and not what is on disk, and writes through the editor. For
-Rig that would have meant that an agent sees unsaved text, and that its
-edits are steps in the undo tree. The buffer tools over MCP (section 20,
-ALG-55) are planned to give both to every agent, and they do not use the two
+Rig that would have meant that an agent sees unsaved text, and that it edits
+the buffer itself, even a buffer with unsaved changes. Without the methods
+an agent writes to disk. Rig then reloads a buffer that has nothing unsaved,
+and that reload is one undo step (section 12.3), so the user can already
+undo such an edit there. A buffer with unsaved changes is left alone. The
+buffer tools over MCP (section 20, ALG-55) are planned to give every agent
+unsaved text and edits in the buffer itself, and they do not use the two
 methods.
 
 The stage had two conditions. The first was that at least one of the three
@@ -2305,9 +2309,12 @@ What follows from it:
 
 - `acp.client_capabilities` still leaves `fs` out for a session, and Rig
   registers no handler for the two methods.
-- An agent still does not see unsaved text, and its edits are still not
-  steps in the undo tree. The buffer tools over MCP (ALG-55) are the planned
-  way to both.
+- An agent still does not see unsaved text, and it still writes to disk and
+  not to a buffer. Its edit to a file is one undo step in an open buffer
+  that has nothing unsaved, because Rig reloads that buffer (section 12.3).
+  Its edit does not reach a buffer with unsaved changes, which is left
+  alone. The buffer tools over MCP (ALG-55) are the planned way for an agent
+  to see unsaved text and to edit a buffer directly.
 - The flag `--offer-files` of `rig.tools.acpcheck` is kept. It offers
   `fs/read_text_file` and prints the files that an agent asks for before any
   prompt.
