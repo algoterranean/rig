@@ -183,6 +183,14 @@ When this conversation is summarised to make room, keep these, exactly:
 Leave out the output of commands that have been acted on, the text of files
 that can be read again, and the steps that led to a decision already taken.
 
+## Linear tickets
+
+File every Linear ticket in the project `rig`, and assign it to the owner of
+the repository. This holds for every ticket, whoever asks for it and
+whatever it is about: a stage of a design, a fault found in a review, or a
+follow-up to a merged pull request. An existing ticket, such as ALG-57,
+shows the project and the assignee to copy.
+
 ## Keeping usage down
 
 One task to a session: run `/clear` before starting something unrelated.
