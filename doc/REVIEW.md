@@ -5,7 +5,9 @@ Status: stages 1 and 2 built (ALG-66, ALG-67). The repository variable
 10). The variable is not set, so Greptile reviews and Greptile's score merges
 a pull request. The rig review has not yet run on GitHub: GitHub refuses to
 start its workflow until the owner allows it (section 9). Section 8 lists
-what has been verified and what has not.
+what has been verified and what has not. Section 11 has a trial of the rig
+review on three merged pull requests, which was run on the owner's machine.
+The owner has not yet decided which value the switch gets.
 
 The owner asked for "a replacement for greptile using my claude or gpt
 subscription". The rig review is that replacement for the Claude
@@ -303,7 +305,11 @@ replaces.
 The owner asked for "a way to toggle between our review engine and greptile".
 The repository variable `REVIEW_ENGINE` is that switch (ALG-67).
 `gh variable set REVIEW_ENGINE --body rig` changes it, and each workflow
-uses the new value from its next run.
+uses the new value from its next run. A change of the variable starts no
+workflow. After a change away from `rig`, run `gh workflow run automerge.yml`
+at once, so that the label `review: rig` comes off the open pull requests
+before their next push (R20). Then ask Greptile for a review of each with a
+comment that mentions `@greptileai`.
 
 | Value | Who reviews | Whose 5/5 merges a pull request |
 |---|---|---|
@@ -329,7 +335,7 @@ These decisions continue the list of section 3.
 | R17 | The rig review does not run when the value is `greptile` or is not set. | The value says who reviews. A review that decides nothing and that nobody compares spends the subscription for nothing. Stage 1 ran the review on every pull request. |
 | R18 | A summary counts only when its author and its marker are both the engine's. | Anyone can write a marker in a comment, and Greptile quotes the text that it reviews. A marker of the rig review in a comment of Greptile's, or of a person, is not a score. |
 | R19 | The label of the score names the engine, and the script removes a label of the score that names the other engine. | The list of pull requests then shows whose score it is, and a change of engine leaves no label of the old engine behind. |
-| R20 | `automerge.py` takes the label `review: rig` off a pull request when the engine is not `rig`. | Greptile would otherwise leave that pull request after the engine is changed back, and no reviewer would score it. Greptile may not review when the label goes: a push starts a review, and so does a comment that mentions `@greptileai`. |
+| R20 | `automerge.py` takes the label `review: rig` off a pull request when the engine is not `rig`. | Greptile would otherwise leave that pull request after the engine is changed back, and no reviewer would score it. The label goes at the next run of `automerge.yml`, which the owner starts by hand after the change. Without that run, the label is still on when the next push comes, and Greptile leaves that commit too. Greptile may not review when the label goes: a push starts a review, and so does a comment that mentions `@greptileai`. |
 | R21 | `watch-pr.sh` waits for the reviewer whose score merges, and not for whichever reviewer is first. | Under `both` the rig review ends when the checks end, because it is one of them. A wait that ended there would miss the comments of Greptile, whose score decides. |
 
 The switch has one limit that the owner should weigh before setting the value
@@ -343,10 +349,162 @@ request. A workflow cannot write as Greptile, so the other values do not have
 this limit. Only the owner and the agents that work with the owner's access
 can push to the repository.
 
-## 11. Not built
+## 11. The trial on three merged pull requests
 
-- **The trial** is stage 3: both reviewers review under `both`, and their
-  reviews are compared before the value is set to `rig`.
+Stage 3 (ALG-68) asked for both reviewers on the next ten pull requests,
+with `REVIEW_ENGINE` set to `both`. The owner asked for three in place of
+ten. The rig review cannot start on GitHub yet (section 9), so the owner
+chose a trial on this machine: the rig review of three merged pull requests,
+compared with the review that Greptile wrote of the same commit.
+
+### How it was run
+
+The trial was run on 2026-12-05. Each review ran in a directory laid out as
+the workflow lays it out: `.github` of `main` in `trusted/`, and a clone at
+the commit in `pr/`. The commands and flags were those of `review.yml`, with
+Claude Code 2.1.334, and `review.py post --dry-run` printed what would have
+been written. Nothing was written on GitHub. The commit is the one that
+Greptile reviewed first, so both reviewers saw the same code.
+
+Three things differ from a run on GitHub, and each limits what the trial
+shows.
+
+- The model was `claude-fable-5-2`, which is the default of the owner's login
+  on this machine. The same model wrote all three pull requests. No
+  `REVIEW_MODEL` is set, so a run on GitHub uses the default of the
+  subscription, which may be another model.
+- Claude Code loaded the owner's own user settings, which a runner does not
+  have.
+- The clone in `pr/` held the later history of `main`, and `trusted/` held
+  the guard as it is after the fixes of #38. The calls of each review were
+  read afterwards: no review read a file under `trusted/` or asked git for a
+  later commit.
+
+### The scores and the findings
+
+| Pull request | Commit | Greptile | Rig review | Found by both | Only Greptile | Only the rig review |
+|---|---|---|---|---|---|---|
+| #38, stage 1 of the rig review | `4d67e07d` | 3/5, 2 findings | 3/5, 3 findings | 2 | 0 | 1 `nit` |
+| #39, `.github/` is merged by hand | `acdfaae1` | 5/5, no findings | 4/5, 1 finding | 0 | 0 | 1 `nit` |
+| #40, the switch | `ce66c42a` | 5/5, no findings | 4/5, 3 findings | 0 | 0 | 2 `risk`, 1 `nit` |
+
+Greptile made two findings, and the rig review made both of them. The rig
+review made five more. This table says what became of each finding.
+
+| # | Pull request | Engine | Finding | Was it right, and was it acted on |
+|---|---|---|---|---|
+| 1 | #38 | Both | The guard judged a command before the shell expanded `{a,b}`, so `{--output=x,--format=y}` got through. | Right, and acted on in #38 after Greptile reported it. The rig review named three more commands that got through the same way. |
+| 2 | #38 | Both | Git writes a name with a special character in quotes, so such a file never counted as examined. | Right, and acted on in #38 after Greptile reported it. Greptile also said that the file lost its inline comments. The rig review said that those findings go into the summary. |
+| 3 | #38 | Rig | The guard refuses a value that starts with `/` when it is a word of its own, as in `-L '/re/,+9:file'`. | Right: `main` still refuses these forms. A pull request of its own adds a sentence to the prompt, which says to attach such a value to its option. |
+| 4 | #39 | Rig | A comment in `ci.yml` said that `automerge.yml` merges on a score that `github-actions[bot]` writes. Only Greptile's score counted then. | Right when it was made, and not acted on. Stage 2 made the comment true. |
+| 5 | #40 | Rig | A change of the variable away from `rig` does not take the label `review: rig` off, because nothing runs `automerge.py` then. | Right, and acted on with this section: section 10 now says to run `automerge.yml` by hand. |
+| 6 | #40 | Rig | `greptile.json` takes effect on every pull request whatever the switch says. The review asked for proof, before the merge, that Greptile's score still comes. | Right. The author had done this without the review: the second commit of #40 records that Greptile reviewed and scored the first. |
+| 7 | #40 | Rig | `watch-pr.sh` could print a comment of Greptile's under the heading of the rig review's summary. | Right, and acted on with this section: the script now asks for the rig review's own bot. |
+
+A finding that was acted on counts for its engine. Greptile has two such
+findings. The rig review has the same two and three of its own (3, 5 and 7).
+No comment of the rig review's was wrong, and neither was one of Greptile's.
+
+The rig review was the stricter of the two. It gave 4/5 to both pull requests
+that Greptile gave 5/5, once for a single `nit`. Under `rig` neither would
+have merged without another push and another review. The prompt says that the
+score is the confidence that the pull request is safe to merge as it is, and
+a pull request with one `nit` is safe to merge. Whether a `nit` should keep a
+pull request from 5 is the owner's choice, and no rule was added for it.
+
+### What neither reviewer found
+
+Two faults of #38 turned up later, and neither reviewer reported either.
+
+- GitHub refuses to start `review.yml`, because the repository has no policy
+  that allows `pull_request_target` (section 8). GitHub's documentation gives
+  2026-12-02 as the day from which this is enforced, which is three days
+  before the pull request. The author did not say that the trigger might not
+  start, and neither did Greptile or the rig review. A rule was written for
+  this.
+- A comment in `review.yml` named section 7 of this document where section 8
+  was meant.
+
+The handoff of stage 1 says that Greptile is built on the Claude Agent SDK.
+That was not checked. If it is so, all three parties to #38 used one family
+of models, and the first fault above is the kind that such parties share: a
+change to GitHub that came after the model was trained.
+
+### What each review cost
+
+| Pull request | Size of the change | Time | Turns | Price at API rates | Greptile's time from opening to score |
+|---|---|---|---|---|---|
+| #38 | 10 files, 1621 lines added | 147 s | 18 | $1.72 | about 3.5 minutes |
+| #39 | 6 files, 106 lines added | 58 s | 16 | $1.14 | about 2 minutes |
+| #40 | 10 files, 521 lines added | 168 s | 22 | $2.07 | about 3 minutes |
+
+The three reviews took 373 seconds and would have cost $4.93 at API prices.
+Claude Code reports that price for each run, and the subscription is charged
+in usage and not in money. The usage page of the subscription was not read,
+so what three reviews take from the weekly allowance is not known. A run on
+GitHub also spends time on two checkouts and on the installation of Claude
+Code, which the trial did not measure.
+
+### What the rules gained
+
+One rule and one sentence of the prompt came from the trial. A pull request
+of their own adds them, and the owner merges it by hand because it changes
+`.github/`.
+
+- The rule in `rules.md` is to report as a `risk` a workflow that is new, or
+  that has a new trigger, when nothing shows that GitHub has started it
+  (#38).
+- The sentence in `prompt.md` is to attach a value that starts with `/` to
+  its option (finding 3).
+
+### What the trial did not settle
+
+The trial did not run on GitHub, so the points that stages 1 and 2 left for
+a real pull request are still open (section 8): that the check is on the head
+commit, that `pr/.claude/settings.json` is not loaded on a runner, and what
+Greptile does with the label `review: rig`. One more point came up. Greptile
+had not reviewed the second commit of #40 five minutes after the push, when
+the pull request was merged. That is too short a time to show that
+`greptile.json` stops Greptile from reviewing a later push, and it does not
+show the opposite.
+
+Three pull requests are few, and they are alike: the same model wrote all
+three, two of them are about the reviewer itself, and none changes the
+editor's own code. The findings of both reviewers were judged by a session of
+the same model, which is also the session that wrote #40.
+
+### What the engine `rig` removes
+
+Under `rig` an agent on the owner's subscription writes a change, a reviewer
+on the same subscription gives it a score, and `automerge.py` merges it. No
+person reads the change, and no second company does. In this trial the
+reviewer was also the same model as the author. These are the things that
+Greptile gives and that `rig` removes.
+
+- Greptile is a reviewer that the author's vendor did not build. It has its
+  own prompts, its own index of the repository and its own failures, so a
+  fault in the rig review's prompt or guard does not reach it.
+- Greptile writes under a name that no workflow of this repository can use.
+  Under `rig` the score is trusted because `github-actions[bot]` wrote it
+  (section 10).
+- Greptile is a second account. To merge a harmful change under `greptile`,
+  an attacker has to mislead the author's agent and Greptile. Under `rig` one
+  text in a pull request that misleads the model can do both, and the guard
+  and the gate of the score are the only barriers that are not the model.
+
+The trial also shows what `rig` keeps. A review in a fresh context found
+faults that the same model had left in its own pull request (findings 5 and
+7), and it found both faults that Greptile found.
+
+### The decision
+
+The owner decides between `rig`, `greptile` and `both`. The decision has not
+been made.
+
+## 12. Not built
+
+- **The trial on GitHub** is not done. Section 11 has a trial on this machine,
+  and the points that need a real pull request are still open.
 - Nothing proves that a summary of the rig review came from a run of
   `review.yml` (section 10).
 - There is no Codex engine for the GPT subscription.
