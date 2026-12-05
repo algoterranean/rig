@@ -192,6 +192,55 @@ def test_the_status_bar_describes_the_frame_and_the_focused_window(
         time.sleep(0.02)
 
 
+def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
+    """One item for each session of the frame's project that is not idle
+    (doc/ACP.md 9.1 and 13), and never more than five items at the left."""
+
+    def sessions(*states: str, project: str = "_f.workspace") -> None:
+        made = ", ".join(
+            f"_ns(label='kit<{number}>', title='Kit', state={state!r}, workspace={project}, "
+            f"unguarded={state == 'unguarded'})"
+            for number, state in enumerate(states, 1)
+        )
+        ui.eval(
+            "from types import SimpleNamespace as _ns\n"
+            f"ed.kept['agent sessions'] = [{made}]\ned.update_frames()"
+        )
+        ui.idle()
+
+    def left() -> list[str]:
+        return texts(ui.model.status[0])
+
+    name = left()[0]
+    # What each state says.  A session that is idle or has ended says nothing.
+    sessions("starting", "signed_out", "idle", "working", "asking", "ended", "failed")
+    assert left() == [
+        name,
+        "◆ kit<1>: starting",
+        "◆ kit<2>: sign in",
+        "◆ kit<4>: working",
+        "◆ kit<5>: needs you",
+    ]
+    # The limit of five holds: the last session has no item, and neither has a task.
+    ui.eval(
+        "async def _long():\n    await asyncio.sleep(30)\n"
+        "_t = ed.start_task(_long(), name='indexing')"
+    )
+    sessions("working", "working", "working", "working", "working", "working")
+    assert left() == [name, *(f"◆ kit<{number}>: working" for number in range(1, 5))]
+    sessions("working")
+    assert left() == [name, "◆ kit<1>: working", "⟳ indexing"]
+    # An item is a link to its conversation: the engine keeps what a click runs.
+    item = ui.model.status[0][1]
+    assert (item["command"], item["args"]) == ("agent.show", ["kit<1>"])
+    assert "face" not in item
+    # A session of another project has no item here.
+    ui.eval("_other = _ns(name='elsewhere')")
+    sessions("working", project="_other")
+    assert left() == [name, "⟳ indexing"]
+    ui.eval("ed.kept['agent sessions'] = []; _t.cancel()")
+
+
 def test_a_new_window_starts_plain_when_the_option_says_so(ui: HeadlessUI) -> None:
     ui.eval("ed.options.workbench = False")
     path = value(ui, "str(ed.listen_path)")

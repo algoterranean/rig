@@ -216,6 +216,19 @@ scrollbar = { fg = "border" }
 "hue-magenta" = { fg = "magenta" }
 "hue-grey" = { fg = "fg-dim" }
 
+# -- a conversation with an agent (doc/ACP.md 17) --
+# Each is the same as a face that every theme has thought about, so a theme
+# that does not define them shows its own colours and not ones worked out
+# here.  A theme may give any of them attributes of its own.
+"agent-user" = "keyword"
+"agent-agent" = "heading"
+"agent-thought" = "comment"
+"agent-tool" = "dim"
+"agent-asking" = "warning"
+"agent-notice" = "warning"
+# An agent that does not ask before it acts (ACP 11.3).
+"agent-unguarded" = "error"
+
 # -- prompts, popups and notices (5.5) --
 popup = { fg = "fg", bg = "bg-alt" }
 "popup-selected" = { bg = "bg-selected" }

@@ -11,7 +11,7 @@
   {
    "name": "rig.agent.session.Session",
    "kind": "class",
-   "signature": "(editor: 'Editor', profile: 'Profile', workspace: 'Workspace', root: 'Path', buffer: 'Buffer', *, label: 'str | None' = None, frame: 'Frame | None' = None, tail: 'str' = '', requested: 'Callable[[Session, Asking], None] | None' = None) -> 'None'",
+   "signature": "(editor: 'Editor', profile: 'Profile', workspace: 'Workspace', root: 'Path', buffer: 'Buffer', *, label: 'str | None' = None, frame: 'Frame | None' = None, tail: 'str' = '', requested: 'Callable[[Session, Asking], None] | None' = None, elicit: 'Callable[[Session, acp.Elicitation], Awaitable[dict[str, Any]]] | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -264,6 +264,13 @@
    "name": "rig.completion.FunctionCompleter",
    "kind": "class",
    "signature": "(fn: 'Callable[[str], Iterable[Candidate | str] | Awaitable[Iterable[Candidate | str]]]') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.completion.Part",
+   "kind": "class",
+   "signature": "(start: 'int', end: 'int', text: 'str') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -2987,6 +2994,13 @@
    "name": "rig.window.Frame",
    "kind": "class",
    "signature": "(editor: 'Editor', conn: 'Connection', capabilities: 'list[str]') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.window.Frame.bell",
+   "kind": "method",
+   "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

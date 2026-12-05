@@ -15,8 +15,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,10 +25,18 @@ from rig import paths
 from rig.agent import acp, find, lines
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
-from rig.agent.transcript import Entry, Transcript, difference, stop_reason
+from rig.agent.transcript import (
+    NO_APPROVALS,
+    PLAN_SERIAL,
+    Entry,
+    Transcript,
+    difference,
+    stop_reason,
+)
 from rig.errors import RigError
 from rig.hooks import Hook
 from rig.stability import provisional
+from rig.syntax.outline import Symbol
 from rig.transport import Transport
 
 if TYPE_CHECKING:
@@ -59,14 +67,24 @@ agent_turn_ended = Hook(
     "The stop reason is the protocol's, such as `end_turn` or `cancelled`, and the empty "
     "string if the turn ended with an error.",
 )
+agent_permission_requested = Hook(
+    "agent_permission_requested",
+    "Run when an agent asks the user for a permission, with (session, asking). The request "
+    "is `asking.request`. Nothing that a function here returns answers it: a person does.",
+)
+
+# A notice's severity, as the kind of a message.
+SEVERITIES = {"info": "info", "warning": "warning", "error": "error"}
 
 
 @dataclass(eq=False)
 class Asking:
-    """A permission request that waits for the user."""
+    """A permission request that waits for the user.  `entry` is the tool
+    call that it is drawn under."""
 
     request: acp.PermissionRequest
     answer: asyncio.Future[dict[str, Any]]
+    entry: Entry | None = None
 
 
 class _Timed:
@@ -106,7 +124,9 @@ class Session:
     BUFFER is the conversation, which only the session writes to.  TAIL is
     text that stays at the end of the buffer, after what the conversation
     says: the line of the input cell is there.  REQUESTED is called with the
-    session and an `Asking` when the agent asks for a permission.
+    session and an `Asking` when the agent asks for a permission.  ELICIT is
+    called with the session and a form that the agent wants filled in, and
+    gives the answer of the protocol: a session that has none offers no forms.
     """
 
     def __init__(
@@ -121,6 +141,7 @@ class Session:
         frame: Frame | None = None,
         tail: str = "",
         requested: Callable[[Session, Asking], None] | None = None,
+        elicit: Callable[[Session, acp.Elicitation], Awaitable[dict[str, Any]]] | None = None,
     ) -> None:
         self.editor = editor
         self.profile = profile
@@ -131,6 +152,7 @@ class Session:
         self.label = label or profile.name
         self.frame = frame
         self.requested = requested
+        self.elicit = elicit
         self.state = "starting"
         self.transcript = Transcript(profile.title)
         self.log: Buffer | None = None
@@ -138,6 +160,13 @@ class Session:
         self.initialized: acp.Initialized | None = None
         self.opened: acp.Opened | None = None
         self.requests: list[Asking] = []
+        # What the agent has said of itself since the session was opened.
+        self.modes: acp.Modes | None = None
+        self.options: tuple[acp.ConfigOption, ...] = ()
+        self.commands: tuple[acp.Command, ...] = ()
+        self.usage: acp.Usage | None = None
+        self.named: str | None = None  # the session's title, if the agent gave it one
+        self._tab_title: Any = None  # what the tab said before the agent named the session
         # The longest that one step of this session's took on the loop, in
         # seconds, by what the step was: `read` for a piece of the agent's
         # output, `message` for handling one message, `write` for one write
@@ -225,8 +254,13 @@ class Session:
             peer = self._peer = Peer(transport.send, name=self.label, failed=self._handler_failed)
             peer.handlers["session/update"] = self._update
             peer.handlers["session/request_permission"] = self._permission
+            peer.handlers["elicitation/create"] = self._elicitation
             transport.start()
-            found = self.initialized = await acp.initialize(peer, version=rig.__version__)
+            found = self.initialized = await acp.initialize(
+                peer,
+                version=rig.__version__,
+                capabilities=acp.client_capabilities(forms=self.elicit is not None),
+            )
             if found.protocol_version != acp.PROTOCOL_VERSION:
                 self._fail(
                     f"{self.title} speaks version {found.protocol_version} of the protocol, "
@@ -234,7 +268,11 @@ class Session:
                 )
                 return
             try:
-                self.opened = await acp.new_session(peer, str(self.root))
+                opened = self.opened = await acp.new_session(peer, str(self.root))
+                # An update that came before the answer has said more than it.
+                self.modes = self.modes or opened.modes
+                self.options = self.options or opened.options
+                self._write_header()
             except RemoteError as exc:
                 if exc.code != acp.AUTH_REQUIRED:
                     raise
@@ -429,8 +467,42 @@ class Session:
             return
         if found.session_id != self.session_id and self.session_id is not None:
             return  # of a session that is not this one
-        if self.transcript.apply(found.update) is not None:
+        update = found.update
+        if isinstance(update, acp.AvailableCommands):
+            self.commands = update.commands
+        elif isinstance(update, acp.CurrentMode):
+            self.modes = replace(self.modes or acp.Modes(update.mode_id), current=update.mode_id)
+            self._write_header()
+        elif isinstance(update, acp.ConfigOptions):
+            self.options = update.options
+            self._write_header()
+        elif isinstance(update, acp.SessionInfoChanged):
+            if "title" in update.changed:
+                self._name(update.title)
+        elif isinstance(update, acp.Usage):
+            self.usage = update
+            self.editor.update_frames()  # the status bar says it
+        elif self.transcript.apply(update) is not None:
             self._dirty()
+            if isinstance(update, acp.Notice):
+                kind = SEVERITIES.get(update.severity, "info")
+                self.editor.message(f"{self.title}: {update.title}", kind, frame=self.frame)
+
+    def _name(self, title: str | None) -> None:
+        """The agent has given the session a title, or has taken it away.
+        It is in the header, and it is what the window's tab says."""
+        locals_ = self.buffer.locals
+        if self.named is None:
+            self._tab_title = locals_.get("tab_title")
+        self.named = title.strip() or None if title else None
+        if self.named is not None:
+            locals_["tab_title"] = self.named
+        elif self._tab_title is not None:
+            locals_["tab_title"] = self._tab_title
+        else:
+            locals_.pop("tab_title", None)
+        self._write_header()
+        self.editor.update_frames()
 
     async def _permission(self, params: Any) -> dict[str, Any]:
         try:
@@ -440,9 +512,10 @@ class Session:
         if not self.alive or not request.options:
             return acp.cancelled()
         loop = asyncio.get_running_loop()
-        asking = Asking(request, loop.create_future())
-        # The tool call that it is about is shown, if it was not already.
-        self.transcript.tool_update(request.tool_call)
+        # The tool call that it is about is shown, if it was not already,
+        # with the options under it.
+        entry = self.transcript.ask(request.tool_call, request.options)
+        asking = Asking(request, loop.create_future(), entry)
         self.requests.append(asking)
         if self.state != "asking":
             self._before_asking = self.state
@@ -450,13 +523,40 @@ class Session:
         self.flush()
         if self.requested is not None:
             self.editor.guard("asking about a permission", self.requested, self, asking)
+        agent_permission_requested.run(self, asking)
         try:
+            # Only a person answers, and nothing answers for one: no rule of
+            # Rig's, and no timer (doc/ACP.md 11.1).
             return await asking.answer
         finally:
             if asking in self.requests:
                 self.requests.remove(asking)
+            other = next((a for a in self.requests if a.entry is entry), None)
+            if other is None:
+                self.transcript.answered(entry)
+            elif entry.options:
+                entry.options = other.request.options
+                self.transcript.touch(entry)
+            self._dirty()
             if self.state == "asking" and not self.requests:
                 self._set_state(self._before_asking)
+
+    def waiting(self) -> list[Asking]:
+        """The permission requests that wait for the user, oldest first."""
+        return [asking for asking in self.requests if not asking.answer.done()]
+
+    async def _elicitation(self, params: Any) -> dict[str, Any]:
+        """The agent wants a form filled in (doc/ACP.md 6.2)."""
+        try:
+            form = acp.elicitation(params)
+        except acp.Malformed as exc:
+            raise RemoteError(INVALID_PARAMS, str(exc)) from None
+        if form.mode != "form" or self.elicit is None:
+            # A mode that was not offered: the protocol has this error for it.
+            raise RemoteError(INVALID_PARAMS, f"Rig does not offer the mode {form.mode!r}")
+        if not self.alive:
+            return acp.declined()
+        return await self.elicit(self, form)
 
     def answer(self, asking: Asking, option_id: str) -> None:
         """Answer a permission request with one of its options."""
@@ -484,13 +584,109 @@ class Session:
         self.state = state
         self.editor.update_frames()
 
+    # -- modes and options (doc/ACP.md 13) ---------------------------------------------
+
+    def option(self, category: str) -> acp.ConfigOption | None:
+        """The option of the session that chooses among the values of
+        CATEGORY, which is `mode` or `model`."""
+        return next(
+            (o for o in self.options if o.category == category and o.kind == "select"), None
+        )
+
+    @property
+    def mode(self) -> tuple[str, str] | None:
+        """The mode that the session is in, as its identifier and its name."""
+        option = self.option("mode")
+        if option is not None:
+            return _chosen(option)
+        modes = self.modes
+        if modes is None:
+            return None
+        name = next((m.name for m in modes.available if m.id == modes.current), modes.current)
+        return modes.current, name
+
+    @property
+    def model(self) -> tuple[str, str] | None:
+        option = self.option("model")
+        return _chosen(option) if option is not None else None
+
+    def mode_choices(self) -> list[tuple[str, str, str]]:
+        """The modes that the session can be put in: for each its
+        identifier, its name and what the agent says of it."""
+        option = self.option("mode")
+        if option is not None:
+            return [(c.value, c.name, c.description or "") for c in option.choices]
+        modes = self.modes
+        return [(m.id, m.name, m.description or "") for m in modes.available] if modes else []
+
+    @property
+    def unguarded(self) -> bool:
+        """Whether the agent is in a mode in which it does not ask before
+        it acts (doc/ACP.md 11.3)."""
+        mode = self.mode
+        return mode is not None and mode[0] in self.profile.unguarded
+
+    def _connection(self) -> tuple[Peer, str]:
+        peer, session_id = self._peer, self.session_id
+        if peer is None or peer.closed or session_id is None or not self.alive:
+            raise RigError(f"This session with {self.title} is not running")
+        return peer, session_id
+
+    async def set_mode(self, mode_id: str) -> None:
+        """Put the session in the mode MODE_ID.  An agent that has options
+        is told with the option of the category `mode`, and one that has
+        only modes with `session/set_mode`."""
+        option = self.option("mode")
+        if option is not None:
+            await self.set_option(option.id, mode_id)
+            return
+        if self.modes is None:
+            raise RigError(f"{self.title} has no modes")
+        peer, session_id = self._connection()
+        await acp.set_mode(peer, session_id, mode_id)
+        self.modes = replace(self.modes, current=mode_id)
+        self._write_header()
+
+    async def set_option(self, ident: str, value: str | bool) -> None:
+        """Set the option IDENT of the session to VALUE."""
+        peer, session_id = self._connection()
+        after = await acp.set_config_option(peer, session_id, ident, value)
+        # An agent answers with all its options.  One that answers with none
+        # has still set this one.
+        self.options = after or tuple(
+            replace(o, current=value) if o.id == ident else o for o in self.options
+        )
+        self._write_header()
+
+    def style(self, *, show_thoughts: bool, output_lines: int) -> None:
+        """What the options say of how a conversation is drawn."""
+        transcript = self.transcript
+        if (transcript.show_thoughts, transcript.output_lines) == (show_thoughts, output_lines):
+            return
+        transcript.show_thoughts, transcript.output_lines = show_thoughts, output_lines
+        transcript.touch_all()
+        self._dirty()
+
     def _write_header(self) -> None:
-        rows = [f"{self.title} · {paths.abbreviate(self.root)}"]
+        first = [self.title]
+        if self.named:
+            first.append(self.named)
+        first.append(paths.abbreviate(self.root))
+        mode, model = self.mode, self.model
+        if mode is not None:
+            first.append(f"mode: {mode[1]}")
+        if model is not None:
+            first.append(f"model: {model[1]}")
+        unguarded = self.unguarded
+        if unguarded:
+            first.append(NO_APPROVALS)
+        rows = [" · ".join(first)]
         if self.launch is not None and self.launch.removed:
             # A session is billed to the plan and not to a key (rule R4).
             rows.append(f"Not passed to {self.title}: {', '.join(self.launch.removed)}")
-        self.transcript.header(rows)
+        self.transcript.header(rows, unguarded=unguarded)
         self._dirty()
+        self.editor.update_frames()  # the status bar says what the mode is
 
     def _dirty(self) -> None:
         """Have the buffer written soon: at once if it has not been for a
@@ -563,8 +759,12 @@ class Session:
         for index, entry in enumerate(changed):
             drawn = self.transcript.draw(entry)
             length = self._length.get(entry.serial)
+            # The plan is the last entry, and a new entry goes above it.
+            plan = self._plan()
             if length is None:
                 base = len(buffer) - len(self.tail) if entry.serial else 0
+                if plan is not None and entry.serial:
+                    base -= self._length[plan.serial]
                 old = ""
             else:
                 base = self._start(entry)
@@ -582,19 +782,25 @@ class Session:
             buffer.replace(base + start, base + stop, text)
             budget -= len(text)
             if length is None:
-                if entry.serial:
-                    self._drawn.append(entry)
-                else:
+                if not entry.serial:
                     self._drawn.insert(0, entry)  # the header
+                elif plan is not None:
+                    self._drawn.insert(len(self._drawn) - 1, entry)
+                else:
+                    self._drawn.append(entry)
             written = self._length[entry.serial] = len(old) - (stop - start) + len(text)
             spans = self._spans.get(entry.serial)
-            if spans is None or any(b > start for _, b, _ in drawn.spans):
+            marks: list[tuple[int, int, Any]] = [
+                *((a, b, {"face": face}) for a, b, face in drawn.spans),
+                *drawn.links,
+            ]
+            if spans is None or len(spans) != len(marks) or any(b > start for _, b, _ in marks):
                 # A face is put again only where the text under it was written.
                 for span in spans or ():
                     span.remove()
                 self._spans[entry.serial] = [
-                    layer.add(base + a, base + min(b, written), face=face)
-                    for a, b, face in drawn.spans
+                    layer.add(base + a, base + min(b, written), **props)
+                    for a, b, props in marks
                     if a < written
                 ]
             if not whole:
@@ -618,6 +824,53 @@ class Session:
                 return position
         raise KeyError(entry.serial)
 
+    def _plan(self) -> Entry | None:
+        """The plan, if the buffer holds it: it is then the last entry."""
+        last = self._drawn[-1] if self._drawn else None
+        return last if last is not None and last.serial == PLAN_SERIAL else None
+
+    def places(self) -> list[tuple[Entry, int, int]]:
+        """Each entry that the buffer holds, with where it begins and ends."""
+        found: list[tuple[Entry, int, int]] = []
+        position = 0
+        for entry in self._drawn:
+            length = self._length[entry.serial]
+            found.append((entry, position, position + length))
+            position += length
+        return found
+
+    def entry_at(self, pos: int) -> Entry | None:
+        """The entry that the position POS of the buffer is in."""
+        return next((entry for entry, start, end in self.places() if start <= pos < end), None)
+
+    def place_of(self, entry: Entry) -> int | None:
+        """Where the first line of ENTRY that is not blank begins, or None
+        if the buffer does not hold the entry."""
+        for other, start, end in self.places():
+            if other is entry:
+                return start + 1 if end > start and self.buffer[start] == "\n" else start
+        return None
+
+    def symbols(self) -> list[Symbol]:
+        """The turns, the tool calls and the plan, as the symbols of the
+        conversation (doc/ACP.md 10.6).  A tool call is inside its turn."""
+        places = {entry.serial: (start, end) for entry, start, end in self.places()}
+        every = self.transcript.outline()
+        rows = [row for row in every if row[0].serial in places]
+        last = len(self.buffer) - len(self.tail)
+        turns = [places[entry.serial][0] for entry, _, kind, _ in rows if kind != "function"]
+        index = {id(entry): number for number, (entry, _, _, _) in enumerate(rows)}
+        found: list[Symbol] = []
+        for entry, name, kind, parent in rows:
+            start, end = places[entry.serial]
+            if kind == "heading":
+                # A turn goes on until the next, or until the plan.
+                end = min((turn for turn in turns if turn > start), default=last)
+            at = start + 1 if end > start and self.buffer[start] == "\n" else start
+            inside = index.get(id(every[parent][0])) if parent is not None else None
+            found.append(Symbol(name, kind, at, max(end, at), at, inside))
+        return found
+
     def _trim(self) -> None:
         """Drop the oldest entries of a conversation that has grown beyond
         `process_output_limit`, as the output of a program is dropped."""
@@ -629,7 +882,9 @@ class Session:
         base = self._length[0] if first else 0
         count = gone = 0
         # The last entry stays whatever its size: it is what is being read.
-        while first + count < len(self._drawn) - 1 and len(buffer) - gone > limit:
+        # So does the plan, which is after it.
+        keep = 2 if self._plan() is not None else 1
+        while first + count < len(self._drawn) - keep and len(buffer) - gone > limit:
             gone += self._length[self._drawn[first + count].serial]
             count += 1
         if not count:
@@ -645,3 +900,9 @@ class Session:
         again = self.transcript.take_changed()
         if again:
             self._write(again)
+
+
+def _chosen(option: acp.ConfigOption) -> tuple[str, str]:
+    """The value that OPTION has, and what the agent calls that value."""
+    current = str(option.current)
+    return current, next((c.name for c in option.choices if c.value == current), current)

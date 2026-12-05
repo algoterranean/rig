@@ -1,4 +1,4 @@
-"""Standard commands: conversations with agents (doc/ACP.md 9 and 10).
+"""Standard commands: conversations with agents (doc/ACP.md 9 to 11 and 13).
 
 A conversation is a buffer in the mode `agent`, shown in a window of the
 main area.  Its session (`rig.agent.session.Session`) writes to it.  A
@@ -13,21 +13,25 @@ import contextlib
 from pathlib import Path
 from typing import Annotated, Any, cast
 
-from rig import history, paths, project, trust
-from rig.agent import acp, profiles
+from rig import apropos, completion, history, outline, paths, project, trust
+from rig.agent import acp, profiles, status
+from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.session import Asking, Session
-from rig.agent.transcript import one_line
+from rig.agent.transcript import LINK, Entry, one_line, option_keys
 from rig.commands import Ask, command
+from rig.completion import Candidate, Part
 from rig.editor import ed
-from rig.errors import RigError
+from rig.errors import Quit, RigError
 from rig.keymap import Keymap
 from rig.live import keep
-from rig.live.run import SpecialMode, finish_special, special_buffer
+from rig.live.run import SpecialMode, finish_special, open_location, special_buffer
 from rig.minibuffer import Minibuffer, MultilineMinibufferMode
 from rig.modes.docs import MarkdownMode
 from rig.options import Option
+from rig.std import diff as diff_commands
 from rig.std import files
+from rig.std import mouse as mouse_commands
 from rig.text.buffer import Buffer, buffer_killed
 from rig.window import Frame, View
 from rig.workspace import Workspace, workspaces_changed
@@ -40,9 +44,15 @@ RULE = "─" * 40
 # line, a rule, and the line that the cell is in.
 TAIL = f"\n{RULE}\n"
 LIST = "*agents*"
+MAX_FILES = 50  # of the project's files that the completer offers at once
 
-# The key that answers a permission request with the first option of a kind.
-ANSWER_KEYS = {"allow_once": "a", "allow_always": "A", "reject_once": "r", "reject_always": "R"}
+# The kinds of answer to a permission request, as the commands name them.
+KINDS = {
+    "allow_once": "allow",
+    "allow_always": "always allow",
+    "reject_once": "reject",
+    "reject_always": "always reject",
+}
 
 
 def _profiles_are_right(value: Any) -> bool:
@@ -78,6 +88,44 @@ Option(
 )
 
 
+def _restyle(_value: Any = None, _buffer: Any = None) -> None:
+    """An option that says how a conversation is drawn was set: every
+    conversation is drawn as it says."""
+    options = ed.options
+    for session in sessions():
+        session.style(
+            show_thoughts=bool(options.agent_show_thoughts),
+            output_lines=int(options.agent_tool_output_lines),
+        )
+
+
+Option(
+    "agent_show_thoughts",
+    bool,
+    False,
+    "Whether a conversation shows an agent's reasoning. Off, the reasoning is one line, "
+    '"Thinking".',
+    group="Agents",
+).on_change.add(_restyle)
+Option(
+    "agent_tool_output_lines",
+    int,
+    8,
+    "How many lines of a tool's output a conversation shows under the tool call. "
+    "<return> on the line below them shows all of it.",
+    validate=lambda value: 0 <= value <= 1000,
+    group="Agents",
+).on_change.add(_restyle)
+Option(
+    "agent_notify",
+    bool,
+    True,
+    "Whether the bell is rung when an agent whose conversation is not on screen asks "
+    "for a permission. The message is shown either way.",
+    group="Agents",
+)
+
+
 class AgentMode(MarkdownMode):
     """The mode of a conversation with an agent.  The agent's words are
     Markdown.  Only the session writes here, so a plain key is a command."""
@@ -92,6 +140,12 @@ class AgentMode(MarkdownMode):
         session = session_of(self.buffer) if self.buffer is not None else None
         return "" if session is None or session.state == "idle" else session.state
 
+    def status(self, buffer: Buffer) -> list[dict[str, Any]]:
+        """How much of the context is used, and what it has cost, where
+        the agent says (doc/ACP.md 13)."""
+        session = session_of(buffer)
+        return status.usage_items(session.usage) if session is not None else []
+
 
 class AgentInputMode(MultilineMinibufferMode):
     """The mode of the input cell: <return> sends, where another
@@ -104,8 +158,18 @@ class AgentInputMode(MultilineMinibufferMode):
 _keys = cast(Keymap, AgentMode.keymap)
 for _key, _name in {
     "i": "agent.prompt",
-    "<return>": "agent.prompt",
+    "<return>": "agent.open",
+    "<mouse-1>": "agent.click",
     "C-c C-c": "agent.cancel",
+    "a": "agent.allow",
+    "A": "agent.allow_always",
+    "r": "agent.reject",
+    "R": "agent.reject_always",
+    "d": "agent.diff",
+    "n": "agent.next",
+    "p": "agent.previous",
+    "m": "agent.mode",
+    "M": "agent.model",
     "q": "quit_window",
     "s-w": "agent.close",
 }.items():
@@ -115,7 +179,15 @@ for _key, _name in {
     "<return>": "agent.send",
     "S-<return>": "newline",
     "C-j": "newline",
+    # The keys of a list of candidates, which move by a line when there is none.
+    "<up>": "minibuffer.previous",
+    "<down>": "minibuffer.next",
+    "C-p": "minibuffer.previous",
+    "C-n": "minibuffer.next",
     "C-c C-c": "agent.cancel",
+    "C-c C-a": "agent.allow",
+    "C-c C-r": "agent.reject",
+    "C-c C-d": "agent.diff",
     "s-w": "agent.close",
 }.items():
     _keys.bind(_key, _name)
@@ -241,8 +313,15 @@ def open_session(frame: Frame, profile: Profile, root: Path) -> Session:
         frame=frame,
         tail=TAIL if inline else "",
         requested=_requested,
+        elicit=_elicit,
+    )
+    session.style(
+        show_thoughts=bool(ed.options.agent_show_thoughts),
+        output_lines=int(ed.options.agent_tool_output_lines),
     )
     buffer.locals["agent_session"] = session
+    # The turns, the tool calls and the plan are the outline (doc/ACP.md 10.6).
+    buffer.locals[outline.SOURCE] = session.symbols
     # What a tab says: `Claude`, and `Claude <2>` for a second conversation.
     buffer.locals["tab_title"] = f"{profile.title} {label[len(profile.name) :]}".strip()
     sessions().append(session)
@@ -264,6 +343,7 @@ def _add_cell(session: Session, frame: Frame, view: View, initial: str = "") -> 
         multiline=True,
         max_lines=12,
         placeholder=f"Ask {session.title}",
+        completer=_Completer(session),
         history=HISTORY,
         mode=AgentInputMode,
         initial=initial,
@@ -335,19 +415,6 @@ workspaces_changed.add(_workspaces_changed)
 # -- permission requests ----------------------------------------------------------------
 
 
-def option_keys(options: tuple[acp.PermissionOption, ...]) -> dict[str, acp.PermissionOption]:
-    """The key that chooses each option: a letter for the first of each
-    kind, and a digit, by its place, for any other."""
-    found: dict[str, acp.PermissionOption] = {}
-    for place, option in enumerate(options, 1):
-        letter = ANSWER_KEYS.get(option.kind)
-        if letter is not None and letter not in found:
-            found[letter] = option
-        elif place < 10:
-            found[str(place)] = option
-    return found
-
-
 def _question(session: Session, asking: Asking) -> str:
     request = asking.request
     title = one_line(request.tool_call.title or "") or "use a tool"
@@ -366,7 +433,7 @@ async def _ask(session: Session) -> None:
     oldest first and one at a time.  A frame shows one question, and the
     next key answers the question that is on the screen: a request that
     arrives meanwhile waits until the one before it is answered.  C-g leaves
-    the requests waiting, for `agent.answer`."""
+    the requests waiting."""
     frame = _frame()
     questions = _questions()
     if frame.id in questions:
@@ -374,7 +441,7 @@ async def _ask(session: Session) -> None:
     questions.add(frame.id)
     try:
         while True:
-            asking = next((a for a in session.requests if not a.answer.done()), None)
+            asking = next(iter(session.waiting()), None)
             if asking is None or not await _ask_one(session, asking, frame):
                 return
     finally:
@@ -390,7 +457,8 @@ async def _ask_one(session: Session, asking: Asking, frame: Frame) -> bool:
     while not asking.answer.done():
         pressed: asyncio.Future[str] = loop.create_future()
         # The request may be answered while the key is waited for, because
-        # its turn was cancelled: the wait is for whichever comes first.
+        # its turn was cancelled or a link was clicked: the wait is for
+        # whichever comes first.
         either: asyncio.Future[None] = loop.create_future()
 
         def came(_: Any, either: asyncio.Future[None] = either) -> None:
@@ -413,7 +481,7 @@ async def _ask_one(session: Session, asking: Asking, frame: Frame) -> bool:
             return True  # answered meanwhile
         key = pressed.result()
         if key in ("C-g", "<escape>"):
-            ed.message(f"{session.title} still waits for an answer: agent.answer asks again")
+            ed.message(f"{session.title} still waits for an answer")
             return False
         chosen = choices.get(key)
         if chosen is not None:
@@ -423,32 +491,192 @@ async def _ask_one(session: Session, asking: Asking, frame: Frame) -> bool:
     return True
 
 
+def _on_screen(session: Session, frame: Frame) -> bool:
+    """Whether a window or a panel of FRAME shows the conversation of SESSION."""
+    return any(view.buffer is session.buffer for view in frame.views_in_order())
+
+
 def _requested(session: Session, asking: Asking) -> None:
-    """The agent of SESSION asks for a permission.  The question is asked
-    at once where the user is looking at the conversation and is typing
-    nothing: a key that was meant as text must not be taken as an answer.
-    Otherwise a message says that the agent waits.  While a question is on
-    the screen, a second request of the same session says nothing: it is
-    asked when the first is answered."""
-    frame = session.frame
+    """The agent of SESSION asks for a permission.  The options are under
+    the tool call, and nothing is asked in the prompt area: a key that was
+    meant as text is never taken as an answer.  Where the frame that has the
+    keyboard does not show the conversation, its bell is rung and a message
+    says who waits (doc/ACP.md 11.1)."""
+    frame = ed.last_frame if ed.last_frame is not None else session.frame
     if frame is None or frame.id not in ed.frames:
         return
-    cell = session.cell
-    focus = frame.focus
-    here = session_of(focus.buffer) is session
-    if frame.id in _questions():
-        if not here:
-            ed.message(f"{session.title} needs you: agent.answer", frame=frame)
+    title = one_line(asking.request.tool_call.title or "") or "use a tool"
+    if _on_screen(session, frame):
+        ed.message(f"{session.title} asks: {title}", frame=frame)
         return
-    typing = isinstance(cell, Minibuffer) and focus is cell.view and bool(cell.text)
-    # Something else may be waiting for a key or for an answer: a question
-    # asked now would be answered by a key that was meant for that.
-    if here and not typing and not frame.prompts and not frame.key_waiters:
-        ed.start_task(
-            _ask(session), name=f"agent {session.label} asks", frame=frame, owner=__name__
+    if ed.options.agent_notify:
+        frame.bell()
+    who = session.named or session.title
+    ed.message(f"{who} needs you ({session.workspace.name})", frame=frame)
+
+
+def _choose(kind: str) -> None:
+    """Answer the oldest permission request of this conversation with its
+    first option of KIND."""
+    session = _here()
+    asking = next(iter(session.waiting()), None)
+    if asking is None:
+        raise RigError(f"{session.title} waits for no answer")
+    option = next((o for o in asking.request.options if o.kind == kind), None)
+    if option is None:
+        offered = ", ".join(o.name for o in asking.request.options)
+        raise RigError(
+            f"{session.title} offers no way to {KINDS[kind]}: it offers {offered} (agent.answer)"
         )
-    else:
-        ed.message(f"{session.title} needs you: agent.answer", frame=frame)
+    session.answer(asking, option.id)
+
+
+def _answer_link(session: Session, entry: Entry, option_id: str) -> None:
+    """Answer the request that is drawn under ENTRY with the option that
+    was clicked."""
+    asking = next((a for a in session.waiting() if a.entry is entry), None)
+    if asking is not None and any(o.id == option_id for o in asking.request.options):
+        session.answer(asking, option_id)
+
+
+# -- forms (doc/ACP.md 6.2) ---------------------------------------------------------------
+
+
+async def _elicit(session: Session, form: acp.Elicitation) -> dict[str, Any]:
+    """Ask the fields of FORM, one after another, in the prompt area of the
+    frame of SESSION.  A form that is left is answered as cancelled."""
+    frame = ed.last_frame if ed.last_frame is not None else session.frame
+    if frame is None or frame.id not in ed.frames:
+        return acp.declined()
+    info = ed.start_task(
+        _fill(session, form), name=f"agent {session.label} form", frame=frame, owner=__name__
+    )
+    try:
+        answer: Any = await info.task
+    except Quit, asyncio.CancelledError:
+        answer = None
+    # A task that was stopped has no answer: the form was not filled in.
+    return cast(dict[str, Any], answer) if isinstance(answer, dict) else acp.declined()
+
+
+def _from_text(field: acp.FormField, typed: str) -> Any:
+    """What was TYPED for FIELD, as the value that the form wants.  Raises
+    ValueError if it is not one."""
+    values = {title.casefold(): value for value, title in field.choices}
+    values.update({value.casefold(): value for value, _ in field.choices})
+
+    def one(word: str) -> str:
+        if not field.choices:
+            return word
+        if word.casefold() not in values:
+            raise ValueError(f"one of {', '.join(title for _, title in field.choices)}")
+        return values[word.casefold()]
+
+    if field.kind == "boolean":
+        if typed.casefold() in ("y", "yes", "true", "on"):
+            return True
+        if typed.casefold() in ("n", "no", "false", "off"):
+            return False
+        raise ValueError("yes or no")
+    if field.kind == "integer":
+        return int(typed)
+    if field.kind == "number":
+        return float(typed)
+    if field.kind == "array":
+        return [one(word.strip()) for word in typed.split(",") if word.strip()]
+    return one(typed)
+
+
+def _as_text(field: acp.FormField) -> str:
+    """The default of FIELD, as what would be typed for it."""
+    default = field.default
+    if default is None:
+        return ""
+    if isinstance(default, bool):
+        return "yes" if default else "no"
+    titles = dict(field.choices)
+    if isinstance(default, list):
+        return ", ".join(titles.get(str(item), str(item)) for item in cast(list[Any], default))
+    return titles.get(str(default), str(default))
+
+
+async def _fill(session: Session, form: acp.Elicitation) -> dict[str, Any]:
+    try:
+        return await _fill_in(session, form)
+    except Quit:
+        return acp.declined()  # C-g: the form was left
+
+
+async def _fill_in(session: Session, form: acp.Elicitation) -> dict[str, Any]:
+    answers: dict[str, Any] = {}
+    said = one_line(form.message)
+    for field in form.fields:
+        label = field.title or field.name
+        if field.kind == "boolean":
+            label += " (yes or no)"
+        elif field.kind == "array":
+            label += " (several, with commas)"
+        if not field.required:
+            label += " (may be empty)"
+        # The first question says what the form is for.
+        question = f"{session.title}: {said}  {label}: " if said and not answers else f"{label}: "
+        completer = None
+        if field.kind == "boolean":
+            completer = completion.choices(["yes", "no"])
+        elif field.choices and field.kind != "array":
+            completer = completion.choices([title for _, title in field.choices])
+        while True:
+            typed = (
+                await ed.minibuffer.read(question, initial=_as_text(field), completer=completer)
+            ).strip()
+            name = field.title or field.name
+            if not typed:
+                if not field.required:
+                    break
+                ed.message(f"{name} wants something", "warning")
+                continue
+            try:
+                answers[field.name] = _from_text(field, typed)
+                break
+            except ValueError as exc:
+                wanted = "a number" if field.kind in ("integer", "number") else str(exc)
+                ed.message(f"{name} wants {wanted}", "warning")
+    return acp.accepted(answers)
+
+
+# -- the completer of a prompt (doc/ACP.md 10.4) --------------------------------------------
+
+
+class _Completer:
+    """What a prompt for an agent offers: the agent's own commands after a
+    `/` at the start, each with what the agent says of it, and the files of
+    the project after an `@`."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    async def candidates(self, text: str, pos: int) -> list[Candidate]:
+        pos = max(0, min(pos, len(text)))
+        start = pos
+        while start > 0 and not text[start - 1].isspace():
+            start -= 1
+        word = text[start:pos]
+        if start == 0 and word.startswith("/"):
+            found: list[Candidate] = []
+            for item in self.session.commands:
+                if item.name.casefold().startswith(word[1:].casefold()):
+                    note = f"{item.description}  ({item.hint})" if item.hint else item.description
+                    name = f"/{item.name}"
+                    found.append(Candidate(name, note, Part(0, pos, f"{name} ")))
+            return found
+        if word.startswith("@"):
+            listed = await apropos.files_of(ed, self.session.root)
+            ranked = completion.rank((Candidate(name) for name in listed), word[1:], "fuzzy")
+            return [
+                Candidate(f"@{c.text}", "", Part(start, pos, f"@{c.text} "))
+                for c in ranked[:MAX_FILES]
+            ]
+        return []
 
 
 # -- commands ---------------------------------------------------------------------------
@@ -477,10 +705,15 @@ def _default(root: Path) -> str:
 
 
 @command(name="agent.show")
-async def agent_show() -> None:
+async def agent_show(conversation: str = "") -> None:
     """Show this project's conversation with an agent.  It asks which when
-    there are several, and starts one when there is none."""
+    there are several, and starts one when there is none.  CONVERSATION
+    names one, as an item of the status bar does."""
     frame = _frame()
+    named = next((s for s in sessions() if conversation and s.label == conversation), None)
+    if named is not None:
+        _show(named)
+        return
     mine = _of_project(frame.workspace)
     if len(mine) == 1:
         _show(mine[0])
@@ -533,7 +766,9 @@ async def agent_send() -> None:
 async def _prompt(session: Session) -> None:
     session.check_ready()
     history.in_memory(ed).add(HISTORY)
-    text = await ed.minibuffer.read(f"{session.title}: ", history=HISTORY)
+    text = await ed.minibuffer.read(
+        f"{session.title}: ", history=HISTORY, completer=_Completer(session)
+    )
     if text.strip():
         session.send(text)
 
@@ -562,17 +797,323 @@ def agent_cancel() -> None:
     ed.message(f"Asked {session.title} to stop")
 
 
+@command(name="agent.allow")
+def agent_allow() -> None:
+    """Allow what the oldest permission request of this conversation asks for, this once."""
+    _choose("allow_once")
+
+
+@command(name="agent.allow_always")
+def agent_allow_always() -> None:
+    """Allow what the oldest permission request of this conversation asks
+    for, and what the agent takes to be the same from now on."""
+    _choose("allow_always")
+
+
+@command(name="agent.reject")
+def agent_reject() -> None:
+    """Refuse what the oldest permission request of this conversation asks for, this once."""
+    _choose("reject_once")
+
+
+@command(name="agent.reject_always")
+def agent_reject_always() -> None:
+    """Refuse what the oldest permission request of this conversation asks
+    for, and what the agent takes to be the same from now on."""
+    _choose("reject_always")
+
+
 @command(name="agent.answer")
 async def agent_answer() -> None:
     """Answer the oldest permission request of an agent, in the prompt area,
-    with one key for each of its options."""
-    asked = [session for session in sessions() if session.requests]
+    with one key for each of its options.  It works from any buffer."""
+    asked = [session for session in sessions() if session.waiting()]
     if not asked:
         raise RigError("No agent waits for an answer")
     # The conversation that has the keyboard first, and then the oldest.
     frame = _frame()
     here = session_of(frame.focus.buffer)
     await _ask(here if here in asked else asked[0])
+
+
+# -- tool calls (doc/ACP.md 10.5 and 11.2) -------------------------------------------------
+
+
+def _conversation(session: Session) -> View | None:
+    """The view that has the keyboard, if it shows the conversation of SESSION."""
+    view = _frame().focus
+    return view if view.buffer is session.buffer else None
+
+
+def _link_at(session: Session, pos: int) -> tuple[str, ...] | None:
+    """What the link at POS of the conversation does, if one is there."""
+    for span in session.buffer.layer("agent").at(pos):
+        found: Any = span.get(LINK)
+        if found is not None:
+            return tuple(found)
+    return None
+
+
+def _follow(session: Session, pos: int) -> bool:
+    """Do what the link at POS of the conversation does.  False if no link
+    is there."""
+    what = _link_at(session, pos)
+    entry = session.entry_at(pos)
+    if what is None or entry is None:
+        return False
+    if what[0] == "answer":
+        _answer_link(session, entry, what[1])
+    elif what[0] == "diff":
+        _compare(session, entry)
+    elif what[0] == "output":
+        _show_output(session, entry)
+    return True
+
+
+def _elsewhere(session: Session) -> None:
+    """Give the keyboard to a window that does not show the conversation of
+    SESSION, if there is one, so that what is shown next leaves the
+    conversation in sight."""
+    frame = _frame()
+    other = next((w for w in frame.windows() if w.buffer is not session.buffer), None)
+    if other is not None:
+        frame.focus_view(other)
+
+
+def _compare(session: Session, entry: Entry) -> None:
+    """Show the change that the tool call ENTRY carries: what the file held
+    at the left of what it will hold (doc/ACP.md 11.2)."""
+    found = entry.diff
+    if found is None:
+        raise RigError("This tool call changes no file")
+    name = Path(found.path).name
+    diff_commands.close_last()  # which frees the names of its buffers
+    old = diff_commands.temporary(f"*{name}: before*", found.old_text or "", found.path)
+    new = diff_commands.temporary(f"*{name}: after*", found.new_text, found.path)
+    shown = diff_commands.open_diff(old, new, title=f"{session.title}: {name}", made=[old, new])
+    frame, window = shown.frame, shown.new
+
+    def back() -> None:
+        """The comparison has ended: its window shows the conversation
+        again, if nothing does, and the conversation has the keyboard."""
+        if session.detached or frame.id not in ed.frames:
+            return
+        if frame.workspace is not session.workspace or window not in frame.windows():
+            return
+        if not _on_screen(session, frame):
+            window.show(session.buffer)
+        view = next(w for w in frame.windows() if w.buffer is session.buffer)
+        cell = _cell(session, frame, view)
+        frame.focus_view(cell.view if cell is not None else view)
+
+    shown.on_end = back
+
+
+def _show_output(session: Session, entry: Entry) -> None:
+    """Show all of what the tool call ENTRY gave, in a buffer."""
+    rows = entry.output
+    if not rows:
+        raise RigError("This tool call has no output")
+    buffer = special_buffer(f"*agent output: {session.label}*", SpecialMode)
+    buffer.insert(0, "\n".join(rows) + "\n")
+    finish_special(buffer)
+    ed.show(buffer, "output", focus=True)
+
+
+def _open_tool(session: Session, entry: Entry) -> None:
+    """Open the file that the tool call ENTRY works at, at its line."""
+    found = entry.diff
+    if entry.locations:
+        path, line = entry.locations[0].path, entry.locations[0].line or 1
+    elif found is not None:
+        path, line = found.path, 1
+    elif entry.output:
+        _show_output(session, entry)
+        return
+    else:
+        raise RigError("This tool call names no file")
+    file = Path(path).expanduser()
+    if not file.is_absolute():
+        file = session.root / file
+    if not file.is_file():
+        raise RigError(f"There is no file {paths.abbreviate(file)}")
+    _elsewhere(session)
+    open_location(str(file), line)
+
+
+def _tool_for_diff(session: Session) -> Entry:
+    """The tool call that `agent.diff` is about: the one at the cursor, or
+    else that of the oldest permission request that carries a change."""
+    view = _conversation(session)
+    at = session.entry_at(view.cursor.pos) if view is not None else None
+    if at is not None and at.diff is not None:
+        return at
+    for asking in session.waiting():
+        if asking.entry is not None and asking.entry.diff is not None:
+            return asking.entry
+    raise RigError("There is no change to compare here")
+
+
+@command(name="agent.diff")
+def agent_diff() -> None:
+    """Compare what a file held with what a tool call of the agent makes of
+    it: the tool call at the cursor, or else that of the oldest permission
+    request.  `diff.close` goes back to the conversation."""
+    session = _here()
+    _compare(session, _tool_for_diff(session))
+
+
+@command(name="agent.open")
+async def agent_open() -> None:
+    """Open what is at the cursor of a conversation: the file of a tool
+    call, at its line; an answer to a permission request; all of a tool's
+    output.  Anywhere else, move to the input cell."""
+    session = _here()
+    view = _conversation(session)
+    if view is not None:
+        pos = view.cursor.pos
+        if _follow(session, pos):
+            return
+        entry = session.entry_at(pos)
+        if entry is not None and entry.kind == "tool":
+            _open_tool(session, entry)
+            return
+    await agent_prompt()
+
+
+@command(name="agent.click")
+def agent_click() -> None:
+    """Put the cursor where the mouse was pressed in a conversation, and
+    follow the link there, if there is one: an answer to a permission
+    request, a comparison, all of a tool's output."""
+    found = mouse_commands.target()
+    mouse_commands.set_cursor()
+    if found is None:
+        return
+    view, pos = found
+    session = session_of(view.buffer)
+    if session is not None and session.buffer is view.buffer:
+        _follow(session, pos)
+
+
+def _step(direction: int) -> None:
+    session = _here()
+    view = ed.show(session.buffer, ROLE, focus=True)
+    pos = view.cursor.pos
+    places = [
+        start + 1 if session.buffer[start] == "\n" else start
+        for entry, start, end in session.places()
+        if entry.kind == "tool" and end > start
+    ]
+    found = [p for p in places if p > pos] if direction > 0 else [p for p in places if p < pos]
+    if not found:
+        raise RigError("No more tool calls" if direction > 0 else "No earlier tool calls")
+    target = found[0] if direction > 0 else found[-1]
+    # A cursor that is inside a tool call's lines goes to the one before it.
+    if direction < 0 and len(found) > 1 and session.entry_at(pos) is session.entry_at(target):
+        target = found[-2]
+    view.selections.set([(target, target)])
+    view.reveal(target, "nearest")
+
+
+@command(name="agent.next")
+def agent_next() -> None:
+    """Move to the next tool call of the conversation."""
+    _step(1)
+
+
+@command(name="agent.previous")
+def agent_previous() -> None:
+    """Move to the previous tool call of the conversation."""
+    _step(-1)
+
+
+# -- modes and options (doc/ACP.md 13) -------------------------------------------------------
+
+
+async def _pick(label: str, offered: list[tuple[str, str, str]], given: str = "") -> str:
+    """One of OFFERED, each a value, its name and what is said of it: the
+    one that GIVEN names, or else the one that the user chooses."""
+    if not given:
+        ranked = [Candidate(name, note) for _, name, note in offered]
+        given = await ed.minibuffer.read(
+            label,
+            completer=completion.FunctionCompleter(lambda text: completion.rank(ranked, text)),
+            submit_selects=True,
+        )
+    wanted = given.strip().casefold()
+    for value, name, _ in offered:
+        if wanted in (value.casefold(), name.casefold()):
+            return value
+    raise RigError(f"There is no {label.rstrip(': ').lower()} {given!r}")
+
+
+async def _told(session: Session, telling: Any) -> None:
+    """Wait for the agent of SESSION to take a change, and say why if it does not."""
+    try:
+        await telling
+    except RemoteError as exc:
+        raise RigError(f"{session.title} refused: {exc.message}") from None
+    except Gone:
+        raise RigError(f"{session.title} has stopped") from None
+
+
+@command(name="agent.mode")
+async def agent_mode(mode: str = "") -> None:
+    """Choose the mode of this conversation's agent, among the modes that
+    it offers.  A mode in which the agent does not ask before it acts is
+    asked about first."""
+    session = _here()
+    offered = session.mode_choices()
+    if not offered:
+        raise RigError(f"{session.title} offers no modes")
+    chosen = await _pick("Mode: ", offered, mode)
+    if chosen in session.profile.unguarded:
+        # Rig cannot make an agent ask.  It can say when one will not (11.3).
+        answer = await files.choice(
+            f"{session.title} will not ask before it acts. Use this mode? (y yes, n no) ",
+            {"y": "yes"},
+        )
+        if answer != "yes":
+            ed.message("The mode was not changed")
+            return
+    await _told(session, session.set_mode(chosen))
+    now = session.mode
+    ed.message(f"{session.title}: mode {now[1] if now else chosen}")
+
+
+@command(name="agent.model")
+async def agent_model(model: str = "") -> None:
+    """Choose the model of this conversation's agent, among the models that it offers."""
+    session = _here()
+    option = session.option("model")
+    if option is None:
+        raise RigError(f"{session.title} offers no choice of model")
+    offered = [(c.value, c.name, c.description or "") for c in option.choices]
+    chosen = await _pick("Model: ", offered, model)
+    await _told(session, session.set_option(option.id, chosen))
+    now = session.model
+    ed.message(f"{session.title}: model {now[1] if now else chosen}")
+
+
+@command(name="agent.set")
+async def agent_set(option: str = "", value: str = "") -> None:
+    """Set an option of this conversation's agent: it asks which of the
+    options that the agent offers, and then which value."""
+    session = _here()
+    if not session.options:
+        raise RigError(f"{session.title} offers no options")
+    named = [(o.id, o.name, o.description or "") for o in session.options]
+    ident = await _pick("Option: ", named, option)
+    found = next(o for o in session.options if o.id == ident)
+    if found.kind == "boolean":
+        chosen = await _pick(f"{found.name}: ", [("on", "on", ""), ("off", "off", "")], value)
+        await _told(session, session.set_option(ident, chosen == "on"))
+    else:
+        offered = [(c.value, c.name, c.description or "") for c in found.choices]
+        chosen = await _pick(f"{found.name}: ", offered, value)
+        await _told(session, session.set_option(ident, chosen))
+    ed.message(f"{session.title}: {found.name} is {chosen}")
 
 
 @command(name="agent.close")

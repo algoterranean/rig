@@ -76,6 +76,9 @@ def test_what_rig_says_that_it_can_do() -> None:
     assert "fs" not in found and "terminal" not in found
     assert found["auth"] == {"terminal": True}
     assert set(found["session"]) == {"configOptions", "notices", "compaction"}
+    # A form is offered only by a client that has someone to ask.
+    assert "elicitation" not in found
+    assert acp.client_capabilities(forms=True)["elicitation"] == {"form": {}}
     assert acp.client_capabilities(read_files=True)["fs"] == {"readTextFile": True}
 
 
@@ -539,3 +542,54 @@ def test_an_agent_that_wants_a_login_fails_the_new_session() -> None:
         assert caught.value.code == -32000
 
     asyncio.run(go())
+
+
+def test_a_form_that_an_agent_wants_filled_in() -> None:
+    found = acp.elicitation(
+        {
+            "sessionId": "abc",
+            "toolCallId": "t1",
+            "mode": "form",
+            "message": "Name the branch",
+            "requestedSchema": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "title": "Branch", "description": "Its name"},
+                    "count": {"type": "integer", "default": 2},
+                    "kind": {"type": "string", "enum": ["fix", "feat"]},
+                    "size": {"type": "string", "oneOf": [{"const": "s", "title": "Small"}]},
+                    "tags": {
+                        "type": "array",
+                        "items": {"anyOf": [{"const": "a", "title": "A"}, {"const": "b"}]},
+                    },
+                    "odd": "not a table",
+                },
+                "required": ["name", "kind"],
+            },
+        }
+    )
+    assert (found.mode, found.message, found.session_id, found.tool_call_id) == (
+        "form",
+        "Name the branch",
+        "abc",
+        "t1",
+    )
+    assert found.fields == (
+        acp.FormField("name", "string", "Branch", "Its name", required=True),
+        acp.FormField("count", "integer", "count", default=2),
+        acp.FormField(
+            "kind", "string", "kind", choices=(("fix", "fix"), ("feat", "feat")), required=True
+        ),
+        acp.FormField("size", "string", "size", choices=(("s", "Small"),)),
+        acp.FormField("tags", "array", "tags", choices=(("a", "A"), ("b", "b"))),
+    )
+    # A form with no fields is not one, and another mode has none.
+    with pytest.raises(acp.Malformed):
+        acp.elicitation({"mode": "form", "message": "x"})
+    assert (
+        acp.elicitation({"mode": "url", "message": "x", "url": "https://example.com"}).fields == ()
+    )
+    assert acp.accepted({"name": "x"}) == {"action": "accept", "content": {"name": "x"}}
+    assert acp.declined() == {"action": "cancel"} and acp.declined("decline") == {
+        "action": "decline"
+    }

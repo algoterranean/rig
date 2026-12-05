@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from rig import conflict, vcs
+from rig.agent import status as agent_status
 from rig.debug import status as debug_status
 from rig.options import Option
 
@@ -134,6 +135,7 @@ _QUIET = (
     "agent ",
 )
 _NEWLINES = {"\n": "LF", "\r\n": "CRLF", "\r": "CR"}
+LEFT_ITEMS = 5  # the most items at the left of the status bar
 TREE_TOGGLE = "syntax.toggle_tree_sitter"
 
 
@@ -206,7 +208,7 @@ async def run_status_item(frame: Frame, side: str, index: int) -> None:
     give_up_questions(frame)
     if target.id in frame.views and frame.focus is not target:
         frame.focus_view(target)  # what is asked next is asked about this view
-    await frame.editor.dispatcher.call(frame, command, [])
+    await frame.editor.dispatcher.call(frame, command, list(items[index].get("args") or ()))
 
 
 def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -230,13 +232,17 @@ def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, 
     for status in debug_status.statuses(editor):
         # With no modeline to say so, this is where a paused program is told of.
         left.append(_item(f"[{status}]", "debug.show", "Debugger: show what is paused"))
+    # A session with an agent that is not idle (doc/ACP.md 9.1): the item
+    # is a link to its conversation.
+    left.extend(agent_status.items(editor, workspace))
+    del left[LEFT_ITEMS:]
     for info in editor.tasks:
+        if len(left) >= LEFT_ITEMS:
+            break
         if info.name.startswith(_QUIET) or info.task.done():
             continue
         text = f"{info.name}: {info.progress}" if info.progress else info.name
         left.append(_item(f"⟳ {text}", title="Running"))
-        if len(left) >= 5:
-            break
     line, _ = buffer.line_offset(window.cursor.pos)
     right = [_item(f"Ln {line}, Col {window.cursor.column + 1}", "goto_line", "Go to line")]
     count = len(window.selections)
