@@ -1,13 +1,11 @@
 # The rig review: the repository's own reviewer of pull requests
 
-Status: stages 1 and 2 built (ALG-66, ALG-67). The repository variable
-`REVIEW_ENGINE` is the switch between the rig review and Greptile (section
-10). The variable is not set, so Greptile reviews and Greptile's score merges
-a pull request. The rig review has not yet run on GitHub: GitHub refuses to
-start its workflow until the owner allows it (section 9). Section 8 lists
-what has been verified and what has not. Section 11 has a trial of the rig
-review on three merged pull requests, which was run on the owner's machine.
-The owner has not yet decided which value the switch gets.
+Status: built (ALG-66, ALG-67, ALG-68). The rig review is the default
+reviewer: its 5/5 merges a pull request, and Greptile reviews only when it is
+asked (section 10). GitHub does not start the review's workflow yet (section
+9), so the owner runs the review on the owner's own machine with the command
+`/rig-review` (section 12). Section 8 lists what has been verified and what
+has not, and section 11 has the trial that came before the owner's decision.
 
 The owner asked for "a replacement for greptile using my claude or gpt
 subscription". The rig review is that replacement for the Claude
@@ -40,7 +38,9 @@ Greptile's documents and its v3 announcement give four causes.
 | `tests/test_review.py` | The tests of `review.py`. |
 | `.github/scripts/automerge.py` | The rules of the merge. It reads the score of the reviewer that `REVIEW_ENGINE` names. |
 | `.github/workflows/automerge.yml` | The workflow that runs `automerge.py`, after a review, after CI and after a comment of Greptile's. |
-| `greptile.json` | The setting that makes Greptile leave a pull request with the label `review: rig`. |
+| `greptile.json` | The setting that makes Greptile review only when it is asked. |
+| `.claude/scripts/rig-review.sh` | The review on the owner's machine: the steps of the workflow, written with the owner's login. |
+| `.claude/commands/rig-review.md` | The command `/rig-review`, which runs that script. |
 | `tests/test_automerge.py` | The tests of `automerge.py` and of the switch. |
 
 ## 3. Decisions
@@ -65,9 +65,10 @@ Greptile's documents and its v3 announcement give four causes.
 
 ## 4. The workflow
 
-The job runs when `REVIEW_ENGINE` is `rig` or `both` (section 10). When the
-value is `rig`, a step before the ones below puts the label `review: rig` on
-the pull request. The steps of the job are these.
+The job runs under every value of `REVIEW_ENGINE` but `greptile` (section
+10), once GitHub starts the workflow (section 9). `rig-review.sh` runs the
+same steps on the owner's machine (section 12). The steps of the job are
+these.
 
 1. The job checks out `.github` of the default branch into `trusted/`, and
    the head of the pull request with its full history into `pr/`. Neither
@@ -233,28 +234,18 @@ settles most of them.
 
 - The workflow has never run on GitHub. That covers the two checkouts, the
   installation, and the writing of the review with the job's token. It also
-  covers everything that the switch does under `rig` and `both`: the
-  variable in the condition of the job, the step that puts the label on, the
-  start of `automerge.yml` after a review, and the name and type that GitHub
-  gives the author of the summary comment (`github-actions[bot]`, `Bot`).
-- The step that puts the label on has a token with `pull-requests: write`,
-  and the repository has no label `review: rig` yet. It was not tried whether
-  that token may add the label, or whether GitHub creates a label that is
-  added before it exists. A failure of the step is a warning, and Greptile
-  then reviews the pull request too.
-- Greptile may start its review when a pull request opens, before the label
-  is on. Greptile's documentation says only "Skip PRs with these labels", and
-  does not say when it looks. If Greptile does not skip, the owner turns
-  Greptile off in its dashboard while the engine is `rig`.
+  covers the start of `automerge.yml` after a review, and the name and type
+  that GitHub gives the author of the summary comment (`github-actions[bot]`,
+  `Bot`).
 - Greptile's documentation says that the settings of `greptile.json` "are
   read from the source branch of the PR and override dashboard settings". It
   does not say whether a file that sets one field leaves the other fields as
-  the dashboard has them. Pull request #40 is the first that has the file.
-  Greptile reviewed its first commit, and the summary had the score, so the
-  file does not stop the review or the score. Whether every other setting
-  kept its value is not known.
-- Greptile's documentation does not say whether Greptile reviews a pull
-  request when the label is taken off (R20).
+  the dashboard has them.
+- Greptile's documentation says of `autoReview` that "`[]` means never", and
+  of an older setting with the same meaning that it "skips auto-reviews but
+  allows manual triggers". It was not tried whether a comment that mentions
+  `@greptileai` still starts a review of a pull request whose `greptile.json`
+  has `"autoReview": []`.
 - The scrub setting starts the model's commands in a separate process
   namespace on Linux. Whether that works on GitHub's runners was not tried.
   Anthropic's own action for GitHub sets it there.
@@ -276,6 +267,10 @@ settles most of them.
 
 ## 9. What the owner does once
 
+The review on the owner's machine needs none of these steps: it needs `gh`
+and `claude` logged in there (section 12). The steps are for the review on
+GitHub, which then runs by itself on each pull request.
+
 1. Allow the workflow to start. GitHub blocks every workflow that runs on
    `pull_request_target` in a public repository until the repository has an
    Actions policy that allows the event (section 8). In the repository's
@@ -286,13 +281,11 @@ settles most of them.
    rule of the type `restrict_action_events`. That request was not tried.
 2. Run `claude setup-token` and save the token as the repository secret
    `CLAUDE_CODE_OAUTH_TOKEN`. The token spends the owner's own subscription.
-   Without the secret the check `rig review` fails on each pull request.
-   Under `both` that failure keeps nothing back (R14).
+   Without the secret the check `rig review` fails on each pull request, and
+   under the default that failure keeps the pull request from merging (R14).
+   So do this step before the first one, or together with it.
 3. Optionally name a model: `gh variable set REVIEW_MODEL --body opus`.
-4. Start the rig review beside Greptile's:
-   `gh variable set REVIEW_ENGINE --body both`. While the variable is not
-   set, the rig review does not run.
-5. Read the first review beside Greptile's, with the job's log.
+4. Read the first review that the workflow writes, with the job's log.
 
 A pull request that changes a file under `.github/` is merged by hand:
 `automerge.py` leaves it, whatever its score (ALG-65). The rules of the merge,
@@ -303,51 +296,70 @@ replaces.
 ## 10. The switch between the rig review and Greptile
 
 The owner asked for "a way to toggle between our review engine and greptile".
-The repository variable `REVIEW_ENGINE` is that switch (ALG-67).
-`gh variable set REVIEW_ENGINE --body rig` changes it, and each workflow
-uses the new value from its next run. A change of the variable starts no
-workflow. After a change away from `rig`, run `gh workflow run automerge.yml`
-at once, so that the label `review: rig` comes off the open pull requests
-before their next push (R20). Then ask Greptile for a review of each with a
-comment that mentions `@greptileai`.
+The repository variable `REVIEW_ENGINE` is that switch (ALG-67). The rig
+review is the default, by the owner's decision (section 11), so the variable
+need not be set. `gh variable set REVIEW_ENGINE --body greptile` changes the
+engine, and `gh variable delete REVIEW_ENGINE` changes it back. Each workflow
+uses the new value from its next run.
 
 | Value | Who reviews | Whose 5/5 merges a pull request |
 |---|---|---|
-| `greptile`, or not set | Greptile | Greptile's |
-| `rig` | The rig review. The label `review: rig` asks Greptile to leave the pull request. | The rig review's |
-| `both` | Both | Greptile's, so that the two can be compared at no risk |
+| `rig`, or not set | The rig review. The owner runs it with `/rig-review` (section 12). GitHub also runs it on each pull request once the owner has allowed the workflow (section 9). | The rig review's |
+| `greptile` | Greptile, when a comment on the pull request mentions `@greptileai`. | Greptile's |
+| `both` | Both, each started as above. | Greptile's, so that the two can be compared at no risk |
+
+A value that is none of these is treated as `rig`.
+
+Greptile reviews only when it is asked, whatever the value. `greptile.json`
+holds `"autoReview": []`, and Greptile's documentation says of that list of
+events that "`[]` means never". Nothing in the repository runs when a pull
+request opens, so nothing could tell Greptile in time to leave one pull
+request and review another. To have Greptile review every pull request again,
+take the setting out of `greptile.json` as well as changing the variable.
+Greptile reads the file from the branch of the pull request, so a branch that
+was made before the change still has the old file.
 
 Each part of the review uses the value in its own way.
 
 | Part | What it does with the value |
 |---|---|
-| `review.yml` | The job runs under `rig` and `both`. Under `rig` its first step puts the label `review: rig` on the pull request. |
-| `greptile.json` | `disabledLabels` names that label, so Greptile leaves a pull request that has it. Greptile reads the file from the branch of the pull request. |
-| `automerge.yml` | It passes the value to the script. It also runs when a run of `Review` ends: a comment that a workflow's token writes starts no workflow, so the rig review's summary never starts it as a comment. |
-| `automerge.py` | Under `rig` the summary that counts is the one that `github-actions[bot]`, of the type `Bot`, wrote with the marker `rig_review_score`. The check `rig review` counts, and the label of the score is `rig 4/5`. Under every other value Greptile's summary counts, the check is left out, and the label is `greptile 4/5`. The first line of each run names the value and the reviewer whose 5/5 merges. |
-| `.claude/scripts/watch-pr.sh` | It waits for the reviewer whose score merges, and its account has what both reviewers wrote. |
+| `review.yml` | The job runs under every value but `greptile`. |
+| `.claude/scripts/rig-review.sh` | It does not read the value. The owner runs it when a review of the rig review's is wanted. |
+| `automerge.yml` | It passes the value to the script. It runs when Greptile writes a comment, when the owner writes a comment that holds the marker `rig_review_score`, when a run of `Review` ends and when a run of CI ends. |
+| `automerge.py` | Under `greptile` and `both` Greptile's summary counts, the check `rig review` is left out, and the label of the score is `greptile 4/5`. Under every other value the summary with the marker `rig_review_score` counts when its author is `github-actions[bot]`, of the type `Bot`, or the owner of the repository. The check `rig review` then counts, and the label is `rig 4/5`. The first line of each run names the value and the reviewer whose 5/5 merges. |
+| `.claude/scripts/watch-pr.sh` | It waits for Greptile when Greptile's score merges, and its account has what both reviewers wrote. |
 
 These decisions continue the list of section 3.
 
 | # | Decision | Reason |
 |---|---|---|
-| R16 | Greptile's score merges under every value but `rig`, whatever the case of the letters. | A value with a mistake in it must not give the merge to another reviewer. The first line of a run of `automerge.py` says when the value is not a known one. |
-| R17 | The rig review does not run when the value is `greptile` or is not set. | The value says who reviews. A review that decides nothing and that nobody compares spends the subscription for nothing. Stage 1 ran the review on every pull request. |
-| R18 | A summary counts only when its author and its marker are both the engine's. | Anyone can write a marker in a comment, and Greptile quotes the text that it reviews. A marker of the rig review in a comment of Greptile's, or of a person, is not a score. |
+| R16 | The rig review's score merges under every value but `greptile` and `both`, whatever the case of the letters. | The owner decided that the rig review is the default. A value with a mistake in it then changes nothing. The first line of a run of `automerge.py` says when the value is not a known one. |
+| R17 | The job of `review.yml` runs under every value but `greptile`. | The value says who reviews. |
+| R18 | A summary counts only when its author and its marker are both the engine's. The rig review has two authors: `github-actions[bot]`, and the owner of the repository. | Anyone can write a marker in a comment, and Greptile quotes the text that it reviews. A marker of the rig review in a comment of Greptile's, or of another person, is not a score. The owner is an author because `rig-review.sh` writes with the owner's login. |
 | R19 | The label of the score names the engine, and the script removes a label of the score that names the other engine. | The list of pull requests then shows whose score it is, and a change of engine leaves no label of the old engine behind. |
-| R20 | `automerge.py` takes the label `review: rig` off a pull request when the engine is not `rig`. | Greptile would otherwise leave that pull request after the engine is changed back, and no reviewer would score it. The label goes at the next run of `automerge.yml`, which the owner starts by hand after the change. Without that run, the label is still on when the next push comes, and Greptile leaves that commit too. Greptile may not review when the label goes: a push starts a review, and so does a comment that mentions `@greptileai`. |
-| R21 | `watch-pr.sh` waits for the reviewer whose score merges, and not for whichever reviewer is first. | Under `both` the rig review ends when the checks end, because it is one of them. A wait that ended there would miss the comments of Greptile, whose score decides. |
+| R20 | Withdrawn. The label `review: rig` asked Greptile to leave a pull request, and a step of `review.yml` put it on. | No workflow runs when a pull request opens, so the label could not be on before Greptile started. `"autoReview": []` takes its place. |
+| R21 | `watch-pr.sh` waits for Greptile only when Greptile's score merges, and it never waits for the rig review. | The owner starts the rig review by hand, and on GitHub the rig review is one of the checks. Under `both` the wait must not end before Greptile's comments, because Greptile's score decides. |
+| R22 | A comment of the owner's starts `automerge.yml` only when it holds the marker of the score. | The owner writes many comments, and each one would otherwise start a run that finds nothing new. |
 
-The switch has one limit that the owner should weigh before setting the value
-to `rig`. Under `rig` a score is trusted because `github-actions[bot]` wrote
-it, and every workflow of the repository writes under that name. Someone who
-can push a branch to the repository can put a workflow on that branch that
-runs on the push and writes a summary with 5/5 on another pull request. The
-rule of ALG-65 does not stop this: it keeps a pull request that changes
-`.github/` from being merged, and the forged score is on a different pull
-request. A workflow cannot write as Greptile, so the other values do not have
-this limit. Only the owner and the agents that work with the owner's access
-can push to the repository.
+Under the default a score is trusted because of who wrote it, and both
+authors of the rig review can be imitated. The owner should know both limits.
+
+- Every workflow of the repository writes as `github-actions[bot]`. Someone
+  who can push a branch to the repository can put a workflow on that branch
+  that runs on the push and writes a summary with 5/5 on another pull
+  request. The rule of ALG-65 does not stop this: it keeps a pull request
+  that changes `.github/` from being merged, and the forged score is on a
+  different pull request.
+- Every program that has the owner's `gh` login writes as the owner, and
+  each agent session on the owner's machine has it. A session that wrote a
+  pull request could write a summary with 5/5 on it. The same session could
+  also merge the pull request directly, so the score gives it nothing that
+  the login does not give. Its instructions keep a session from doing either
+  (`.claude/commands/linear.md`, `.claude/commands/rig-review.md`), and
+  nothing else does.
+
+A workflow cannot write as Greptile, and neither can a session, so the engine
+`greptile` has neither limit.
 
 ## 11. The trial on three merged pull requests
 
@@ -498,15 +510,86 @@ faults that the same model had left in its own pull request (findings 5 and
 
 ### The decision
 
-The owner decides between `rig`, `greptile` and `both`. The decision has not
-been made.
+The owner decided on 2026-12-05, after reading this section: the rig review
+is the default reviewer, and its 5/5 merges a pull request. In the owner's
+words: "I want it to default to our greptile clone." The owner also decided
+these three things.
 
-## 12. Not built
+- The review is run on the owner's machine with a slash command and writes
+  its comments on the pull request (section 12). The owner did not do the
+  setup that lets GitHub start the workflow.
+- `automerge.py` counts the summary of a review that the owner ran, which the
+  owner's own account writes.
+- Greptile stops reviewing unless it is asked (section 10).
+
+The points that the trial left open are still open (section 8).
+
+## 12. The review on the owner's machine
+
+GitHub does not start `review.yml` (section 9), and the owner decided to run
+the review on the owner's own machine (section 11). `/rig-review` is the
+command for it in a session of Claude Code, and it runs
+`.claude/scripts/rig-review.sh`.
+
+| Command | What it does |
+|---|---|
+| `/rig-review 43` | Reviews pull request 43 and writes the review on it. |
+| `/rig-review` | Does the same for the pull request of the current branch. |
+| `/rig-review --dry-run 43` | Prints the review and writes nothing. It also reviews a pull request that is merged or closed. |
+
+The script can be run without a session: `.claude/scripts/rig-review.sh 43`.
+It prints the score, each finding in one line, and the address of the pull
+request.
+
+The script does the steps of the workflow (section 4) in a temporary
+directory, with the same flags of `claude -p`. A test compares the flags in
+the two files. The session that runs the command takes no part in the review:
+the script starts a reviewer of its own, which is given none of the
+conversation. These things differ from a run on GitHub.
+
+| | On GitHub | On the owner's machine |
+|---|---|---|
+| What starts a review | The opening of a pull request, and each push to it. | The owner, with the command. Nothing reviews a later push until the owner runs the command again. |
+| The login of Claude Code | The secret `CLAUDE_CODE_OAUTH_TOKEN`. | The login of the machine. |
+| `trusted/` | A checkout of `.github` of the default branch. | `.github` of the default branch as `git fetch` has just brought it. |
+| `pr/` | A checkout of the head. | A clone of the repository on the machine, with the base and the head fetched from GitHub. |
+| The author of the review | `github-actions[bot]`. | The owner (R18). |
+| What starts `automerge.yml` | The end of the run. | The summary comment (R22). |
+| The check `rig review` | It is on the head commit. | There is none. |
+| Claude Code's user settings | A runner has none. | The owner's own settings are loaded. |
+
+The guard matters more on the owner's machine than on a runner. A runner
+holds one token and is thrown away. The machine holds the owner's files and
+keys. The limits of section 5 are the same: the model reads under `pr/` and
+`trusted/` and nowhere else, it has no tool that reaches the network, and the
+result is the only thing that leaves the run. The result is written on a
+pull request that anyone can read, and `post` refuses only a text that holds
+the start of a token (R13).
+
+After a push the summary still names the commit that was reviewed, so
+`automerge.py` leaves the pull request and says that the 5/5 is for an older
+commit. Run the command again to review the new head. Each inline comment of
+the review ends with `<!-- rig_review -->`. The owner's other comments are
+written under the same name, and `watch-pr.sh` uses that mark to find the
+review's comments.
+
+Two variables of the environment change a run. `REVIEW_MODEL` names the
+model. Without it the repository's variable of that name does, and without
+that the default of the login does. `RIG_REVIEW_TRUSTED` names another commit
+to take `.github` from, and it is for trying a change to the reviewer before
+that change is merged.
+
+The three reviews of the trial (section 11) took one to three minutes each,
+and each would have cost between one and two dollars at API prices.
+
+## 13. Not built
 
 - **The trial on GitHub** is not done. Section 11 has a trial on this machine,
   and the points that need a real pull request are still open.
 - Nothing proves that a summary of the rig review came from a run of
-  `review.yml` (section 10).
+  `review.yml` or of `rig-review.sh` (section 10).
+- Nothing reviews a pull request by itself. On GitHub that needs the setup of
+  section 9, and on the owner's machine it needs the owner.
 - There is no Codex engine for the GPT subscription.
 - Reactions to the reviewer's comments teach it nothing. `rules.md` is
   edited by hand.

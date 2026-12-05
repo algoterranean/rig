@@ -40,6 +40,14 @@ every session in this repository.
   conversation: use the scripts, bound a command's output, read part of a
   file, run the related tests, wait in the background, report once.
 
+## `commands/rig-review.md`
+
+`/rig-review PR` runs `scripts/rig-review.sh`, which reviews a pull request
+on this machine with the rig review and writes the review on it. A review
+spends the Claude subscription of this machine's login, so nothing starts one
+but this command. The command tells the session to report what the review
+found and not to add to it.
+
 ## `scripts/`
 
 Each script replaces a block of shell that was written out again for every
@@ -48,8 +56,9 @@ ticket, and prints a short account in place of a long log.
 | Script | Does |
 |---|---|
 | `linear_ticket.py TICKET` | Prints a ticket. With `--file URL PATH` it saves an attached image. It reads the key from the environment and never prints it. |
-| `watch-pr.sh PR` | Waits for a pull request's checks and for the review of the last commit by the reviewer whose score merges (`doc/REVIEW.md`, section 10). It then prints the score of each reviewer, the outcome of each check, the first failing lines of each failed job, and the new review comments of Greptile and of the rig review. |
+| `watch-pr.sh PR` | Waits for a pull request's checks, and for Greptile's review of the last commit when Greptile's score merges (`doc/REVIEW.md`, section 10). It then prints the score of each reviewer, the outcome of each check, the first failing lines of each failed job, and the new review comments of the rig review and of Greptile. |
 | `smoke.sh` | Runs the Electron smoke test and prints the result and the failed checks. |
+| `rig-review.sh [--dry-run] [PR]` | Reviews a pull request with the rig review on this machine and writes the review on the pull request (`doc/REVIEW.md`, section 12). It prints the score and each finding in one line. |
 
 ## `CLAUDE.md`
 
