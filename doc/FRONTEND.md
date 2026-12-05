@@ -774,7 +774,7 @@ buffer; kill the socket and recover.
 - **Not done or not verified:** dropping files (the code is there; a real
   drop cannot be made from the smoke test); gutter columns on the
   right and image marks in the gutter (drawn, but the engine does not send
-  either yet); `bell` and `busy`; named places for minibuffers; resizing a
+  either yet); `busy`; named places for minibuffers; resizing a
   floating panel; the native dialog itself, which the smoke test answers in
   code. Everything was run off screen: pictures of the page were saved and
   looked at, but nobody has used the window by hand.
