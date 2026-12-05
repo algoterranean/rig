@@ -15,6 +15,7 @@ import { Mouse } from "./mouse.ts";
 import { type Json, RemoteError, Rpc } from "./protocol.ts";
 import { ViewElement } from "./view.ts";
 import { zoomFactor } from "../main/scale.ts";
+import { KeyMenuView } from "./keymenu.ts";
 import { SettingsView } from "./settings.ts";
 import { switchesOf, switchesPrefix } from "./searchbox.ts";
 
@@ -147,6 +148,13 @@ const settingsView = new SettingsView({
   prompting: () => frame.minibuffers.size > 0,
 });
 chrome.main.append(settingsView.root);
+
+// The key menu, docked at the bottom of the main area while one is open
+// (doc/KEYMENUS.md 6).  A click on an item is that item's keys.
+const keyMenuView = new KeyMenuView((keys) => {
+  for (const key of keys) rpc.notify("input.key", key);
+});
+chrome.main.append(keyMenuView.root);
 
 ViewElement.onUserScroll = () => {
   perf.scrolled = true;
@@ -369,6 +377,7 @@ function render(): void {
     host.bell();
   }
   settingsView.update(frame.settings);
+  keyMenuView.update(frame.keymenu);
   input.cursorMoved();
   if (document.title !== frame.title && frame.title) document.title = frame.title;
   // Have the style and layout work done now, so that it is counted here and

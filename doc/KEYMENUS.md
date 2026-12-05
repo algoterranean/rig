@@ -114,15 +114,15 @@ drawn and what the keys are looked up in.
 ```python
 from rig import ed
 
-main = ed.key_menus.menu("main")              # the menu, or a new empty one
+main = ed.key_menus.menu("main")  # the menu, or a new empty one
 main.add("Mine", "e", "eval_buffer")
 main.add("Mine", "n", menu="notes", label="my notes")
 main.add("Mine", "+", "view.scale_up", stay=True)
 main.remove("z")
 
-ed.key_menus.define(                          # a whole menu, replacing any of that name
+ed.key_menus.define(  # a whole menu, replacing any of that name
     "notes",
-    lambda: f"Notes ({len(ed.buffers)} buffers)",   # a title can be a function
+    lambda: f"Notes ({len(ed.buffers)} buffers)",  # a title can be a function
     stay=False,
     columns={
         "Notes": [
