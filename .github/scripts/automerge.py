@@ -13,12 +13,18 @@ these hold:
   the pull request, so that a push after the review is not merged unreviewed;
 - every check on the head has finished and none failed, apart from the rig
   review's check, which decides nothing yet (`doc/REVIEW.md`);
-- it does not conflict with the default branch.
+- it does not conflict with the default branch;
+- it changes no file under `.github/`.
+
+A pull request that changes a file under `.github/` is merged by hand.  The
+rules of the merge, the workflows and what the reviewer is told are there.  A
+pull request that weakens them would otherwise be judged by the old ones and
+then merged by them.
 
 Each of the owner's pull requests that Greptile has scored also gets a
 label, `greptile 4/5`, so that the score is in the list of pull requests.
 The label is the last score that Greptile gave, even when a push has come
-since.
+since.  A pull request that is merged by hand gets the label too.
 
 It needs the `gh` command and a token in `GH_TOKEN`.  With `--dry-run` it
 says what it would do, and merges and labels nothing.
@@ -42,6 +48,8 @@ PASSED = {"success", "skipped", "neutral"}
 # The check of the rig review, which is the name of the job in `review.yml`.  It is on the
 # head of each of the owner's pull requests, and a merge does not wait for it or need it.
 REVIEW_CHECK = "rig review"
+# A pull request that changes a file under this directory is merged by hand.
+GUARDED = ".github/"
 
 SCORE = re.compile(r"<!--\s*greptile_confidence_score:\s*(\d+)\s*-->")
 # The foot of the summary: `Last reviewed commit: ["title"](https://github.com/o/r/commit/SHA)`.
@@ -86,11 +94,31 @@ def relabel(labels: list[str], score: int | None) -> tuple[str | None, list[str]
     return (None if wanted in labels else wanted), stale
 
 
+def guarded(pr: Json, files: list[Json]) -> str | None:
+    """Why PR, which changes FILES, is merged by hand, or None when it need not be.
+
+    FILES is GitHub's list of the files that the pull request changes.  A file
+    that was moved counts under both of its names, so that one moved out of
+    `.github/` counts.  GitHub lists 3000 files at most.  A pull request with
+    more is merged by hand, because a file under `.github/` could be among the
+    ones that are not listed.
+    """
+    names = {f["filename"] for f in files} | {f.get("previous_filename") or "" for f in files}
+    found = sorted(name for name in names if name.startswith(GUARDED))
+    if found:
+        more = f" and {len(found) - 1} more under {GUARDED}" if len(found) > 1 else ""
+        return f"it changes {found[0]}{more}"
+    if pr.get("changed_files") != len(files):
+        return f"GitHub listed {len(files)} of the {pr.get('changed_files')} files that it changes"
+    return None
+
+
 def decide(
     pr: Json,
     comments: list[Json],
     checks: list[Json],
     statuses: list[Json],
+    files: list[Json],
     *,
     owner: str,
     repo: str,
@@ -127,7 +155,11 @@ def decide(
         return False, "checks failed: " + ", ".join(failed)
     if pr.get("mergeable") is False:
         return False, f"it conflicts with {branch}"
-    return True, f"Greptile gave {head[:8]} 5/5 and its {len(checks)} checks passed"
+    earned = f"Greptile gave {head[:8]} 5/5 and its {len(checks)} checks passed"
+    by_hand = guarded(pr, files)
+    if by_hand:
+        return False, f"{by_hand}, so merge it by hand: {earned}"
+    return True, earned
 
 
 # -- GitHub ------------------------------------------------------------------------------
@@ -199,6 +231,7 @@ def main() -> int:
             comments,
             rows(f"repos/{repo}/commits/{head}/check-runs?per_page=100", ".check_runs[]"),
             rows(f"repos/{repo}/commits/{head}/status?per_page=100", ".statuses[]"),
+            rows(f"repos/{repo}/pulls/{number}/files?per_page=100"),
             owner=owner,
             repo=repo,
             branch=branch,

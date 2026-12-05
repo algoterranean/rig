@@ -242,8 +242,11 @@ settles most of them.
 2. Optionally name a model: `gh variable set REVIEW_MODEL --body opus`.
 3. Read the first review beside Greptile's, with the job's log.
 
-A pull request that changes a file in `.github/workflows/` is merged by hand
-(`automerge.yml`).
+A pull request that changes a file under `.github/` is merged by hand:
+`automerge.py` leaves it, whatever its score (ALG-65). The rules of the merge,
+the workflows, and the reviewer's prompt and rules are in that directory, so a
+pull request cannot weaken them and then be merged by the ones that it
+replaces.
 
 ## 10. Not built
 
@@ -252,10 +255,6 @@ A pull request that changes a file in `.github/workflows/` is merged by hand
   Greptile's while both review. Stage 2 also makes `automerge.py` read the
   rig review's summary, starts `automerge.yml` after a review, and makes
   `.claude/scripts/watch-pr.sh` wait for either reviewer.
-- `ci.yml` has no `permissions` block. If the repository's default token can
-  write, code in a pull request could write a comment as
-  `github-actions[bot]` with a forged score. This must be closed before the
-  rig review's score merges anything.
 - There is no Codex engine for the GPT subscription.
 - Reactions to the reviewer's comments teach it nothing. `rules.md` is
   edited by hand.

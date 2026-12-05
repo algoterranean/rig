@@ -7,6 +7,14 @@ on:
   # push that its token makes starts no workflow.
   workflow_dispatch:
 
+# The jobs run the code of a pull request, so their token can only read.  The
+# repository's default for a token is read-only too, but that is a setting: if
+# it were changed, code in a pull request could write a comment as
+# `github-actions[bot]` with a forged score, and `automerge.yml` merges on a
+# score.
+permissions:
+  contents: read
+
 jobs:
   test:
     # Disabled (ALG-27), not removed: delete the `if` line to run it again.

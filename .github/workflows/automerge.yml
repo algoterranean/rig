@@ -15,8 +15,11 @@ name: Auto-merge
 # events run the workflow as it is on the default branch, never as a pull
 # request has it, and no step checks out or runs a pull request's code.
 #
-# A pull request that changes a file in `.github/workflows/` is probably
-# refused by GitHub when this workflow's token merges it: merge that by hand.
+# A pull request that changes a file under `.github/` is not merged here,
+# whatever its score: merge that by hand.  The rules of the merge, the
+# workflows and what the reviewer is told are in that directory.  A pull
+# request that weakens them would otherwise be judged by the old ones and then
+# merged by them.  It still gets the label of its score.
 
 on:
   issue_comment:
