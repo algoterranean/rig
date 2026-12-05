@@ -1143,16 +1143,24 @@ body {
   overflow: hidden;
 }
 
+/* The label and the answer are on one line when both fit.  A label that is
+   longer than that wraps inside the palette, and the answer is then typed on
+   a line of its own under it. */
 .rig-palette-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   padding: 0.5em 0.8em;
   gap: 0;
 }
 
 .rig-palette-label {
-  flex: none;
-  white-space: pre;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  /* The spaces are kept, the one at the end too, which parts the label from the answer. */
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
   color: var(--rig-prompt);
   /* A theme may give the label a ground of its own, and its text is then read on that. */
   background: var(--rig-prompt-bg, transparent);
@@ -1160,7 +1168,7 @@ body {
 }
 
 .rig-palette-input {
-  flex: 1 1 0;
+  flex: 1 1 12em;
   min-width: 0;
 }
 

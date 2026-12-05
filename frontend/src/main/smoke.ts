@@ -419,7 +419,10 @@ export async function runSmoke(
       mainView: number | null;
       selections: [number, number, number, number][];
       view: ViewSnapshot & { cursors: number; selections: number; cursorAnimated: boolean };
-      chrome: { prompt: string | null; promptText: string | null; popup: string[] | null; popupSelected: string | null; message: string; keys: string };
+      chrome: {
+        prompt: string | null; promptText: string | null; popup: string[] | null; popupSelected: string | null; message: string; keys: string;
+        promptBox: { palette: number[]; label: number[]; input: number[] } | null;
+      };
       input: { keys: number; texts: number; editContext: boolean };
       activeIsRoot: boolean;
     }
@@ -639,11 +642,48 @@ export async function runSmoke(
     await settle();
     u = await ui();
     check("f2.nested_prompt", u.chrome.prompt === "Go to line: " && u.chrome.popup === null, [u.chrome.prompt, u.chrome.popup]);
+    // A shortBox label and the answer are on one line: the answer starts where the label ends.
+    const shortBox = u.chrome.promptBox;
+    check(
+      "f2.short_prompt_is_one_line",
+      shortBox !== null && Math.abs(shortBox.input[1]! - shortBox.label[1]!) <= 2 && Math.abs(shortBox.input[0]! - (shortBox.label[0]! + shortBox.label[2]!)) <= 2 &&
+        shortBox.input[2]! > 200,
+      shortBox,
+    );
     type("7");
     press("Return");
     await settle();
     u = await ui();
     check("f2.prompt_answered", u.chrome.prompt === null && JSON.stringify(u.selections) === "[[7,0,7,0]]" && u.focus === u.mainView, [u.chrome.prompt, u.selections]);
+
+    // A longQuestion that is longer than the palette is wide, as the one that is asked before an
+    // agent starts in a project.  The label wraps inside the palette, and the answer is typed
+    // on a line of its own under it.
+    const longQuestion = "Start Claude in ~/projects/a-project-with-a-long-name? It follows the instructions in this project's files. (y yes, n no) ";
+    await pyText(`setattr(ed.scratch, 'ask_long', lambda: ed.minibuffer.read(${JSON.stringify(longQuestion)})) or 'set'`);
+    press(":", ["alt"]);
+    await settle();
+    type("await ask_long()");
+    press("Return");
+    await settle();
+    await frames(2);
+    u = await ui();
+    const longBox = u.chrome.promptBox;
+    type("y");
+    await settle();
+    const longAnswer = (await ui()).chrome.promptText;
+    check(
+      "f2.long_prompt_wraps",
+      u.chrome.prompt === longQuestion && longBox !== null && shortBox !== null &&
+        longBox.label[0]! + longBox.label[2]! <= longBox.palette[0]! + longBox.palette[2]! &&
+        longBox.label[3]! >= 2 * shortBox.label[3]! - 2 &&
+        longBox.input[1]! >= longBox.label[1]! + longBox.label[3]! - 2 && longBox.input[2]! > 200 &&
+        longBox.palette[3]! < 8 * shortBox.label[3]! && longAnswer === "y",
+      { prompt: u.chrome.prompt, longBox, shortBox, longAnswer },
+    );
+    press("g", ["control"]);
+    await settle();
+    check("f2.long_prompt_closes", (await ui()).chrome.prompt === null, (await ui()).chrome.prompt);
 
     // Text committed through the EditContext, as an input method would.
     await contents.insertText("日本語");
