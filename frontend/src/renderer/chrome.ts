@@ -278,6 +278,16 @@ export class Chrome {
           }
         : null,
       promptText: this.palette.hidden ? null : (this.promptSlot.querySelector(".rig-lines")?.textContent ?? ""),
+      // Where the prompt's parts are, each as [left, top, width, height].
+      promptBox: this.palette.hidden
+        ? null
+        : (() => {
+            const box = (el: Element): number[] => {
+              const r = el.getBoundingClientRect();
+              return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+            };
+            return { palette: box(this.palette), label: box(this.label), input: box(this.promptSlot) };
+          })(),
       popup: this.popup.hidden ? null : [...this.popup.querySelectorAll(".rig-popup-text")].map((el) => el.textContent),
       popupSelected: this.popup.querySelector(".rig-selected .rig-popup-text")?.textContent ?? null,
       anchored: this.anchored.hidden
