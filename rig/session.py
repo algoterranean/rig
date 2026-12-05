@@ -11,6 +11,15 @@ once more when the engine stops: taken on the owner thread, written in a
 worker thread, replaced whole.  At startup it is read before any frontend is
 served.  Projects and buffers are made then; a frame's layout is applied to
 the first frame that attaches, the second's to the second.
+
+A buffer that visits no file is not kept, unless it says what it is.  One
+that sets `locals["session_kind"]` and `locals["session_state"]` is kept as
+a tab of the windows that show it: the kind is a name that a module has
+registered with `register`, and the state is a table that JSON can hold, or
+a function that gives one, or None for "not now".  When the windows are
+brought back, the function that was registered for the kind makes the buffer
+again from the state.  A conversation with an agent is such a buffer
+(doc/ACP.md 14).
 """
 
 from __future__ import annotations
@@ -20,6 +29,7 @@ import itertools
 import json
 import os
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -37,6 +47,34 @@ if TYPE_CHECKING:
 FORMAT = 1
 FILE = "session.json"
 MAX_FILES = 500  # of one project: more than this are not all reopened
+KIND = "session_kind"  # in a buffer's locals: what makes the buffer again
+STATE = "session_state"  # in a buffer's locals: what it is made again from
+
+# For each kind of buffer that is kept though it visits no file, the
+# function that makes one again: it is given the frame whose window will
+# show the buffer, and the state that was kept.  None is "it cannot be".
+Maker = Callable[["Frame", dict[str, Any]], Buffer | None]
+_kinds: dict[str, Maker] = {}
+
+
+@provisional("0.1")
+def register(kind: str, make: Maker) -> None:
+    """Have MAKE make the buffers of KIND again when a session is brought
+    back.  MAKE starts nothing: it makes a buffer that says how to go on."""
+    _kinds[kind] = make
+
+
+def kept(buffer: Buffer) -> dict[str, Any] | None:
+    """What is written of BUFFER, which visits no file, or None if it is
+    not one that is kept."""
+    kind: Any = buffer.locals.get(KIND)
+    state: Any = buffer.locals.get(STATE)
+    if callable(state):
+        state = state()
+    if not isinstance(kind, str) or not isinstance(state, dict):
+        return None
+    return {"kind": kind, "state": cast(dict[str, Any], state)}
+
 
 Option(
     "session_restore",
@@ -124,6 +162,8 @@ class Session:
         self._told = False
         # Files a window's tabs may still have opened that their project's list did not.
         self._visits_left = MAX_FILES
+        # The buffers of a kind that were made again, by what was kept of each.
+        self._made: dict[str, Buffer] = {}
         # Writes are numbered in the order they were decided on the owner
         # thread; one is passed over if a later one has been done already.
         self._order = itertools.count(1)
@@ -133,7 +173,9 @@ class Session:
 
     def _tab(self, view: Any, buffer: Buffer) -> list[Any] | None:
         if buffer.file is None:
-            return None  # nothing to open it from next time
+            # Nothing to open it from next time, unless it says what it is.
+            what = kept(buffer)
+            return [what, *_place(view, buffer)] if what is not None else None
         return [str(buffer.file), *_place(view, buffer)]
 
     def _tree(self, node: Any) -> Any:
@@ -145,8 +187,11 @@ class Session:
                 "ratios": [round(r, 4) for r in node.ratios],
                 "children": [self._tree(child) for child in node.children],
             }
-        tabs = [tab for tab in (self._tab(node, b) for b in node.tabs) if tab is not None]
+        pairs = [(b, self._tab(node, b)) for b in node.tabs]
+        tabs = [tab for _, tab in pairs if tab is not None]
         active = str(node.buffer.file) if node.buffer.file is not None else None
+        # The one showing, if it visits no file and is kept: it has no name to go by.
+        showing = next((tab for b, tab in pairs if b is node.buffer and tab is not None), None)
         if len(tabs) > MAX_FILES:
             # The latest are kept, and the one showing whichever it is: it
             # need not be among the latest, and is the one that matters most.
@@ -155,7 +200,12 @@ class Session:
             if showing is not None and showing not in kept:
                 kept = [showing, *kept[1:]] if MAX_FILES > 1 else [showing]
             tabs = [tab for tab in tabs if tab in kept]
-        return {"tabs": tabs, "active": active}
+        tree: dict[str, Any] = {"tabs": tabs, "active": active}
+        if active is None and showing is not None:
+            place = next((n for n, tab in enumerate(tabs) if tab is showing), None)
+            if place is not None:
+                tree["active_at"] = place
+        return tree
 
     def _arrangement(self, root: Any, window: Any, panels: dict[str, Any]) -> dict[str, Any]:
         from rig.window import Split
@@ -366,6 +416,27 @@ class Session:
             self.editor.workspaces.assign(buffer, workspace)
         return buffer
 
+    def _again(self, frame: Frame, what: dict[str, Any]) -> Buffer | None:
+        """The buffer that WHAT, which was kept of a buffer with no file,
+        describes: made by the function that its kind registered.  Two tabs
+        that were one buffer are one buffer again."""
+        key = json.dumps(what, sort_keys=True)
+        existing = self._made.get(key)
+        if existing is not None and self.editor.buffers.get(existing.name) is existing:
+            return existing
+        make = _kinds.get(str(what.get("kind")))
+        state = what.get("state")
+        if make is None or not isinstance(state, dict):
+            return None  # of a module that is not loaded, or of a newer version
+        try:
+            buffer = make(frame, cast(dict[str, Any], state))
+        except Exception as exc:  # noqa: BLE001 - a module's fault must not stop the windows
+            self.editor.note_once(f"A {what.get('kind')} buffer could not be brought back: {exc}")
+            return None
+        if buffer is not None:
+            self._made[key] = buffer
+        return buffer
+
     # -- a frame attaches ----------------------------------------------------------------
 
     def attach(self, frame: Frame) -> None:
@@ -488,8 +559,15 @@ class Session:
             split.ratios = [ratio / total for ratio in ratios]
             return split
         tabs: list[tuple[Buffer, int, int]] = []
-        for tab in saved.get("tabs", []):
-            buffer = self._buffer(str(tab[0]))
+        showing: Buffer | None = None
+        for place, tab in enumerate(saved.get("tabs", [])):
+            what: Any = tab[0]
+            if isinstance(what, dict):
+                buffer = self._again(frame, cast(dict[str, Any], what))
+                if place == saved.get("active_at"):
+                    showing = buffer
+            else:
+                buffer = self._buffer(str(what))
             if buffer is not None and all(buffer is not other for other, _, _ in tabs):
                 tabs.append((buffer, int(tab[1]), int(tab[2])))
         if not tabs:
@@ -502,7 +580,9 @@ class Session:
             line = max(1, min(buffer.line_count, line))
             pos = min(buffer.position(line, 0) + max(0, offset), buffer.line_end(line))
             window.selections.set([(pos, pos)])
-            if str(buffer.file) == saved.get("active"):
+            if buffer is showing or (
+                buffer.file is not None and str(buffer.file) == saved.get("active")
+            ):
                 active = buffer
         window.show(active)
         # (It has not been shown to a frontend yet: when it is, it is shown

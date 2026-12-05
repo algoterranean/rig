@@ -16,6 +16,7 @@ from typing import Annotated, Any, cast
 from urllib.parse import quote
 
 from rig import apropos, completion, history, outline, paths, project, trust
+from rig import session as session_file
 from rig.agent import acp, context, find, login, profiles, status
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
@@ -49,6 +50,9 @@ RULE = "─" * 40
 # line, a rule, and the line that the cell is in.
 TAIL = f"\n{RULE}\n"
 LIST = "*agents*"
+KIND = "agent"  # of a conversation, in the session file (rig/session.py)
+# What a conversation says that was brought back with the windows.
+RESTING = "This session stopped when Rig stopped. Press <return> to continue it."
 MAX_FILES = 50  # of the project's files that the completer offers at once
 
 # The kinds of answer to a permission request, as the commands name them.
@@ -451,12 +455,36 @@ def make_session(
         output_lines=int(ed.options.agent_tool_output_lines),
     )
     buffer.locals["agent_session"] = session
+    # The session file keeps what continues the session, and no text (14).
+    buffer.locals[session_file.KIND] = KIND
+    buffer.locals[session_file.STATE] = session.kept
     # The turns, the tool calls and the plan are the outline (doc/ACP.md 10.6).
     buffer.locals[outline.SOURCE] = session.symbols
     # What a tab says: `Claude`, and `Claude <2>` for a second conversation.
     buffer.locals["tab_title"] = f"{profile.title} {label[len(profile.name) :]}".strip()
     sessions().append(session)
     return session
+
+
+def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
+    """Make again the conversation that the session file kept as STATE, for
+    a window of FRAME.  It has one line, which says how to continue, and no
+    process: nothing starts an agent but a person (rule R6)."""
+    name, ident, where = state.get("agent"), state.get("session"), state.get("root")
+    if not isinstance(name, str) or not isinstance(ident, str) or not isinstance(where, str):
+        return None
+    profile = _table().get(name)
+    root = Path(where)
+    workspace = next((w for w in ed.workspaces if w.root == root), None)
+    if profile is None or workspace is None or not root.is_dir():
+        return None  # the agent is no longer defined, or the project has gone
+    session = make_session(frame, profile, root, continues=ident, workspace=workspace)
+    title = state.get("title")
+    session.rest(RESTING, title=title if isinstance(title, str) else None)
+    return session.buffer
+
+
+session_file.register(KIND, _brought_back)
 
 
 def _add_cell(session: Session, frame: Frame, view: View, initial: str = "") -> None:
@@ -937,6 +965,9 @@ async def agent_send() -> None:
     """Send the prompt that the input cell holds.  Where there is no input
     cell, ask for the prompt in the prompt area."""
     session = _here()
+    if session.resting:
+        await _restart(session)
+        return
     cell = session.cell
     if not isinstance(cell, Minibuffer) or cell.closed:
         await _prompt(session)
@@ -990,6 +1021,10 @@ async def agent_prompt() -> None:
     """Move to the input cell of the conversation, or ask for a prompt in
     the prompt area where there is no input cell."""
     session = _here()
+    if session.resting:
+        # The conversation was brought back with the windows: this is the asking.
+        await _restart(session)
+        return
     frame = _frame()
     view = ed.show(session.buffer, ROLE, focus=True)
     cell = _cell(session, frame, view)
@@ -1653,7 +1688,7 @@ async def _choose_session(session: Session, found: list[acp.SessionInfo]) -> str
     )
     try:
         chosen: Any = await info.task
-    except (Quit, RigError):
+    except Quit, RigError:
         return None
     except asyncio.CancelledError:
         if not info.task.done():
@@ -1690,6 +1725,7 @@ async def _restart(session: Session) -> None:
     if session.alive or not (session.state == "failed" or session.resting):
         return  # it changed while the question was open
     session.restart(continues=session.session_id)
+    _show(session)
     ed.message(f"{session.title} is starting again")
 
 

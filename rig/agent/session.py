@@ -458,8 +458,12 @@ class Session:
         self._drawn.clear()
         self._length.clear()
         self._spans.clear()
+
+        def clear() -> None:
+            buffer.delete(0, len(buffer) - len(self.tail))
+
         if not self.detached:
-            self._unlocked(lambda: buffer.delete(0, len(buffer) - len(self.tail)))
+            self._unlocked(clear)
         old = self.transcript
         self.transcript = Transcript(self.profile.title)
         self.transcript.show_thoughts = old.show_thoughts
@@ -475,13 +479,30 @@ class Session:
         with the windows, and nobody has asked for its agent yet."""
         return self.state == "ended" and self._closing is None and not self.detached
 
-    def rest(self, text: str) -> None:
+    def rest(self, text: str, *, title: str | None = None) -> None:
         """Make this a session that has no process and starts none until it
         is asked to: `restart` then continues the session that `continues`
-        names.  TEXT is what the conversation says meanwhile."""
+        names.  TEXT is what the conversation says meanwhile, and TITLE is
+        what the agent called the session."""
         self._set_state("ended")
+        if title:
+            self._name(title)
         self.note(text)
         self.flush()
+
+    def kept(self) -> dict[str, Any] | None:
+        """What the session file keeps of the conversation: the agent, the
+        session of the protocol, the project and the title, and no text
+        (decision A10).  None for a session that has nothing to continue."""
+        ident = self.session_id or self.continues
+        if ident is None or self.detached or self._closing is not None:
+            return None
+        return {
+            "agent": self.profile.name,
+            "session": ident,
+            "root": str(self.root),
+            "title": self.named or "",
+        }
 
     # -- signing in and out (doc/ACP.md 8) ---------------------------------------------
 

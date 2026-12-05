@@ -2129,8 +2129,7 @@ def test_resuming_with_an_agent_that_does_not_send_the_conversation_again(
     assert methods_sent(record) == ["session/resume"]
     assert value(ui, f"{S}.session_id") == "session-2"
     assert text(ui).split("\n", 2)[2] == (
-        "\nEarlier messages are kept by Scripted agent and are not shown here.\n"
-        f"\n{RULE}\n"
+        f"\nEarlier messages are kept by Scripted agent and are not shown here.\n\n{RULE}\n"
     )
     # A session that the agent does not have is said, and nothing is started in its place.
     ui.call("agent.close")
