@@ -1,15 +1,21 @@
-"""Standard commands: conversations with agents (doc/ACP.md 9 to 11 and 13).
+"""Standard commands: conversations with agents (doc/ACP.md 9 to 11 and 13),
+and agents in the terminal panel (doc/ACP.md 15).
 
 A conversation is a buffer in the mode `agent`, shown in a window of the
 main area.  Its session (`rig.agent.session.Session`) writes to it.  A
 prompt is typed in the input cell at the end of the conversation, or in the
 prompt area where a frontend cannot draw the cell.
+
+An agent in the terminal panel is the vendor's own program in a tab there.
+It has no conversation: its hooks report its state (`rig.agent.hooks`).
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -17,7 +23,7 @@ from urllib.parse import quote
 
 from rig import apropos, completion, history, outline, paths, project, trust
 from rig import session as session_file
-from rig.agent import acp, context, find, login, profiles, status
+from rig.agent import acp, context, find, hook, hooks, login, profiles, status
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
@@ -34,6 +40,7 @@ from rig.live.run import SpecialMode, finish_special, open_location, special_buf
 from rig.minibuffer import Minibuffer, MultilineMinibufferMode
 from rig.modes.docs import MarkdownMode
 from rig.options import Option
+from rig.panels import Panel
 from rig.std import diff as diff_commands
 from rig.std import files
 from rig.std import mouse as mouse_commands
@@ -50,6 +57,7 @@ RULE = "─" * 40
 # line, a rule, and the line that the cell is in.
 TAIL = f"\n{RULE}\n"
 LIST = "*agents*"
+HOOKS_BUFFER = "*agent hooks*"  # the lines that a hooks file gains or loses
 KIND = "agent"  # of a conversation, in the session file (rig/session.py)
 # What a conversation says that was brought back with the windows.
 RESTING = "This session stopped when Rig stopped. Press <return> to continue it."
@@ -158,8 +166,17 @@ Option(
     "agent_notify",
     bool,
     True,
-    "Whether the bell is rung when an agent whose conversation is not on screen asks "
-    "for a permission. The message is shown either way.",
+    "Whether the bell is rung when an agent that is not on screen asks for a permission, "
+    "or wants an answer in its terminal. The message is shown either way.",
+    group="Agents",
+)
+Option(
+    "agent_claude_status_line",
+    bool,
+    True,
+    "Whether Claude, started in the terminal panel by `agent.terminal`, is given a status "
+    "line of Rig's, which tells Rig how much of the plan's 5-hour and 7-day limits is used. "
+    "It takes the place of a status line of your own, in those sessions only.",
     group="Agents",
 )
 
@@ -1770,15 +1787,295 @@ def agent_log() -> None:
 
 @command(name="agent.list")
 def agent_list() -> None:
-    """List every session with an agent, with its project and its state."""
-    found = sessions()
-    if not found:
+    """List every session with an agent, with its project and its state.
+    One that runs in the terminal panel says so."""
+    rows = [(s.label, s.workspace.name, s.state) for s in sessions()]
+    rows += [(s.label, s.workspace.name, f"{s.state} (terminal)") for s in terminal_sessions()]
+    if not rows:
         raise RigError("There are no sessions with an agent")
     buffer = special_buffer(LIST, SpecialMode)
-    width = max(len(session.label) for session in found)
-    names = max(len(session.workspace.name) for session in found)
-    for session in found:
-        row = f"{session.label:<{width}}  {session.workspace.name:<{names}}  {session.state}\n"
-        buffer.insert(len(buffer), row)
+    width = max(len(label) for label, _, _ in rows)
+    names = max(len(name) for _, name, _ in rows)
+    for label, name, state in rows:
+        buffer.insert(len(buffer), f"{label:<{width}}  {name:<{names}}  {state}\n")
     finish_special(buffer)
     ed.show(buffer, "output", focus=True)
+
+
+# -- agents in the terminal panel (doc/ACP.md 15) -------------------------------------
+
+
+def hook_server() -> hooks.Server:
+    """The socket that terminal sessions report to, with the sessions."""
+    server = keep(status.SERVER, hooks.Server)
+    server.reported = _guarded_report
+    return server
+
+
+def terminal_sessions() -> list[hooks.TerminalSession]:
+    """Every agent that runs in the terminal panel, oldest first."""
+    server: Any = ed.kept.get(status.SERVER)
+    return list(server.sessions.values()) if server is not None else []
+
+
+def terminal_session_of(buffer: Buffer) -> hooks.TerminalSession | None:
+    """The terminal session whose program runs in the terminal of BUFFER."""
+    return next((s for s in terminal_sessions() if s.buffer is buffer), None)
+
+
+def _guarded_report(session: hooks.TerminalSession, before: str) -> None:
+    ed.guard("when an agent's hook reported", _reported, session, before)
+
+
+def _reported(session: hooks.TerminalSession, before: str) -> None:
+    """A hook of SESSION's program reported, and SESSION was in the state
+    BEFORE.  Where the frame that has the keyboard does not show the
+    terminal, its bell is rung when the program wants an answer, and a
+    message says who waits.  The question itself is the program's, and is
+    answered in its terminal: Rig answers nothing for the user."""
+    ed.update_frames()  # the item in the status bar, and the plan's limit
+    if session.state == before:
+        return
+    frame = ed.last_frame
+    if frame is None or frame.id not in ed.frames:
+        return
+    on_screen = any(view.buffer is session.buffer for view in frame.views_in_order())
+    if session.state == hooks.DONE:
+        session.seen = on_screen
+    if on_screen or session.state not in (hooks.ASKING, hooks.DONE):
+        return
+    project = getattr(session.workspace, "name", "")
+    if session.state == hooks.DONE:
+        ed.message(f"{session.title} has ended its turn ({project})", frame=frame)
+        return
+    if ed.options.agent_notify:
+        frame.bell()
+    ed.message(f"{session.title} needs you in its terminal ({project})", frame=frame)
+
+
+def _terminal_looked_at(frame: Frame) -> None:
+    """The terminal that has the keyboard has been seen, so its item no
+    longer says that a turn has ended."""
+    session = terminal_session_of(frame.focus.buffer)
+    if session is not None and not session.seen:
+        session.seen = True
+        ed.update_frames()
+
+
+window_changed.add(_terminal_looked_at)
+
+
+def _own_names() -> list[str]:
+    """The agents that have a program of their own to run in a terminal."""
+    return sorted(name for name, profile in _table().items() if profile.needs)
+
+
+def _claude_settings() -> Path:
+    """Write the settings file that Claude is given for one run, and give
+    its path.  It holds Rig's hooks, and nothing of a session's: the token
+    is in the environment."""
+    status_line = bool(ed.options.agent_claude_status_line)
+    # One file for each form, so that the file of a program that is running
+    # is never written with other settings.
+    name = f"agent-{os.getpid()}-claude{'' if status_line else '-plain'}.json"
+    path = paths.runtime_dir() / name
+    settings = hooks.claude_settings(hooks.command(), status_line=status_line)
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    path.chmod(0o600)
+    hook_server().files.add(path)
+    return path
+
+
+def _home_hooks(vendor: hooks.Vendor, launch: find.Launch) -> tuple[Path | None, str | None]:
+    """The hooks file of VENDOR in the user's home directory, and what it
+    holds, which is None if there is no such file."""
+    file = hooks.hooks_file(vendor, launch.environment, Path.home())
+    if file is None or not file.is_file():
+        return file, None
+    try:
+        return file, file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise RigError(f"{paths.abbreviate(file)} cannot be read: {exc}") from None
+
+
+@command(name="agent.terminal")
+async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)] = "") -> None:
+    """Run an agent's own program in a new tab of the terminal panel.  It
+    is the vendor's whole interface, signed in as you are.  Its hooks tell
+    Rig when it works, when it wants an answer and when a turn has ended,
+    which the status bar shows.  The variables that hold an API key are not
+    passed on, so that the session is billed to the plan."""
+    frame = _frame()
+    profile = _profile(agent)
+    root = _root(frame)
+    if not terminal_commands.supported():
+        raise RigError("Terminals need a pseudo-terminal, which this system does not have")
+    if not profile.needs:
+        raise RigError(f"{profile.title} has no program of its own to run in a terminal")
+    if not await _agreed(profile, root):
+        return
+    # Looking for the program may run a shell and wait for it.
+    launch = await ed.in_thread(find.own, profile)
+    if launch.missing:
+        # The command is text to copy: Rig does not run it (decision A7).
+        how = f" To install it: {launch.install}" if launch.install else ""
+        raise RigError(f"{profile.title} cannot be started: {launch.missing}.{how}")
+    server = hook_server()
+    socket_path = paths.runtime_dir() / f"agent-{os.getpid()}.sock"
+    paths.check_socket_path(socket_path)
+    await server.start(socket_path)
+    vendor = hooks.VENDORS.get(profile.hooks)
+    argv = list(launch.argv)
+    text: str | None = None
+    said = login.billing(profile.title, launch, None)[:-1]
+    if launch.provider:
+        said.append(f"Billed through {launch.provider}")
+    if vendor is not None and not vendor.file:
+        argv += ["--settings", str(_claude_settings())]
+    elif vendor is not None:
+        # A file that cannot be read does not keep the program from starting.
+        with contextlib.suppress(RigError):
+            text = _home_hooks(vendor, launch)[1]
+        if not hooks.has_hooks(text, vendor, hooks.command()):
+            said.append(
+                f"{profile.title} does not report its state to Rig: "
+                "agent.install_hooks adds the hooks"
+            )
+    session = server.add(profile.name, profile.title, vendor, frame.workspace)
+
+    def exited(_status: int) -> None:
+        server.remove(session)
+        ed.update_frames()
+
+    try:
+        terminal = terminal_commands.open_terminal(
+            frame,
+            argv,
+            cwd=root,
+            env={hook.SOCKET: str(socket_path), hook.TOKEN: session.token},
+            environment=launch.environment,
+            on_exit=exited,
+        )
+    except BaseException:
+        server.remove(session)
+        raise
+    session.buffer = terminal.buffer
+    session.label = str(terminal.buffer.locals.get("terminal_label", profile.name))
+    # The right of the status bar, while this terminal is the one described.
+    terminal.buffer.locals["terminal_status"] = lambda: status.limit_items(session)
+    if said:
+        ed.message(". ".join(said))
+
+
+@command(name="agent.show_terminal")
+def agent_show_terminal(terminal: str = "") -> None:
+    """Show the tab of the terminal panel in which an agent of this
+    project runs, and type in it: the one whose tab says TERMINAL, or else
+    the newest."""
+    frame = _frame()
+    mine = [s for s in terminal_sessions() if s.workspace is frame.workspace]
+    wanted = [s for s in mine if s.label == terminal] if terminal else mine
+    if not wanted:
+        raise RigError(
+            f"No agent runs in a terminal {terminal!r} of this project"
+            if terminal
+            else "No agent runs in a terminal of this project: agent.terminal starts one"
+        )
+    buffer = wanted[-1].buffer
+    view = next((v for v in frame.views.values() if v.buffer is buffer), None)
+    if view is None:
+        view = ed.show(buffer, terminal_commands.ROLE, focus=True)
+    panel: Any = getattr(view, "panel", None)
+    if isinstance(panel, Panel):
+        panel.reveal()
+        panel.activate(view)
+    frame.focus_view(view)
+
+
+def _hook_names() -> list[str]:
+    """The agents whose hooks are kept in a file in the user's home directory."""
+    return sorted(
+        name
+        for name, profile in _table().items()
+        if profile.hooks in hooks.VENDORS and hooks.VENDORS[profile.hooks].file
+    )
+
+
+async def _change_hooks(agent: str, *, add: bool) -> None:
+    """Add Rig's hooks to the hooks file of AGENT's vendor, or take them
+    out.  The file and the lines are shown first, and nothing is written
+    until the user agrees (rule R7)."""
+    profile = _profile(agent)
+    vendor = hooks.VENDORS.get(profile.hooks)
+    if vendor is None:
+        raise RigError(f"Rig does not know the hooks of {profile.title}")
+    if not vendor.file:
+        raise RigError(
+            f"{profile.title} is given its hooks each time that agent.terminal starts it: "
+            "nothing is kept in a file of yours"
+        )
+    launch = await ed.in_thread(find.own, profile)
+    file, old = _home_hooks(vendor, launch)
+    assert file is not None  # the vendor has one
+    where = paths.abbreviate(file)
+    try:
+        new = (
+            hooks.with_hooks(old, vendor, hooks.command(), where)
+            if add
+            else hooks.without(old, vendor, where)
+        )
+    except hooks.HooksError as exc:
+        raise RigError(str(exc)) from None
+    if new == old:
+        ed.message(f"{where} has Rig's hooks already" if add else f"{where} has no hooks of Rig's")
+        return
+    buffer = special_buffer(HOOKS_BUFFER, SpecialMode)
+    head = f"Rig's hooks for {profile.title}, in {where}"
+    if old is None:
+        head += ", which does not exist yet"
+    elif new is None:
+        head += ", which will be removed: nothing else is in it"
+    buffer.insert(0, "\n".join([head, "", *hooks.changes(old, new), ""]))
+    finish_special(buffer)
+    ed.show(buffer, "output")
+    question = f"Add these lines to {where}?" if add else f"Take these lines out of {where}?"
+    if await files.choice(f"{question} (y yes, n no) ", {"y": "yes"}) != "yes":
+        ed.message(f"{where} was not changed")
+        return
+    if _home_hooks(vendor, launch)[1] != old:
+        raise RigError(f"{where} changed while you were asked, so nothing was written")
+    try:
+        if new is None:
+            file.unlink()
+        else:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            # Written whole or not at all: the vendor's program reads it.
+            scratch = file.with_name(f".{file.name}.rig-{os.getpid()}")
+            scratch.write_text(new, encoding="utf-8")
+            os.replace(scratch, file)
+    except OSError as exc:
+        raise RigError(f"{where} cannot be written: {exc}") from None
+    if add:
+        ed.message(f"Rig's hooks are in {where}" + (f". {vendor.trust}" if vendor.trust else ""))
+    else:
+        ed.message(f"Rig's hooks are out of {where}")
+
+
+@command(name="agent.install_hooks")
+async def agent_install_hooks(
+    agent: Annotated[str, Ask.choice("Agent: ", _hook_names)] = "",
+) -> None:
+    """Add Rig's hooks to an agent's hooks file in your home directory, so
+    that its program reports its state when `agent.terminal` runs it.  The
+    file and the lines are shown, and you are asked before anything is
+    written.  The hooks do nothing in a session that Rig did not start."""
+    await _change_hooks(agent, add=True)
+
+
+@command(name="agent.remove_hooks")
+async def agent_remove_hooks(
+    agent: Annotated[str, Ask.choice("Agent: ", _hook_names)] = "",
+) -> None:
+    """Take Rig's hooks out of an agent's hooks file in your home
+    directory.  The lines are shown, and you are asked first."""
+    await _change_hooks(agent, add=False)

@@ -1,4 +1,5 @@
-"""What the status bar says of the sessions with agents (doc/ACP.md 9.1 and 13).
+"""What the status bar says of the sessions with agents (doc/ACP.md 9.1, 13
+and 15).
 
 The display asks often, so nothing here is imported that a frame with no
 agent would not have: the sessions are read from where `rig/std/agent.py`
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from rig.agent import hooks
 from rig.agent.transcript import FACE_UNGUARDED, NO_APPROVALS
 
 if TYPE_CHECKING:
@@ -27,6 +29,10 @@ WORDS = {
     "asking": "needs you",
     "failed": "stopped",
 }
+SERVER = "agent hook server"  # as in `rig.std.agent`
+# What is said of a terminal session in each state.  One in which no turn
+# has run has no item.
+TERMINAL_WORDS = {hooks.WORKING: "working", hooks.ASKING: "needs you", hooks.DONE: "done"}
 
 
 def items(editor: Editor, workspace: Workspace) -> list[dict[str, Any]]:
@@ -49,7 +55,46 @@ def items(editor: Editor, workspace: Workspace) -> list[dict[str, Any]]:
             item["text"] += f" · {NO_APPROVALS}"
             item["face"] = FACE_UNGUARDED
         found.append(item)
+    found.extend(terminal_items(editor, workspace))
     return found
+
+
+def terminal_items(editor: Editor, workspace: Workspace) -> list[dict[str, Any]]:
+    """An item for each terminal session of WORKSPACE in which a turn runs,
+    or has ended since the user last looked.  A click on one shows its tab
+    in the terminal panel: a terminal session has no conversation."""
+    found: list[dict[str, Any]] = []
+    server: Any = editor.kept.get(SERVER)
+    sessions: Any = server.sessions.values() if server is not None else ()
+    for session in sessions:
+        words = TERMINAL_WORDS.get(session.state)
+        if session.workspace is not workspace or words is None:
+            continue
+        if session.state == hooks.DONE and session.seen:
+            continue
+        found.append(
+            {
+                "text": f"{SIGN} {session.label}: {words}",
+                "command": "agent.show_terminal",
+                "args": [session.label],
+                "title": f"{session.title}: show its terminal",
+            }
+        )
+    return found
+
+
+def limit_items(session: hooks.TerminalSession) -> list[dict[str, Any]]:
+    """The share of the plan's limits that SESSION's program reports as
+    used (doc/ACP.md 15.4), or nothing if it reports none."""
+    if not session.limits:
+        return []
+    return [
+        {
+            "text": hooks.limit_text(session.limits),
+            "title": f"{session.title}: how much of the plan's limits is used, "
+            "for 5 hours and for 7 days",
+        }
+    ]
 
 
 def short(count: int) -> str:

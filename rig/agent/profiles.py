@@ -16,6 +16,8 @@ from rig.stability import provisional
 NEEDS = "{needs}"
 
 BUSY = ("queue", "send")
+# The vendors whose hooks Rig knows (`rig.agent.hooks.VENDORS`).
+HOOKS = ("claude", "codex", "antigravity")
 
 
 class ProfileError(ValueError):
@@ -65,6 +67,9 @@ class Profile:
     unguarded: tuple[str, ...] = ()
     # What a prompt does while a turn is running: `queue` or `send`.
     busy: str = "queue"
+    # Whose hooks the program of `needs` has, when it runs in the terminal
+    # panel (section 15): one of `HOOKS`, or empty if it reports nothing.
+    hooks: str = ""
 
 
 BUILTIN: dict[str, Profile] = {
@@ -90,6 +95,7 @@ BUILTIN: dict[str, Profile] = {
             },
             unguarded=("bypassPermissions",),
             busy="queue",
+            hooks="claude",
         ),
         Profile(
             name="codex",
@@ -105,6 +111,7 @@ BUILTIN: dict[str, Profile] = {
             per_token=("api-key",),
             unguarded=("agent-full-access",),
             busy="queue",
+            hooks="codex",
         ),
         Profile(
             name="antigravity",
@@ -121,6 +128,7 @@ BUILTIN: dict[str, Profile] = {
                 "GOOGLE_GENAI_USE_ENTERPRISE": "Gemini Enterprise",
             },
             busy="send",
+            hooks="antigravity",
         ),
     )
 }
@@ -128,7 +136,7 @@ BUILTIN: dict[str, Profile] = {
 _TEXTS = ("title", "needs", "needs_version", "install", "needs_install")
 _LISTS = ("command", "remove", "keep", "sign_in", "sign_out", "per_token", "unguarded")
 _TABLES = ("env", "providers")
-FIELDS = (*_TEXTS, *_LISTS, *_TABLES, "busy")
+FIELDS = (*_TEXTS, *_LISTS, *_TABLES, "busy", "hooks")
 
 
 def from_option(name: str, entry: Any, base: Profile | None = None) -> Profile:
@@ -171,6 +179,10 @@ def from_option(name: str, entry: Any, base: Profile | None = None) -> Profile:
         if entry["busy"] not in BUSY:
             raise ProfileError(f"agents.{name}.busy must be one of {', '.join(BUSY)}")
         changes["busy"] = entry["busy"]
+    if "hooks" in entry:
+        if entry["hooks"] not in ("", *HOOKS):
+            raise ProfileError(f"agents.{name}.hooks must be one of {', '.join(HOOKS)}, or empty")
+        changes["hooks"] = entry["hooks"]
     if base is not None:
         made = replace(base, **changes)
     elif "command" not in changes:

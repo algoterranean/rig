@@ -148,8 +148,8 @@ Three risks remain whatever Rig does.
            | stdin and stdout: ACP, one JSON       | Unix socket,
            | message to a line                     | one line each way
  +---------v----------+   +----------------+   +---v---------------+
- | claude-agent-acp   |   | agy acp        |   | python -m         |
- | codex-acp          |   |                |   |   rig.agent.hook  |
+ | claude-agent-acp   |   | agy acp        |   | python            |
+ | codex-acp          |   |                |   | rig/agent/hook.py |
  +---------+----------+   +-------+--------+   +---^---------------+
            |                      |                | run by a hook of
  +---------v----------+   +-------v--------+   +---+---------------+
@@ -297,6 +297,10 @@ A profile is a frozen data class. Three are built in.
   sign out.
 - `install` says how the program of `command` is installed, and
   `needs_install` how the program of `needs` is. Both are text to show.
+- `hooks` names the vendor whose hooks the program of `needs` has, when it
+  runs in the terminal panel (section 15): `claude`, `codex` or
+  `antigravity`. The three built-in profiles have their own vendor's. It is
+  empty for a program that reports nothing.
 - `per_token` lists the agent's ways to sign in that are billed per token,
   by their identifiers. `providers` is a table from a variable that selects a
   cloud provider to the provider's name. Section 8 uses both.
@@ -604,6 +608,9 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.list` | | Lists every session, with its project and state. |
 | `agent.refresh` | | Reads the shell's `PATH` and the programs' versions again. |
 | `agent.terminal` | | Starts an agent's own program in the terminal panel (section 15). |
+| `agent.show_terminal` | a click on the item in the status bar | Shows the tab of an agent that runs in the terminal panel. |
+| `agent.install_hooks` | | Adds Rig's hooks to an agent's hooks file, after showing the lines and asking (section 15.3). |
+| `agent.remove_hooks` | | Takes Rig's hooks out of that file, after showing the lines and asking. |
 
 The application menu gains **Tools/Agents** with New Conversation, Show
 Conversation, Cancel and Agent in Terminal. The keys outside a conversation
@@ -785,49 +792,61 @@ as an ACP session has.
 
 ### 15.2 The program that a hook runs (`rig/agent/hook.py`)
 
-A hook's command is `PYTHON -I -m rig.agent.hook`, with the engine's own
-Python. It reads the hook's JSON from its input, adds the token, sends one
-line to the socket, prints the answer, and exits with status 0.
+A hook's command is `PYTHON -I FILE 2>/dev/null || true`. PYTHON is the
+engine's own Python, and FILE is the path of `rig/agent/hook.py`. The
+program reads the hook's JSON from its input, adds the token, sends one line
+to the socket, prints what the answer asks it to print, and exits with
+status 0.
 
 - When `RIG_AGENT_SOCKET` is not set, it prints nothing and exits with
   status 0. A hook that is installed for all of a user's sessions therefore
   does nothing in a session that Rig did not start.
 - When the socket does not answer within 2 seconds, it does the same. A hook
   of Rig's never blocks an agent and never decides anything for it.
-- The command is the same text every time, because Codex trusts a hook by
-  the hash of its definition.
-- It imports nothing from `rig` except itself, so that it starts fast.
+- The command is the same text every time for one installation of Rig,
+  because Codex trusts a hook by the hash of its definition.
+- The file is run by its path, and not with `-m rig.agent.hook`. With `-m`,
+  Python imports the package `rig` first, and that import is the whole
+  editor (section 26.6). The file imports nothing from `rig`, so that it
+  starts fast.
+- The end of the command makes it succeed with no output when the Python or
+  the file is no longer there. A Python that cannot open its file exits with
+  status 2, and Claude Code and Codex stop what they were doing when a hook
+  exits with that status.
 
 ### 15.3 What each vendor's hooks give
 
 | | Claude Code | Codex | Antigravity CLI |
 |---|---|---|---|
-| How the hooks are given | A settings file for this run: `claude --settings FILE`. | Not known for one run. Otherwise `~/.codex/hooks.json`, written by `agent.install_hooks` when the user agrees. | Only `~/.gemini/config/hooks.json`, written by `agent.install_hooks` when the user agrees. |
-| Trust | none needed | The user reviews and trusts the hook once, with `/hooks` in Codex. | not stated |
-| Session started, ended | `SessionStart`, `SessionEnd` | `SessionStart`, `SessionEnd` | `SessionStart` |
-| Working | `UserPromptSubmit` | `UserPromptSubmit` | `PreInvocation` |
-| Needs the user | `Notification`, `PermissionRequest` | `PermissionRequest` | no event |
-| Turn ended | `Stop` | `Stop` | `Stop` |
+| How the hooks are given | A settings file for this run: `claude --settings FILE`. | `hooks.json` in `$CODEX_HOME`, or `~/.codex/hooks.json`, written by `agent.install_hooks` when the user agrees. | Only `~/.gemini/config/hooks.json`, written by `agent.install_hooks` when the user agrees. |
+| Trust | none needed | The user reviews and trusts the hooks. Codex asks when it starts, and `/hooks` shows them. | none for the user's own file |
+| Session started | `SessionStart` | `SessionStart` | `SessionStart` |
+| Working | `UserPromptSubmit`, and `PostToolUse` after a question | `UserPromptSubmit`, and `PostToolUse` after a question | `PreInvocation` |
+| Needs the user | `PermissionRequest`, and a `Notification` of a question | `PermissionRequest` | no event |
+| Turn ended | `Stop`, and the `Notification` of a minute with no prompt | `Stop`. `Interrupt` ends a turn without notice. | `Stop` |
 
 - A hook of Rig's returns no decision. The agent's own question appears in
   the terminal, where the user answers it.
 - A terminal session has no conversation in Rig. Its item in the status bar
   is a link to its tab in the terminal panel.
 - `agent.install_hooks` shows the file and the lines that it will add, and
-  asks before it writes (R7). `agent.remove_hooks` takes them out.
+  asks before it writes (R7). `agent.remove_hooks` shows the lines that it
+  will take out, and asks too.
 - For the Antigravity CLI the states are only "working" and "done", because
   it has no event for a question.
+- Codex cannot be given Rig's hooks for one run (F11, section 26.6).
 
 ### 15.4 The plan's limit, for Claude
 
 Claude Code gives its status line command the share of the 5-hour and 7-day
 limits that is used. No other interface gives it. When the option
 `agent_claude_status_line` is on, the settings file of section 15.3 names
-`rig.agent.hook` as the status line command. The command reports the numbers
-to Rig, which shows `5h 42% · 7d 18%` in the status bar, and prints a short
-line of model and context for Claude Code to show. This takes the place of a
-status line that the user configured, in sessions that Rig starts and in no
-other, so the option can be turned off.
+the command of section 15.2 as the status line command. The command reports
+the numbers to Rig, which shows `5h 42% · 7d 18%` in the status bar, and
+prints a short line of model and context for Claude Code to show. This takes
+the place of a status line that the user configured, in sessions that Rig
+starts and in no other, so the option can be turned off. The numbers are at
+the right of the status bar while the session's terminal has the keyboard.
 
 ### 15.5 What is left out
 
@@ -885,6 +904,9 @@ Each of these is general, and the agent mode is its first user.
   function that gives one.
 - `open_terminal` in `rig/std/terminal.py` takes a function to call with the
   exit status when the program exits.
+- The mode of a terminal gives the status bar the items of the function
+  that is the buffer's `terminal_status`, so whoever started the program can
+  say something of it at the right of the status bar.
 - The themes gain the faces `agent-user`, `agent-agent`, `agent-thought`,
   `agent-tool`, `agent-asking`, `agent-notice` and `agent-unguarded`. They
   are added to the theme `base` (THEMES 5). Stage 3 checks what a theme that
@@ -1118,9 +1140,9 @@ date.
 | F7 | Whether any of the three calls `fs/read_text_file` when it is offered. | Stage 1, with a trial flag: open, because it needs a turn (26.1) | Stage 7 is dropped. |
 | F8 | The shape of the answer to `auth/status`, and of `_meta.quota`. | Stage 4: `auth/status` is as stage 1 found it, and `_meta.quota` is open until a turn is run with a vendor's agent (26.4) | The header shows less. |
 | F9 | The adapters need Node.js, and which version. No page states it. | Stage 1: found (26.1) | The message about a missing program names `node` too. |
-| F10 | `claude --settings FILE` accepts `hooks` and `statusLine`. The page says only that it accepts settings keys. | Stage 6 | The hooks for Claude are installed in the user's settings, with consent. |
-| F11 | Codex can be given a hook for one run, and how its trust question appears then. | Stage 6 | `agent.install_hooks` is the only way for Codex. |
-| F12 | The hook's program starts in well under 100 ms on the engine's Python. | Stage 6 | Fewer events are hooked, or the program is written with no imports at all. |
+| F10 | `claude --settings FILE` accepts `hooks` and `statusLine`. The page says only that it accepts settings keys. | Stage 6: it holds (26.6) | The hooks for Claude are installed in the user's settings, with consent. |
+| F11 | Codex can be given a hook for one run, and how its trust question appears then. | Stage 6: not without the trust question, so it is not used (26.6) | `agent.install_hooks` is the only way for Codex. |
+| F12 | The hook's program starts in well under 100 ms on the engine's Python. | Stage 6: it holds for a file that is run by its path, and not for `-m rig.agent.hook` (26.6) | Fewer events are hooked, or the program is written with no imports at all. |
 | F13 | The variables in each profile's `remove` are the ones that the agent reads. | Stage 4: the names are in the vendors' programs (26.4). Item 2 of section 21 is still to be done by hand | The list changes. |
 | F14 | The sentences quoted in section 4 are on the vendors' pages as quoted. | Stage 4, on 2026-12-04: they are, and one was corrected by one word (26.4) | The rule is rewritten from the page. |
 | F15 | Parsing the largest message that an agent sends takes less than the 50 ms of one turn of the loop. | Stage 2: parsing holds, and writing the message to the buffer did not, so it is written in pieces (26.2) | Large lines are parsed in a worker thread, in order. |
@@ -1212,6 +1234,13 @@ The vendors' terms were read again on 2026-12-04, for R8 and F14:
 `code.claude.com/docs/en/legal-and-compliance`, the help article 15036540 at
 `support.claude.com`, and `antigravity.google/terms`. Section 26.4 has what
 was found. OpenAI's terms of use were still not read.
+
+The vendors' pages on hooks were read on 2026-12-05, for stage 6, through a
+tool that summarises pages: `code.claude.com/docs/en/hooks`,
+`code.claude.com/docs/en/statusline`, `code.claude.com/docs/en/settings`,
+`learn.chatgpt.com/docs/hooks.md` and `antigravity.google/docs/hooks.md`.
+The help of `codex` 0.174.0 and of `agy` 1.5.24 was read on the same day,
+and so were the texts that the two programs contain.
 
 The programs that `python -m rig.tools.acpcheck` was run against, for R8:
 
@@ -2087,3 +2116,144 @@ These parts are not built, or not verified.
 - Tools/Agents in the menu has no item for the commands of this stage.
 - Reading and writing through buffers is stage 7, so an agent still does
   not see unsaved text.
+
+### 26.6 Stage 6: agents in the terminal panel (ALG-52)
+
+Section 15 is built, with the differences below. Every automated test uses a
+stand-in for a vendor's program, `tests/vendorkit.py`, which finds its hooks
+where the vendor's program finds them and runs them with a shell. One
+vendor's program was started in this stage: `claude` 2.1.334 ran for twelve
+seconds with a settings file and no prompt, to settle F10.
+
+The checks by hand are **not done**: item 7 of section 21 has not been done
+for any vendor. Question 7 of section 24 is built with its default, which
+the owner has not confirmed: Rig's status line takes the place of the user's
+own in the sessions that `agent.terminal` starts.
+
+| Fact | What was found |
+|---|---|
+| F10 | It holds. `claude --settings FILE` ran the `SessionStart` hook and the status line command of FILE, and asked nothing first. The directory was one that the user had trusted already. No prompt was sent, so the other events were not seen. The status line's input had no `rate_limits`: Anthropic's page says that they are given only for a subscription, and only after the first answer of a session. |
+| F11 | Codex is not given hooks for one run. `codex -c` takes any key of `config.toml`, so it may be able to carry hooks, but OpenAI's page does not say so and it was not tried. Hooks from any place but the organisation's settings must be trusted before they run. The one way past that question is the flag `--dangerously-bypass-hook-trust`, which R7 forbids Rig to pass. So `agent.install_hooks` is the only way. When Codex starts with hooks that are new, it shows "Hooks need review", with the choices to review them, to trust all of them, or to go on without them. That text was read in the program and was not seen on screen. |
+| F12 | It holds for the command that was built, and not for the command that section 15.2 first named. `PYTHON -I -m rig.agent.hook` took 160 to 250 ms, because `-m` imports the package `rig`, and `rig/__init__.py` imports the editor. The same file run by its path took 10 to 20 ms, which is what `PYTHON -I -c pass` took. The Python was 3.15.2, the free-threaded build, on the machine that this stage was built on. |
+
+**The command of a hook** is `PYTHON -I FILE 2>/dev/null || true`, which
+section 15.2 now says.
+
+- Importing the editor only when a name of it is asked for was tried, in
+  `rig/__init__.py`. Three modules then failed when they were imported
+  first: `rig.live.run`, `rig.debug.ui` and `rig.startup`. Each is part of a
+  circle of imports that works only when `rig.editor` is imported before
+  it. So the package is as it was.
+- A file that is run by its path works however Rig was put on Python's
+  path. `-I` leaves out `PYTHONPATH`, so `-m rig.agent.hook` finds no `rig`
+  when the engine was started from a checkout that is not installed.
+- All three vendors run a hook's command with a shell, so the end of the
+  command is read by a shell.
+- The command changes when Rig or its Python moves. Codex then asks for its
+  trust again, and `agent.install_hooks` replaces the hooks of the older
+  command. A command of Rig's is known by `rig/agent/hook.py` in its text.
+
+**The socket** takes one line, `{"token": TOKEN, "report": EVENT}`, where
+EVENT is the JSON that the vendor gave the hook.
+
+- The answer to an event is `{}`, and the hook's program prints nothing. The
+  answer to the status line command is `{"print": TEXT}`, and the program
+  prints TEXT.
+- A line that is not such a report, and a report with a token that no
+  session has, are not answered: the connection is closed.
+- A line of more than 1 MB is dropped, and so is one that takes more than 2
+  seconds to arrive.
+- The token is 16 random bytes, written as 32 hexadecimal digits. It is in
+  the environment of the program and in no file.
+- The settings file for Claude is `agent-PID-claude.json` in the runtime
+  directory, with mode 0600. It holds the hooks and no token. With
+  `agent_claude_status_line` off it is `agent-PID-claude-plain.json`, so the
+  file of a program that is running is never written with other settings.
+  The files and the socket are removed when the engine exits.
+
+**The states** of a terminal session are `started`, `working`, `asking` and
+`done`. The events of each vendor are in `rig.agent.hooks.VENDORS`.
+
+- `PostToolUse` is hooked for Claude and for Codex, which section 15.3 did
+  not have. No event says that a question was answered. A tool that has run
+  is the first sign of it, and without that sign the item says "needs you"
+  until the turn ends. The cost is one run of the hook's program for each
+  tool call.
+- `SessionEnd` is not hooked. A terminal session ends when its program
+  exits, which the terminal panel reports.
+- A `SessionStart` whose `source` is `compact` changes nothing, because the
+  context is compacted in the middle of a turn.
+- Claude's `Notification` is a question when its type is
+  `permission_prompt`, `elicitation_dialog` or `elicitation_url_dialog`.
+  The type `idle_prompt` comes after a minute with no prompt, and ends a
+  turn that the session still has as running.
+- Claude has no event for a turn that the user stops, so the item says
+  "working" for up to a minute after one. Codex has `Interrupt`, which puts
+  the session back to `started` with no notice.
+- When the user refuses a question and the agent goes on without a tool,
+  the item says "needs you" until the turn ends.
+
+**The status bar** has an item for a session that is `working` or `asking`,
+such as `◆ claude: needs you`. The name is the name of the tab.
+
+- A session that is `done` has an item only if its terminal was not on
+  screen when the turn ended. The item goes when the terminal is given the
+  keyboard. A message says that the turn has ended, and no bell is rung.
+- The bell is rung when a session becomes `asking` and its terminal is not
+  on screen in the frame that has the keyboard. A message says who waits,
+  such as "Claude needs you in its terminal (rig)". With `agent_notify` off
+  the message is shown and the bell is not rung.
+- A click on the item runs `agent.show_terminal`, which shows the tab and
+  gives it the keyboard.
+- The plan's limit is at the right of the status bar while the session's
+  terminal has the keyboard. A run of the status line that has no
+  `rate_limits` leaves the numbers as they were.
+- `agent.list` lists terminal sessions too, and marks each "(terminal)".
+
+**`agent.terminal`** offers the agents whose profile has `needs`.
+
+- It asks the question of section 9.2 the first time that an agent is
+  started in a project, as `agent.new` does. One answer serves both
+  commands.
+- `rig.agent.find.own` finds the program. The adapter is not looked for, so
+  this way works without it. The program is given the environment that the
+  agent is given: the `PATH` of the login shell, no API key, and the
+  profile's `env`, but for the variables that point an adapter at the
+  program.
+- A message says which variables were not passed on. For Codex and the
+  Antigravity CLI it also says when Rig's hooks are not in the vendor's
+  file, and names `agent.install_hooks`. The program runs either way.
+
+**The hooks of Codex and of the Antigravity CLI** are added by
+`agent.install_hooks` and taken out by `agent.remove_hooks`.
+
+- Codex keeps a list of groups of hooks for each event, under `hooks`. Rig
+  adds one group to each of its events, after the groups that are there.
+- The Antigravity CLI keeps named sets of hooks. Rig's set is named `rig`.
+  A set of that name that Rig did not write is left alone, and the command
+  says so.
+- The lines are shown in the buffer `*agent hooks*`, each with `+` or `-`
+  before it, and the question is asked in the prompt area. The file keeps
+  its own indentation, so the lines that are shown are the lines that
+  change.
+- The file is read again after the answer. If it changed meanwhile, nothing
+  is written. The file is written to a new file beside it, which then takes
+  its place.
+- A file that is not JSON, or whose `hooks` are not what the vendor reads,
+  is left alone, and the command says why.
+- `agent.remove_hooks` removes the file when nothing else was in it.
+
+These parts are not built, or not verified.
+
+- Item 7 of section 21, for each vendor.
+- Whether Codex and the Antigravity CLI accept a hook that prints nothing.
+  OpenAI's page says that `Stop` "expects JSON on stdout when it exits 0".
+  Google's page says that hooks "must output their result as a JSON object
+  on stdout". Rig's hook prints nothing, as section 15.2 requires. If either
+  program reports an error for that, the hook should print `{}` for that
+  vendor.
+- Claude's events other than `SessionStart`, and `rate_limits` in the status
+  line's input. Both need a turn, which is run by hand.
+- Whether `codex -c` can carry hooks for one run (F11).
+- The smoke test has no check for a terminal session. Nothing in the
+  protocol or in the Electron frontend changed.
