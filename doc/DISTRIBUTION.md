@@ -126,7 +126,7 @@ support when the first build is packaged, and raised if either needs it.
 
 | | Transport | Access control |
 |---|---|---|
-| Linux, macOS | Unix domain socket | Directory mode 0700, socket mode 0600 (ENGINE 4.1) |
+| Linux, macOS | Unix domain socket | Directory mode 0700, socket mode 0600, and a token that each connection presents first (ENGINE 4.1) |
 | Windows | Named pipe | Pipe security descriptor limited to the current user |
 
 Node's `net` module speaks both. On the Python side this is confined to
@@ -160,7 +160,10 @@ There is one engine per app instance (P8).
   starts the app. `rig ext …` manages extensions (EXTENSIONS.md 4.2).
 - **The terminal frontend.** `rig --tui` starts its own engine, as a
   child of the terminal program, with the same lifetime rule.
-  `rig --tui --attach` attaches to a running instance as another frame.
+  `rig --tui --attach PATH` attaches to a running instance as another
+  frame. It needs that engine's token, which the command `engine.show_token`
+  shows there. It takes the token from `RIG_TOKEN` or asks for it on the
+  terminal (ENGINE 4.1).
 - **File associations and "open with"** are registered by the installers and
   routed the same way as the command.
 

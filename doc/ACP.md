@@ -1159,10 +1159,11 @@ date.
   2026-12-04 that evaluation stays out, and that the order of work, when it
   is taken up, is this: a time limit and an interrupt for evaluation, then a
   question of Rig's own for every evaluation by an agent, then the tool. The
-  tool is not offered in a mode that does not ask. Until then, the engine's
-  own socket is the one way that an agent could evaluate code in the editor,
-  because its only protection is its file mode. ALG-54 adds a token to it,
-  and should be merged before stage 4.
+  tool is not offered in a mode that does not ask. The engine's own socket
+  could evaluate code for any program that connected to it, and its only
+  protection was its file mode. Since ALG-54 a connection must present a
+  token first, and an agent is not given the token (ENGINE.md section 4.1).
+  That section also lists what the token does not protect against.
 - **Checks after a turn**, with the failures offered to the agent.
 - **Steering** a running turn of Claude or Codex. Their adapters have an
   extension for it, `_session/steering`, whose parameters were not read.

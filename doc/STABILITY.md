@@ -193,6 +193,25 @@ and scripts that connect to the socket.
 `engine.eval` and `engine.call` are part of the base protocol and stable;
 what the evaluated code can reach is governed by section 3.
 
+### 5.5 The socket's token
+
+A connection on the engine's socket presents a token in its first line,
+before any message (ENGINE.md section 4.1). This handshake is not a new
+protocol version, and `protocol` stays at 1, for these reasons.
+
+- The version numbers the messages, and no message changed. The stdio
+  transport has no handshake and carries the same protocol.
+- The versions are compared in `ui.attach`, which a connection without the
+  token never reaches. A new number could therefore not tell an old client
+  why it was refused. The refusal's own line tells it: a JSON-RPC error with
+  the code -32004.
+- The handshake belongs to the socket transport, as the file mode 0600 does.
+
+The handshake is a breaking change all the same, because a client written
+before it cannot connect to the socket. S4 allows that before 1.0. From 1.0
+the two lines `RIG-LISTENING <path> <token>` and `RIG-TOKEN <token>` are
+covered by the rule of 5.4: they change only in a major release.
+
 ## 6. Versions
 
 - `MAJOR.MINOR.PATCH`, one number for the engine, the frontend and the app.
