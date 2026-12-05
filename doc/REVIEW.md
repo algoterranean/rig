@@ -247,9 +247,10 @@ settles most of them.
 - Greptile's documentation says that the settings of `greptile.json` "are
   read from the source branch of the PR and override dashboard settings". It
   does not say whether a file that sets one field leaves the other fields as
-  the dashboard has them. The pull request of ALG-67 is the first that has
-  the file, so Greptile's review of it shows whether the summary and the
-  score still come.
+  the dashboard has them. Pull request #40 is the first that has the file.
+  Greptile reviewed its first commit, and the summary had the score, so the
+  file does not stop the review or the score. Whether every other setting
+  kept its value is not known.
 - Greptile's documentation does not say whether Greptile reviews a pull
   request when the label is taken off (R20).
 - The scrub setting starts the model's commands in a separate process
