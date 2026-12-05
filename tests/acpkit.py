@@ -31,6 +31,12 @@ The turn of stage 5: `edit NAME` writes the file NAME in its working
 directory, as an agent's own tool does, says so with a tool call, and then
 works until it is cancelled.
 
+The turn of the review (doc/ACP.md 27): `change NAME...` changes each file
+that it names and ends.  A file is written as an agent's own tool writes
+it, with a tool call that sends the change.  A name after `!` is written by
+a command that the agent runs, which sends no change, and a name after `-`
+is deleted by one.
+
 Continuing a session, of stage 5: `session/list` gives three sessions on two
 pages, one of them another directory's.  `session/load` sends a short
 conversation again, which names the session, and `session/resume` sends
@@ -77,6 +83,7 @@ class Agent:
         self.offered: list[dict[str, Any]] = list(OPTIONS)
         self.values: dict[str, Any] = {}
         self.session = SESSION  # the session that updates are about
+        self.changes = 1  # the turns of `change` that were played, and this one
 
     def write(self, text: str) -> None:
         sys.stdout.write(text)
@@ -493,6 +500,40 @@ def _turn_edit(agent: Agent, rest: str) -> str:
     return "cancelled"
 
 
+def _write(path: Path, text: str) -> None:
+    written = path.with_name(f".{path.name}.acpkit")
+    written.write_text(text, encoding="utf-8")
+    os.replace(written, path)
+
+
+def _turn_change(agent: Agent, rest: str) -> str:
+    """Changes each file that REST names and ends the turn.  `!NAME` is
+    written by a command, which sends no change, and `-NAME` is deleted by
+    one.  What is written says which change of the agent's it was."""
+    for index, word in enumerate(rest.split()):
+        ident = f"change-{agent.changes}-{index}"
+        name = word.lstrip("!-")
+        path = Path(name)
+        text = f"changed by the agent, {agent.changes}\n"
+        if word.startswith(("!", "-")):
+            command = f"rm {name}" if word.startswith("-") else f"generate {name}"
+            tool(agent, ident, title=command, kind="execute", status="in_progress")
+            if word.startswith("-"):
+                os.unlink(path)
+            else:
+                _write(path, text)
+            tool(agent, ident, status="completed")
+            continue
+        tool(agent, ident, title=name, kind="edit", status="in_progress")
+        old = path.read_text(encoding="utf-8") if path.is_file() else None
+        _write(path, text)
+        change = {"type": "diff", "path": name, "oldText": old, "newText": text}
+        tool(agent, ident, status="completed", content=[change])
+    agent.changes += 1
+    say(agent, "Changed.")
+    return "end_turn"
+
+
 def _plan(agent: Agent, *entries: tuple[str, str]) -> None:
     agent.update(
         {
@@ -644,6 +685,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "asktwo": _turn_ask_two,
     "askdiff": _turn_ask_diff,
     "edit": _turn_edit,
+    "change": _turn_change,
     "plan": _turn_plan,
     "think": _turn_think,
     "notice": _turn_notice,

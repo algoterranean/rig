@@ -6,6 +6,7 @@ Everything here is written against the public API, as an extension would be.
 from rig.keymap import global_map
 from rig.std import (
     agent,
+    agent_review,
     appearance,
     apropos,
     bookmarks,
@@ -58,6 +59,7 @@ from rig.std import (
 
 __all__ = [
     "agent",
+    "agent_review",
     "apropos",
     "appearance",
     "bookmarks",
@@ -219,6 +221,8 @@ _BINDINGS = {
     "C-c = f": "diff.files", "C-c = b": "diff.buffers", "C-c = w": "diff.with_file",
     "C-c = n": "diff.next_change", "C-c = p": "diff.previous_change",
     "C-c = t": "diff.take", "C-c = g": "diff.give", "C-c = q": "diff.close",
+    # a comment for an agent on a line, of a comparison or of any file (std/agent_review.py)
+    "C-c = c": "agent.comment",
     "M-x": "execute_command", "M-!": "shell_command",
     # builds (std/build.py)
     "C-c b b": "build.run", "s-B": "build.run", "C-c b a": "build.again", "C-c b k": "build.stop",
@@ -315,6 +319,7 @@ MENU = [
     ("Tools/Agents/New Conversation", "agent.new"),
     ("Tools/Agents/Show Conversation", "agent.show"),
     ("Tools/Agents/Cancel", "agent.cancel"),
+    ("Tools/Agents/Review Changes", "agent.review"),
     ("Tools/Agents/Agent in Terminal", "agent.terminal"),
     ("Tools/Git/Stage This File", "git.stage"),
     ("Tools/Git/Unstage This File", "git.unstage"),

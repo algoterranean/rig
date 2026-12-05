@@ -223,6 +223,7 @@ for _key, _name in {
     "r": "agent.reject",
     "R": "agent.reject_always",
     "d": "agent.diff",
+    "v": "agent.review",  # the review of a turn (rig/std/agent_review.py)
     "n": "agent.next",
     "p": "agent.previous",
     "m": "agent.mode",

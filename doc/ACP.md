@@ -2318,10 +2318,10 @@ list cannot show them.
 
 **A turn waits for its snapshot.** The prompt is sent when the snapshot is
 done. A snapshot that takes longer than 5 seconds is given up, the prompt is
-sent, and the turn has no snapshot. In a repository of a hundred thousand
-files the steps take well under a second, because nothing is read that did
-not change. `agent.cancel` during the wait ends the turn before the prompt
-is sent.
+sent, and the turn has no snapshot. The steps take about 0.15 seconds in
+Rig's own repository and about 0.4 seconds in a repository of a hundred
+thousand files, because nothing is read that did not change. `agent.cancel`
+during the wait ends the turn before the prompt is sent.
 
 A prompt that is sent while a turn runs (`busy = send`) steers that turn,
 and no snapshot is made for it. The option `agent_snapshot`, a project
@@ -2507,3 +2507,44 @@ number yet: ALG-57 decides where it goes.
   a list of three; a comparison marks its line; a file that a buffer visits
   is restored as one undo step; a restored file is named in the next
   prompt; two comments become the next prompt.
+
+### 27.11 As built
+
+Everything in 27.1 to 27.8 is built as it is described. These points were
+decided while building.
+
+- **The code** is in three files. `rig/agent/snapshot.py` runs git and knows
+  nothing of sessions. `rig/agent/review.py` holds what a session keeps and
+  the pure parts: the lines of the list, the text of the comments and the
+  share of 27.8. `rig/std/agent_review.py` has the commands, the list and
+  the option.
+- **A file that cannot be read** and that changed gives the turn no
+  snapshot. The list says which file git could not read.
+- **A repository inside the project that is not a submodule** is left out
+  of a snapshot. It has its own history.
+- **A prompt that would steer a turn** (`busy = send`) is queued while that
+  turn still waits for its snapshot, so that the two prompts arrive in
+  their order.
+- **The list is shown with the role `output`**, as `agent.list` is. A
+  comparison that it opens goes in a window of the main area that shows
+  neither the list nor the conversation, where there is one.
+- **A comment in a file that is no part of a comparison** goes to the
+  newest session whose project holds the file.
+- **A comment keeps its line and its text when its buffer is killed.** The
+  comments and the list of a session go when its conversation is killed.
+- **The measurement** of 27.1 was made on macOS with git 2.54: 0.13 to 0.15
+  seconds for a snapshot of this repository, which has 712 files, and 0.41
+  seconds for one of 100,000 small files.
+
+These parts are not built, or not verified.
+
+- No turn was run with a vendor's agent. Whether each agent reads a file
+  again after the line of 27.5, and what it makes of the comments of 27.6,
+  is checked by hand with the owner.
+- The face `agent-comment` was not looked at in the Electron frontend. It
+  is the face `match` until a theme says otherwise.
+- The conversation does not say that a turn changed files. `v` and
+  **Tools/Agents/Review Changes** show the list.
+- Nothing shows the numbers of 27.8. ALG-57 decides where they go.
+- The smoke test has no check for the list. Nothing in the protocol or in
+  the Electron frontend changed.

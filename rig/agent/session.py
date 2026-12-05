@@ -26,6 +26,7 @@ from rig.agent import acp, find, lines, login
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
+from rig.agent.review import Review
 from rig.agent.transcript import (
     FINISHED,
     NO_APPROVALS,
@@ -219,6 +220,14 @@ class Session:
         # to end, oldest first (doc/ACP.md 9.3).
         self.queued: list[Prompt] = []
         self._turns = 0  # the prompts that the agent has not answered yet
+        # The snapshots of the turns, the files that were restored and the
+        # comments that wait to be sent (doc/ACP.md 27).
+        self.review = Review(root, profile.title)
+        self.turn = 0  # the turns that were started, which numbers their snapshots
+        # Whether a turn waits for its snapshot, and whether it was cancelled
+        # while it did, which ends it before the prompt is sent.
+        self._recording = False
+        self._early = False
         self._before_asking = "working"
         self._closing: asyncio.Task[None] | None = None
         self.tail = tail
@@ -693,6 +702,8 @@ class Session:
                     async with asyncio.timeout(GRACE):
                         await acp.close_session(peer, session_id)
         self._drop_requests()
+        # The snapshots of the turns are of no use to a session that is gone.
+        await self.review.close()
         if transport is None:
             # The process has not been started yet: the task stops before it is.
             if self.task is not None:
@@ -744,7 +755,9 @@ class Session:
         self.check_ready()
         if not prompt.text.strip():
             raise RigError("There is nothing to send")
-        if self.busy and self.profile.busy == "queue":
+        # A prompt that would steer a turn waits too while that turn's own
+        # prompt has not been sent, so that the two arrive in their order.
+        if self.busy and (self.profile.busy == "queue" or self._recording):
             self.queued.append(prompt)
             self._show_queue()
             return False
@@ -764,13 +777,20 @@ class Session:
         self._dirty()
 
     def _send(self, prompt: Prompt) -> None:
-        self.transcript.user(prompt.shown(self.root))
+        restored = self.review.take_restored()
+        if restored:
+            # The agent still remembers what it wrote in them (doc/ACP.md 27.5).
+            prompt = replace(prompt, restored=(*prompt.restored, *restored))
+        entry = self.transcript.user(prompt.shown(self.root))
+        # A prompt that is sent while a turn runs steers that turn, and
+        # starts none.
+        starts = self._turns == 0
         self._turns += 1
         if self.state == "idle":
             self._set_state("working")
         self.flush()
         self._turn = self.editor.start_task(
-            self._prompt(prompt),
+            self._prompt(prompt, entry.serial if starts else None),
             name=f"agent {self.label} turn",
             frame=self.frame,
             owner="rig.agent",
@@ -782,12 +802,30 @@ class Session:
         embedded = found is not None and found.capabilities.embedded_context
         return prompt.blocks(self.root, embedded=embedded)
 
-    async def _prompt(self, prompt: Prompt) -> None:
+    async def _recorded(self, first: int) -> bool:
+        """Record the working tree before a turn whose prompt is the entry
+        with the serial number FIRST (doc/ACP.md 27.1).  The prompt waits
+        for this.  False if the turn was cancelled meanwhile: its prompt
+        is then not sent."""
+        self.turn += 1
+        self._recording, self._early = True, False
+        try:
+            await self.review.begin(self.turn, first)
+        finally:
+            self._recording = False
+        return not self._early
+
+    async def _prompt(self, prompt: Prompt, first: int | None = None) -> None:
+        """Send PROMPT and wait for its turn to end.  FIRST is the serial
+        number of its entry if it starts a turn, and None if it steers one."""
         peer, session_id = self._peer, self.session_id
         assert peer is not None and session_id is not None
         reason = ""
         try:
-            result = await acp.prompt(peer, session_id, self.blocks(prompt))
+            if first is None or await self._recorded(first):
+                result = await acp.prompt(peer, session_id, self.blocks(prompt))
+            else:
+                result = acp.PromptResult("cancelled")
         except Gone:
             # The process went: `_exited` has said so, and the state is `failed`.
             self._turns -= 1
@@ -829,6 +867,10 @@ class Session:
         peer, session_id = self._peer, self.session_id
         if self.state not in ("working", "asking") or peer is None or session_id is None:
             return False
+        if self._recording:
+            # The prompt has not been sent, so the agent has nothing to stop.
+            self._early = True
+            return True
         acp.cancel(peer, session_id)
         self._drop_requests(cancelled=True)
         self.transcript.cancel_tools()
