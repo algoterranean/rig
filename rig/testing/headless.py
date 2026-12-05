@@ -21,8 +21,11 @@ class HeadlessUI(Session):
         *,
         auto_ack: bool = True,
         attach: dict[str, Any] | None = None,
+        token: str | None = None,
     ) -> None:
-        super().__init__(Client(path), rows, cols, auto_ack=auto_ack, attach=attach)
+        # TOKEN is the socket's (ENGINE 4.1), for a PATH that does not carry it.
+        client = Client(path, token=token)
+        super().__init__(client, rows, cols, auto_ack=auto_ack, attach=attach)
         if auto_ack:
             self.idle()
 

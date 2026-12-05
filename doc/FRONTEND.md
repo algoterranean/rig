@@ -77,8 +77,12 @@ Non-goals:
 **Starting the engine.** On launch the main process picks a socket path in
 the runtime directory (DISTRIBUTION.md section 5), starts the bundled engine
 as a child process with `--listen` on that path, and connects when it is
-ready. Every window of this app instance connects to that engine. When the
-app quits, the main process asks the engine to exit.
+ready. The line that says the engine is ready carries the socket's token
+(ENGINE.md section 4.1). The main process keeps the token and writes it as
+the first line of each connection that it opens. A renderer is never given
+the token, because the main process owns the connections (F1). Every window
+of this app instance connects to that engine. When the app quits, the main
+process asks the engine to exit.
 
 **The application's icon.** The icon is `frontend/assets/icon.png`, a square
 PNG that is transparent wherever the picture is not drawn. The build copies

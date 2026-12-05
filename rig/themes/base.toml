@@ -228,6 +228,8 @@ scrollbar = { fg = "border" }
 "agent-notice" = "warning"
 # An agent that does not ask before it acts (ACP 11.3).
 "agent-unguarded" = "error"
+# A line that has a comment for an agent (ACP 27.6).
+"agent-comment" = "match"
 
 # -- prompts, popups and notices (5.5) --
 popup = { fg = "fg", bg = "bg-alt" }

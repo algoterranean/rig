@@ -399,11 +399,12 @@ class Tui:
             signal.signal(signal.SIGWINCH, previous)
 
 
-def run(socket_path: Path | str, file: str | None = None) -> None:
-    """Attach to the engine at SOCKET_PATH and run until the user quits."""
+def run(socket_path: Path | str, file: str | None = None, *, token: str | None = None) -> None:
+    """Attach to the engine at SOCKET_PATH, presenting TOKEN to it (ENGINE
+    4.1), and run until the user quits."""
     if not sys.stdin.isatty():
         raise SystemExit("the terminal frontend needs a terminal")
-    client = Client(socket_path)
+    client = Client(socket_path, token=token)
     with Terminal() as terminal:
         rows, cols = terminal.size()
         session = Session(client, rows, cols, auto_ack=False)
