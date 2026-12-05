@@ -218,7 +218,7 @@ def test_a_file_is_written_back_as_the_snapshot_has_it(repo: Path) -> None:
     assert (repo / "bytes.bin").read_bytes() == b"\xff\xfe\x00latin\xe9\n"
     assert not (repo / "added.txt").exists()
     assert not snapshot.remove_file(repo / "added.txt")
-    assert not list(repo.glob(".*.rig-restore"))
+    assert not list(repo.glob(".rig-restore-*"))
 
 
 def test_writing_a_file_back_leaves_every_other_file_alone(repo: Path) -> None:
@@ -228,7 +228,16 @@ def test_writing_a_file_back_leaves_every_other_file_alone(repo: Path) -> None:
     snapshot.write_file(repo / "a.txt", b"restored\n", "100644")
     assert (repo / "a.txt").read_text() == "restored\n"
     assert other.read_text() == "mine\n"
-    assert sorted(path.name for path in repo.glob(".*rig-restore")) == [".a.txt.rig-restore"]
+    assert sorted(path.name for path in repo.glob(".*rig-restore*")) == [".a.txt.rig-restore"]
+
+
+def test_a_file_with_the_longest_name_is_written_back(repo: Path) -> None:
+    # 255 bytes is the longest name on the usual filesystems: the file that
+    # is written beside the target must not need a longer one.
+    name = "n" * 251 + ".txt"
+    snapshot.write_file(repo / name, b"restored\n", "100644")
+    assert (repo / name).read_text() == "restored\n"
+    assert not list(repo.glob(".rig-restore-*"))
 
 
 def test_a_directory_that_became_a_link_is_outside_the_repository(

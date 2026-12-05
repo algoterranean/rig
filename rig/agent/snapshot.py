@@ -313,8 +313,9 @@ def write_file(target: Path, data: bytes, mode: str) -> None:
     half of it.  This reads and writes the disk: run it in a worker."""
     target.parent.mkdir(parents=True, exist_ok=True)
     # A name that nothing has: a file of the user's is never written over.
-    # Both ways of making it fail if the name is taken.
-    written = target.with_name(f".{target.name}.{secrets.token_hex(8)}.rig-restore")
+    # Both ways of making it fail if the name is taken.  The name is short
+    # and has no part of the target's, which may be as long as a name may be.
+    written = target.with_name(f".rig-restore-{secrets.token_hex(8)}")
     made = False
     try:
         if mode == LINK:
