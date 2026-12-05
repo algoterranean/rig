@@ -124,8 +124,13 @@ the model the reason. The limits are these:
   `pr/` or `trusted/`. The real path is the one that remains after every
   link is followed, so a link in the pull request does not lead out. A
   `Glob` pattern that starts at the root or holds `..` is refused.
-- A `Bash` command is refused when it holds any of ``$ ` ; & | < >`` or a new
-  line. It must then be `git -C pr` with `log`, `diff`, `show` or `blame`.
+- A `Bash` command must be made of words that the shell leaves as they are
+  written: plain characters, text in single quotes, and text in double quotes
+  without `$`, a backquote or a backslash. That refuses a second command, a
+  redirection and a variable. It also refuses an expansion such as
+  `{--output=x,--oneline}`, which is one word as written and two options
+  after the shell has expanded it. The command must then be `git -C pr` with
+  `log`, `diff`, `show` or `blame`.
 - Each option of the git command must be in a list of options in
   `review.py`. None of the listed options takes the path of a file on the
   runner. An unlisted option is refused, which covers `--output`,

@@ -174,6 +174,10 @@ def test_no_other_tool(root: Path) -> None:
         "git -C pr log -G 'status\\(' --follow -- rig/git.py",
         "git -C pr blame -L 10,20 -w rig/git.py",
         "git -C pr blame --porcelain HEAD~1 -- rig/git.py",
+        # In quotes the shell leaves a word as it is written.
+        "git -C pr log --format='%h | %an <%ae> $x {a,b}' -- '*.py'",
+        'git -C pr log --format="%h (%an); %s" -S "a b"',
+        "git -C pr show 'HEAD@{1}'",
     ],
 )
 def test_the_four_git_commands_are_allowed(command: str) -> None:
@@ -206,6 +210,20 @@ def test_the_four_git_commands_are_allowed(command: str) -> None:
         "git -C pr log < in.txt",
         "git -C pr log\nls",
         "git -C pr log 'unclosed",
+        'git -C pr log "$HOME"',
+        'git -C pr log "`ls`"',
+        # What the shell expands into other words than the ones that are written.
+        "git -C pr log -1 {--output=.git/config,--format=x}",
+        "git -C pr log -1 --outpu{t,t}=x",
+        "git -C pr log -*",
+        "git -C pr log --outpu?=x",
+        "git -C pr log --[o]utput=x",
+        "git -C pr log \\--output=x",
+        "git -C pr log #x",
+        # Quotes do not hide an option.
+        "git -C pr log '--output=x'",
+        'git -C pr log "--output=x"',
+        "git -C pr log --out''put=x",
         # Options that read or write a file of the runner's.
         "git -C pr log -1 --format=x --output=.git/config",
         "git -C pr log -1 --outp=x",
@@ -395,6 +413,21 @@ def test_the_lines_that_the_diff_shows_can_be_commented_on() -> None:
         "tests/test_git.py": {1, 2},
     }
     assert review.commentable("") == {}
+
+
+def test_a_name_that_git_wrote_in_quotes_is_the_files_name(tmp_path: Path) -> None:
+    assert review.unquoted('"caf\\303\\251.py"') == "café.py"
+    assert review.unquoted('"a\\tb \\"c\\" d\\\\e.py"') == 'a\tb "c" d\\e.py'
+    assert review.unquoted("rig/git.py") == "rig/git.py"
+    assert review.unquoted('"') == '"'
+    diff = (
+        '--- "a/caf\\303\\251.py"\n+++ "b/caf\\303\\251.py"\n@@ -1 +1 @@\n-a\n+b\n'
+        "--- a/two words.py\t\n+++ b/two words.py\t\n@@ -3 +3,2 @@\n-a\n+b\n+c\n"
+    )
+    assert review.commentable(diff) == {"café.py": {1}, "two words.py": {3, 4}}
+    names = tmp_path / "changed.txt"
+    names.write_text('"caf\\303\\251.py"\ntwo words.py\n\nrig/git.py\n', encoding="utf-8")
+    assert review.listed(str(names)) == ["café.py", "two words.py", "rig/git.py"]
 
 
 def test_a_finding_goes_on_its_line_or_apart() -> None:

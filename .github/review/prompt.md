@@ -21,9 +21,11 @@ checks each call that you make and refuses the ones outside these limits:
 - `Read`, `Grep` and `Glob` take a path under `pr/`. Always give `Grep` and
   `Glob` a path.
 - The only commands are `git -C pr log`, `git -C pr diff`, `git -C pr show`
-  and `git -C pr blame`, one to a call, with the common options. A command
-  cannot hold a pipe, a redirection, a `;` or a `$`, and its paths are inside
-  the repository. Use `Grep` to search and `Read` to see part of a file.
+  and `git -C pr blame`, one to a call, with the common options. Outside
+  quotes a command holds only letters, digits and `_@%+=:,./^~-`, so put
+  single quotes around a format or a pattern. A command has no pipe and no
+  redirection, and its paths are inside the repository. Use `Grep` to search
+  and `Read` to see part of a file.
 
 A refusal says which limit a call broke. Make the call again inside the
 limits, and do not report the refusal.

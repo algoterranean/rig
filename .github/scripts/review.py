@@ -93,8 +93,12 @@ VALUED = frozenset(
     """.split()
 )
 SHORT = re.compile(r"-(\d+|[mnpsqwbWMCRiletcfz]+|[UnMC]\S+)")
-# What the shell would act on.  A command that holds one of these is refused whole.
-SHELL = re.compile(r"[$`;&|<>\n\r]")
+# A command whose words the shell leaves as they are written: plain characters, text in
+# single quotes, and text in double quotes that holds no `$`, `` ` `` or `\\`.  Any other
+# command is refused whole, because the shell would act on it before git is run: a second
+# command after `;`, a redirection, `$VAR`, or `{--output=x,--oneline}`, which is one word
+# here and two options once the shell has expanded it.
+PLAIN = re.compile(r"""(?:[ \t]+|[A-Za-z0-9_@%+=:,./^~-]+|'[^'\n\r]*'|"[^"\\$`\n\r]*")*""")
 
 
 def outside(word: str) -> bool:
@@ -104,12 +108,12 @@ def outside(word: str) -> bool:
 
 def git_refusal(command: str) -> str:
     """Why COMMAND is not a git command that the model may run, or ""."""
-    if SHELL.search(command):
-        return "a command may not hold any of $ ` ; & | < > or a new line"
-    try:
-        words = shlex.split(command)
-    except ValueError as error:
-        return f"the command cannot be split into words: {error}"
+    if not PLAIN.fullmatch(command):
+        return (
+            "a command is one git command of plain words: put single quotes around a word"
+            " that holds anything but letters, digits and _@%+=:,./^~-"
+        )
+    words = shlex.split(command)
     if len(words) < 4 or words[:3] != ["git", "-C", "pr"] or words[3] not in GIT:
         return "the only commands are `git -C pr log`, `diff`, `show` and `blame`"
     for word in words[4:]:
@@ -258,6 +262,34 @@ def parse(payload: Json) -> Json:
     return result
 
 
+ESCAPES = {
+    b"a": b"\a",
+    b"b": b"\b",
+    b"f": b"\f",
+    b"n": b"\n",
+    b"r": b"\r",
+    b"t": b"\t",
+    b"v": b"\v",
+}
+
+
+def unquoted(path: str) -> str:
+    """PATH as it is, when git wrote it in quotes with escapes.
+
+    Git does that for a name with a character outside ASCII, a quote, a
+    backslash or a control character: `"caf\\303\\251.py"` is `café.py`.
+    """
+    if len(path) < 2 or not path[0] == path[-1] == '"':
+        return path
+
+    def one(found: re.Match[bytes]) -> bytes:
+        code = found.group(1)
+        return bytes([int(code, 8)]) if len(code) == 3 else ESCAPES.get(code, code)
+
+    raw = re.sub(rb"\\([0-7]{3}|.)", one, path[1:-1].encode("utf-8"))
+    return raw.decode("utf-8", "replace")
+
+
 def tidy(path: str) -> str:
     """PATH from the root of the repository, however the model wrote it."""
     path = path.strip().removeprefix("./")
@@ -311,7 +343,9 @@ def commentable(diff: str) -> dict[str, set[int]]:
                     lines.setdefault(path, set()).add(at)
                 at += 1
         elif line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
+            # A name with a space in it is followed by a tab.
+            name = unquoted(line[4:].rstrip("\t"))
+            path = name[2:] if name.startswith("b/") else None
         elif found := re.match(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line):
             old, at, new = (1 if n is None else int(n) for n in found.groups())
         elif line.startswith("diff --git "):
@@ -408,7 +442,9 @@ def post(repo: str, number: int, head: str, inline: list[Json], body: str) -> No
 
 
 def listed(path: str) -> list[str]:
-    return [line for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    """The paths in the file PATH, which is what `git diff --name-only` printed."""
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    return [unquoted(line) for line in lines if line.strip()]
 
 
 def main() -> int:
