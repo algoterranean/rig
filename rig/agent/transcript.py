@@ -48,6 +48,8 @@ PLAN_SERIAL = 1 << 62
 # The key that answers a permission request with the first option of a kind.
 ANSWER_KEYS = {"allow_once": "a", "allow_always": "A", "reject_once": "r", "reject_always": "R"}
 ASKING = "needs you"  # the status of a tool call that a request waits on
+# What is said under a tool call that changed a file under unsaved text.
+COLLIDES = "differs from your unsaved text"
 
 # The sign of an entry of the plan, by its status.
 PLAN_SIGNS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
@@ -134,6 +136,9 @@ class Entry:
     plan: tuple[acp.PlanEntry, ...] = ()
     # A header of a session whose agent does not ask before it acts.
     unguarded: bool = False
+    # The files that a tool call changed under a buffer with unsaved text
+    # (doc/ACP.md 12.3), as the tool call names them.
+    collides: tuple[str, ...] = ()
     # The counts of the comparison that was counted last, and what it was.
     _counted: tuple[acp.Diff, int, int] | None = None
 
@@ -583,6 +588,12 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
             at += len(label)
         text.append("\n")
         at += 1
+    for path in entry.collides:
+        # The line is a link to a comparison of the buffer with the file.
+        label = f"{COLLIDES}: {path}"
+        text += ["      ", label, "\n"]
+        links.append((at + 6, at + 6 + len(label), {"face": FACE_LINK, LINK: ("unsaved", path)}))
+        at += 6 + len(label) + 1
     rows = entry.output
     shown = rows[: max(0, output_lines)]
     for row in shown:

@@ -27,6 +27,10 @@ notice and a compaction, `output` uses a tool that gives twelve lines,
 `usage` says how much of the context is used, `title` names the session,
 and `form` has a form filled in.
 
+The turn of stage 5: `edit NAME` writes the file NAME in its working
+directory, as an agent's own tool does, says so with a tool call, and then
+works until it is cancelled.
+
 The login of stage 4: the script `signin` is signed in while the file that
 `ACPKIT_STATE` names is there.  `acpkit signin --login` makes the file and
 exits, as a vendor's sign-in in a terminal does, `authenticate` makes it
@@ -395,6 +399,25 @@ def _turn_ask_diff(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+def _turn_edit(agent: Agent, rest: str) -> str:
+    """Writes the file that REST names, as an agent's own tool does, and
+    then works until it is cancelled, so that a test sees what the client
+    does about the file before the turn ends."""
+    name = rest or "notes.txt"
+    path = Path(name)
+    tool(
+        agent, "edit-1", title=name, kind="edit", status="in_progress",
+        locations=[{"path": name, "line": 2}],
+    )  # fmt: skip
+    old = path.read_text(encoding="utf-8") if path.is_file() else None
+    path.write_text(NEW_TEXT, encoding="utf-8")
+    change = {"type": "diff", "path": name, "oldText": old, "newText": NEW_TEXT}
+    tool(agent, "edit-1", status="completed", content=[change])
+    say(agent, "It is written.")
+    agent.wait_for("session/cancel")
+    return "cancelled"
+
+
 def _plan(agent: Agent, *entries: tuple[str, str]) -> None:
     agent.update(
         {
@@ -545,6 +568,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "ask": _turn_ask,
     "asktwo": _turn_ask_two,
     "askdiff": _turn_ask_diff,
+    "edit": _turn_edit,
     "plan": _turn_plan,
     "think": _turn_think,
     "notice": _turn_notice,

@@ -1790,6 +1790,171 @@ def test_a_file_is_attached_where_there_is_no_input_cell(
     assert value(ui, f"{S}.draft") == ""
 
 
+# -- unsaved buffers, and the files that an agent changes (doc/ACP.md 12.2 and 12.3) -----------
+
+NOTES = "ed.buffers.find_file(_notes)"
+QUESTION = "changes that Scripted agent will not see: s save all, i ignore, q cancel "
+
+
+def type_in_notes(ui: HeadlessUI, project: Path) -> None:
+    """Visit the project's file and leave a change in its buffer unsaved."""
+    open_notes(ui, project)
+    ui.eval(f"_notes = {str(project / 'notes.txt')!r}; {NOTES}.insert(0, 'new ')")
+    ui.idle()
+
+
+def answer(ui: HeadlessUI, key: str) -> None:
+    ui.type(key)
+    ui.keys("<return>")
+
+
+def test_unsaved_buffers_are_asked_about(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
+    record = tmp_path / "record"
+    type_in_notes(ui, project)
+    start(ui, project, record=record)
+    send(ui, "one")
+    assert ui.prompt_label() == f"1 buffer has {QUESTION}"
+    # `q`, and anything that is not an answer, sends nothing: the prompt stays in the cell.
+    answer(ui, "q")
+    assert "The prompt was not sent" in ui.message
+    assert value(ui, f"({S}.cell.text, {S}.state)") == ("one", "idle")
+    assert prompts(record) == []
+    # `i` sends the prompt, and the buffer is as it was.
+    ui.keys("<return>")
+    answer(ui, "i")
+    wait_for(ui, "idle")
+    assert prompts(record) == [[{"type": "text", "text": "one"}]]
+    assert value(ui, f"{NOTES}.modified") is True
+    assert (project / "notes.txt").read_text() == "hello\n"
+    # `s` saves, and then sends.
+    send(ui, "two")
+    answer(ui, "s")
+    wait_for(ui, "idle")
+    assert (project / "notes.txt").read_text() == "new hello\n"
+    assert value(ui, f"{NOTES}.modified") is False
+    # With nothing unsaved, nothing is asked.
+    send(ui, "three")
+    wait_for(ui, "idle")
+    assert [blocks[0]["text"] for blocks in prompts(record)] == ["one", "two", "three"]
+
+
+def test_unsaved_buffers_are_saved_or_ignored_as_the_option_says(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    type_in_notes(ui, project)
+    ui.eval("ed.options.agent_unsaved = 'ignore'")
+    start(ui, project, record=record)
+    send(ui, "one")
+    wait_for(ui, "idle")
+    assert (project / "notes.txt").read_text() == "hello\n"
+    # The project's settings file says more than the user's option does.
+    (project / ".rig").mkdir()
+    (project / ".rig" / "settings.toml").write_text('[options]\nagent_unsaved = "save"\n')
+    send(ui, "two")
+    wait_for(ui, "idle")
+    assert (project / "notes.txt").read_text() == "new hello\n"
+    assert value(ui, f"{NOTES}.modified") is False
+    assert len(prompts(record)) == 2
+    # A file that another program wrote since is not written over, and nothing is sent.
+    ui.eval(f"{NOTES}.insert(0, 'newer ')")
+    (project / "notes.txt").write_text("written by another program, and longer\n")
+    send(ui, "three")
+    assert "notes.txt changed on disk and was not saved. The prompt was not sent" in ui.message
+    assert value(ui, f"({S}.cell.text, {S}.state)") == ("three", "idle")
+    assert len(prompts(record)) == 2
+
+
+def no_poll(ui: HeadlessUI) -> None:
+    """Have the disk looked at only when something asks, and not every two
+    seconds, so that a test sees who asked."""
+    ui.eval("ed.options.auto_revert_interval = 600\ned.disk._timer.cancel()\ned.disk._arm()")
+
+
+def test_a_buffer_comes_up_to_date_when_the_agent_has_written_its_file(
+    ui: HeadlessUI, project: Path
+) -> None:
+    open_notes(ui, project)
+    ui.eval(f"_notes = {str(project / 'notes.txt')!r}")
+    no_poll(ui)
+    start(ui, project)
+    send(ui, "edit notes.txt")
+    # The tool call has ended and the turn has not: the buffer is read again now.
+    until(ui, lambda: value(ui, f"{NOTES}.text") == acpkit.NEW_TEXT)
+    assert value(ui, f"({S}.state, {NOTES}.modified)") == ("working", False)
+    ui.eval(f"{S}.flush()")
+    assert "  ● Edit   notes.txt  +2 -0  done\n" in text(ui)
+    assert "differs from your unsaved text" not in text(ui)
+    # The agent's edit is one step to undo (doc/ACP.md 21, item 3).
+    ui.eval("_f.focus_view(_f.windows()[0])")
+    ui.call("undo")
+    assert value(ui, f"({NOTES}.text, {NOTES}.modified)") == ("hello\n", True)
+    ui.call("agent.cancel")
+    wait_for(ui, "idle")
+
+
+def test_the_disk_is_looked_at_when_a_turn_ends(ui: HeadlessUI, project: Path) -> None:
+    open_notes(ui, project)
+    ui.eval(f"_notes = {str(project / 'notes.txt')!r}")
+    no_poll(ui)
+    start(ui, project)
+    # The agent says nothing of the file: it was written by something that it ran.
+    (project / "notes.txt").write_text("written during the turn\n")
+    send(ui, "say done")
+    until(ui, lambda: value(ui, f"{NOTES}.text") == "written during the turn\n")
+
+
+def test_an_edit_that_collides_with_unsaved_text(ui: HeadlessUI, project: Path) -> None:
+    type_in_notes(ui, project)
+    no_poll(ui)
+    ui.eval("ed.options.agent_unsaved = 'ignore'")
+    start(ui, project)
+    send(ui, "edit notes.txt")
+    until(ui, lambda: "It is written." in text(ui))
+    # The buffer is left alone, and the conversation says so under the tool call.
+    assert value(ui, f"({NOTES}.text, {NOTES}.modified)") == ("new hello\n", True)
+    assert (
+        "  ● Edit   notes.txt  +2 -0  done\n      differs from your unsaved text: notes.txt\n"
+    ) in text(ui)
+    # The line is a link to a comparison: the file on disk at the left of the buffer.
+    click(ui, "differs from your unsaved text")
+    assert value(ui, "_f.diff is not None and not _f.diff.ended") is True
+    assert value(ui, "(_f.diff.old_buffer.text, _f.diff.new_buffer.text)") == (
+        acpkit.NEW_TEXT,
+        "new hello\n",
+    )
+    assert value(ui, f"_f.diff.new_buffer is {NOTES}") is True
+    # The conversation is still on screen beside it.
+    assert value(ui, f"any(w.buffer is {S}.buffer for w in _f.windows())") is True
+    ui.call("diff.close")
+    # <return> on the line does the same.
+    go_to(ui, "differs from your unsaved text")
+    ui.keys("<return>")
+    assert value(ui, f"_f.diff is not None and _f.diff.new_buffer is {NOTES}") is True
+    ui.call("diff.close")
+    ui.call("agent.cancel")
+    wait_for(ui, "idle")
+
+
+def test_following_the_agent(ui: HeadlessUI, project: Path) -> None:
+    (project / "other.txt").write_text("one\ntwo\nthree\n")
+    ui.call("files.find", str(project / "other.txt"))
+    start(ui, project)
+    # The option is off unless it is set: the window keeps what it shows.
+    send(ui, "tool")
+    wait_for(ui, "idle")
+    assert value(ui, "_f.windows()[0].buffer.name") == "other.txt"
+    ui.eval("ed.options.agent_follow = True")
+    (project / "notes.txt").write_text("one\ntwo\nthree\n")
+    send(ui, "edit notes.txt")
+    until(ui, lambda: value(ui, "_f.windows()[0].buffer.name") == "notes.txt")
+    # The cursor is at the tool call's line, and the keyboard stays in the cell.
+    assert value(ui, "_f.windows()[0].buffer.line_of(_f.windows()[0].cursor.pos)") == 2
+    assert value(ui, f"_f.focus is {S}.cell.view") is True
+    ui.call("agent.cancel")
+    wait_for(ui, "idle")
+
+
 def test_the_menu_has_the_agents(ui: HeadlessUI) -> None:
     tools = next(item for item in ui.model.menu if item["label"] == "Tools")
     agents = next(item for item in tools["children"] if item["label"] == "Agents")

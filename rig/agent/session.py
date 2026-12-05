@@ -27,6 +27,7 @@ from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.transcript import (
+    FINISHED,
     NO_APPROVALS,
     PLAN_SERIAL,
     Entry,
@@ -58,6 +59,8 @@ GRACE = 2.0  # seconds that an agent is given to stop, at each step of stopping 
 LOG_LINES = 8  # of the agent's error output that a conversation shows when it stops
 AUTH_LIMIT = 5.0  # seconds that an agent is given to say whether it is signed in
 LAYER = "agent"  # the faces of a conversation
+# The kinds of tool call that may change a file (doc/ACP.md 12.3).
+CHANGES = ("edit", "delete", "move", "execute")
 
 agent_session_started = Hook(
     "agent_session_started",
@@ -129,6 +132,8 @@ class Session:
     session and an `Asking` when the agent asks for a permission.  ELICIT is
     called with the session and a form that the agent wants filled in, and
     gives the answer of the protocol: a session that has none offers no forms.
+    LOCATED is called with the session and a tool call when the tool call
+    first names a place in a file, or names another.
     """
 
     def __init__(
@@ -144,6 +149,7 @@ class Session:
         tail: str = "",
         requested: Callable[[Session, Asking], None] | None = None,
         elicit: Callable[[Session, acp.Elicitation], Awaitable[dict[str, Any]]] | None = None,
+        located: Callable[[Session, Entry], None] | None = None,
     ) -> None:
         self.editor = editor
         self.profile = profile
@@ -155,6 +161,7 @@ class Session:
         self.frame = frame
         self.requested = requested
         self.elicit = elicit
+        self.located = located
         self.state = "starting"
         self.transcript = Transcript(profile.title)
         self.log: Buffer | None = None
@@ -597,6 +604,8 @@ class Session:
         for asked in list(self._forms):
             asked.cancel()  # a form that outlived its turn has nobody to answer to
         self.flush()
+        # What the turn wrote is seen now, and not at the next poll (12.3).
+        self._look()
         if self.state in ("working", "asking"):
             self._set_state("idle")
         agent_turn_ended.run(self, reason)
@@ -638,11 +647,60 @@ class Session:
         elif isinstance(update, acp.Usage):
             self.usage = update
             self.editor.update_frames()  # the status bar says it
+        elif isinstance(update, (acp.ToolCall, acp.ToolCallUpdate)):
+            before = self.transcript.tool(update.id)
+            was = (before.status, before.locations[:1]) if before is not None else ("", ())
+            entry = self.transcript.apply(update)
+            assert entry is not None
+            self._dirty()
+            self._tool_changed(entry, *was)
         elif self.transcript.apply(update) is not None:
             self._dirty()
             if isinstance(update, acp.Notice):
                 kind = SEVERITIES.get(update.severity, "info")
                 self.editor.message(f"{self.title}: {update.title}", kind, frame=self.frame)
+
+    def _tool_changed(self, entry: Entry, status: str, place: tuple[acp.Location, ...]) -> None:
+        """A tool call was announced or changed.  STATUS and PLACE are what
+        it had before: its status, and the first place that it named."""
+        if entry.locations and entry.locations[:1] != place and self.located is not None:
+            self.editor.guard("following an agent", self.located, self, entry)
+        ends = entry.status in FINISHED and status not in FINISHED
+        if ends and entry.status != "cancelled" and entry.tool_kind in CHANGES:
+            self._look(entry)
+
+    def _look(self, entry: Entry | None = None) -> None:
+        """The agent may have changed files: the disk is looked at now, and
+        the file tree and the git panel are brought up to date.  A buffer
+        with nothing unsaved then holds what its file holds, as one undo
+        step (`rig/disk.py`).  ENTRY is the tool call that has just ended."""
+        from rig import filetree
+
+        if entry is not None:
+            self._collisions(entry)
+        filetree.changed(self.editor)
+
+    def path(self, name: str) -> Path:
+        """The file that an agent calls NAME, which it may give from the
+        project's root."""
+        file = Path(name).expanduser()
+        return file if file.is_absolute() else self.root / file
+
+    def _collisions(self, entry: Entry) -> None:
+        """Note the files that the tool call ENTRY names and that were
+        written under a buffer with unsaved text.  The buffer is left alone,
+        and the conversation says so under the tool call (doc/ACP.md 12.3)."""
+        named = [place.path for place in entry.locations]
+        named += [item.path for item in entry.content if isinstance(item, acp.Diff)]
+        found: list[str] = []
+        for name in dict.fromkeys(named):
+            buffer = self.editor.buffers.find_file(self.path(name))
+            if buffer is not None and buffer.modified and buffer.changed_on_disk():
+                found.append(name)
+        if tuple(found) != entry.collides:
+            entry.collides = tuple(found)
+            self.transcript.touch(entry)
+            self._dirty()
 
     def _name(self, title: str | None) -> None:
         """The agent has given the session a title, or has taken it away.

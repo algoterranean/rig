@@ -36,7 +36,7 @@ from rig.std import diff as diff_commands
 from rig.std import files
 from rig.std import mouse as mouse_commands
 from rig.std import terminal as terminal_commands
-from rig.text.buffer import Buffer, buffer_killed
+from rig.text.buffer import Buffer, about_to_save, buffer_killed
 from rig.window import Frame, View, Window
 from rig.workspace import Workspace, workspaces_changed
 
@@ -98,6 +98,25 @@ Option(
     "link to the file of the window that was last used, or `selection` for that and the "
     "text that is selected there. The conversation says what was attached.",
     choices=("none", "file", "selection"),
+    group="Agents",
+)
+Option(
+    "agent_unsaved",
+    str,
+    "ask",
+    "What happens when a prompt is sent while buffers of the project have changes that "
+    "are not saved, which an agent does not see: `ask`, `save` to save them, or `ignore` "
+    "to send the prompt as it is.",
+    choices=("ask", "save", "ignore"),
+    project=True,
+    group="Agents",
+)
+Option(
+    "agent_follow",
+    bool,
+    False,
+    "Whether the window that was last used shows the file and the line of each tool call "
+    "of an agent as it starts.",
     group="Agents",
 )
 
@@ -390,6 +409,7 @@ def open_session(frame: Frame, profile: Profile, root: Path) -> Session:
         tail=TAIL if inline else "",
         requested=_requested,
         elicit=_elicit,
+        located=_located,
     )
     session.style(
         show_thoughts=bool(ed.options.agent_show_thoughts),
@@ -775,15 +795,70 @@ async def agent_new(agent: Annotated[str, Ask.choice("Agent: ", _names)] = "") -
         open_session(frame, profile, root)
 
 
-def _default(root: Path) -> str:
-    """The agent that `agent_default` names for the project in ROOT."""
+def _of_root(root: Path, name: str) -> str:
+    """The value of the option NAME, which is text, for the project in
+    ROOT: what the project's settings file says, or else what the user set.
+    A conversation is no file of the project, so the file is asked here."""
     file = root / project.DIRECTORY / project.FILE
     with contextlib.suppress(OSError):
         if file.is_file():
-            found: Any = project.read(root).general.get("agent_default")
+            found: Any = project.read(root).general.get(name)
             if isinstance(found, str) and found:
                 return found
-    return str(ed.options.agent_default)
+    return str(getattr(ed.options, name))
+
+
+def _default(root: Path) -> str:
+    """The agent that `agent_default` names for the project in ROOT."""
+    return _of_root(root, "agent_default")
+
+
+# -- unsaved buffers (doc/ACP.md 12.2) -------------------------------------------------------
+
+
+def unsaved(session: Session) -> list[Buffer]:
+    """The buffers of the project of SESSION that visit a file and have
+    changes that are not saved.  An agent reads files, so it sees none of
+    those changes."""
+    listed = ed.workspaces.listed(session.workspace)
+    return [buffer for buffer in listed if buffer.file is not None and buffer.modified]
+
+
+async def _settled(session: Session) -> bool:
+    """Whether a prompt may be sent to the agent of SESSION, as far as
+    unsaved buffers go.  The option `agent_unsaved` says what is done about
+    them: with `ask`, the user says."""
+    found = unsaved(session)
+    if not found:
+        return True
+    wanted = _of_root(session.root, "agent_unsaved")
+    if wanted not in ("save", "ignore"):
+        count = "1 buffer has" if len(found) == 1 else f"{len(found)} buffers have"
+        wanted = await files.choice(
+            f"{count} changes that {session.title} will not see: s save all, i ignore, q cancel ",
+            {"s": "save", "i": "ignore"},
+        )
+        if wanted not in ("save", "ignore"):
+            ed.message("The prompt was not sent")
+            return False
+    if wanted == "ignore":
+        return True
+    # Those that were saved meanwhile, by whatever means, need nothing.
+    for buffer in [buffer for buffer in found if buffer.modified and buffer.file is not None]:
+        if buffer.changed_on_disk():
+            # Another program wrote the file: a save would write over that.
+            raise RigError(
+                f"{buffer.name} changed on disk and was not saved. The prompt was not sent"
+            )
+        try:
+            await about_to_save.arun(buffer, buffer=buffer)
+            buffer.save()
+        except OSError as exc:
+            raise RigError(
+                f"{buffer.name} could not be saved: {exc}. The prompt was not sent"
+            ) from None
+    ed.update_frames()
+    return True
 
 
 @command(name="agent.show")
@@ -844,6 +919,13 @@ async def agent_send() -> None:
     if not text.strip():
         return
     session.check_ready()
+    if not await _settled(session):
+        return
+    # The question about unsaved buffers may have been open for a while.
+    text = cell.text
+    if cell.closed or not text.strip():
+        return
+    session.check_ready()
     prompt = _as_prompt(session, text)
     cell.submit()  # which keeps the prompt in the history
     cell.text = ""
@@ -861,7 +943,8 @@ async def _prompt(session: Session) -> None:
         initial=session.draft,
     )
     session.draft = ""
-    if text.strip():
+    if text.strip() and await _settled(session):
+        session.check_ready()
         prompt = _as_prompt(session, text)
         session.attached.clear()
         session.send(prompt)
@@ -1013,6 +1096,8 @@ def _follow(session: Session, pos: int) -> bool:
         _compare(session, entry)
     elif what[0] == "output":
         _show_output(session, entry)
+    elif what[0] == "unsaved":
+        _compare_unsaved(session, what[1])
     return True
 
 
@@ -1060,6 +1145,43 @@ def _compare(session: Session, entry: Entry) -> None:
             frame.focus_view(cell.view if cell is not None else view)
 
     shown.on_end = back
+
+
+def _compare_unsaved(session: Session, name: str) -> None:
+    """Show the file that the agent calls NAME as it is on the disk at the
+    left of its buffer, whose unsaved text the agent wrote under
+    (doc/ACP.md 12.3)."""
+    file = session.path(name)
+    buffer = ed.buffers.find_file(file)
+    if buffer is None:
+        raise RigError(f"No buffer visits {paths.abbreviate(file)} any more")
+    _elsewhere(session)
+    diff_commands.with_file(buffer)
+
+
+def _located(session: Session, entry: Entry) -> None:
+    """A tool call of the agent of SESSION names a place in a file.  With
+    the option `agent_follow`, the window that was last used shows it.  The
+    keyboard stays where it is."""
+    if not ed.options.agent_follow or not entry.locations:
+        return
+    frame = session.frame
+    if frame is None or frame.id not in ed.frames or frame.workspace is not session.workspace:
+        return
+    window = last_window(frame)
+    place = entry.locations[0]
+    file = session.path(place.path)
+    if window is None or not file.is_file():
+        return
+    try:
+        buffer = ed.buffers.visit(file)
+    except OSError:
+        return
+    window.show(buffer)
+    pos = buffer.line_start(max(1, min(buffer.line_count, place.line or 1)))
+    window.selections.set([(pos, pos)])
+    window.reveal(pos, "center")
+    frame.schedule_update()
 
 
 def _show_output(session: Session, entry: Entry) -> None:
