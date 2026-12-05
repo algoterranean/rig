@@ -530,6 +530,7 @@ start and one at its end, so that it can be replaced in place.
 | a `diff` in a tool call's content | The counts of lines added and removed on the tool call's line. `d` opens the comparison (section 11.2). |
 | other content of a tool call | Up to `agent_tool_output_lines` lines of it under the tool call, and a line that says how many more there are. `RET` on that line shows all of it in a buffer. |
 | `plan` | The entry `▍Plan`, which is always just above the input cell and is replaced whole by each update. |
+| a prompt that is queued | Its text under the heading `▍You · queued`, after the plan and in the plan's entry, until it is sent or taken back (section 9.3). |
 | `available_commands_update` | Nothing in the text. The commands are offered when `/` is typed (section 13). |
 | `current_mode_update`, `config_option_update`, `session_info_update` | The header line, drawn again. A title from the agent becomes the title of the window's tab. |
 | `usage_update` | The right of the status bar (section 13). |
@@ -687,7 +688,9 @@ which the user decided on 2026-12-04.
   after a line that names the file and the lines.
 - The option `agent_context` is `none` by default (A11). With `file`, the
   file of the window that was last used is attached to each prompt as a
-  link. With `selection`, its selection is attached too.
+  link. With `selection`, its selection is attached too. The conversation
+  then has a line under the prompt, "Attached: rig/git.py", so that nothing
+  is sent that is not shown.
 
 ### 12.2 Unsaved buffers
 
@@ -711,9 +714,9 @@ moments.
 An agent may write a file whose buffer has unsaved changes, because the
 user typed in it during the turn or chose `ignore`. The buffer is left
 alone, as today. The conversation then says "differs from your unsaved
-text" under the tool call, and that line is a link to a comparison of the
-buffer with the file on disk, made with `rig.std.diff.temporary` as in
-section 11.2. The user decided on 2026-12-04 that stage 5 has this.
+text: rig/git.py" under the tool call, and that line is a link to a
+comparison of the buffer with the file on disk, made with
+`rig.std.diff.temporary` as in section 11.2. The user decided on 2026-12-04 that stage 5 has this.
 
 With the option `agent_follow` on, the window that was last used shows the
 file and line of each tool call as it starts, in the way that Zed's "follow"
@@ -877,7 +880,9 @@ Each of these is general, and the agent mode is its first user.
   needs no change: the mode gives its items with `Mode.status`.
 - `rig.session` lets a buffer with no file be kept and brought back: a
   buffer may set `locals["session_kind"]` and `locals["session_state"]`, and
-  a module registers the function that makes such a buffer again.
+  a module registers the function that makes such a buffer again, with
+  `rig.session.register`. The state is a table that JSON can hold, or a
+  function that gives one.
 - `open_terminal` in `rig/std/terminal.py` takes a function to call with the
   exit status when the program exits.
 - The themes gain the faces `agent-user`, `agent-agent`, `agent-thought`,
@@ -1901,3 +1906,171 @@ signed in while the file that `ACPKIT_STATE` names is there. `acpkit signin
   stage, the ticket does not ask for it, and it is still open.
 - Tools/Agents in the menu has no item for signing in or out.
 - OpenAI's terms of use have still not been read.
+
+### 26.5 Stage 5: working with the editor (ALG-51)
+
+Sections 9.3, 12 and 14 are built, with the differences below. Every
+automated test uses the scripted agent. No vendor's agent was started in
+this stage.
+
+The checks by hand are **not done**. Item 6 of section 21 has not been done
+for any vendor, and neither has item 3. The measure of section 20.1, a
+ticket that is worked from start to merge once with each vendor, comes after
+the merge and is the owner's. The two defaults that the ticket lists as
+unconfirmed are built as sections 12.1 and 14 have them: nothing is attached
+unasked (A11), and no copy of a conversation is kept (A10).
+
+The content blocks of **a prompt** are made by `rig/agent/context.py`, from
+the text, the selections that were kept, and which files exist.
+
+- A token is an `@` at the start of a word, and the rest of the word. A
+  token that names a file becomes a `resource_link` block in the place where
+  it was. The words before it and after it are `text` blocks, and a piece
+  that is only white space is left out.
+- A name is read from the project's root, or is absolute. A full stop or a
+  comma after a token is not part of the name. A token that names no file
+  stays in the words, so an address such as `a@b.example` is sent as typed.
+- `agent.add_selection` puts a token such as `@rig/git.py:10-20` in the
+  input cell, and the session keeps the text under that token. The text is
+  sent if the token is still in the prompt. A token of that form that was
+  typed, with nothing kept under it, stays in the words.
+- The address of a selection is `file:///…/rig/git.py#L10-L20`. A buffer
+  with no file has the address `buffer:NAME`.
+- For an agent without `embeddedContext`, the block is text: a line such as
+  "rig/git.py, lines 10 to 20:", and the text in a fence that is longer than
+  any fence inside it.
+- What `agent_context` attaches comes after the words. A file that the
+  prompt already names is linked once. The conversation shows the line
+  "Attached: …" under the prompt, which section 12.1 now says.
+- "The window that was last used" is the window of the frame that last had
+  the keyboard among those that show no conversation. The hook
+  `window_changed` keeps it. Before any window was changed to, it is the
+  first window that shows no conversation.
+- Both commands give the keyboard to the input cell. Where there is no
+  input cell, the token goes to `Session.draft`, and the prompt area starts
+  with that text when `agent.prompt` asks.
+
+The question about **unsaved buffers** is asked when a prompt is submitted,
+and so before a prompt is queued.
+
+- The buffers that count are the listed buffers of the session's project
+  that visit a file and are modified.
+- Any answer that is not `s` or `i` sends nothing, and the prompt stays in
+  the input cell.
+- `save` runs the hook `about_to_save` and saves each buffer. A buffer whose
+  file changed on disk since it was read is not saved, and the prompt is
+  then not sent: a save would write over what another program wrote.
+- The project's settings file is read for `agent_unsaved` as it is for
+  `agent_default`, because a conversation is no file of the project.
+
+The session calls `rig.filetree.changed` for **the files that an agent
+changes**, which looks at the disk and brings the file tree, the git panel
+and the marks in the gutter up to date.
+
+- It is called when a tool call of the kind `edit`, `delete`, `move` or
+  `execute` becomes `completed` or `failed`, and when a turn ends. It is not
+  called for a tool call that was cancelled, or for one that an agent sends
+  again while a session is loaded.
+- The collision is looked for when the tool call ends, among the files that
+  its `locations` and its `diff` content name. A file collides when its
+  buffer is modified and `Buffer.changed_on_disk` is true.
+- The line is "differs from your unsaved text: NAME", with the name as the
+  tool call has it, so that a tool call that changed two files has two lines
+  that can be told apart. `<return>` on the line or a click opens the
+  comparison of `diff.with_file`: the file on disk at the left of the
+  buffer. `rig.std.diff.with_file` was taken out of that command for this.
+- A tool call of the kind `execute` names no file, so it has no line. The
+  warning of `rig/disk.py` is still shown for the buffer.
+- `agent_follow` shows the first place of a tool call when the tool call
+  first names one, and again if it names another. The window is the one that
+  was last used in the session's frame, and only while that frame shows the
+  session's project. The keyboard stays where it is.
+
+**Queued prompts** are drawn in the entry that holds the plan, after the
+plan. An entry is only ever added at the end of a conversation, and what a
+turn still says must go above a prompt that waits.
+
+- Several prompts can be queued. `agent.unqueue` takes back the one that was
+  queued last, and puts it in front of what is typed in the input cell.
+- The oldest queued prompt is sent when the turn ends, whatever the stop
+  reason was, and the others wait for its turn. A turn that the user
+  cancelled also ends, so `agent.unqueue` comes before `agent.cancel` for a
+  prompt that should not be sent.
+- A prompt stays queued when the process stops. It is still shown, and
+  `agent.unqueue` takes it back.
+- With `busy = send`, the session counts the prompts that have no answer
+  yet, and is `idle` when the last one is answered. The line that says why
+  the first turn stopped may be written after the first words of the second,
+  because an answer is handled one step of the loop later than an update.
+- `Session.send` gives False for a prompt that was queued. A prompt that is
+  sent while a turn runs is no longer refused, which stage 2 did.
+
+**Continuing a session** is built as section 14 has it, with these
+additions.
+
+- `agent.resume` takes the agent and, optionally, the identifier of a
+  session. With an identifier nothing is asked. The conversation is made
+  before the list is asked for, because only a running process can list.
+- The list is asked for with the project's root, for up to 20 pages. A
+  session of another directory is left out, because an agent may list every
+  project's sessions. The newest is first, and two sessions with one title
+  are told apart by a number.
+- The conversation is closed, with a message, when the agent does not list
+  sessions, when it has none for the project, and when the question is left.
+- With `session/load`, the conversation is emptied and is filled from what
+  the agent sends. A tool call that is sent again as still running is marked
+  as cancelled. Nothing is followed, the disk is not looked at, and a notice
+  makes no message while the agent sends the conversation again.
+- With `session/resume`, a conversation that shows no turn gets the line
+  "Earlier messages are kept by Claude and are not shown here." A
+  conversation that still shows its turns, which is the case of
+  `agent.restart`, keeps them and gets no line.
+- An agent that can do neither is given a new session, and the conversation
+  says so.
+- A session that the agent does not have leaves the state `failed`, with
+  the agent's error. No new session is started in its place.
+- `agent.restart` works for a session that is `failed` and for one that was
+  brought back with the windows. For a session that is running it is an
+  error. The conversation of a process that stopped now says that
+  `agent.restart` continues the session.
+
+**The session file** keeps a conversation as a tab of the window that shows
+it, which is what section 14 says.
+
+- A tab of a buffer with no file is written as `[{"kind": …, "state": …},
+  line, offset]`. A window whose showing tab is such a buffer has
+  `active_at`, the place of that tab, because `active` is a file's name.
+- The format number is still 1. A version of Rig from before this stage
+  that reads such a file opens the projects and the files, and says that the
+  windows could not be restored.
+- `locals["session_state"]` may be a function, which is called when the
+  session is taken. A conversation's function gives None until the session
+  has an identifier, so a session that never opened is not kept. A session
+  that failed is kept, and can be continued.
+- A conversation that is brought back has the state `ended`, and
+  `Session.resting` is true. `<return>` in the conversation, `agent.prompt`,
+  `agent.send` and `agent.restart` continue it. Nothing else starts its
+  process.
+- A conversation is not brought back when its agent is no longer among the
+  profiles, or when its project has gone.
+
+The scripted agent gained the turn `edit NAME`, which writes a file as an
+agent's own tool does and then works until it is cancelled. It answers
+`session/list` with three sessions on two pages, one of them of another
+directory. It answers `session/load` with a short conversation and
+`session/resume` with none. The script `resumes` cannot send a conversation
+again, and `forgets` can neither list nor continue.
+
+These parts are not built, or not verified.
+
+- Item 6 and item 3 of section 21, for each vendor, and the measure of
+  section 20.1.
+- What each vendor's agent makes of a `resource_link`, of a `resource`, and
+  of a prompt that arrives while a turn runs. The scripted agent answers the
+  second prompt when the first turn has ended.
+- Whether each vendor's agent lists its sessions with the `cwd` that they
+  were started in. A session is listed for the project when its `cwd` and
+  the project's root are one directory, with links followed.
+- Tools/Agents in the menu has no item for the commands of this stage.
+- Reading and writing through buffers is stage 7, so an agent still does
+  not see unsaved text.

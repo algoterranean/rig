@@ -423,7 +423,10 @@ class Session:
             if cursor is None:
                 break
         # An agent may list every project's sessions, whatever it was asked for.
-        here = [info for info in found if not info.cwd or Path(info.cwd) == self.root]
+        # A directory that is reached through a link is the same directory.
+        root = self.root.resolve()
+        same = {cwd: Path(cwd).resolve() == root for cwd in {info.cwd for info in found} if cwd}
+        here = [info for info in found if not info.cwd or same[info.cwd]]
         here.sort(key=lambda info: info.updated_at or "", reverse=True)
         if not here:
             self._leave(f"{self.title} has no earlier session in {paths.abbreviate(self.root)}")
