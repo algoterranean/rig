@@ -156,17 +156,116 @@ them exactly; buffer positions and ticks are far inside that range.
 
 Transports: stdio (the frontend spawns `python -m rig --stdio`), or a Unix
 socket created with mode 0600 (`python -m rig --listen PATH`), which lets a
-frontend, a test client or a script attach to a running engine. There is no
-TCP listener by default, because the protocol can evaluate arbitrary code.
+frontend, a test client or a script attach to a running engine. A connection
+on the socket must present the engine's token before anything else, as "The
+socket's token" below describes. There is no TCP listener, because the
+protocol can evaluate arbitrary code.
 
 When it starts with `--listen` the engine prints one line,
-`RIG-LISTENING <path>`, on standard output once the socket is ready; a
-parent process waits for that line before connecting. With
+`RIG-LISTENING <path> <token>`, on standard output once the socket is ready.
+A parent process waits for that line before connecting, and takes the token
+from it: the token is the text after the last space of the line. With
 `--exit-with-parent` the engine exits when the process that started it goes
 away.
 
 Setting `RIG_RPC_LOG=path` copies every message, with a direction and a
-timestamp, to a file for debugging.
+timestamp, to a file for debugging. The line that presents the token is read
+before the connection has a dispatcher, so that file never holds it.
+
+#### The socket's token
+
+The file mode 0600 keeps other users out and does nothing more. Every
+program that runs as the same user can open the socket: a build, a debuggee,
+a language server, a program in the terminal panel, an agent (`doc/ACP.md`).
+The path is not a secret, because it is made from a process number. A
+program that connected could evaluate any code in the engine. The engine
+therefore asks every connection on the socket for a token. This is the
+*socket token*. It is not the reattach token of 4.6, which belongs to one
+frame and guards nothing.
+
+**The handshake.** These rules were decided for ALG-54.
+
+- The engine makes the token with `secrets.token_urlsafe(32)` each time it
+  starts to listen. The token is held in memory, as `ed.listen_token`, and it
+  is gone when the engine stops.
+- The first line of a connection is `RIG-TOKEN <token>`, ended by a newline,
+  before any JSON-RPC message. A field of the first request was the other
+  choice. A first line was chosen because a connection that has not presented
+  the token then has no dispatcher, so no code that handles requests is given
+  a byte from it.
+- The engine sends nothing in answer to a right token. A client may send its
+  first request directly after the line, without waiting.
+- The engine refuses a connection whose first line is anything else, whose
+  token is wrong, whose first line is longer than 256 bytes, or that has not
+  sent a whole line within 5 seconds. It sends one line, a JSON-RPC error
+  with a null `id` and the code -32004, and closes the connection. No request
+  from that connection is handled and nothing is evaluated.
+- The comparison is `hmac.compare_digest`. The engine tells the user of each
+  refusal in a message that gives the reason. The message holds no part of
+  the token and no part of what the connection sent.
+- Each connection is checked on a thread of its own, so a connection that
+  sends nothing does not keep others waiting. At most 32 connections are
+  checked at one time. A connection that comes while 32 are waiting is
+  refused at once, so that connections which send nothing cannot use up the
+  engine's threads or stop it from accepting.
+- A connection that is still being checked when the engine stops listening
+  is closed, and is not served even if its token then proves right.
+- The stdio transport has no token. Its two pipes belong to the one process
+  that started the engine.
+
+**How a client gets the token.** No client finds the token for itself: it is
+given the token by the engine that it started, or by the person.
+
+| Client | Where its token comes from |
+|---|---|
+| The frontend that started the engine: Electron's main process, or `rig --tui` | The `RIG-LISTENING` line. The engine's standard output is a pipe that only its parent reads. Electron's main process keeps the token and does not give it to a renderer. |
+| `rig --tui --attach PATH` | The variable `RIG_TOKEN` in its own environment. Without the variable it asks for the token on the terminal, and does not show what is typed. |
+| A script of the user's | The person gives it the token in the same two ways. `rig.testing.Client(path, token=...)` presents it. |
+| A test | `running_engine` reads the line and yields the path with the token on it, as `path.token`. `Client` and `HeadlessUI` take it from there. |
+
+The command `engine.show_token` shows the socket's path and the token in the
+echo area of the frame that it is run in. It does not put them in
+`*messages*`. Someone who can run a command in a frontend is already past
+the token, so the command gives away nothing to them.
+
+**Where the token never is.** These rules keep the token from the programs
+that the engine starts.
+
+- The token is never in an argument list, where `ps` shows it. No flag of
+  `rig` takes a token.
+- The token is never in the environment of a program that the engine
+  starts: a terminal, a build, a language server, a debug adapter, a kernel,
+  an agent. The engine does not put it in its own environment. It also
+  removes `RIG_TOKEN` from its environment when it starts, so that the token
+  of another engine, which a person exported in a shell, is not passed on.
+- The engine writes the token to no file. An engine that is started by hand
+  prints the line with the token like any other, because an engine whose
+  token nobody holds cannot be used, and a flag for printing it would be
+  given every time. The engine refuses to start when its standard output is
+  an ordinary file, because the line would put the token in that file.
+
+**What the token does not protect against.** The token turns "connect to a
+file at a known path" into "obtain a secret that no file holds and that no
+program which the engine starts is given". It is not a sandbox, and these
+ways around it remain.
+
+- A program of the same user that can read the memory of the engine or of
+  the frontend can take the token. A debugger that attaches to either
+  process is such a program.
+- A client that was given the token in `RIG_TOKEN` holds it in its
+  environment for as long as it runs. Other programs of the same user can
+  read that environment, with `ps -E` on macOS and from
+  `/proc/PID/environ` on Linux. Typing the token at the question of
+  `rig --tui --attach` avoids this.
+- A program that can read the screen sees the token while
+  `engine.show_token` shows it. A program that can send keys to a frontend
+  needs no token, because it can run commands there.
+- A token that is copied to the clipboard can be read by every program until
+  something else is copied.
+- Code that runs inside the engine, such as an extension or the init file,
+  can read `ed.listen_token`. That code is trusted already.
+- With `RIG_RPC_LOG` set, the log holds what `engine.show_token` sent to the
+  frontend, and so holds the token.
 
 ### 4.2 Client to engine
 
@@ -3413,7 +3512,7 @@ above.
 | In-place patching has edge cases | A redefinition silently does not take effect | Every fallback to rebinding produces a visible warning naming the object. |
 | Interrupt cannot break a blocking C call | A runaway regex freezes the engine | Timeouts on searches started by commands; long work goes to `in_thread`. A pattern that the user types is matched in a worker thread and given up after `search_timeout` (SEARCH.md 10.2, T5). |
 | One process holds all state | A crash loses unsaved work | Recovery journal in stage 7. |
-| The socket evaluates arbitrary code | Local privilege issue | stdio or a 0600 Unix socket only; no TCP without an explicit flag and a token. |
+| The socket evaluates arbitrary code | Any program of the same user could evaluate code in the engine: a build, a debuggee, an agent | stdio, or a 0600 Unix socket on which a connection must present a token first (4.1). The token is given to the frontend that started the engine and to no program that the engine starts. There is no TCP listener. The token does not stop a program that can read the engine's memory (4.1). |
 | `tree-sitter` does not support the free-threaded build | No parse tree, or the GIL is re-enabled when it loads | It is optional (D21); the scanner covers every standard command. Rechecked on 2026-11-27 with free-threaded 3.15.2 on macOS arm64: `tree-sitter` 0.27.0 still has no prebuilt wheel, builds from source, and still re-enables the GIL on import. `tree-sitter-python` 0.25.0 still fails to import as published: its source package leaves out `src/scanner.c`; built with that file added, it loads and parses. So by default the engine does not load the binding on a free-threaded Python (the option `tree_sitter`, 5.9), and a session started with `PYTHON_GIL=0` does. Recheck when either package publishes a free-threaded wheel. Rechecked on 2026-11-28 with eleven more grammars (5.9, "Tree-sitter on this Python"): the binding is unchanged, and four grammars of twelve load as published. |
 | The scanner and the tree disagree | A command behaves differently depending on whether a grammar is installed | The agreement tests in section 14; the table is the single source for delimiters in both layers. |
 | A required dependency lacks a free-threaded build | The GIL is silently re-enabled, or the package will not install | Startup check in CI. Today there are no required dependencies with C extensions. |

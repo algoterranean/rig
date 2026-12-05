@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import stat
 import subprocess
 import sys
 import threading
@@ -13,6 +14,7 @@ from pathlib import Path
 import rig
 from rig import paths
 from rig.editor import Editor
+from rig.rpc.transport import TOKEN_VARIABLE, listening_line, token_of
 
 
 def _watch_parent(editor: Editor) -> None:
@@ -37,7 +39,13 @@ def _tui(attach: str | None, file: str | None, safe: bool = False) -> int:
     from rig.frontends import tui
 
     if attach is not None:
-        tui.run(attach, file)
+        from rig.testing.client import Refused
+
+        try:
+            tui.run(attach, file, token=_token_from_the_person())
+        except Refused as refused:
+            print(f"rig: the engine refused the connection: {refused}", file=sys.stderr)
+            return 1
         return 0
     path = paths.socket_path(f"tui-{os.getpid()}")
     engine = subprocess.Popen(
@@ -49,10 +57,11 @@ def _tui(attach: str | None, file: str | None, safe: bool = False) -> int:
     )
     try:
         assert engine.stdout is not None
-        if not engine.stdout.readline().startswith("RIG-LISTENING"):
+        token = token_of(engine.stdout.readline())
+        if token is None:
             print("rig: the engine did not start", file=sys.stderr)
             return 1
-        tui.run(path, file)
+        tui.run(path, file, token=token)
     finally:
         engine.terminate()
         try:
@@ -60,6 +69,26 @@ def _tui(attach: str | None, file: str | None, safe: bool = False) -> int:
         except subprocess.TimeoutExpired:
             engine.kill()
     return 0
+
+
+def _token_from_the_person() -> str:
+    """The token of an engine that this process did not start (ENGINE 4.1):
+    from the variable, or typed at a question that does not show it."""
+    token = os.environ.get(TOKEN_VARIABLE)
+    if token:
+        return token
+    if not sys.stdin.isatty():
+        raise SystemExit("the terminal frontend needs a terminal")
+    import getpass
+
+    return getpass.getpass("The engine's token (engine.show_token shows it): ").strip()
+
+
+def _output_is_a_file() -> bool:
+    try:
+        return stat.S_ISREG(os.fstat(sys.stdout.fileno()).st_mode)
+    except OSError, ValueError:
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -115,6 +144,18 @@ def main(argv: list[str] | None = None) -> int:
         paths.check_socket_path(listen)
     elif not args.stdio:
         listen = paths.socket_path()
+    if listen is not None and not args.stdio and _output_is_a_file():
+        # The line that says the socket is ready carries its token (ENGINE
+        # 4.1), and the token is not to be in a file.
+        print(
+            "rig: standard output is a file, and the engine's token would be written to it. "
+            "Start the engine with its output on a pipe or a terminal.",
+            file=sys.stderr,
+        )
+        return 2
+    # The token of another engine, which a person exported in a shell, is
+    # not for the programs that this engine starts.
+    os.environ.pop(TOKEN_VARIABLE, None)
 
     editor = Editor()
     editor.safe = args.safe
@@ -123,8 +164,10 @@ def main(argv: list[str] | None = None) -> int:
 
     def ready() -> None:
         if listen is not None and not args.stdio:
-            # A parent process waits for this line before connecting.
-            print(f"RIG-LISTENING {listen}", flush=True)
+            # A parent process waits for this line before connecting, and
+            # takes the socket's token from it.
+            assert editor.listen_token is not None
+            print(listening_line(listen, editor.listen_token), flush=True)
 
     try:
         editor.serve_forever(listen=listen, stdio=args.stdio, ready=ready)

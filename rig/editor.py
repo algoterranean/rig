@@ -22,7 +22,7 @@ from rig import _owner, macros, paths
 from rig.errors import NoFrame, Quit
 from rig.ownership import caller_module
 from rig.rpc.protocol import Connection
-from rig.rpc.transport import Listener, socket_transport, stdio_transport
+from rig.rpc.transport import Listener, new_token, socket_transport, stdio_transport
 from rig.stability import provisional
 
 if TYPE_CHECKING:
@@ -78,6 +78,10 @@ class Editor:
         self.connections: set[Connection] = set()
         self.messages: list[str] = []
         self.listen_path: Path | None = None
+        # What a connection on that socket must present first (ENGINE 4.1).
+        # It is given to the frontend that started the engine, and never to
+        # a program that the engine starts.
+        self.listen_token: str | None = None
         self.scratch = types.ModuleType("rig_scratch")
         self.scratch.__dict__["ed"] = self
         # State that survives re-evaluation (`rig.live.keep`).
@@ -636,7 +640,13 @@ class Editor:
             self.kept_histories.start()
             self.undo_store.start()
             if listen is not None:
-                listener = Listener(listen, self._accept_from_thread)
+                self.listen_token = new_token()
+                listener = Listener(
+                    listen,
+                    self._accept_from_thread,
+                    token=self.listen_token,
+                    on_refuse=self._refused_from_thread,
+                )
                 self.listen_path = listen
                 listener.start()
             if stdio:
@@ -722,7 +732,22 @@ class Editor:
     def _accept_from_thread(self, sock: socket.socket) -> None:
         self.call_from_thread(self._accept, sock)
 
+    def _refused_from_thread(self, reason: str) -> None:
+        # The engine may be stopping, and then nobody is left to tell.
+        with contextlib.suppress(RuntimeError, AssertionError):
+            self.call_from_thread(
+                self.message,
+                f"Refused a connection to the engine's socket: {reason}.",
+                "warning",
+            )
+
     def _accept(self, sock: socket.socket) -> None:
+        if self._stop is not None and self._stop.is_set():
+            # It was admitted just before the engine began to stop, and the
+            # connections have been closed since.
+            with contextlib.suppress(OSError):
+                sock.close()
+            return
         self._conn_count += 1
         self._add_connection(Connection(self, socket_transport(sock, f"conn{self._conn_count}")))
 

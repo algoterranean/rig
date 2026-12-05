@@ -276,6 +276,19 @@ def _named(buffers: list[Buffer]) -> str:
     return names if len(buffers) <= 3 else f"{names} and {len(buffers) - 3} more"
 
 
+@command(name="engine.show_token")
+def show_token() -> None:
+    """Show the token that a connection to the engine's socket must present
+    first, and the socket's path: what `rig --tui --attach PATH` and a script
+    of yours are given (ENGINE 4.1).  They are shown in the echo area and
+    are not put in `*messages*`.  A program that has the token can evaluate
+    code in the editor, so give it to none that should not."""
+    frame = ed.frame
+    if ed.listen_token is None or ed.listen_path is None or frame is None:
+        raise RigError("The engine is not listening on a socket")
+    frame.show_message(f"Token {ed.listen_token} for the socket {ed.listen_path}")
+
+
 @command(name="engine.exit")
 async def exit_engine() -> None:
     """Stop the engine.  If files have changes that are not saved, they are
