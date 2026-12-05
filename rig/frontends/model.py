@@ -121,6 +121,8 @@ class FrameModel:
         self.popup: dict[str, Any] | None = None
         self.message: tuple[str, str] | None = None  # (text, kind) of the latest message
         self.keys = ""  # a pending key sequence or prefix argument
+        # The key menu that is open, as the engine describes it (doc/KEYMENUS.md 5).
+        self.keymenu: dict[str, Any] | None = None
         self.menu: list[Any] = []
         self.messages: list[tuple[str, str]] = []
 
@@ -195,6 +197,7 @@ class FrameModel:
                 self.minibuffers.clear()
                 self.popup = None
                 self.keys = ""
+                self.keymenu = None
                 self.resets += 1
             elif name == "face_define":
                 self.faces[args[0]] = args[1]
@@ -230,6 +233,8 @@ class FrameModel:
                 self.outline = args[0]
             elif name == "settings":
                 self.settings = args[0]
+            elif name == "keymenu":
+                self.keymenu = args[0]
             elif name == "focus":
                 self.focus = args[0]
                 if self.focus in self.windows():

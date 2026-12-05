@@ -151,6 +151,12 @@ class Editor:
         from rig.std import install_menu
 
         install_menu(self.menu)
+        # Menus of keys (doc/KEYMENUS.md), which are not the application menu.
+        from rig.keymenu import KeyMenus
+        from rig.std.keymenus import install as install_key_menus
+
+        self.key_menus = KeyMenus(self)
+        install_key_menus(self.key_menus)
         self.histories: dict[str, list[str]] = {}
         # Key-to-flush times in seconds, collected while this is a list
         # (`python -m rig.tools.bench`); None when not measuring.

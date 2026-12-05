@@ -1031,6 +1031,97 @@
    "since": "0.1"
   },
   {
+   "name": "rig.keymenu.Item",
+   "kind": "class",
+   "signature": "(keys: 'tuple[str, ...]', label: 'str', command: 'str | None' = None, menu: 'str | None' = None, args: 'tuple[Any, ...]' = (), stay: 'bool | None' = None, option: 'str | None' = None) -> None",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenu",
+   "kind": "class",
+   "signature": "(name: 'str', title: 'str | Callable[[], str] | None' = None, *, stay: 'bool' = False) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenu.add",
+   "kind": "method",
+   "signature": "(self, column: 'str', key: 'str', command: 'str | None' = None, label: 'str | None' = None, *, menu: 'str | None' = None, stay: 'bool | None' = None, args: 'tuple[Any, ...] | list[Any]' = (), option: 'str | None' = None) -> 'Item'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenu.items",
+   "kind": "method",
+   "signature": "(self) -> 'Iterator[Item]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenu.remove",
+   "kind": "method",
+   "signature": "(self, key: 'str') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenus",
+   "kind": "class",
+   "signature": "(editor: 'Editor | None' = None) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenus.close",
+   "kind": "method",
+   "signature": "(self, frame: 'Frame') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenus.define",
+   "kind": "method",
+   "signature": "(self, name: 'str', title: 'str | Callable[[], str] | None' = None, *, stay: 'bool' = False, columns: 'dict[str, list[tuple[Any, ...] | dict[str, Any]]] | None' = None, owner: 'str | None' = None) -> 'KeyMenu'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenus.menu",
+   "kind": "method",
+   "signature": "(self, name: 'str') -> 'KeyMenu'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenus.names",
+   "kind": "method",
+   "signature": "(self) -> 'list[str]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenus.open",
+   "kind": "method",
+   "signature": "(self, frame: 'Frame', name: 'str') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenus.remove",
+   "kind": "method",
+   "signature": "(self, name: 'str') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.keymenu.KeyMenus.resolved",
+   "kind": "method",
+   "signature": "(self, name: 'str') -> 'KeyMenu | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.keys.describe",
    "kind": "function",
    "signature": "(keys: 'tuple[str, ...] | list[str]') -> 'str'",
@@ -1719,7 +1810,7 @@
   {
    "name": "rig.project.Project",
    "kind": "class",
-   "signature": "(root: 'Path', file: 'Path', general: 'dict[str, Any]' = <factory>, by_mode: 'dict[str, dict[str, Any]]' = <factory>, skipped: 'list[str]' = <factory>, error: 'str | None' = None) -> None",
+   "signature": "(root: 'Path', file: 'Path', general: 'dict[str, Any]' = <factory>, by_mode: 'dict[str, dict[str, Any]]' = <factory>, skipped: 'list[str]' = <factory>, error: 'str | None' = None, menus: 'Any' = None) -> None",
    "tier": "provisional",
    "since": "0.1"
   },

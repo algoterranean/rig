@@ -23,6 +23,7 @@ from rig.text.buffer import Buffer, Change
 from rig.text.marker import Cursor, Marker
 
 if TYPE_CHECKING:
+    from rig import keymenu
     from rig.commands import PrefixArg
     from rig.editor import Editor
     from rig.keymap import Keymap
@@ -992,6 +993,9 @@ class Frame:
         # (doc/TYPING.md 4.3).  A prompt's candidates are not this.
         self.popup: Popup | None = None
         self._sent_menu: Any = None
+        # The key menu that is open, if one is (doc/KEYMENUS.md).
+        self.key_menu: keymenu.Open | None = None
+        self._sent_key_menu: Any = None
         scratch = editor.buffers.get("*scratch*")
         if scratch is None:  # an empty buffer is falsy, so test for None
             scratch = editor.buffers.new("*scratch*")
@@ -1429,6 +1433,10 @@ class Frame:
         if stamp != self._sent_menu:
             self._sent_menu = stamp
             body.append(["menu", menu.tree(self.editor.dispatcher.active_keymaps(self))])
+        key_menu = self.editor.key_menus.describe(self)
+        if key_menu != self._sent_key_menu:
+            self._sent_key_menu = key_menu
+            body.append(["keymenu", key_menu])
 
     # -- updates ------------------------------------------------------------
 
@@ -1508,6 +1516,7 @@ class Frame:
             self._sent_minibuffers = {}
             self._sent_keys = None
             self._sent_menu = None
+            self._sent_key_menu = None
             self._popup_dirty = True
             self._popup_shown = False
             self.sent_workbench = {}

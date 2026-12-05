@@ -41,6 +41,12 @@ TEMPLATE = """\
 #
 # [mode.python.options]
 # tab_width = 4
+#
+# Key menus (C-; opens the main one).  A key under a heading runs a command:
+#
+# [menus.main.columns.Mine]
+# e = "eval_buffer"
+# k = { command = "buffers.kill", label = "kill this buffer" }
 """
 
 
@@ -70,11 +76,14 @@ def load(editor: Editor, *, say_later: bool = False) -> project.Project | None:
         found = None
         general: dict[str, Any] = {}
         by_mode: dict[str, dict[str, Any]] = {}
+        editor.key_menus.apply_settings(None)
     else:
         found = project.read(paths.meta_dir(), trusted=True, file=file)
         if found.error is not None:
             say(f"{file}: {found.error}", "error")
             return found  # what was applied before stands
+        # The `[menus]` table is laid over the key menus (doc/KEYMENUS.md).
+        found.skipped.extend(editor.key_menus.apply_settings(found.menus))
         if found.skipped:
             say(f"{file}: skipped {', '.join(found.skipped)}", "warning")
         general, by_mode = found.general, found.by_mode

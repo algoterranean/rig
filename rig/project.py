@@ -39,6 +39,8 @@ class Project:
     # What the file said that was not applied, each with the reason.
     skipped: list[str] = field(default_factory=list[str])
     error: str | None = None  # why the file could not be read at all
+    # The `[menus]` table of the user's own file, as it was written (doc/KEYMENUS.md).
+    menus: Any = None
 
     def values_for(self, buffer: Buffer) -> dict[str, Any]:
         """The values that apply to BUFFER: the general section, then the
@@ -102,6 +104,13 @@ def read(root: Path, *, trusted: bool = False, file: Path | None = None) -> Proj
                         project.by_mode[str(mode)] = found
                     else:
                         project.skipped.append(f"mode.{mode}.{inner}")
+        elif key == "menus":
+            # Key menus say which commands keys run: the user's file may, and
+            # a project's, which is read without asking, may not.
+            if trusted:
+                project.menus = value
+            else:
+                project.skipped.append("menus (not something a project may set)")
         else:
             project.skipped.append(str(key))
     return project

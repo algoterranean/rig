@@ -194,6 +194,21 @@ class Dispatcher:
                 if recorder is not None and recorder.frame is frame:
                     recorder.add(macros.Key(key))
                 return False
+            if (
+                frame.key_menu is not None
+                and "mouse-" not in key
+                and frame.focus.id not in frame.minibuffers
+            ):
+                # A key menu is open, and its keys come first (doc/KEYMENUS.md).
+                picked = self.editor.key_menus.feed(frame, key)
+                if not isinstance(picked, tuple):
+                    if picked is None:
+                        frame.transient = None  # the keys of a count are over, as after any key
+                        return False
+                else:
+                    frame.transient = None
+                    command, item = picked
+                    return self._launch(frame, command, key=key, args=item.args)
             found = self._resolve(frame, key, over)
             if found is None:
                 return False

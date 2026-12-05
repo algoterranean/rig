@@ -25,6 +25,7 @@ from rig.std import (
     git_refs,
     grammars,
     help,  # noqa: A004
+    keymenus,
     killring,
     lines,
     lsp,
@@ -78,6 +79,7 @@ __all__ = [
     "search",
     "structure",
     "help",
+    "keymenus",
     "killring",
     "lines",
     "lsp",
@@ -233,6 +235,8 @@ _BINDINGS = {
     "C-h a": "apropos", "M-.": "find_source",
     "<f1> k": "describe_key", "<f1> x": "describe_command", "<f1> v": "describe_option",
     "<f1> a": "apropos",
+    # key menus (std/keymenus.py); a terminal cannot send C-;
+    "C-;": "keymenu.main", "C-c <space>": "keymenu.main", "C-c <return>": "keymenu.mode",
     # mouse
     "<mouse-2>": "mouse.set_cursor",  # a middle click: here, then the paste the frontend sends
     "<mouse-1>": "mouse.set_cursor", "<drag-mouse-1>": "mouse.drag",
@@ -383,6 +387,7 @@ MENU = [
     ("Help/Describe Key…", "describe_key"),
     ("Help/Describe Command…", "describe_command"),
     ("Help/Search Commands…", "apropos"),
+    ("Help/Key Menu", "keymenu.main"),
 ]
 
 
