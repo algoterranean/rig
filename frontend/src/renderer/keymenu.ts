@@ -42,6 +42,15 @@ export function reachable(keys: string[], pending: string[]): boolean {
   return pending.length <= keys.length && pending.every((key, index) => keys[index] === key);
 }
 
+/**
+ * The keys that a click on an item sends: those of the item that have not
+ * been typed yet.  `null` for an item that the keys typed so far do not lead
+ * to, where a click does nothing.
+ */
+export function keysToSend(keys: string[], pending: string[]): string[] | null {
+  return reachable(keys, pending) ? keys.slice(pending.length) : null;
+}
+
 /** What an item is called for a reader that cannot see the panel. */
 export function itemName(item: KeyMenuItem): string {
   const parts = [`${keyText(item.keys)}: ${item.label}`];
@@ -63,7 +72,7 @@ export class KeyMenuView {
   private drawn = "";
   private readonly press: (keys: string[]) => void;
 
-  /** `press` is called with the keys of an item that was clicked. */
+  /** `press` is called with the keys to send for an item that was clicked. */
   constructor(press: (keys: string[]) => void) {
     this.press = press;
     this.root = element("div", "rig-keymenu");
@@ -112,7 +121,10 @@ export class KeyMenuView {
     if (!item.enabled) row.setAttribute("aria-disabled", "true");
     row.append(element("kbd", "rig-keymenu-key", keyText(item.keys)), element("span", "rig-keymenu-label", item.label));
     if (item.value !== undefined) row.append(element("span", "rig-keymenu-value", item.value));
-    row.addEventListener("click", () => this.press(item.keys));
+    row.addEventListener("click", () => {
+      const keys = keysToSend(item.keys, pending);
+      if (keys !== null && keys.length > 0) this.press(keys);
+    });
     return row;
   }
 }

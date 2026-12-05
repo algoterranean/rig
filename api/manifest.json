@@ -1129,6 +1129,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.keys.from_text",
+   "kind": "function",
+   "signature": "(text: 'str') -> 'str | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.keys.is_printable",
    "kind": "function",
    "signature": "(key: 'str') -> 'bool'",

@@ -357,8 +357,16 @@ class KeyMenus:
     def menu(self, name: str) -> KeyMenu:
         """The menu NAME as code defined it, to add to or take from.  One that
         is not there yet is made, empty."""
+        owner = caller_module()
         found = self.menus.get(name)
-        return found if found is not None else self.define(name, owner=caller_module())
+        if found is None:
+            return self.define(name, owner=owner)
+        if ownership.owner_of("key menu", name) == owner:
+            # The module that made the menu asks for it again: evaluating it
+            # a second time must count the menu among what it still registers.
+            menu = found
+            ownership.record(owner, "key menu", name, lambda: self._forget(name, menu))
+        return found
 
     @provisional("0.1")
     def remove(self, name: str) -> None:
@@ -443,10 +451,39 @@ class KeyMenus:
         if seconds > 0 and loop is not None:
             state.timer = loop.call_later(seconds, self._timed_out, frame, state)
 
+    def dismiss(self, frame: Frame) -> None:
+        """Close FRAME's menu with nothing run.  A count that was typed for
+        the command of one of its keys is over too, and does not pass to the
+        next command."""
+        self.close(frame)
+        frame.prefix = None
+        frame.transient = None  # the keys that go on with a count
+        frame.clear_keys()
+
     def _timed_out(self, frame: Frame, state: Open) -> None:
         state.timer = None
         if frame.key_menu is state:
+            self.dismiss(frame)
+
+    def _foreign(self, frame: Frame, typed: str) -> None | _Pass:
+        """What was typed is not in the menu: say so; or close the menu and
+        answer PASS, when the option says that such a key runs."""
+        if frame.editor.options.key_menu_foreign_keys == "run":
             self.close(frame)
+            return PASS
+        said = f"{typed} is not in this menu ({QUIT_KEYS[0]} closes it)"
+        frame.editor.message(said, frame=frame)
+        return None
+
+    def feed_text(self, frame: Frame, text: str) -> None | _Pass:
+        """Give the menu text that is not one key, such as a word that an
+        input method committed.  No item can be on it."""
+        state = frame.key_menu
+        assert state is not None
+        state.pending = []
+        self._wait(frame, state)
+        frame.schedule_update()
+        return self._foreign(frame, text)
 
     def feed(self, frame: Frame, key: str) -> tuple[Command, Item] | None | _Pass:
         """Give KEY to the menu that FRAME has open.
@@ -465,7 +502,7 @@ class KeyMenus:
         self._wait(frame, state)
         frame.schedule_update()
         if key in QUIT_KEYS:
-            self.close(frame)
+            self.dismiss(frame)
             return None
         state.pending.append(key)
         found = menu.lookup(state.pending)
@@ -476,16 +513,14 @@ class KeyMenus:
         state.pending = []
         if found is False:
             if alone and key == CLOSE_KEY:
-                self.close(frame)
+                self.dismiss(frame)
             elif alone and key == BACK_KEY and state.back:
                 self._set(frame, Open(state.back[-1], state.back[:-1]))
-            elif alone and editor.options.key_menu_foreign_keys == "run":
-                self.close(frame)
-                return PASS
+            elif alone:
+                return self._foreign(frame, typed)
             else:
-                editor.message(
-                    f"{typed} is not in this menu ({QUIT_KEYS[0]} closes it)", frame=frame
-                )
+                said = f"{typed} is not in this menu ({QUIT_KEYS[0]} closes it)"
+                editor.message(said, frame=frame)
             return None
         assert isinstance(found, Item)
         if found.menu is not None:
@@ -505,9 +540,10 @@ class KeyMenus:
 
     def describe(self, frame: Frame) -> dict[str, Any] | None:
         """What a frontend draws of FRAME's open menu, or None for nothing: no
-        menu is open, or a prompt has the keyboard and so the keys."""
+        menu is open, or the keys are not the menu's for now, because a prompt
+        has the keyboard or a command is waiting for one key."""
         state = frame.key_menu
-        if state is None or frame.focus.id in frame.minibuffers:
+        if state is None or frame.key_waiters or frame.focus.id in frame.minibuffers:
             return None
         menu = self.resolved(state.name)
         if menu is None:

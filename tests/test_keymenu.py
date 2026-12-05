@@ -367,6 +367,66 @@ def test_a_count_goes_to_the_command_that_a_key_runs(ui: HeadlessUI) -> None:
     assert "Mine" not in labels(shown(ui))
 
 
+def test_a_menu_that_is_dismissed_takes_the_count_with_it(ui: HeadlessUI) -> None:
+    ui.type("abcdefghijklmnopqrstuvwxyz")
+    for dismissal in ("q", "C-g", "<escape>"):
+        ui.keys("C-a", "C-u", "3", "C-;", dismissal)
+        assert shown(ui) is None
+        ui.keys("C-f")  # one character, and not three
+        assert ui.cursors() == [(1, 1)], dismissal
+        ui.keys("5")  # and a digit is text again
+        ui.keys("<backspace>")
+        assert ui.lines_of(ui.view) == ["abcdefghijklmnopqrstuvwxyz"], dismissal
+    # A menu that closes for want of a key is dismissed in the same way.
+    ui.eval("ed.options.key_menu_timeout = 0.05")
+    ui.keys("C-a", "C-u", "3", "C-;")
+    deadline = time.monotonic() + 5
+    while shown(ui) is not None:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    ui.keys("C-f")
+    assert ui.cursors() == [(1, 1)]
+
+
+def test_text_from_an_input_method_is_the_menus_as_a_key_is(ui: HeadlessUI) -> None:
+    ui.type("abcdef")
+    ui.keys("C-a")
+    ui.eval(
+        "ed.key_menus.define('t', stay=True, columns={'M': [('f', 'forward_char'),"
+        "('<space>', 'end_of_line')]})"
+    )
+    ui.call("keymenu.open", "t")
+    ui.client.notify("input.text", "f")  # one character is that key
+    ui.idle()
+    assert ui.cursors() == [(1, 1)] and ui.lines_of(ui.view) == ["abcdef"]
+    ui.client.notify("input.text", "日本")  # more than one is no key of a menu
+    ui.idle()
+    assert "日本 is not in this menu" in ui.message
+    assert shown(ui) is not None and ui.lines_of(ui.view) == ["abcdef"]
+    ui.client.notify("input.text", " ")
+    ui.idle()
+    assert ui.cursors() == [(1, 6)]
+    ui.eval("ed.options.key_menu_foreign_keys = 'run'")
+    ui.client.notify("input.text", "日本")  # the menu closes, and the text is typed
+    ui.idle()
+    assert shown(ui) is None and ui.lines_of(ui.view) == ["abcdef日本"]
+
+
+def test_a_menu_that_stays_is_put_away_while_a_command_waits_for_one_key(ui: HeadlessUI) -> None:
+    ui.eval("ed.key_menus.define('t', stay=True, columns={'M': [('r', 'register.copy')]})")
+    ui.type("abc")
+    ui.keys("C-x", "h")
+    ui.call("keymenu.open", "t")
+    ui.keys("r")  # the command asks which register, with no prompt
+    assert value(ui, "len(_f.key_waiters)") == 1
+    assert shown(ui) is None  # a click on an item would have answered the question
+    ui.keys("r")  # the answer, and not the menu's key again
+    assert value(ui, "len(_f.key_waiters)") == 0
+    menu = shown(ui)
+    assert menu is not None and menu["name"] == "t"
+    assert "Copied to register r" in ui.message
+
+
 def test_a_menu_that_stays_is_put_away_while_a_prompt_has_the_keys(ui: HeadlessUI) -> None:
     ui.eval("ed.key_menus.define('t', stay=True, columns={'M': [('x', 'execute_command')]})")
     ui.call("keymenu.open", "t")
@@ -523,6 +583,7 @@ INIT = """\
 from rig import ed
 
 ed.key_menus.menu("main").add("From init", "I", "init.open", "the init file")
+ed.key_menus.menu("fresh").add("A", "u", "undo")
 ed.key_menus.define("mine", "My menu", columns={"A": [("a", "select_all")]})
 """
 
@@ -537,7 +598,14 @@ def test_the_settings_file_and_the_init_file_change_the_menus(tmp_path: Path) ->
     env = {"RIG_META_DIR": str(meta), "RIG_CONFIG_DIR": str(config)}
     with running_engine(env=env) as path, HeadlessUI(path, rows=24, cols=100) as ui:
         assert value(ui, "ed.key_menus.names()")[-3:] == ["search", "toggle", "windows"]
-        assert {"mine", "notes"} <= set(value(ui, "ed.key_menus.names()"))
+        assert {"mine", "notes", "fresh"} <= set(value(ui, "ed.key_menus.names()"))
+        # Evaluating the init file again, unchanged, keeps the menu that `menu` made in it.
+        ui.open(config / "init.py")
+        ui.keys("C-c", "C-b")
+        fresh = "[' '.join(i.keys) for i in ed.key_menus.resolved('fresh').items()]"
+        assert "fresh" in value(ui, "ed.key_menus.names()") and value(ui, fresh) == ["u"]
+        ui.keys("C-c", "C-b")
+        assert "fresh" in value(ui, "ed.key_menus.names()") and value(ui, fresh) == ["u"]
         ui.keys("C-;")
         menu = shown(ui)
         assert menu is not None and menu["title"] == "Mine"

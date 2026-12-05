@@ -40,12 +40,12 @@ key, so a user finds a command by reading.
 | K4 | A menu closes after a key unless the menu or the item has `stay`. | These are the blue and red heads of a hydra, with one word in place of the colours. |
 | K5 | The open menu takes every key of the keyboard. `C-g` and `<escape>` always close it. `q` closes it and `<backspace>` goes back to the menu before, unless an item has that key. | A menu whose keys sometimes go to the text is hard to predict. The two keys that always close are the two that cancel everywhere else. |
 | K6 | A key that the menu does not have gives a warning and the menu stays open. The option `key_menu_foreign_keys = "run"` closes the menu instead and lets the key do what it does elsewhere. | The first is what bitmacs does (`:foreign-keys warn`). The second is the other common choice, and one option covers it. |
-| K7 | The menu is hidden and takes no key while a prompt has the keyboard. A menu cannot be opened from a prompt. | An item that stays open can run a command that asks a question. The answer must be typed into the prompt. |
+| K7 | The menu is hidden and takes no key while a prompt has the keyboard, or while a command waits for one key (`Ask.char`). A menu cannot be opened from a prompt. | An item that stays open can run a command that asks a question. The answer must go to the question, and a click on an item of a visible menu would be taken as the answer. |
 | K8 | Menus are changed in two places: the `[menus]` table of `~/.rig/settings.toml`, and Python (`ed.key_menus`) in `init.py` or an extension. | The ticket asks for either, and both are cheap. The file is for a user who wants one more key, and Python is for a title that is worked out or a menu that an extension brings. |
 | K9 | The `[menus]` table is a list of changes that is applied over the menus that code defined, each time a menu is used. Code never sees the changes. | The file is read again whenever it is saved. With the changes kept apart, reading it again cannot leave anything of the earlier version behind. |
 | K10 | A project's `.rig/settings.toml` may not change menus. | That file is read without asking from a directory that may have come from anywhere (SETTINGS S3). A menu says which command a key runs. |
 | K11 | Opening a menu is not recorded in a keyboard macro and is not replayed. The command that a key of the menu ran is recorded. | A replay runs commands and presses no keys, so a menu that a replay opened would be left open at the end. |
-| K12 | A count typed before `keymenu.main` goes to the command that a key of the menu runs. | A hydra passes the prefix argument on too. `C-u 3 C-; ...` then means what `C-u 3` means before the command's own key. |
+| K12 | A count typed before `keymenu.main` goes to the command that a key of the menu runs. A menu that is dismissed with nothing run (`q`, `C-g`, `<escape>`, the timeout) ends the count. | A hydra passes the prefix argument on too. `C-u 3 C-; ...` then means what `C-u 3` means before the command's own key. A count that outlived a dismissed menu would apply to an unrelated command later. |
 | K13 | A mode's menu is the menu called `NAME-mode`, for example `python-mode`. `keymenu.mode` opens the menu of the buffer's mode, or of the nearest mode that it is made from. | A name is the whole convention. A settings file can define a mode's menu with nothing more than the right name. |
 | K14 | The standard menus are a start and not a catalogue: main, files, buffers, windows, projects, search, git, code, toggle, help and `python-mode`. | The ticket asks for the skeleton. A test checks that every item names a command that exists. |
 
@@ -136,7 +136,8 @@ ed.key_menus.define(  # a whole menu, replacing any of that name
 
 `define`, `menu` and `add` record what they registered under the module that
 called them (EXTENSIONS 5). Evaluating `init.py` again removes the items and
-menus that it no longer adds. An item that replaced a standard item is not
+menus that it no longer adds, and keeps a menu that `menu` made there and
+still asks for. An item that replaced a standard item is not
 put back when it is removed. A key binding behaves the same way.
 
 Where the file and Python both change one key of one menu, the file's change
@@ -164,6 +165,10 @@ view is not a minibuffer. `feed` then does one of these things.
 | `q`, with no item on it | The menu closes. |
 | `<backspace>`, with no item on it | The menu before opens again. |
 | Any other key | A warning, or with `key_menu_foreign_keys = "run"` the menu closes and the key is looked up in the keymaps. |
+
+Text that an input method committed (`input.text`) goes the same way. One
+character is handled as that key. Longer text is no key of a menu, so it
+gets the warning, or with `"run"` the menu closes and the text is inserted.
 
 The command is started with `Dispatcher._launch`, like the command of any
 key. It therefore has an undo step, is recorded in a macro, becomes what
@@ -204,7 +209,9 @@ changed option value or a changed title reaches the frontend with the next
 redraw.
 
 A frontend sends nothing new. A click on an item sends the item's keys as
-ordinary key input.
+ordinary key input. When some keys of a longer item are already typed, the
+click sends only the keys that are left, and a click on an item that the
+typed keys do not lead to sends nothing.
 
 ### 5.3 Commands, keys and options
 

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { itemName, keyText, type KeyMenuItem, reachable } from "../src/renderer/keymenu.ts";
+import { itemName, keysToSend, keyText, type KeyMenuItem, reachable } from "../src/renderer/keymenu.ts";
 import { FrameModel } from "../src/renderer/model.ts";
 
 const item = (more: Partial<KeyMenuItem> = {}): KeyMenuItem => ({ keys: ["s"], label: "stage", kind: "command", stay: false, enabled: true, ...more });
@@ -19,6 +19,16 @@ test("an item is reachable while the keys typed so far begin its keys", () => {
   assert.equal(reachable(["g", "o"], ["g"]), true);
   assert.equal(reachable(["s"], ["g"]), false);
   assert.equal(reachable(["g"], ["g", "o"]), false);
+});
+
+test("a click sends the keys of the item that have not been typed yet", () => {
+  assert.deepEqual(keysToSend(["s"], []), ["s"]);
+  assert.deepEqual(keysToSend(["g", "o"], []), ["g", "o"]);
+  // `g` was typed: a click on `g o` is `o`, and not `g g o`.
+  assert.deepEqual(keysToSend(["g", "o"], ["g"]), ["o"]);
+  // The keys typed so far do not lead to the item: a click on it does nothing.
+  assert.equal(keysToSend(["s"], ["g"]), null);
+  assert.equal(keysToSend(["o"], ["g"]), null);
 });
 
 test("an item's name says its keys, its label and what else the panel shows of it", () => {

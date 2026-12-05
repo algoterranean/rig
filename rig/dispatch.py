@@ -218,6 +218,20 @@ class Dispatcher:
             # A mouse key is looked up in the keymaps of the view the mouse
             # is over, which need not be the one with the keyboard.
             return await self._begin(frame, "key", value["key"], None, self._view_of(frame, value))
+        if (
+            kind == "text"
+            and frame.key_menu is not None
+            and not frame.key_waiters
+            and frame.focus.id not in frame.minibuffers
+        ):
+            # Text that an input method committed is the open key menu's, as
+            # a key is: one character is that key, and more is no key of it.
+            typed = keys_module.from_text(str(value))
+            if typed is not None:
+                return await self._begin(frame, "key", typed, future)
+            if self.editor.key_menus.feed_text(frame, str(value)) is None:
+                frame.transient = None
+                return False
         names = {"text": "insert_text", "paste": "paste", "drop": "drop"}
         if kind in names:
             # A mode may take these itself: in a terminal they go to the
