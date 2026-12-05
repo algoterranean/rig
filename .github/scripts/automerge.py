@@ -88,6 +88,10 @@ BY_RIG = Engine(
     checked=True,
     local=True,
 )
+# How `review.py` starts the rig review's summary (`HEADING` there).  A comment of the
+# owner's is a summary only when it starts so: the owner writes other comments, and one of
+# them may quote the marker.
+HEADING = "### Rig review"
 # The values of `REVIEW_ENGINE` that have a meaning.  `greptile` and `both` make Greptile's
 # score the one that counts.
 VALUES = ("greptile", "rig", "both")
@@ -119,12 +123,14 @@ def wrote(comment: Json, engine: Engine, owner: str) -> bool:
     """Whether COMMENT is by an author whose summary counts for ENGINE.
 
     That is the engine's bot.  For an engine that is also run on the owner's
-    machine it is OWNER too, the owner of the repository.
+    machine it is OWNER too, the owner of the repository, in a comment that
+    starts as a summary starts.
     """
     user = comment["user"]
     if user["login"] == engine.author and user["type"] == "Bot":
         return True
-    return engine.local and bool(owner) and user["login"] == owner
+    mine = engine.local and bool(owner) and user["login"] == owner
+    return mine and comment["body"].startswith(HEADING)
 
 
 def review(

@@ -20,7 +20,9 @@
 # `review.py guard` refuses every other call (`doc/REVIEW.md`, section 5).
 #
 # RIG_REVIEW_TRUSTED names another commit to take `.github` from.  It is for
-# trying a change to the reviewer itself before that change is merged.
+# trying a change to the reviewer itself before that change is merged, so the
+# run is then a dry run: a score that counts for a merge comes only from the
+# reviewer of the default branch.
 # REVIEW_MODEL names the model.  Without it the variable REVIEW_MODEL of the
 # repository does, and without that the default of the login.
 #
@@ -47,12 +49,18 @@ repo=${about% *}
 branch=${about#* }
 url=$(git -C "$root" remote get-url origin)
 git -C "$root" fetch -q origin "$branch"
-trusted="${RIG_REVIEW_TRUSTED:-origin/$branch}"
+trusted="origin/$branch"
+if [ -n "${RIG_REVIEW_TRUSTED:-}" ]; then
+  trusted="$RIG_REVIEW_TRUSTED"
+  [ -n "$dry" ] || echo "RIG_REVIEW_TRUSTED is set, so this is a dry run: nothing will be written" >&2
+  dry="--dry-run"
+fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/rig-review.XXXXXX")
 work=$(cd "$work" && pwd -P)
-# What a failed review left is kept, to be looked at.  The status 2 is a refusal to start.
-trap 'code=$?; case "$code" in 0 | 2) rm -rf "$work" ;; *) echo "the review failed: its files are in $work" >&2 ;; esac' EXIT
+# What a review left is kept when a step after its start fails, to be looked at.
+reviewed=""
+trap 'code=$?; if [ "$code" = 0 ] || [ -z "$reviewed" ]; then rm -rf "$work"; else echo "the review failed: its files are in $work" >&2; fi' EXIT
 cd "$work"
 
 gh api "repos/$repo/pulls/$pr" \
@@ -81,8 +89,10 @@ git -C pr diff "$base...$head" > pr.diff
 export GITHUB_EVENT_PATH="$work/event.json" GITHUB_REPOSITORY="$repo"
 python3 trusted/.github/scripts/review.py prompt --changed changed.txt > prompt.md
 
-REVIEW_MODEL="${REVIEW_MODEL-$(gh variable get REVIEW_MODEL 2>/dev/null || true)}"
+# The working directory is no longer the checkout, so `gh` is told the repository.
+REVIEW_MODEL="${REVIEW_MODEL-$(gh variable get REVIEW_MODEL --repo "$repo" 2>/dev/null || true)}"
 status=0
+reviewed=yes
 # A session of Claude Code that runs this script must not pass its own state to the reviewer.
 env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 \
   claude -p --output-format stream-json --verbose \

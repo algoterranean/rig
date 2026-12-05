@@ -580,6 +580,12 @@ def test_the_summary_is_looked_for_among_the_comments_of_the_one_who_writes(
     review.post("me/rig", 7, HEAD, [], "the summary", "me")
     assert ['.user.login == "github-actions[bot]"' in each for each in asked] == [True, False]
     assert '.user.login == "me"' in asked[1]
+    # A comment that only quotes the marker is not rewritten: a summary starts as one.
+    assert all('startswith("### Rig review")' in each for each in asked)
+    assert all('test("<!-- rig_review_score:[0-9]+ -->")' in each for each in asked)
+    assert review.HEADING == automerge.HEADING
+    body = review.summary(result(), CHANGED, [], repo="me/rig", head=HEAD)
+    assert body.startswith(review.HEADING) and review.marker(5) in body
     # The name goes into a question that is put to GitHub, so it must be a login.
     with pytest.raises(ValueError, match="not a login"):
         review.post("me/rig", 7, HEAD, [], "the summary", 'me" or true or "')

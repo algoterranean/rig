@@ -42,6 +42,8 @@ BOT = "github-actions[bot]"
 # The end of each comment on a line.  The owner writes other comments under the same name
 # as a review that is run on the owner's machine, and this tells the review's apart.
 MARK = "<!-- rig_review -->"
+# How the summary comment starts.  `automerge.py` knows this too (`HEADING`).
+HEADING = "### Rig review"
 SEVERITIES = ("bug", "risk", "nit")
 # GitHub refuses a comment body longer than 65536 characters.
 LONGEST = 60000
@@ -385,7 +387,7 @@ def summary(
     }
     found = ", ".join(f"{count} `{name}`" for name, count in counts.items() if count) or "no faults"
     parts = [
-        "### Rig review",
+        HEADING,
         result["summary"].strip()[: LONGEST // 2],
         f"## Confidence score: {score}/5",
         f"The review found {found}." + (f" The score was {lowered}." if lowered else ""),
@@ -423,7 +425,10 @@ def post(
     """Write the review of HEAD, if it has comments, and make BODY the one summary comment.
 
     AUTHOR is the login that the token writes as.  The summary of an earlier
-    review is looked for among that author's comments.
+    review is looked for among that author's comments.  It is one that starts
+    as `summary` starts and holds a whole marker: the owner, who is the author
+    on the owner's machine, writes other comments, and one of them may quote
+    the marker.
 
     Raises ValueError, and writes nothing, when a text to be written holds
     the start of a token: anyone can read the pull request.
@@ -445,8 +450,8 @@ def post(
         "--paginate",
         f"repos/{repo}/issues/{number}/comments?per_page=100",
         "--jq",
-        f'.[] | select(.user.login == "{author}" and (.body | contains("rig_review_score:")))'
-        " | .id",
+        f'.[] | select(.user.login == "{author}" and (.body | startswith("{HEADING}"))'
+        ' and (.body | test("<!-- rig_review_score:[0-9]+ -->"))) | .id',
     ).split()
     if old:
         gh("api", "-X", "PATCH", f"repos/{repo}/issues/comments/{old[-1]}", send={"body": body})

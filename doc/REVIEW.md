@@ -37,7 +37,7 @@ Greptile's documents and its v3 announcement give four causes.
 | `.github/review/settings.json` | The settings that make Claude Code ask the guard before each tool call. |
 | `tests/test_review.py` | The tests of `review.py`. |
 | `.github/scripts/automerge.py` | The rules of the merge. It reads the score of the reviewer that `REVIEW_ENGINE` names. |
-| `.github/workflows/automerge.yml` | The workflow that runs `automerge.py`, after a review, after CI and after a comment of Greptile's. |
+| `.github/workflows/automerge.yml` | The workflow that runs `automerge.py`: after a run of the review's workflow, after CI, after a comment of Greptile's, and after a comment of the owner's that holds the marker of the score. |
 | `greptile.json` | The setting that makes Greptile review only when it is asked. |
 | `.claude/scripts/rig-review.sh` | The review on the owner's machine: the steps of the workflow, written with the owner's login. |
 | `.claude/commands/rig-review.md` | The command `/rig-review`, which runs that script. |
@@ -227,7 +227,9 @@ These were established on 2026-12-05 for the switch.
 | GitHub has not started the workflow once. Each of its three runs ended in `startup_failure` with no job. | Read from GitHub's API and from the page of a run, which says: "GitHub restricts `pull_request_target` on public repositories by default. To allow the event trigger, configure an Actions policy." GitHub's documentation says that this default was enforced from 2026-12-02. The repository has no Actions policy (`GET /repos/OWNER/REPO/actions/policies`). |
 | `automerge.review` finds the score and the commit in a summary that `review.summary` wrote, and takes the script's marker when the model's words hold another. | Tests in `tests/test_review.py`. |
 | `watch-pr.sh` prints the score that a reviewer gave the last commit when that reviewer wrote no review of the commit. | Its requests were run on pull request #39 with the waits taken out. Greptile had scored the head commit 5/5 in its summary and had written no review of that commit. |
-| `gh variable get REVIEW_ENGINE` fails when the variable is not set, and `watch-pr.sh` then waits for Greptile. | Run locally. |
+| `gh variable get REVIEW_ENGINE` fails when the variable is not set, and `watch-pr.sh` then takes the rig review for the engine and waits for the checks alone. | Run locally. |
+| `rig-review.sh` writes a review on a pull request with the owner's login: a review with a comment on each line, and one summary comment. | Run on pull request #43, which is the change that added the script. The review had five comments on lines and a summary with 4/5. Its six findings were right, and the same pull request acts on them. |
+| `"autoReview": []` alone does not stop Greptile. | Pull request #43 was opened with a `greptile.json` that held only that setting. Greptile reviewed it three minutes later, unasked, and gave it 4/5. |
 
 These have not been verified. The first review that the workflow runs
 settles most of them.
@@ -242,10 +244,13 @@ settles most of them.
   does not say whether a file that sets one field leaves the other fields as
   the dashboard has them.
 - Greptile's documentation says of `autoReview` that "`[]` means never", and
-  of an older setting with the same meaning that it "skips auto-reviews but
-  allows manual triggers". It was not tried whether a comment that mentions
-  `@greptileai` still starts a review of a pull request whose `greptile.json`
-  has `"autoReview": []`.
+  Greptile reviewed pull request #43 all the same. `greptile.json` now also
+  holds `"skipReview": "AUTOMATIC"`, which the documentation calls the legacy
+  form of the same setting. No pull request has been opened with both, so it
+  is not known whether Greptile then stays away. If it does not, the owner
+  turns Greptile off in its dashboard. Under the default a review of
+  Greptile's decides nothing, so the cost of this is a review that was not
+  wanted.
 - The scrub setting starts the model's commands in a separate process
   namespace on Linux. Whether that works on GitHub's runners was not tried.
   Anthropic's own action for GitHub sets it there.
@@ -305,19 +310,22 @@ uses the new value from its next run.
 | Value | Who reviews | Whose 5/5 merges a pull request |
 |---|---|---|
 | `rig`, or not set | The rig review. The owner runs it with `/rig-review` (section 12). GitHub also runs it on each pull request once the owner has allowed the workflow (section 9). | The rig review's |
-| `greptile` | Greptile, when a comment on the pull request mentions `@greptileai`. | Greptile's |
+| `greptile` | Greptile. When `greptile.json` keeps it from starting by itself, a comment on the pull request that mentions `@greptileai` asks for a review. | Greptile's |
 | `both` | Both, each started as above. | Greptile's, so that the two can be compared at no risk |
 
 A value that is none of these is treated as `rig`.
 
-Greptile reviews only when it is asked, whatever the value. `greptile.json`
-holds `"autoReview": []`, and Greptile's documentation says of that list of
-events that "`[]` means never". Nothing in the repository runs when a pull
-request opens, so nothing could tell Greptile in time to leave one pull
-request and review another. To have Greptile review every pull request again,
-take the setting out of `greptile.json` as well as changing the variable.
-Greptile reads the file from the branch of the pull request, so a branch that
-was made before the change still has the old file.
+Greptile is meant to review only when it is asked, whatever the value.
+`greptile.json` holds `"autoReview": []` and `"skipReview": "AUTOMATIC"`.
+Greptile's documentation says of the first that "`[]` means never", and calls
+the second the legacy form of it. The first alone did not stop Greptile
+(section 8), and the two together have not been tried. Nothing in the
+repository runs when a pull request opens, so nothing could tell Greptile in
+time to leave one pull request and review another. To have Greptile review
+every pull request again, take both settings out of `greptile.json` as well
+as changing the variable. Greptile reads the file from the branch of the
+pull request, so a branch that was made before the change still has the old
+file.
 
 Each part of the review uses the value in its own way.
 
@@ -520,7 +528,18 @@ these three things.
   setup that lets GitHub start the workflow.
 - `automerge.py` counts the summary of a review that the owner ran, which the
   owner's own account writes.
-- Greptile stops reviewing unless it is asked (section 10).
+- Greptile stops reviewing unless it is asked (section 10). The setting for
+  this did not stop Greptile on the first pull request that had it (section
+  8).
+
+Both reviewers reviewed pull request #43, which made these changes, and each
+gave it 4/5. The rig review made six findings and Greptile made two. One
+finding was made by both. Greptile alone found that the script asked `gh` for
+the repository's variable from a directory outside the checkout, so the
+chosen model was ignored. The rig review alone found five faults, among them
+that `RIG_REVIEW_TRUSTED` let a pull request supply the reviewer that scores
+it. All seven findings were right and were acted on in that pull request.
+Greptile's finding is the first in this document that the rig review missed.
 
 The points that the trial left open are still open (section 8).
 
@@ -577,7 +596,14 @@ Two variables of the environment change a run. `REVIEW_MODEL` names the
 model. Without it the repository's variable of that name does, and without
 that the default of the login does. `RIG_REVIEW_TRUSTED` names another commit
 to take `.github` from, and it is for trying a change to the reviewer before
-that change is merged.
+that change is merged. A run with it is a dry run. A review that is written
+comes only from the reviewer of the default branch, so that a pull request
+cannot supply the reviewer that scores it (R1).
+
+A summary is a comment that starts with `### Rig review` and holds a whole
+marker. `post` rewrites only such a comment, and `automerge.py` counts only
+such a comment of the owner's. A comment of the owner's that quotes the
+marker is neither rewritten nor counted.
 
 The three reviews of the trial (section 11) took one to three minutes each,
 and each would have cost between one and two dollars at API prices.

@@ -224,6 +224,14 @@ def test_a_rig_review_that_the_owner_ran_counts() -> None:
         "the rig reviewer's score is 4/5",
     )
     assert decide(comments=[rig_summary(4, by="me"), rig_summary(5) | late], engine=rig)[0]
+    # A comment of the owner's that only quotes the marker is not a summary, though it is newer.
+    quoted = rig_summary(5, by="me") | late
+    quoted["body"] = "The summary ends with this:\n\n" + quoted["body"]
+    assert decide(comments=[rig_summary(4, by="me"), quoted], engine=rig) == (
+        False,
+        "the rig reviewer's score is 4/5",
+    )
+    assert automerge.HEADING == "### Rig review" and rig_summary(5)["body"].startswith("### Rig")
     # Without the owner's name no person's summary counts.
     assert automerge.review([rig_summary(5, by="me")], "me/rig", rig) is None
     assert automerge.review([rig_summary(5, by="me")], "me/rig", rig, "me") == (5, HEAD)
@@ -366,8 +374,8 @@ def test_the_label_names_the_engine() -> None:
 
 
 def flags(text: str) -> list[str]:
-    """The flags of `claude -p` in TEXT, from `--output-format` to the model."""
-    found = re.search(r"claude -p (--output-format.*?)--disallowedTools", text, re.S)
+    """The flags of `claude -p` in TEXT: all of them, up to the file that it reads."""
+    found = re.search(r"claude -p (--output-format.*?)<", text, re.S)
     assert found is not None
     return found.group(1).replace("\\\n", " ").split()
 
@@ -376,7 +384,7 @@ def test_the_files_agree_on_the_switch_and_on_the_reviewers_flags() -> None:
     # Greptile reads `greptile.json` from the branch of the pull request.  It reviews only
     # when it is asked: the rig review is the default.
     told = json.loads((ROOT / "greptile.json").read_text(encoding="utf-8"))
-    assert told == {"autoReview": []}
+    assert told == {"autoReview": [], "skipReview": "AUTOMATIC"}
     workflows = ROOT / ".github" / "workflows"
     review = (workflows / "review.yml").read_text(encoding="utf-8")
     assert f"name: {automerge.REVIEW_CHECK}\n" in review
@@ -394,6 +402,16 @@ def test_the_files_agree_on_the_switch_and_on_the_reviewers_flags() -> None:
     local = (ROOT / ".claude" / "scripts" / "rig-review.sh").read_text(encoding="utf-8")
     assert flags(local) == flags(review)
     assert "--settings trusted/.github/review/settings.json" in " ".join(flags(local))
+    assert flags(local)[-4:] == [
+        "--disallowedTools",
+        '"mcp__*"',
+        "${REVIEW_MODEL:+--model",
+        '"$REVIEW_MODEL"}',
+    ]
+    # After `cd "$work"` the script is outside the checkout, so `gh` is told the repository.
+    assert 'gh variable get REVIEW_MODEL --repo "$repo"' in local
+    # A reviewer that is not the default branch's writes nothing.
+    assert 'if [ -n "${RIG_REVIEW_TRUSTED:-}" ]' in local and 'dry="--dry-run"\nfi' in local
     assert (
         "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" in local and "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" in review
     )
