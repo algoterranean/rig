@@ -25,6 +25,7 @@ import secrets
 import stat
 import sys
 import tempfile
+import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -151,6 +152,11 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 OWN_TOOLS = "Use your own tools for it."
+
+# Held while a file that no buffer visits is read, changed and written.  Two
+# agents may edit one file at once, each in a worker thread, and the second
+# must read what the first wrote.
+_REWRITING = threading.Lock()
 
 
 class Refused(Exception):
@@ -295,23 +301,24 @@ def _write_file(path: Path, data: bytes) -> None:
 def _rewrite(path: Path, name: str, old: str, new: str, replace_all: bool) -> tuple[int, bool]:
     """Replace OLD with NEW in the file at PATH, and give the number of
     places and whether the file was made.  Runs in a worker thread."""
-    held = _read_file(path, name)
-    if held is None and old:
-        raise Refused(
-            f"{name} does not exist. To make it, call edit_buffer with an empty `old_text`."
-        )
-    text, encoding, bom, newline = held if held is not None else ("", "utf-8", False, "\n")
-    places = occurrences(name, text, old, replace_all)
-    for start in reversed(places):
-        text = text[:start] + new + text[start + len(old) :]
-    if newline != "\n":
-        text = text.replace("\n", newline)
-    data = text.encode(encoding, errors="surrogateescape")
-    try:
-        _write_file(path, codecs.BOM_UTF8 + data if bom else data)
-    except OSError as exc:
-        raise Refused(f"{name} could not be written: {exc.strerror or exc}.") from None
-    return len(places), held is None
+    with _REWRITING:
+        held = _read_file(path, name)
+        if held is None and old:
+            raise Refused(
+                f"{name} does not exist. To make it, call edit_buffer with an empty `old_text`."
+            )
+        text, encoding, bom, newline = held if held is not None else ("", "utf-8", False, "\n")
+        places = occurrences(name, text, old, replace_all)
+        for start in reversed(places):
+            text = text[:start] + new + text[start + len(old) :]
+        if newline != "\n":
+            text = text.replace("\n", newline)
+        data = text.encode(encoding, errors="surrogateescape")
+        try:
+            _write_file(path, codecs.BOM_UTF8 + data if bom else data)
+        except OSError as exc:
+            raise Refused(f"{name} could not be written: {exc.strerror or exc}.") from None
+        return len(places), held is None
 
 
 # -- the tools ------------------------------------------------------------------------------
@@ -479,7 +486,7 @@ async def diagnostics(session: Session, arguments: Mapping[str, Any]) -> dict[st
     if buffer is None:
         return said(f"{name} is not open in Rig, so no language server has looked at it.")
     rows = [
-        f"line {buffer.line_of(pos) + 1}: {SEVERITIES.get(item.severity, 'note')}: {item.summary}"
+        f"line {buffer.line_of(pos)}: {SEVERITIES.get(item.severity, 'note')}: {item.summary}"
         for pos, item in found.places(buffer)
     ]
     if not rows:

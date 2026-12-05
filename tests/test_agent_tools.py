@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -196,6 +198,29 @@ def test_a_file_that_no_buffer_visits_keeps_its_line_ends_and_its_mark(tmp_path:
         tools._rewrite(tmp_path / "data.bin", "data.bin", "a", "b", False)  # pyright: ignore[reportPrivateUsage]
 
 
+def test_two_edits_of_one_file_at_once_are_both_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "both.txt"
+    file.write_text("one two\n")
+    write = tools._write_file  # pyright: ignore[reportPrivateUsage]
+
+    def slow(path: Path, data: bytes) -> None:
+        time.sleep(0.2)  # the other edit has read the file by now, if it can
+        write(path, data)
+
+    monkeypatch.setattr(tools, "_write_file", slow)
+    edits = [
+        threading.Thread(target=tools._rewrite, args=(file, "both.txt", old, new, False))  # pyright: ignore[reportPrivateUsage]
+        for old, new in (("one", "1"), ("two", "2"))
+    ]
+    for edit in edits:
+        edit.start()
+    for edit in edits:
+        edit.join()
+    assert file.read_text() == "1 2\n"
+
+
 # -- the tools, in a running engine -----------------------------------------------------------
 
 
@@ -265,6 +290,20 @@ def test_a_read_of_a_saved_buffer_is_never_older_than_the_file(
     assert call(ui, "diagnostics", path="notes.txt") == (
         False,
         ["No language server reports anything for notes.txt."],
+    )
+    # What a language server says is given with the line that it is on, from 1.
+    ui.eval(
+        "from rig.lsp import diagnostics as _d\n"
+        f"_b = {NOTES}; _b.insert(len(_b), 'second line\\n'); _b.locals[_d.MARKED] = True\n"
+        "_b.layer(_d.LAYER).add(0, 7, diagnostic=_d.Diagnostic({}, _d.ERROR, 'bad word', 'kit'))\n"
+        "_b.layer(_d.LAYER).add(27, 33, diagnostic=_d.Diagnostic({}, _d.WARNING, 'odd', 'kit'))"
+    )
+    assert call(ui, "diagnostics", path="notes.txt") == (
+        False,
+        [
+            "The language servers report this for notes.txt:",
+            "line 1: error: bad word  (kit)\nline 2: warning: odd  (kit)",
+        ],
     )
 
 
