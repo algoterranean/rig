@@ -884,6 +884,26 @@ body {
   cursor: pointer;
 }
 
+/* An agent that does not ask before it acts (doc/ACP.md 11.3). */
+.rig-status-item[data-face="agent-unguarded"] {
+  color: var(--rig-agent-unguarded);
+  font-weight: bold;
+}
+
+/* The bell: the status bar flashes once (FRONTEND 5). */
+@keyframes rig-bell {
+  from {
+    filter: invert(1);
+  }
+  to {
+    filter: none;
+  }
+}
+
+.rig-bell {
+  animation: rig-bell 0.25s ease-out 1;
+}
+
 .rig-status-button:hover {
   background: var(--rig-hover);
 }

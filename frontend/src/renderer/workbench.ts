@@ -505,6 +505,8 @@ export class Workbench {
           made.textContent = item.text; // text, never markup
         }
         if (item.title) made.title = item.title;
+        // An item in a face of its own: the stylesheet has its colour.
+        if (item.face) made.dataset.face = item.face;
         if (command) {
           (made as HTMLButtonElement).type = "button";
           // The engine is told which item, and runs what it put there, in the view it describes.
@@ -514,6 +516,13 @@ export class Workbench {
       });
     this.statusLeft.replaceChildren(...draw(left, "left"));
     this.statusRight.replaceChildren(...draw(right, "right"));
+  }
+
+  /** The engine rang the bell: the status bar flashes, where a message would be read. */
+  flash(): void {
+    this.statusBar.classList.remove("rig-bell");
+    void this.statusBar.offsetWidth; // so that a second bell starts the flash again
+    this.statusBar.classList.add("rig-bell");
   }
 
   /** What is drawn, for tests: where each region is, and what the lists hold. */
