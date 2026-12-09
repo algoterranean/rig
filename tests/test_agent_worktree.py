@@ -96,6 +96,37 @@ def test_the_default_name_is_the_agent_and_the_lowest_free_number() -> None:
     # A name that is taken as a directory is taken, whatever branch is in it.
     assert worktree.first_free("claude", {"claude-1", "main"}) == "claude-2"
     assert worktree.first_free("", set()) == "agent-1"
+    # An agent's name is any key of the user's table, and a branch's name is not.
+    assert worktree.first_free("my agent", {"my-agent-1"}) == "my-agent-2"
+    assert worktree.first_free("team/claude", set()) == "team-claude-1"
+    assert worktree.stem(" -a~b^c:d?e*f[g\\h..i@{j}.lock. ") == "a-b-c-d-e-f-g-h.i-j-.lock"
+    assert worktree.stem("größer.2") == "größer.2"
+    assert worktree.stem("~^:") == "agent"
+
+
+def test_the_default_name_of_any_agent_is_a_name_that_git_takes(repo: Path) -> None:
+    async def go() -> None:
+        where = await worktree.place(repo)
+        for agent in (
+            "my agent",
+            "-x",
+            ".hidden",
+            "a..b",
+            "a~b^c:d",
+            "x@{y}",
+            "end.",
+            "a\\b",
+            "?*[",
+        ):
+            name = await worktree.default_name(where, agent)
+            assert await worktree.valid(repo, name), (agent, name)
+        record = await worktree.add(
+            where, await worktree.default_name(where, "my agent"), "my agent"
+        )
+        assert (record.branch, Path(record.path).name) == ("my-agent-1", "my-agent-1")
+        assert await worktree.default_name(where, "my agent") == "my-agent-2"
+
+    asyncio.run(go())
 
 
 def test_the_directory_of_a_branch_with_a_slash() -> None:

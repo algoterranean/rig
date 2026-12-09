@@ -2963,7 +2963,8 @@ while git runs.
    yes, n no)". Any other answer starts no session.
 3. Rig asks for the branch: "Branch of the worktree (default claude-2):".
    The default is the agent's name and the lowest number for which neither
-   a branch nor a directory exists.
+   a branch nor a directory exists. A character of the agent's name that a
+   branch's name cannot hold, such as a space, is `-` in the default.
 4. If the setup line of 29.3 is from the project's settings file and was
    not agreed to, it is shown and asked about.
 5. The conversation is made and shown, in the state `starting`. A task then

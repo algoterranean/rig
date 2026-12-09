@@ -23,6 +23,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import shutil
 import time
 from dataclasses import asdict, dataclass, replace
@@ -117,14 +118,26 @@ def directory_name(name: str) -> str:
     return name.replace("/", "-")
 
 
+def stem(agent: str) -> str:
+    """The name of AGENT as the start of a branch's name.  An agent's name
+    is any key of the user's table, and a branch's name may not hold a
+    space, `~`, `^`, `:` and more, begin with `-` or `.`, or hold `..`.
+    Letters, digits, `.`, `_` and `-` are kept, and `-` stands for a run of
+    anything else.  `agent` for a name of which nothing is left."""
+    kept = "".join(c if c.isalnum() or c in "._-" else "-" for c in agent)
+    kept = re.sub(r"-{2,}", "-", re.sub(r"\.{2,}", ".", kept))
+    return kept.strip("-.") or "agent"
+
+
 def first_free(agent: str, taken: set[str]) -> str:
-    """The default name of a worktree for AGENT: its name and the lowest
-    number that is in TAKEN neither as a branch nor as a directory."""
-    stem = directory_name(agent.strip()) or "agent"
+    """The default name of a worktree for AGENT: its name, as `stem` gives
+    it, and the lowest number that is in TAKEN neither as a branch nor as a
+    directory."""
+    start = stem(agent)
     number = 1
-    while f"{stem}-{number}" in taken:
+    while f"{start}-{number}" in taken:
         number += 1
-    return f"{stem}-{number}"
+    return f"{start}-{number}"
 
 
 def _count(number: int, one: str, many: str) -> str:
