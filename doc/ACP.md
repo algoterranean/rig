@@ -2,7 +2,8 @@
 
 Status: stages 1 to 6 of 7 are built (ALG-47 to ALG-52). Stage 7 is cancelled
 (ALG-53), because none of the three agents calls the methods that it would
-answer (section 16). The buffer tools over MCP (ALG-55) are section 28.
+answer (section 16). The buffer tools over MCP (ALG-55) are section 28, and
+a git worktree for each session (ALG-58) is section 29.
 Section 26 says how what was built differs from what is
 described before it, what the vendors' agents did when the tool of stage 1
 was run against them, and what stage 2 measured. Section 20 names the ticket
@@ -1204,8 +1205,8 @@ date.
 - **Steering** a running turn of Claude or Codex. Their adapters have an
   extension for it, `_session/steering`, whose parameters were not read.
 - **Subagents** shown as sessions of their own, and plans with identifiers.
-- **Several agents at work in one project at once**, each in a git worktree.
-  Rig has no support for worktrees.
+- **Several agents at work in one project at once**, each in a git worktree,
+  were not in this plan. Section 29 is their design (ALG-58).
 - **The Codex App Server** as a second structured interface, which would add
   a reading of the plan's limit for Codex.
 - **Claude Code's editor protocol** (section 15.5).
@@ -2394,7 +2395,7 @@ list cannot show them.
 - **A snapshot belongs to a turn and not to an agent.** It holds what every
   program and the user wrote before that moment. When another session works
   in the same project, the list says that it cannot tell the two apart.
-  Telling them apart needs git worktrees (section 23).
+  Telling them apart needs a git worktree for each session (section 29).
 
 **A turn waits for its snapshot.** The prompt is sent when the snapshot is
 done. A snapshot that takes longer than 5 seconds is given up, the prompt is
@@ -2915,3 +2916,339 @@ These parts are not built, or not verified.
   servers from its own settings, which Rig does not write (R7).
 - The smoke test was not run, because nothing in the protocol or in the
   Electron frontend changed.
+
+## 29. A worktree for each session (ALG-58)
+
+Two sessions that work in one project write to one working tree, so their
+edits collide and a snapshot cannot tell their changes apart (27.1).
+Decision S2 of `doc/SUPERVISION.md` gives a session a git worktree of its
+own. Rig makes the worktree, records it, shows where its work is, and
+removes it. This section is the design that section 9 of that document asks
+for, and it settles the seven points that are listed there.
+
+### 29.1 Decisions
+
+The owner decided S2 on 2026-12-05, and proposed W3 and W5 in the ticket.
+W6 follows the owner's own practice. The others are choices that I made by
+default, and the owner has not confirmed them.
+
+| # | Decision | Reason |
+|---|---|---|
+| W1 | A worktree is the directory `NAME` inside `TOP.worktrees`, which is beside the top directory `TOP` of the repository. For `~/projects/rig` it is `~/projects/rig.worktrees/NAME`. | A worktree inside the project would be in the file tree, in every search and in what a language server reads. Beside the repository, it adds one entry to that directory, and a shell finds it. |
+| W2 | A worktree has a branch of the same name, which starts at the commit that the project's tree has checked out. The user is asked for the name, and the default is the agent's name and a number, such as `claude-2`. | The owner pushes a branch that is named for its ticket. Accepting the default costs one key. |
+| W3 | The option `agent_worktree` says when a session gets a worktree: `ask`, `always` or `never`. With `ask`, which is the default, `agent.new` asks when another session of the project is alive. | The ticket's proposal. The first session of a project works in the project's own tree, as it does today. |
+| W4 | The session's `workspace` is still the project. Its `root` is the directory of the worktree that corresponds to the project's root. The agreement to start an agent (9.2) is kept for the project's root, and covers the project's worktrees. | The views count a session for the project that it was started from. A worktree holds the project's own files, so the question about them is the same question. |
+| W5 | The option `agent_worktree_setup` is a command line that Rig runs in a new worktree before the agent starts. A line that a project's settings file names is shown and asked about first, as a build's line is (ENGINE 11.4, B8). | The ticket's proposal. A new worktree has only what git tracks, and only the project can say what else it needs. |
+| W6 | Work comes back as the branch of the worktree. Rig merges nothing into the project's branch and writes nothing in the project's tree. | The owner's practice is a branch that is pushed for a pull request. A commit that is made in a worktree is in the project's repository at once, so no step of Rig's is needed. |
+| W7 | The file tree and the git panel show the project's own tree and nothing else. A worktree's files are buffers of the project. `agent.worktree_project` makes a worktree a project of its own, which then has the whole interface. | A worktree that is added as a project works today. A details sidebar that changed with the focused window would be a second way to show the same thing. |
+| W8 | Rig removes a worktree without being asked only when no session uses it, nothing in it is uncommitted, and the project's branch holds every commit of it. In every other case only `agent.worktree_remove` removes it, and that command asks first when work would be lost. | The ticket's rule: a worktree is never removed while it holds work that is in no branch, unless the user says so. |
+| W9 | What Rig records about a worktree is a file in git's own directory for that worktree, `rig.json`. | Git deletes that directory when the worktree is removed, by Rig or by hand. A list that Rig kept elsewhere could name worktrees that are gone. The file also tells Rig's worktrees from the user's own, which Rig never removes. |
+| W10 | A terminal session (A5) gets no worktree in this stage. It counts as a session that is alive for the question of W3. | Its program starts when its tab opens, so the worktree and its setup would have to be ready before anything is shown. 29.11 names this as a part that is not built. |
+
+### 29.2 Making a worktree
+
+`agent.new` decides whether the new session gets a worktree before it makes
+the conversation. It asks every question first, so that nothing is asked
+while git runs.
+
+1. The agreement of 9.2 is asked for the project's root, as today.
+2. The option `agent_worktree` is read: the value in the project's settings
+   file, or else the user's. With `never` the session works in the
+   project's tree. With `ask`, Rig asks only when another session of the
+   project is alive, or when another session works in this tree: "claude is
+   at work in this project. Give the new session a worktree of its own? (y
+   yes, n no)". Any other answer starts no session.
+3. Rig asks for the branch: "Branch of the worktree (default claude-2):".
+   The default is the agent's name and the lowest number for which neither
+   a branch nor a directory exists.
+4. If the setup line of 29.3 is from the project's settings file and was
+   not agreed to, it is shown and asked about.
+5. The conversation is made and shown, in the state `starting`. A task then
+   makes the worktree, runs the setup, and starts the agent in it.
+
+`agent.new` takes the branch as a second argument, as in `agent.new claude
+alg-61-the-board`. With that argument a worktree is made whatever the
+option says, and steps 2 and 3 ask nothing.
+
+A worktree is made with one run of git, `git worktree add -b NAME PATH
+COMMIT`. These rules decide its details.
+
+- **The name must be a valid branch name**, which `git check-ref-format`
+  decides. The directory has the same name, with `-` for each `/`.
+- **A name that is a branch already** is checked out in the new worktree,
+  and no branch is made. This is how work on an earlier branch goes on.
+  Git refuses a branch that another worktree has checked out, and the
+  conversation shows what git said.
+- **The branch starts at the project's `HEAD`.** Changes in the project's
+  tree that are not committed are not in the worktree, and the conversation
+  says how many files have such changes. Rig fetches nothing: it opens no
+  network connection of its own accord (ENGINE 12).
+- **A project whose root is a directory inside its repository** gets a
+  worktree of the whole repository. The session's `root` is the same
+  directory inside the worktree.
+- **A project that is in no repository, or in one with no commit,** gets no
+  worktree. The session works in the project's tree, and a message says
+  why. With `ask`, the question of step 2 is not asked.
+- **A worktree that cannot be made** leaves the session in the state
+  `failed`, and the conversation shows what git said. No agent is started
+  in another directory in its place.
+
+The option `agent_worktree_directory` names another directory to make
+`TOP.worktrees` in, for a repository whose own directory cannot hold it. A
+project's settings file cannot set that option, because a repository must
+not choose where on the disk Rig writes.
+
+### 29.3 What a new worktree lacks
+
+A new worktree has the files that git tracks. It has no `.venv`, no
+`node_modules`, no `.env`, and nothing else that git ignores. The option
+`agent_worktree_setup` holds one command line that supplies them, such as
+this line in `.rig/settings.toml`.
+
+```toml
+agent_worktree_setup = 'ln -s "$RIG_PROJECT/.venv" .venv && cp "$RIG_PROJECT/.env" .env'
+```
+
+- **The line is run by the user's shell** in the session's `root`, with two
+  more variables: `RIG_PROJECT` is the project's root, and `RIG_WORKTREE`
+  is the top directory of the worktree.
+- **A line from a project's settings file is code from that directory.**
+  It is shown whole in the buffer `*agent worktree setup*` and asked about
+  before its first run. The answer is kept for that project and that exact
+  line in `trusted-worktree-setup.json` (`rig/trust.py`). A line that is
+  changed later is asked about again. A line in the user's own settings is
+  not asked about.
+- **A line that is refused is not run.** The session starts in the bare
+  worktree, and the conversation says that the worktree was not prepared.
+- **The agent starts when the line has ended.** The conversation says
+  "Preparing the worktree: LINE" meanwhile. A line that fails does not stop
+  the session: the conversation shows the exit status and the last 10 lines
+  that it wrote, and the agent starts. A line that runs longer than 10
+  minutes is killed and counts as failed.
+- **Closing the session kills the line.**
+
+### 29.4 The record, and the list (`agent.worktrees`)
+
+Git keeps a directory for each worktree, `.git/worktrees/ID`, which `git
+rev-parse --git-dir` names. Rig writes `rig.json` there when it makes a
+worktree (W9). The file holds the project's root, the worktree's path, the
+session's `root`, the branch and whether Rig made it, the commit that the
+worktree started at, the agent's name, and the process number of the engine
+that has a session in it. It holds no session identifier and no text (A10).
+
+`agent.worktrees` shows the buffer `*agent worktrees: PROJECT*`, which lists
+the worktrees that Rig made for the frame's project. It reads the records
+under `.git/worktrees`, so it also lists a worktree whose session is gone.
+
+```
+Worktrees of rig, in ~/projects/rig.worktrees
+
+  claude-2      claude<2>  working     2 commits, 3 files not committed
+  alg-61-board             no session  5 commits, pushed
+  codex-1                  no session  nothing of its own
+```
+
+A line has the worktree's branch as it is now, its session and that
+session's state, and where its work is: the commits that the project's
+branch lacks, whether the branch that it follows has them, and the files
+with changes that are not committed. The branch is read from git each time,
+because an agent may change it. The directory's name follows in brackets
+when the branch has another name.
+
+| Key | Command | What it does |
+|---|---|---|
+| `<return>` | `agent.worktree_show` | Shows the conversation of the line's session. With no session, continues an earlier session of the agent in that worktree, as `agent.resume` does in a project. |
+| `s` | `agent.worktree_new` | Starts a new session in the worktree of the line. It refuses while another session is alive there. |
+| `o` | `agent.worktree_project` | Makes the worktree a project and switches to it (29.6). |
+| `k` | `agent.worktree_remove` | Removes the worktree (29.7). |
+| `g` | `agent.worktrees` | Makes the list again. |
+| `q` | `quit_window` | Closes the window. |
+
+`agent.worktree_project` and `agent.worktree_remove` also work in a
+conversation, on the worktree of its session. `agent.list` shows the branch
+after the project's name, as `rig·claude-2`, which is what the board of
+`doc/SUPERVISION.md` shows.
+
+### 29.5 How work comes back
+
+Work comes back as a branch (W6). A worktree shares the project's
+repository, so every commit that an agent makes in it is on the worktree's
+branch in the project's repository at once. The user can compare, merge or
+push that branch from the project with no step of Rig's.
+
+- **The list of 29.4 says where the work of each worktree is**: how many
+  commits the project's branch lacks, whether they are pushed, and how many
+  files are not committed.
+- **A branch is pushed** by the agent, by the user with git, or from the git
+  panel of the worktree's own project (29.6).
+- **Rig merges no branch and applies no change to the project's tree.** A
+  merge can stop at a conflict in the tree that the user is working in. The
+  two other ways that the ticket names are left out for that reason.
+- **Changes that are not committed stay in the worktree.** The review of a
+  turn (section 27) lists and restores them there, because a `Review` is
+  made from the session's `root`.
+
+### 29.6 What the user sees of the files
+
+- **A file of a worktree is a buffer of the project.** The rule of
+  WORKSPACE 4.5 gives this with no change: a file that is under no
+  project's root belongs to the project that it was opened in. Such a
+  buffer is listed under the project and is a tab of its windows.
+- **The conversation's header names the worktree's directory.** A link of a
+  tool call, the list of `agent.review`, a comparison, a comment and the
+  buffer tools of section 28 all work from the session's `root`, so they
+  open and edit the worktree's files.
+- **The file tree and the git panel show the project's tree** (W7). The
+  status bar shows the project's branch.
+- **`agent.worktree_project` adds the worktree as a project** and switches
+  the frame to it. The file tree, the git panel, a search and a build then
+  work on the worktree, as they do for a worktree that the user added by
+  hand. Its files are that project's buffers from then on. The session
+  still counts for the project that it was started from.
+- **Unsaved buffers are asked about by tree** (12.2). A session in a
+  worktree is asked about the buffers of its own worktree's files. A
+  session in the project's tree is not asked about a worktree's buffers.
+- **The note of 27.1 about a shared tree** is shown only when another
+  session works in the same directory, and not for every other session of
+  the project.
+
+### 29.7 Removing a worktree
+
+A worktree **holds work of its own** when any of these is true.
+
+- A file in it has changes that are not committed, or is untracked and not
+  ignored.
+- A buffer of one of its files has changes that are not saved.
+- Its `HEAD` has a commit that the project's branch lacks. The project's
+  branch is the commit that the project's tree has checked out.
+
+Rig removes a worktree in three cases, and in no other.
+
+1. **A worktree that holds no work of its own is removed when its session
+   is closed.** A session that did nothing leaves nothing behind.
+2. **The same worktrees are removed when a session is started in the
+   project**, which is when Rig looks at all of the project's worktrees
+   that no session uses. A worktree whose branch has been merged into the
+   project's branch goes at that moment. One that is open as a project is
+   left alone.
+3. **`agent.worktree_remove` removes the worktree that the user names.** It
+   refuses while a session is alive in it. When files or buffers in it have
+   changes that are not committed, it names how many and asks "Remove it?
+   The changes will be lost. (y yes, n no)". It asks the same when `HEAD`
+   is detached at commits that no branch holds. Commits on a branch are not
+   lost, so it does not ask about those.
+
+A worktree is removed with `git worktree remove`, which refuses a tree that
+has changed or untracked files. Rig adds `--force` only after the user's
+yes. These points follow.
+
+- **Files that git ignores go with the directory**: the `.env` that the
+  setup copied, and what a build wrote. They are not work.
+- **The branch is kept**, because it is the work. Rig deletes a branch only
+  when Rig made it for the worktree and the project's branch holds every
+  commit of it. It deletes it with `git update-ref -d` and the commit that
+  it checked, so a branch that moved meanwhile is not deleted.
+- **The buffers of the worktree's files are killed**, and so is its project
+  if it was made one.
+- **`TOP.worktrees` is removed when it is empty.**
+- **A worktree that another engine uses is left alone.** The record names
+  the process of the engine that has a session in it, and a worktree whose
+  record names a living process that is not this engine is not removed.
+
+### 29.8 After Rig is started again, and a session that is gone
+
+- **A conversation that was open in a window** is brought back by the
+  session file (section 14). The file gains the project's root beside the
+  session's `root`, so the conversation is in its project again and is
+  continued in its worktree. If the worktree's directory has gone, the
+  conversation is not brought back.
+- **A session that is gone leaves its worktree** when the worktree holds
+  work of its own: the conversation was closed, Rig was killed, or the
+  conversation was in no window when Rig stopped. The worktree is on the
+  list of 29.4 with "no session". `<return>` continues the agent's session
+  in it, `s` starts a new one, and `k` removes it.
+- **`agent.resume` is unchanged.** It lists the sessions that the agent has
+  for the project's root. An agent keeps its sessions by directory, so a
+  session of a worktree is continued from the list of 29.4.
+- **A worktree that the user removed by hand** has no record any more, and
+  is on no list. A session that was working in it fails at its next start,
+  and says that its directory has gone.
+
+### 29.9 Options, commands and keys
+
+| Option | Default | What it does |
+|---|---|---|
+| `agent_worktree` | `ask` | When a session gets a worktree of its own: `ask`, `always` or `never`. A project's settings file may set it. |
+| `agent_worktree_setup` | empty | The command line that prepares a new worktree (29.3). A project's settings file may set it, and its line is asked about. |
+| `agent_worktree_directory` | empty | The directory in which `TOP.worktrees` is made. Empty for the directory that holds the repository. A project's settings file cannot set it. |
+
+The commands are `agent.worktrees`, `agent.worktree_show`,
+`agent.worktree_new`, `agent.worktree_project` and `agent.worktree_remove`,
+with the keys of 29.4 in the list. `agent.new` gains its second argument.
+The application menu gains **Tools/Agents/Worktrees**. No key outside the
+list is bound, because the prefix `C-c a` and its key menu belong to stage 2
+of `doc/SUPERVISION.md`.
+
+### 29.10 Changes elsewhere
+
+- `rig/agent/worktree.py` is new. It runs git, reads and writes the record,
+  and holds the pure parts: the names, what a worktree holds, and the lines
+  of the list. It imports nothing of the editor's, as `snapshot.py` does.
+- `rig/std/agent_worktree.py` is new. It has the options, the commands, the
+  list, the task that prepares a worktree, and what happens when a session
+  ends.
+- `Session` gains `worktree`, the top directory of the worktree that Rig
+  made for it, or None. `Session.kept` adds the project's root.
+- `rig/std/agent.py`: `agent.new` asks the questions of 29.2, the agreement
+  of 9.2 is kept for the project's root, a conversation is brought back
+  into its project, `agent.list` shows the branch, and `unsaved` follows
+  29.6.
+- `rig/std/agent_review.py`: the note about a shared tree follows 29.6.
+- Section 23 no longer lists worktrees, and `doc/SUPERVISION.md` names the
+  values of `agent_worktree`.
+
+### 29.11 Limits, and what is not in this stage
+
+- **A terminal session has no worktree** (W10).
+- **Nothing merges a branch or applies its changes to the project's tree**
+  (W6).
+- **The file tree and the git panel do not follow a conversation** into its
+  worktree (W7).
+- **A worktree under the root of another project** gives its files to that
+  project (WORKSPACE 4.5). This happens when the directory that holds the
+  repository is itself a project. `agent_worktree_directory` moves the
+  worktrees out of it.
+- **A branch that was merged by squashing** has commits that the project's
+  branch lacks, so its worktree is not removed by itself. `k` removes it.
+- **A submodule is not checked out in a new worktree**, as with any `git
+  worktree add`. The setup line can do it. Git removes a worktree that has
+  submodules only with `--force`, so such a worktree is removed only by
+  `agent.worktree_remove`, after a question.
+- **A second session in a worktree that was made a project** is asked about
+  as in any project, and its worktree is made beside that worktree.
+
+### 29.12 How it is checked
+
+- `tests/test_agent_worktree.py`, the pure parts: the default name, the
+  directory of a name, the words for what a worktree holds, and the lines
+  of the list.
+- The same file, with a real git in a temporary directory and no engine: a
+  worktree is made on a new branch at the project's commit; a second one
+  gets a second name; a project inside its repository gets the matching
+  directory; an existing branch is checked out; the record is read back; a
+  commit of the worktree is on its branch in the project's repository; a
+  worktree with an uncommitted file, or with a commit that the project's
+  branch lacks, is not removed without being asked; a clean and merged one
+  is removed with its branch; a worktree of the user's own is never listed.
+- The same file, under `HeadlessUI` with the scripted agent: two sessions
+  of one project edit the same file and neither sees the other's edit;
+  `agent.review` lists each session's own changes; the setup line of a
+  project's file is asked about and run; a session that did nothing leaves
+  no worktree when it is closed, and one that changed a file leaves its
+  worktree; a conversation is brought back into its worktree after a
+  restart; the list shows a worktree with no session, and `k` asks before
+  it removes one with changes.
+- By hand, with the owner: two vendors' agents in one repository, each in
+  its worktree.
+- `ruff check .`, `ruff format .`, `npx --yes pyright`, `python -m
+  rig.tools.reevaluate` and `python -m rig.tools.manifest --write`.

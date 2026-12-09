@@ -269,6 +269,9 @@ is made from the root.
 The views do not wait for this. Without a worktree, a session works in the
 project's own tree as it does today.
 
+The design is section 29 of `doc/ACP.md`, and it settles each of these
+points.
+
 ## 10. What is left out, and why
 
 - **A canvas or a graph of sessions.** The evidence for canvases is the
@@ -321,7 +324,7 @@ that were accepted without a comparison being opened.
 |---|---|---|
 | `agent_notify_when` | `boundary` | `boundary` holds a notice that can wait until the user finishes something. `at_once` holds nothing. |
 | `agent_hold_minutes` | 5 | The longest that a notice is held. |
-| `agent_worktree` | | Section 9. Its values are for that design to settle. |
+| `agent_worktree` | `ask` | When a session gets a worktree of its own: `ask`, `always` or `never` (ACP 29.2). |
 
 | Command | Key | What it does |
 |---|---|---|
