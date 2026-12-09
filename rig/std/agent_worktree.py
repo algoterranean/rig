@@ -75,7 +75,8 @@ Option(
     "",
     "The directory in which the worktrees of sessions with agents are made, each in "
     "`NAME.worktrees` for its repository `NAME`. Empty for the directory that holds the "
-    "repository. A project's settings file cannot set it.",
+    "repository. It is an absolute path, or one that starts with `~`: no worktree is made "
+    "with another value. A project's settings file cannot set it.",
     group="Agents",
 )
 

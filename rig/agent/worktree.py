@@ -25,7 +25,7 @@ import json
 import os
 import shutil
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -60,7 +60,7 @@ class Place:
     project: Path  # the project's root
     top: Path  # the top directory of the tree that the project is in
     home: Path  # the directory that holds the worktrees: `TOP.worktrees`
-    head: str  # the commit that the project's tree has checked out
+    head: str  # the commit that the project's tree had checked out when this was asked
 
     def path(self, name: str) -> Path:
         """The top directory of the worktree NAME."""
@@ -390,22 +390,42 @@ async def place(project: Path, directory: Path | None = None) -> Place:
     except Failed:
         raise Failed(f"{project.name} is not in a git repository") from None
     top = Path(found).resolve()
-    head = await head_of(project)
-    if head is None:
-        raise Failed(f"the repository of {project.name} has no commit yet")
     if not project.is_relative_to(top):
         raise Failed(f"{project.name} is not inside {top}")
-    inside = project.relative_to(top).as_posix()
-    if inside != ".":
-        try:
-            kind = (await _git(top, "cat-file", "-t", f"{head}:{inside}")).strip()
-        except Failed:
-            kind = ""
-        if kind != "tree":
-            # The worktree would lack the directory that the session is to work in.
-            raise Failed(f"the last commit does not hold {inside}, the directory of the project")
-    parent = directory.expanduser().resolve() if directory is not None else top.parent
+    head = await _start(project, top)
+    parent = top.parent
+    if directory is not None:
+        parent = directory.expanduser()
+        if not parent.is_absolute():
+            # Not made relative to the directory that the engine was started in,
+            # which has nothing to do with the project.
+            raise Failed(f"the directory for the worktrees, {directory}, is not an absolute path")
+        parent = parent.resolve()
     return Place(project, top, parent / f"{top.name}{SUFFIX}", head)
+
+
+async def _holds(top: Path, commit: str, inside: str) -> bool:
+    """Whether COMMIT holds the directory INSIDE of the tree at TOP."""
+    if inside == ".":
+        return True
+    try:
+        return (await _git(top, "cat-file", "-t", f"{commit}:{inside}")).strip() == "tree"
+    except Failed:
+        return False
+
+
+async def _start(project: Path, top: Path) -> str:
+    """The commit that a new worktree for PROJECT, in the tree at TOP, starts
+    at: the one that is checked out now.  `Failed` when there is none, and
+    when a worktree of it would lack the directory that the session is to
+    work in."""
+    head = await head_of(top)
+    if head is None:
+        raise Failed(f"the repository of {project.name} has no commit yet")
+    inside = project.relative_to(top).as_posix()
+    if not await _holds(top, head, inside):
+        raise Failed(f"the last commit does not hold {inside}, the directory of the project")
+    return head
 
 
 async def valid(directory: Path, name: str) -> bool:
@@ -435,8 +455,10 @@ async def add(
     where: Place, name: str, agent: str, *, locks: dict[str, int] | None = None
 ) -> Record:
     """Make the worktree NAME for a session of AGENT, and its record.  Its
-    branch is made at the project's commit, or is checked out if there is a
-    branch of that name already.
+    branch is made at the commit that the project's tree has checked out
+    now, or is checked out if there is a branch of that name already.  The
+    commit of WHERE is not used: the user may have committed since it was
+    read, while a question was open.
 
     LOCKS is the caller's table of the locks that it holds, by the path of
     each worktree.  With it, the lock of the new worktree is taken and put
@@ -460,6 +482,11 @@ async def add(
     ref = f"refs/heads/{name}"
     try:
         exists = await _has(where.top, "rev-parse", "--verify", "-q", ref)
+        if not exists:
+            where = replace(where, head=await _start(where.project, where.top))
+        inside = where.project.relative_to(where.top).as_posix()
+        if exists and not await _holds(where.top, ref, inside):
+            raise Failed(f"the branch {name} does not hold {inside}, the directory of the project")
     except BaseException:
         await _undo(where, path, ref, branch=False)
         raise

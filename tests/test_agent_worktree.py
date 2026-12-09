@@ -239,6 +239,55 @@ def test_a_slash_in_the_branch_and_another_directory_for_the_worktrees(
     asyncio.run(go())
 
 
+def test_a_worktree_starts_at_the_commit_that_is_checked_out_when_it_is_made(
+    repo: Path,
+) -> None:
+    async def go() -> None:
+        # The place is asked for before the questions, which may stay open.
+        where = await worktree.place(repo)
+        new = commit(repo, "a.txt", "alpha\nbeta\n")
+        record = await worktree.add(where, "kit-1", "kit")
+        assert record.start == new != where.head
+        assert (Path(record.path) / "a.txt").read_text() == "alpha\nbeta\n"
+        assert (await worktree.state(record, new)).ahead == 0
+
+    asyncio.run(go())
+
+
+def test_no_worktree_is_made_of_a_commit_or_a_branch_that_lacks_the_projects_directory(
+    repo: Path,
+) -> None:
+    async def go() -> None:
+        run_git(repo, "branch", "old")
+        (repo / "new").mkdir()
+        commit(repo, "new/c.txt", "c\n")
+        where = await worktree.place(repo / "new")
+        # A branch that was made before the directory was.
+        with pytest.raises(worktree.Failed, match="the branch old does not hold new"):
+            await worktree.add(where, "old", "kit")
+        assert not where.home.exists() and branches(repo) == ["main", "old"]
+        # The directory is taken out of the project after the place was asked for.
+        run_git(repo, "rm", "-rq", "new")
+        run_git(repo, "commit", "-q", "-m", "without new")
+        with pytest.raises(worktree.Failed, match="the last commit does not hold new"):
+            await worktree.add(where, "kit-1", "kit")
+        assert not where.home.exists() and branches(repo) == ["main", "old"]
+        assert await worktree.records(repo) == []
+
+    asyncio.run(go())
+
+
+def test_a_relative_directory_for_the_worktrees_is_refused(repo: Path) -> None:
+    async def go() -> None:
+        with pytest.raises(worktree.Failed, match="worktrees, is not an absolute path"):
+            await worktree.place(repo, Path("worktrees"))
+        assert (await worktree.place(repo, Path("~/trees"))).home == (
+            Path.home().resolve() / "trees" / "alpha.worktrees"
+        )
+
+    asyncio.run(go())
+
+
 def test_an_existing_branch_is_checked_out_and_never_deleted(repo: Path) -> None:
     run_git(repo, "branch", "earlier")
 
@@ -1749,3 +1798,32 @@ def test_a_terminal_session_that_cannot_be_added_leaves_the_lock_of_its_worktree
     until(ui, lambda: "no place for it" in ui.message)
     # No program runs in the worktree, so this engine holds nothing.
     assert value(ui, "_agent.terminal_sessions()") == [] and not held(tree)
+
+
+def test_a_commit_that_is_made_while_a_question_is_open_is_in_the_worktree(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    ui.eval("ed.options.agent_worktree = 'always'")
+    ask_for(ui, "kit")
+    until(ui, lambda: ui.prompt_label().startswith("Branch of the worktree"))
+    new = commit(repo, "a.txt", "alpha\nbeta\n")
+    ui.keys("<return>")
+    until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
+    wait_for(ui, "idle")
+    tree = home(repo) / "kit-1"
+    assert run_git(tree, "rev-parse", "HEAD").strip() == new
+    assert (tree / "a.txt").read_text() == "alpha\nbeta\n"
+
+
+def test_a_relative_directory_for_the_worktrees_makes_none(ui: HeadlessUI, repo: Path) -> None:
+    ui.eval("ed.options.agent_worktree_directory = 'trees'")
+    ui.call("agent.new", "kit", "kit-1")
+    until(ui, lambda: "No worktree can be made" in ui.message)
+    assert "the directory for the worktrees, trees, is not an absolute path" in ui.message
+    assert value(ui, "_agent.sessions()") == [] and branches(repo) == ["main"]
+    # With no branch named, the session works in the project's tree, and a message says why.
+    ui.eval("ed.options.agent_worktree = 'always'")
+    ui.call("agent.new", "kit")
+    until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
+    assert "trees, is not an absolute path" in ui.message
+    assert value(ui, f"(str({S}.root), {S}.worktree)") == (str(repo), None)

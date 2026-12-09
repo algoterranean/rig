@@ -2982,9 +2982,11 @@ COMMIT`. These rules decide its details.
   and no branch is made. This is how work on an earlier branch goes on.
   Git refuses a branch that another worktree has checked out, and the
   conversation shows what git said.
-- **The branch starts at the project's `HEAD`.** Changes in the project's
-  tree that are not committed are not in the worktree, and the conversation
-  says how many files have such changes. Rig fetches nothing: it opens no
+- **The branch starts at the project's `HEAD`**, as it is when the worktree
+  is made. The questions of steps 2 to 4 may stay open for any length of
+  time, so the commit is read after them and not before. Changes in the
+  project's tree that are not committed are not in the worktree, and the
+  conversation says how many files have such changes. Rig fetches nothing: it opens no
   network connection of its own accord (ENGINE 12).
 - **A project whose root is a directory inside its repository** gets a
   worktree of the whole repository. The session's `root` is the same
@@ -2993,7 +2995,9 @@ COMMIT`. These rules decide its details.
   worktree. The session works in the project's tree, and a message says
   why. With `ask`, the question of step 2 is not asked. The same holds for
   a project whose root is a directory that the last commit does not hold,
-  because a worktree would not have that directory.
+  because a worktree would not have that directory. If the commit that is
+  checked out when the worktree is made lacks the directory, or the branch
+  that was named lacks it, the worktree is not made and the session fails.
 - **A worktree that cannot be made** leaves the session in the state
   `failed`, and the conversation shows what git said. No agent is started
   in another directory in its place. `agent.restart` refuses such a
@@ -3001,7 +3005,10 @@ COMMIT`. These rules decide its details.
   there is one, is another session's.
 
 The option `agent_worktree_directory` names another directory to make
-`TOP.worktrees` in, for a repository whose own directory cannot hold it. A
+`TOP.worktrees` in, for a repository whose own directory cannot hold it. Its
+value is an absolute path, or one that starts with `~`. No worktree is made
+with a relative path, because it would be read from the directory that the
+engine was started in, which has nothing to do with the project. A
 project's settings file cannot set that option, because a repository must
 not choose where on the disk Rig writes.
 
@@ -3226,7 +3233,7 @@ yes. These points follow.
 |---|---|---|
 | `agent_worktree` | `ask` | When a session gets a worktree of its own: `ask`, `always` or `never`. A project's settings file may set it. |
 | `agent_worktree_setup` | empty | The command line that prepares a new worktree (29.3). A project's settings file may set it, and its line is asked about. |
-| `agent_worktree_directory` | empty | The directory in which `TOP.worktrees` is made. Empty for the directory that holds the repository. A project's settings file cannot set it. |
+| `agent_worktree_directory` | empty | The directory in which `TOP.worktrees` is made: an absolute path, or one that starts with `~`. Empty for the directory that holds the repository. A project's settings file cannot set it. |
 
 The commands are `agent.worktrees`, `agent.worktree_show`,
 `agent.worktree_new`, `agent.worktree_project` and `agent.worktree_remove`,
@@ -3373,6 +3380,11 @@ decided while building.
 - **A file system with no locks is not read as another engine.** `flock`
   fails there for every file, as on some network mounts. Nothing is held
   then, as on a system with no file locks (29.11).
+- **The commit of a new worktree is read when it is made.** The rig review
+  found that it was read before the questions of 29.2, so a commit that
+  the user made while a question was open was not in the worktree.
+  `worktree.add` reads it, and checks again that it holds the project's
+  directory.
 - **Asking about a lock keeps no session out.** The rig review found that
   the question took the lock that a session takes, so a session that was
   started during the question of another engine was refused. The question
