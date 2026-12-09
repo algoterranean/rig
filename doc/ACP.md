@@ -3122,7 +3122,8 @@ push that branch from the project with no step of Rig's.
   session in the project's tree is not asked about a worktree's buffers.
 - **The note of 27.1 about a shared tree** is shown only when another
   session works in the same directory, and not for every other session of
-  the project.
+  the project. A terminal session of the project that a worktree was made
+  works in that worktree, and the note is shown for it.
 
 ### 29.7 Removing a worktree
 
@@ -3162,9 +3163,11 @@ yes. These points follow.
 - **Files that git ignores go with the directory**: the `.env` that the
   setup copied, and what a build wrote. They are not work.
 - **The branch is kept**, because it is the work. Rig deletes a branch only
-  when Rig made it for the worktree and the project's branch holds every
-  commit of it. It deletes it with `git update-ref -d` and the commit that
-  it checked, so a branch that moved meanwhile is not deleted.
+  when Rig made it for the worktree, the project's branch holds every
+  commit of it, and no tree has it checked out. The user may have checked
+  it out in the project's tree to look at the work. Rig deletes it with `git
+  update-ref -d` and the commit that it checked, so a branch that moved
+  meanwhile is not deleted.
 - **The buffers of the worktree's files are killed**, and so is its project
   if it was made one.
 - **`TOP.worktrees` is removed when it is empty.**

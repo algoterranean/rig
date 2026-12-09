@@ -387,6 +387,30 @@ def test_removing_keeps_a_branch_that_holds_commits(repo: Path) -> None:
     asyncio.run(go())
 
 
+def test_a_branch_that_another_tree_has_checked_out_is_not_deleted(repo: Path) -> None:
+    async def go() -> None:
+        where = await worktree.place(repo)
+        record = await worktree.add(where, "kit-1", "kit")
+        path = Path(record.path)
+        made = commit(path, "a.txt", "alpha\nbeta\n")
+        # The worktree leaves its branch, and the user checks the branch out
+        # in the project's tree to look at the work.
+        run_git(path, "switch", "-q", "--detach")
+        run_git(repo, "checkout", "-q", "kit-1")
+        base = await worktree.head_of(repo)
+        assert base == made
+        # The project's branch holds every commit, so the worktree may go.
+        assert worktree.kept_because(await worktree.state(record, base)) is None
+        # Its branch stays: the project's tree is on it.
+        assert not await worktree.remove(record, base)
+        assert not path.exists() and "kit-1" in branches(repo)
+        assert run_git(repo, "symbolic-ref", "--short", "HEAD").strip() == "kit-1"
+        assert run_git(repo, "rev-parse", "HEAD").strip() == made
+        assert run_git(repo, "status", "--porcelain").strip() == ""
+
+    asyncio.run(go())
+
+
 def test_a_worktree_of_the_users_own_has_no_record(repo: Path, tmp_path: Path) -> None:
     own = tmp_path / "own"
     run_git(repo, "worktree", "add", "-q", "-b", "mine", str(own))
@@ -1202,3 +1226,27 @@ def test_a_worktree_that_cannot_be_recorded_fails_the_session(ui: HeadlessUI, re
     assert "The worktree kit-1 could not be made: the record of the worktree" in text(ui)
     assert not home(repo).exists() and branches(repo) == ["main"]
     assert value(ui, f"{S}.worktree") is None
+
+
+def test_a_terminal_session_in_a_worktree_that_is_a_project_shares_its_tree(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    new_in_worktree(ui, "kit-1")
+    session = "_agent.sessions()[0]"
+    turn(ui, "change a.txt")
+    assert "Another session works" not in review(ui, session)
+    # The worktree is made a project, and an agent's own program runs in a
+    # terminal of that project: in the directory of the session.
+    ui.eval(f"_agent._show({session})")
+    ui.call("agent.worktree_project")
+    ui.eval("_t = _agent.hook_server().add('kit', 'Kit', None, _f.workspace)")
+    assert value(ui, "_t.workspace.name") == "alpha·kit-1"
+    ui.call("project.switch", "alpha")
+    assert "Another session works in this directory." in review(ui, session)
+    # A terminal session of the project that the worktree was made for is in another tree.
+    ui.eval(
+        "_agent.hook_server().remove(_t); _t = _agent.hook_server().add('kit', 'Kit', None, _f.workspace)"
+    )
+    assert value(ui, "_t.workspace.name") == "alpha"
+    ui.keys("g")
+    until(ui, lambda: "Another session works" not in value(ui, "_f.focus.buffer.text"))

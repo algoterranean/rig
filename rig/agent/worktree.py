@@ -478,11 +478,22 @@ async def state(record: Record, base: str | None = None) -> State:
     return State(branch, head, files, ahead, upstream, unpushed, loose)
 
 
+async def _checked_out(directory: Path, ref: str) -> bool:
+    """Whether a tree of the repository of DIRECTORY has the branch REF
+    checked out.  Yes when git cannot say."""
+    try:
+        listed = await _git(directory, "worktree", "list", "--porcelain")
+    except Failed:
+        return True
+    return f"branch {ref}" in listed.splitlines()
+
+
 async def remove(record: Record, base: str | None = None, *, force: bool = False) -> bool:
     """Remove the worktree of RECORD.  Without FORCE, git refuses one that
     has changed or untracked files.  The branch that Rig made for it is
     deleted when BASE, the commit of the project's branch, holds every
-    commit of it: whether it was deleted is returned."""
+    commit of it and no tree has it checked out: whether it was deleted is
+    returned."""
     path, admin = Path(record.path), Path(record.admin)
     common = admin.parent.parent  # `.git/worktrees/ID` is in `.git`
     args = ["worktree", "remove", *(["--force"] if force else []), str(path)]
@@ -492,7 +503,10 @@ async def remove(record: Record, base: str | None = None, *, force: bool = False
     if record.new_branch and base is not None:
         with contextlib.suppress(Failed):
             tip = (await _git(common, "rev-parse", "--verify", "-q", ref)).strip()
-            if tip and await _has(common, "merge-base", "--is-ancestor", tip, base):
+            merged = tip and await _has(common, "merge-base", "--is-ancestor", tip, base)
+            # `update-ref` does not refuse a branch that a tree is on, as `git
+            # branch -d` does: the project's tree may have checked it out.
+            if merged and not await _checked_out(common, ref):
                 # With the commit that was checked: a branch that moved meanwhile stays.
                 await _git(common, "update-ref", "-d", ref, tip)
                 deleted = True
