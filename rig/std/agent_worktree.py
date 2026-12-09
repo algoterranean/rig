@@ -515,6 +515,18 @@ def left(root: Path) -> None:
         _release(record.path)
 
 
+def rests(session: Session) -> None:
+    """Take the lock of the worktree that SESSION rests in, whose
+    conversation was brought back, if Rig made that worktree and no other
+    engine holds its lock.  Another engine then does not remove a directory
+    that this conversation is to be continued in.  Without the lock the
+    conversation rests all the same, and `claimed` asks again when its agent
+    is started."""
+    record = worktree.containing(session.root)
+    if record is not None and record.path not in _removing():
+        _claim(record)
+
+
 def claimed(session: Session) -> None:
     """Take the lock of the worktree that SESSION works in, whose agent is
     about to be started.  A session whose worktree was never made is

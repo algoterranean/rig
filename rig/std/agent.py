@@ -530,6 +530,10 @@ def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
         session.worktree = Path(tree)
     title = state.get("title")
     session.rest(RESTING, title=title if isinstance(title, str) else None)
+    from rig.std import agent_worktree
+
+    # No other engine removes the worktree that it is to be continued in (29.4).
+    agent_worktree.rests(session)
     return session.buffer
 
 

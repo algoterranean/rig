@@ -1203,28 +1203,38 @@ def test_a_conversation_is_brought_back_into_its_worktree(tmp_path: Path, repo: 
         "worktree": str(tree),
     }
     assert json.dumps(state) in json.dumps(kept.saved(data))
+    found = f"({last}.resting, str({last}.root), str({last}.worktree), {last}.workspace.name)"
     with kept.engine(data, env=env) as ui:
         ui.eval("from rig.std import agent as _agent")
         # The conversation is in its project again, and no process was started.
-        found = f"({last}.resting, str({last}.root), str({last}.worktree), {last}.workspace.name)"
         assert value(ui, found) == (True, str(tree), str(tree), "alpha")
-        ui.eval(f"_f.focus_view(next(w for w in _f.windows() if w.buffer is {last}.buffer))")
-        # A conversation that rests holds nothing.  While another engine has a
-        # session in the worktree, it is not continued there.
-        assert not held(tree)
-        child = another_engine(tree)
-        try:
+        # It has the lock of its worktree while it rests, so that another
+        # engine does not remove the directory that it is to be continued in.
+        assert held(tree)
+        kept.stop(ui)
+    # Another engine starts a session in the worktree while Rig is stopped.
+    # The conversation is brought back all the same, and is not continued there.
+    assert not held(tree)
+    child = another_engine(tree)
+    try:
+        with kept.engine(data, env=env) as ui:
+            ui.eval("from rig.std import agent as _agent")
+            assert value(ui, found) == (True, str(tree), str(tree), "alpha")
+            ui.eval(f"_f.focus_view(next(w for w in _f.windows() if w.buffer is {last}.buffer))")
             ui.keys("<return>")
             assert "Another Rig has a session in this worktree" in ui.message
             assert value(ui, f"({last}.resting, {last}.pid)") == (True, None)
-        finally:
             gone(child)
-        ui.keys("<return>")
-        kept.wait_for(lambda: value(ui, f"{last}.state") == "idle", "the session to be continued")
-        load = kept.sent(record, "session/load")[-1]["params"]
-        assert (load["sessionId"], load["cwd"]) == ("session-1", str(tree))
-        assert held(tree)  # by this engine, now that its agent runs there
-        kept.stop(ui)
+            ui.keys("<return>")
+            kept.wait_for(
+                lambda: value(ui, f"{last}.state") == "idle", "the session to be continued"
+            )
+            load = kept.sent(record, "session/load")[-1]["params"]
+            assert (load["sessionId"], load["cwd"]) == ("session-1", str(tree))
+            assert held(tree)  # by this engine, now that its agent runs there
+            kept.stop(ui)
+    finally:
+        gone(child)
     # A worktree that was removed by hand: its conversation is not brought back.
     run_git(repo, "worktree", "remove", "--force", str(tree))
     with kept.engine(data, env=env) as ui:

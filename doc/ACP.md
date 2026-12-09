@@ -3054,10 +3054,13 @@ and no text (A10).
 An engine holds a lock on the file `rig.lock` beside the record from when
 it starts an agent in the worktree until the conversation of that session
 is closed. A session whose agent stopped therefore still holds it. A
-conversation that was brought back and rests holds nothing until its agent
-is started. The system lets go of the lock when the engine ends, however it
-ends. An engine that was killed therefore leaves no claim, and no process
-is asked whether it is alive.
+conversation that was brought back takes the lock when it is brought back,
+although it has no agent yet. Another engine therefore does not remove the
+worktree that the conversation is to be continued in. If another engine
+holds the lock at that moment, the conversation rests without it, and the
+lock is asked for again when its agent is started. The system lets go of
+the lock when the engine ends, however it ends. An engine that was killed
+therefore leaves no claim, and no process is asked whether it is alive.
 
 An engine that asks whether another engine uses a worktree takes the lock
 shared, for a moment, and lets it go. The lock of a session refuses a
@@ -3394,6 +3397,10 @@ decided while building.
   question. A removal that began while the question was open was then
   joined by a second one, which took away the mark of the first while its
   git ran. `_remove` now refuses a worktree that is being removed.
+- **A conversation that was brought back holds the lock of its worktree.**
+  The rig review found that it held nothing while it rested, so another
+  engine removed a worktree with nothing of its own, and the conversation
+  could not be continued in place.
 - **Asking about a lock keeps no session out.** The rig review found that
   the question took the lock that a session takes, so a session that was
   started during the question of another engine was refused. The question
