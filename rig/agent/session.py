@@ -177,6 +177,11 @@ class Session:
         # session, in which `root` then is (doc/ACP.md 29).  None for a
         # session that works in its project's own tree.
         self.worktree: Path | None = None
+        # Whether the worktree that this session was to work in was never
+        # made.  `root` then names a directory that is not this session's:
+        # it is gone, or another session made it.  Such a session is not
+        # started, and counts as working nowhere (doc/ACP.md 29.2).
+        self.unmade = False
         self.buffer = buffer
         # What tells this session from another of the same agent: `claude<2>`.
         self.label = label or profile.name

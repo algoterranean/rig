@@ -2996,7 +2996,9 @@ COMMIT`. These rules decide its details.
   because a worktree would not have that directory.
 - **A worktree that cannot be made** leaves the session in the state
   `failed`, and the conversation shows what git said. No agent is started
-  in another directory in its place.
+  in another directory in its place. `agent.restart` refuses such a
+  session, and it counts as working nowhere: the directory at its root, if
+  there is one, is another session's.
 
 The option `agent_worktree_directory` names another directory to make
 `TOP.worktrees` in, for a repository whose own directory cannot hold it. A
@@ -3121,7 +3123,8 @@ push that branch from the project with no step of Rig's.
   still counts for the project that it was started from.
 - **Unsaved buffers are asked about by tree** (12.2). A session in a
   worktree is asked about the buffers of its own worktree's files. A
-  session in the project's tree is not asked about a worktree's buffers. A
+  session in the project's tree is not asked about a worktree's buffers,
+  whether that worktree has a session or was kept when its session closed. A
   session that was started in a project that was made from a worktree works
   in that worktree, and is asked about its buffers.
 - **The note of 27.1 about a shared tree** is shown only when another

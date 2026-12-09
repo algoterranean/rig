@@ -25,6 +25,7 @@ from urllib.parse import quote
 from rig import apropos, completion, history, outline, paths, project, trust, vcs
 from rig import session as session_file
 from rig.agent import acp, context, find, hook, hooks, login, profiles, status, tools
+from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
@@ -974,22 +975,21 @@ def unsaved(session: Session) -> list[Buffer]:
             and buffer.modified
             and buffer.file.resolve().is_relative_to(root)
         ]
-    # The worktrees of other sessions, whose files this one's agent does not
-    # read.  A session that was started in a project that was made from a
-    # worktree works in that worktree, and reads its files.
+    # Not the files of a worktree of Rig's that this session does not work
+    # in, whether that worktree has a session now or was kept when its
+    # session closed.  A session that was started in a project that was made
+    # from a worktree works in that worktree, and reads its files.
     root = session.root.resolve()
-    trees = [
-        tree
-        for tree in (s.worktree.resolve() for s in sessions() if s.worktree is not None)
-        if not root.is_relative_to(tree)
-    ]
+
+    def elsewhere(file: Path) -> bool:
+        record = worktrees.containing(file.resolve().parent)
+        return record is not None and not root.is_relative_to(Path(record.path))
+
     listed = ed.workspaces.listed(session.workspace)
     return [
         buffer
         for buffer in listed
-        if buffer.file is not None
-        and buffer.modified
-        and not any(buffer.file.resolve().is_relative_to(tree) for tree in trees)
+        if buffer.file is not None and buffer.modified and not elsewhere(buffer.file)
     ]
 
 
@@ -1853,14 +1853,16 @@ async def _restart(session: Session) -> None:
         raise RigError(f"{session.title} is running: agent.close ends the session")
     if not (session.state == "failed" or session.resting):
         raise RigError(f"This session with {session.title} has ended")
+    from rig.std import agent_worktree
+
+    if session.unmade:
+        agent_worktree.claimed(session)  # which says why it is not started
     if not session.root.is_dir():
         raise RigError(f"{paths.abbreviate(session.root)}, which this session worked in, has gone")
     if not await _agreed(session.profile, trusted_root(session)):
         return
     if session.alive or not (session.state == "failed" or session.resting):
         return  # it changed while the question was open
-    from rig.std import agent_worktree
-
     agent_worktree.claimed(session)  # refused in a worktree that another Rig uses
     session.restart(continues=session.session_id)
     _show(session)

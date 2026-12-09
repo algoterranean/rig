@@ -194,7 +194,12 @@ def sessions_in(record: Record) -> list[Session]:
     in the project that the worktree was made (29.6): its root is in the
     worktree, and it has no worktree of its own."""
     path = Path(record.path)
-    found = [s for s in base.sessions() if s.worktree == path or _inside(s.root, record)]
+    found = [
+        s
+        for s in base.sessions()
+        # Not one whose own worktree was never made: its root is not its own.
+        if not s.unmade and (s.worktree == path or _inside(s.root, record))
+    ]
     return sorted(found, key=lambda session: not session.alive)
 
 
@@ -390,6 +395,7 @@ async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
             record = await worktree.add(plan.place, plan.name, session.profile.name, locks=_locks())
         except (worktree.Failed, OSError) as exc:
             session.worktree = None  # there is none: nothing is to be removed
+            session.unmade = True  # and what is at its root, if anything, is another's
             session.give_up(f"The worktree {plan.name} could not be made: {exc}.")
             return
         made = True
@@ -422,6 +428,8 @@ async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
             if made:
                 how = f"was not prepared: {why}. agent.restart starts the agent in it."
             else:
+                session.worktree = None
+                session.unmade = True
                 how = f"was not made: {why}."
             session.give_up(f"The worktree {plan.name} {how}")
 
@@ -470,6 +478,8 @@ def _record_of(session: Session) -> Record | None:
     """The record of the worktree that SESSION works in: its own, or the
     one that its project was made from (29.6).  None for a session that
     works in no worktree of Rig's."""
+    if session.unmade:
+        return None
     if session.worktree is not None:
         return worktree.read(session.worktree)
     return worktree.containing(session.root)
@@ -499,7 +509,14 @@ def left(root: Path) -> None:
 
 def claimed(session: Session) -> None:
     """Take the lock of the worktree that SESSION works in, whose agent is
-    about to be started."""
+    about to be started.  A session whose worktree was never made is
+    refused: no agent is started in another directory in its place, and the
+    directory at its root, if there is one, is another session's."""
+    if session.unmade:
+        raise RigError(
+            "The worktree of this session was not made, so it has no directory to work "
+            "in: agent.new starts another session"
+        )
     take(session.worktree if session.worktree is not None else session.root)
 
 
@@ -527,7 +544,7 @@ def ended(session: Session) -> None:
     gone.  The worktree is then removed if it holds no work of its own, and
     is kept and named otherwise."""
     if session.worktree is None and session not in _preparing():
-        if worktree.containing(session.root) is None:
+        if session.unmade or worktree.containing(session.root) is None:
             return  # most sessions: the project's own tree
     ed.start_task(
         _ended(session),

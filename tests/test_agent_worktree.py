@@ -1551,3 +1551,60 @@ def test_a_project_that_cannot_go_with_its_worktree_is_said(
     until(ui, lambda: "Its project alpha·kit-1 stays" in ui.message)
     assert "has unsaved buffers" in ui.message
     assert value(ui, "[w.name for w in ed.workspaces if not w.meta]") == ["alpha", "alpha·kit-1"]
+
+
+def test_a_session_whose_worktree_was_not_made_is_not_started_in_anothers(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    new_in_worktree(ui, "kit-1")
+    tree = home(repo) / "kit-1"
+    first = "_agent.sessions()[0]"
+    # A second session asks for the same name at the same moment: its plan was
+    # made while the path was free, and the first then made the directory.
+    head = run_git(repo, "rev-parse", "HEAD").strip()
+    ui.eval(
+        "from pathlib import Path as _P\nfrom rig.agent import worktree as _w\n"
+        "from rig.std import agent_worktree as _aw\n_plan = _aw._plan\n"
+        "async def _raced(workspace, profile, root, name):\n"
+        f"    where = _w.Place(_P({str(repo)!r}), _P({str(repo)!r}), _P({str(home(repo))!r}), {head!r})\n"
+        "    return _aw.Plan(where, 'kit-1')\n"
+        "_aw._plan = _raced"
+    )
+    ui.call("agent.new", "kit", "kit-1")
+    until(ui, lambda: value(ui, "len(_agent.sessions())") == 2)
+    wait_for(ui, "failed")
+    assert "The worktree kit-1 could not be made:" in text(ui) and "is there already" in text(ui)
+    ui.eval("_aw._plan = _plan")
+    # It is not a session of the first one's worktree, and is not started there.
+    there = f"[s.label for s in _aw.sessions_in(_w.read(_P({str(tree)!r})))]"
+    assert value(ui, there) == ["kit"]
+    ui.eval(f"_agent._show({S})")
+    ui.call("agent.restart")
+    assert "The worktree of this session was not made" in ui.message
+    assert ui.prompt_label() == "" and value(ui, f"{S}.state") == "failed"
+    # Closing it leaves the first session and its worktree as they were.
+    close(ui)
+    ui.idle()
+    assert tree.is_dir() and held(tree) and value(ui, f"{first}.state") == "idle"
+
+
+def test_a_session_in_the_projects_tree_is_not_asked_about_a_worktree_that_was_kept(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    new_in_worktree(ui, "kit-1")
+    tree = home(repo) / "kit-1"
+    turn(ui, "change a.txt")
+    close(ui)
+    until(ui, lambda: "is kept" in ui.message)
+    # The worktree has no session now.  Its files are still not the project's tree.
+    ui.call("agent.new", "kit")
+    until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
+    wait_for(ui, "idle")
+    assert value(ui, f"(str({S}.root), {S}.worktree)") == (str(repo), None)
+    ui.open(tree / "sub" / "b.txt")
+    ui.type("x")
+    assert value(ui, "ed.workspaces.of(_f.focus.buffer).name") == "alpha"
+    assert value(ui, f"[str(b.file) for b in _agent.unsaved({S})]") == []
+    ui.open(repo / "sub" / "b.txt")
+    ui.type("y")
+    assert value(ui, f"[str(b.file) for b in _agent.unsaved({S})]") == [str(repo / "sub" / "b.txt")]
