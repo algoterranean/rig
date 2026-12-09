@@ -495,6 +495,14 @@ def test_names_that_cannot_be_used(repo: Path, tmp_path: Path) -> None:
         run_git(plain, "init", "-q")
         with pytest.raises(worktree.Failed, match="no commit yet"):
             await worktree.place(plain)
+        # Git takes `@{-1}` for the branch that was checked out before, which is no name.
+        run_git(repo, "switch", "-q", "-c", "other")
+        run_git(repo, "switch", "-q", "main")
+        assert run_git(repo, "check-ref-format", "--branch", "@{-1}").strip() == "other"
+        assert not await worktree.valid(repo, "@{-1}") and await worktree.valid(repo, "other")
+        with pytest.raises(worktree.Failed, match="not a valid name"):
+            await worktree.add(where, "@{-1}", "kit")
+        assert branches(repo) == ["main", "other"] and not where.path("@{-1}").exists()
 
     asyncio.run(go())
 

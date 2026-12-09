@@ -2977,8 +2977,10 @@ option says, and steps 2 and 3 ask nothing.
 A worktree is made with one run of git, `git worktree add -b NAME PATH
 COMMIT`. These rules decide its details.
 
-- **The name must be a valid branch name**, which `git check-ref-format`
-  decides. The directory has the same name, with `-` for each `/`.
+- **The name must be a valid branch name**, which `git check-ref-format
+  --branch` decides. A name that git reads as another branch, as it reads
+  `@{-1}`, is refused. The directory has the same name, with `-` for each
+  `/`.
 - **A name that is a branch already** is checked out in the new worktree,
   and no branch is made. This is how work on an earlier branch goes on.
   Git refuses a branch that another worktree has checked out, and the

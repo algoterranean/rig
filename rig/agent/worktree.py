@@ -447,8 +447,16 @@ async def _start(project: Path, top: Path) -> str:
 
 
 async def valid(directory: Path, name: str) -> bool:
-    """Whether NAME can be the name of a branch."""
-    return bool(name) and await _has(directory, "check-ref-format", "--branch", name)
+    """Whether NAME can be the name of a branch.  Git takes `@{-1}` for the
+    branch that was checked out before this one, and answers with the name
+    of that branch.  Only a name that git gives back as it is, is a name."""
+    if not name:
+        return False
+    try:
+        said = await _git(directory, "check-ref-format", "--branch", name)
+    except Failed:
+        return False
+    return said.rstrip("\n") == name
 
 
 async def default_name(where: Place, agent: str) -> str:
