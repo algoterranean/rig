@@ -353,7 +353,7 @@ async def open_new(
         ed.message("No session was started: the frame shows another project now")
         return
     if plan is None:
-        base.open_session(frame, profile, root)
+        open_in(frame, profile, root)
     else:
         session = base.open_session(
             frame,
@@ -384,7 +384,7 @@ async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
     try:
         try:
             record = await worktree.add(plan.place, plan.name, session.profile.name)
-        except worktree.Failed as exc:
+        except (worktree.Failed, OSError) as exc:
             session.worktree = None  # there is none: nothing is to be removed
             session.give_up(f"The worktree {plan.name} could not be made: {exc}.")
             return
@@ -450,21 +450,69 @@ async def _run_setup(session: Session, plan: Plan, record: Record, waiting: Prep
     )
 
 
-def claimed(session: Session) -> None:
-    """Take the lock of SESSION's worktree for this engine: the agent of
-    SESSION is about to be started.  It is refused when another engine has
-    a session there."""
-    record = worktree.read(session.worktree) if session.worktree is not None else None
-    if record is not None and not _claim(record):
+def _record_of(session: Session) -> Record | None:
+    """The record of the worktree that SESSION works in: its own, or the
+    one that its project was made from (29.6).  None for a session that
+    works in no worktree of Rig's."""
+    if session.worktree is not None:
+        return worktree.read(session.worktree)
+    return worktree.containing(session.root)
+
+
+def take(root: Path) -> None:
+    """Take for this engine the lock of the worktree that ROOT is in, if
+    Rig made that worktree: an agent is about to be started in ROOT.  It is
+    refused when another engine has a session there, and while the worktree
+    is being removed."""
+    record = worktree.containing(root)
+    if record is None:
+        return
+    if record.path in _removing():
+        raise RigError(f"The worktree {record.name} is being removed")
+    if not _claim(record):
         raise RigError("Another Rig has a session in this worktree")
+
+
+def left(root: Path) -> None:
+    """Let go of the lock of the worktree that ROOT is in, if no session of
+    this engine is there any more: an agent that worked in ROOT has gone."""
+    record = worktree.containing(root)
+    if record is not None and not _occupied(record) and record.path not in _removing():
+        _release(record.path)
+
+
+def claimed(session: Session) -> None:
+    """Take the lock of the worktree that SESSION works in, whose agent is
+    about to be started."""
+    take(session.worktree if session.worktree is not None else session.root)
+
+
+def open_in(
+    frame: Frame, profile: Profile, root: Path, *, continues: str | None = None, pick: bool = False
+) -> Session:
+    """Start a session of PROFILE's agent in ROOT, which is a project's
+    root, as `open_session` does.  When that project was made from a
+    worktree of Rig's, this engine first takes the worktree's lock, so that
+    no other engine removes the directory under the agent."""
+    take(root)
+    try:
+        return base.open_session(frame, profile, root, continues=continues, pick=pick)
+    except BaseException:
+        left(root)
+        raise
 
 
 # -- when a session ends, and the worktrees that were left (doc/ACP.md 29.7) -----------------------
 
 
 def ended(session: Session) -> None:
-    """The conversation of SESSION was killed.  Its worktree is removed if
-    it holds no work of its own, and is kept and named otherwise."""
+    """The conversation of SESSION was killed.  If it worked in a worktree
+    of Rig's, this engine lets go of the worktree's lock when its agent has
+    gone.  The worktree is then removed if it holds no work of its own, and
+    is kept and named otherwise."""
+    if session.worktree is None and session not in _preparing():
+        if worktree.containing(session.root) is None:
+            return  # most sessions: the project's own tree
     ed.start_task(
         _ended(session),
         name=f"agent worktree {session.label}",
@@ -484,12 +532,12 @@ async def _ended(session: Session) -> None:
                 waiting.setup.cancel()
             await asyncio.wait({waiting.task}, timeout=0.05)
     path = session.worktree
-    record = worktree.read(path) if path is not None else None
+    record = _record_of(session)
     if record is None:
         if path is not None:
             _release(str(path))  # the worktree has gone, and its lock with it
         return
-    if session_in(record) is None:
+    if not _occupied(record):
         # This engine's own lock, and no other's: it has no session there now.
         _release(record.path)
     await _tidy([record], session.frame, closed=True)

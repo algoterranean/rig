@@ -276,6 +276,30 @@ def test_names_that_cannot_be_used(repo: Path, tmp_path: Path) -> None:
     asyncio.run(go())
 
 
+def test_a_worktree_whose_record_cannot_be_written_is_not_left_behind(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(record: Record) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(worktree, "write", full)
+
+    async def go() -> None:
+        where = await worktree.place(repo)
+        # Without a record the worktree would be one that Rig never lists or removes.
+        with pytest.raises(worktree.Failed, match="record .* could not be written: No space left"):
+            await worktree.add(where, "kit-1", "kit")
+        assert not where.home.exists() and branches(repo) == ["main"]
+        assert run_git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
+        # A branch that was there before is checked out no longer, and stays.
+        run_git(repo, "branch", "earlier")
+        with pytest.raises(worktree.Failed, match="could not be written"):
+            await worktree.add(where, "earlier", "kit")
+        assert branches(repo) == ["earlier", "main"]
+
+    asyncio.run(go())
+
+
 def test_a_commit_of_the_worktree_is_on_its_branch_in_the_project(repo: Path) -> None:
     async def go() -> None:
         where = await worktree.place(repo)
@@ -1017,6 +1041,8 @@ def test_a_session_that_was_started_in_a_worktree_that_is_a_project_uses_it(
         None,
         "alpha·kit-1",
     )
+    # This engine holds the worktree's lock for it, so that no other engine removes it.
+    assert held(tree)
     # The list of the project that the worktree was made for shows it, and
     # the worktree is neither removed nor given a second session.
     ui.call("project.switch", "alpha")
@@ -1031,6 +1057,19 @@ def test_a_session_that_was_started_in_a_worktree_that_is_a_project_uses_it(
     assert "kit works in this worktree" in ui.message
     assert tree.is_dir() and value(ui, "len(_agent.sessions())") == 1
     assert value(ui, f"{S}.state") == "idle"
+    # The lock is let go when that session is closed, and not before.
+    close(ui)
+    until(ui, lambda: not held(tree))
+    assert tree.is_dir()
+    # Another engine has a session there: none is started in that project.
+    child = another_engine(tree)
+    try:
+        ui.call("project.switch", "alpha·kit-1")
+        ui.call("agent.new", "kit")
+        assert "Another Rig has a session in this worktree" in ui.message
+        assert value(ui, "_agent.sessions()") == []
+    finally:
+        gone(child)
 
 
 def swept(ui: HeadlessUI) -> None:
@@ -1132,3 +1171,34 @@ def test_closing_a_conversation_that_rests_leaves_another_engines_worktree(
     finally:
         gone(child)
     assert tree.is_dir() and not held(tree)
+
+
+def test_a_session_is_not_started_again_in_a_worktree_that_is_being_removed(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    new_in_worktree(ui, "kit-1")
+    send(ui, "die")
+    wait_for(ui, "failed")
+    # Git is removing the worktree of the session that has ended.
+    ui.eval(f"from rig.std import agent_worktree as _aw; _aw._removing().add(str({S}.worktree))")
+    stopped = value(ui, f"{S}.pid")  # of the process that has gone
+    ui.call("agent.restart")
+    assert "The worktree kit-1 is being removed" in ui.message
+    # No process was started: the session is as it was.
+    assert value(ui, f"({S}.state, {S}.pid)") == ("failed", stopped)
+    ui.eval(f"_aw._removing().discard(str({S}.worktree))")
+    ui.call("agent.restart")
+    wait_for(ui, "idle")
+
+
+def test_a_worktree_that_cannot_be_recorded_fails_the_session(ui: HeadlessUI, repo: Path) -> None:
+    ui.eval(
+        "from rig.agent import worktree as _w\n"
+        "def _full(record):\n    raise OSError(28, 'No space left on device')\n"
+        "_w.write = _full"
+    )
+    ui.call("agent.new", "kit", "kit-1")
+    wait_for(ui, "failed")
+    assert "The worktree kit-1 could not be made: the record of the worktree" in text(ui)
+    assert not home(repo).exists() and branches(repo) == ["main"]
+    assert value(ui, f"{S}.worktree") is None

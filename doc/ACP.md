@@ -3040,11 +3040,13 @@ session's `root`, the branch and whether Rig made it, the commit that the
 worktree started at, and the agent's name. It holds no session identifier
 and no text (A10).
 
-An engine that has a session in a worktree holds a lock on the file
-`rig.lock` beside the record, for as long as an agent of its runs there or
-can be started again there. The system lets go of the lock when the engine
-ends, however it ends. An engine that was killed therefore leaves no claim,
-and no process is asked whether it is alive.
+An engine holds a lock on the file `rig.lock` beside the record from when
+it starts an agent in the worktree until the conversation of that session
+is closed. A session whose agent stopped therefore still holds it. A
+conversation that was brought back and rests holds nothing until its agent
+is started. The system lets go of the lock when the engine ends, however it
+ends. An engine that was killed therefore leaves no claim, and no process
+is asked whether it is alive.
 
 `agent.worktrees` shows the buffer `*agent worktrees: PROJECT*`, which lists
 the worktrees that Rig made for the frame's project. It reads the records
@@ -3318,7 +3320,14 @@ decided while building.
 - **A session uses a worktree when its root is inside it.** This counts a
   session that was started in the project that a worktree was made (29.6),
   which has no worktree of its own, and a terminal session of that project.
-  The worktree is then neither removed nor given a second session.
+  The worktree is then neither removed nor given a second session. The
+  engine holds the worktree's lock for such a session too, and starts none
+  there while another engine holds it.
+- **A session is not started again in a worktree that is being removed.**
+  `agent.restart` refuses while git removes the directory.
+- **A worktree whose record cannot be written is taken away again**, with
+  the branch that was made for it, and the session fails with the reason.
+  Without its record it would be a worktree that Rig never lists.
 - **The manifest did not change**, because it lists the public classes and
   no command or option.
 - **Making a worktree** of this repository, which has 731 files, took 0.11

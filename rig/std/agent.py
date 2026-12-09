@@ -601,10 +601,9 @@ def _killed(buffer: Buffer) -> None:
     with contextlib.suppress(ValueError):
         sessions().remove(session)
     session.close()
-    if session.worktree is not None:
-        from rig.std import agent_worktree
+    from rig.std import agent_worktree
 
-        agent_worktree.ended(session)
+    agent_worktree.ended(session)  # which does nothing for a session in no worktree
     log = session.log
     if log is not None and ed.buffers.get(log.name) is log:
         ed.buffers.kill(log)
@@ -1837,7 +1836,11 @@ async def agent_resume(
     profile = _profile(agent)
     root = _root(frame)
     if await _agreed(profile, root):
-        open_session(frame, profile, root, continues=session.strip() or None, pick=not session)
+        from rig.std import agent_worktree
+
+        agent_worktree.open_in(
+            frame, profile, root, continues=session.strip() or None, pick=not session
+        )
 
 
 async def _restart(session: Session) -> None:
@@ -1852,10 +1855,9 @@ async def _restart(session: Session) -> None:
         return
     if session.alive or not (session.state == "failed" or session.resting):
         return  # it changed while the question was open
-    if session.worktree is not None:
-        from rig.std import agent_worktree
+    from rig.std import agent_worktree
 
-        agent_worktree.claimed(session)
+    agent_worktree.claimed(session)  # refused in a worktree that another Rig uses
     session.restart(continues=session.session_id)
     _show(session)
     ed.message(f"{session.title} is starting again")
@@ -2054,10 +2056,16 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
                 f"{profile.title} does not report its state to Rig: "
                 "agent.install_hooks adds the hooks"
             )
+    from rig.std import agent_worktree
+
+    # In a project that was made from a worktree, the lock of the worktree
+    # is this engine's while the program runs (doc/ACP.md 29.7).
+    agent_worktree.take(root)
     session = server.add(profile.name, profile.title, vendor, frame.workspace)
 
     def exited(_status: int) -> None:
         server.remove(session)
+        agent_worktree.left(root)
         ed.update_frames()
 
     try:
@@ -2071,6 +2079,7 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
         )
     except BaseException:
         server.remove(session)
+        agent_worktree.left(root)
         raise
     session.buffer = terminal.buffer
     session.label = str(terminal.buffer.locals.get("terminal_label", profile.name))

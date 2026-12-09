@@ -255,6 +255,15 @@ def read(path: Path) -> Record | None:
     return _read(admin / RECORD) if admin is not None else None
 
 
+def containing(directory: Path) -> Record | None:
+    """The record of the worktree that DIRECTORY is in, if Rig made that
+    worktree: a session may work in a directory of one."""
+    for found in (directory, *directory.parents):
+        if (found / ".git").exists():
+            return read(found)  # the top of a tree: Rig's worktree, or not one
+    return None
+
+
 def write(record: Record) -> None:
     """Write RECORD in git's directory for its worktree."""
     data = {"format": FORMAT, **asdict(record)}
@@ -417,7 +426,19 @@ async def add(where: Place, name: str, agent: str) -> Record:
         made=time.time(),
         admin=str(admin),
     )
-    write(record)
+    try:
+        write(record)
+    except OSError as exc:
+        # Without its record the worktree would be one that Rig never lists
+        # or removes, so it is taken away again, with the branch that was made.
+        with contextlib.suppress(Failed):
+            await _git(where.top, "worktree", "remove", "--force", str(path))
+            if not exists:
+                await _git(where.top, "update-ref", "-d", ref, start)
+        with contextlib.suppress(OSError):
+            where.home.rmdir()
+        why = exc.strerror or str(exc)
+        raise Failed(f"the record of the worktree could not be written: {why}") from None
     return record
 
 
