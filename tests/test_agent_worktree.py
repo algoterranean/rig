@@ -254,6 +254,18 @@ def test_an_existing_branch_is_checked_out_and_never_deleted(repo: Path) -> None
     asyncio.run(go())
 
 
+def test_a_first_worktree_that_git_refuses_leaves_no_directory(repo: Path) -> None:
+    async def go() -> None:
+        where = await worktree.place(repo)
+        # The project's own tree has `main` checked out, so git refuses it.
+        with pytest.raises(worktree.Failed, match="already"):
+            await worktree.add(where, "main", "kit")
+        assert not where.home.exists()
+        assert await worktree.records(repo) == []
+
+    asyncio.run(go())
+
+
 def test_names_that_cannot_be_used(repo: Path, tmp_path: Path) -> None:
     async def go() -> None:
         where = await worktree.place(repo)

@@ -410,10 +410,17 @@ async def add(where: Place, name: str, agent: str) -> Record:
         args = ["worktree", "add", str(path), name]
     else:
         args = ["worktree", "add", "-b", name, str(path), where.head]
-    await _git(where.top, *args, timeout=_ADD_TIMEOUT)
-    admin = _admin_of(path)
-    if admin is None:
-        raise Failed(f"git made no worktree at {path}")
+    try:
+        await _git(where.top, *args, timeout=_ADD_TIMEOUT)
+        admin = _admin_of(path)
+        if admin is None:
+            raise Failed(f"git made no worktree at {path}")
+    except Failed:
+        # Nothing was made: the directory for the worktrees goes again, if this
+        # would have been the first one in it.
+        with contextlib.suppress(OSError):
+            where.home.rmdir()
+        raise
     start = await head_of(path) or where.head
     record = Record(
         project=str(where.project),
