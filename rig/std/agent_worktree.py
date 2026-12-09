@@ -44,6 +44,7 @@ SETUP = "agent_worktree_setup"
 SETUP_BUFFER = "*agent worktree setup*"  # shows a setup line that is asked about
 SETUP_TIMEOUT = 600.0  # seconds that a setup line may run
 SETUP_LINES = 10  # of what a setup line wrote, which the conversation shows if it failed
+CLAIM_AGAIN = 0.1  # seconds before the lock of a new worktree is asked for a second time
 SHOWN = "agent_worktrees"  # in the locals of a list: what it shows
 RULE = "-" * 40
 
@@ -392,7 +393,15 @@ async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
             session.give_up(f"The worktree {plan.name} could not be made: {exc}.")
             return
         made = True
-        _claim(record)
+        if not _claim(record):
+            # Another engine may have been asking whether the lock is held,
+            # which it does by taking it for a moment.
+            await asyncio.sleep(CLAIM_AGAIN)
+            if not _claim(record):
+                # The session does not run without the lock: another engine
+                # would hold the worktree to be free, and could remove it.
+                session.give_up(f"Another Rig has a session in the worktree {plan.name}.")
+                return
         _refresh_lists()  # a list that is shown gains the worktree
         if session.state != "starting":
             return
@@ -663,11 +672,20 @@ async def _remove(record: Record, frame: Frame | None, *, force: bool) -> bool:
         if ed.buffers.get(session.buffer.name) is session.buffer:
             ed.buffers.kill(session.buffer)
     made = _project_of(record)
+    stays = ""
     if made is not None:
-        with contextlib.suppress(RigError):
+        try:
             ed.workspaces.remove(made)
+        except RigError as exc:
+            # A file outside the worktree that was opened in the project is
+            # the project's, and is not saved: the project is not removed.
+            stays = f". Its project {made.name} stays: {exc}"
     how = "with its branch" if deleted else "and its branch stays"
-    ed.message(f"The worktree {record.name} was removed, {how}", frame=frame)
+    ed.message(
+        f"The worktree {record.name} was removed, {how}{stays}",
+        "warning" if stays else "info",
+        frame=frame,
+    )
     ed.update_frames()
     return True
 

@@ -409,14 +409,23 @@ async def add(where: Place, name: str, agent: str) -> Record:
     path = where.path(name)
     if not await valid(where.top, name):
         raise Failed(f"{name!r} is not a valid name for a branch")
-    if path.exists():
-        raise Failed(f"{path} is there already")
-    ref = f"refs/heads/{name}"
-    exists = await _has(where.top, "rev-parse", "--verify", "-q", ref)
+    # The directory is made here, before git runs, and it must not be there:
+    # of two sessions that ask for one name at once, by one engine or by two,
+    # one makes it and the other is refused.  Git accepts a directory that is
+    # empty.  What is at the path from here on is this worktree's.
     try:
         where.home.mkdir(parents=True, exist_ok=True)
+        path.mkdir()
+    except FileExistsError:
+        raise Failed(f"{path} is there already") from None
     except OSError as exc:
-        raise Failed(f"{where.home} cannot be made: {exc.strerror or exc}") from None
+        raise Failed(f"{path} cannot be made: {exc.strerror or exc}") from None
+    ref = f"refs/heads/{name}"
+    try:
+        exists = await _has(where.top, "rev-parse", "--verify", "-q", ref)
+    except BaseException:
+        await _undo(where, path, ref, branch=False)
+        raise
     if exists:
         args = ["worktree", "add", str(path), name]
     else:
@@ -456,8 +465,9 @@ async def _undo(where: Place, path: Path, ref: str, *, branch: bool) -> None:
     """Take away what a `git worktree add` at PATH left behind: the
     directory, git's entry for it, with BRANCH the branch REF that was made
     for it, and the directory for the worktrees if nothing else is in it.
-    Nothing was at PATH before, so all of it is this worktree's.  What
-    cannot be taken away is left: the caller has its own failure to report."""
+    The caller made the directory at PATH itself, so all of it is this
+    worktree's.  What cannot be taken away is left: the caller has its own
+    failure to report."""
     with contextlib.suppress(Failed):
         await _git(where.top, "worktree", "remove", "--force", str(path), timeout=_ADD_TIMEOUT)
     with contextlib.suppress(Failed, OSError):

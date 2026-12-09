@@ -3337,6 +3337,17 @@ decided while building.
   line.
 - **A session is not started again in a worktree that is being removed.**
   `agent.restart` refuses while git removes the directory.
+- **The directory of a worktree is made before git runs**, and it must not
+  be there. Of two sessions that ask for one name at the same moment, by
+  one engine or by two, one makes the directory and the other is refused.
+  Only what a call made itself is taken away when it fails.
+- **A session does not run without the lock of its new worktree.** The
+  lock is asked for a second time after a moment, because another engine
+  takes it briefly to see whether it is held. A session that still has none
+  fails with the reason.
+- **A project that cannot be removed with its worktree stays, and the
+  message says so.** This happens when a file outside the worktree was
+  opened in that project and is not saved.
 - **A worktree that was not finished is taken away again**, with the branch
   that was made for it, and the session fails with the reason. This covers
   a `git worktree add` that is killed at its time limit of 5 minutes or

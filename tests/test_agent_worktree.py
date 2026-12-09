@@ -324,6 +324,29 @@ def test_a_worktree_whose_making_is_cancelled_is_taken_away(repo: Path) -> None:
     asyncio.run(go())
 
 
+def test_two_worktrees_of_one_name_at_once_make_one_and_leave_it(repo: Path) -> None:
+    async def go() -> None:
+        where = await worktree.place(repo)
+        # Both ask before either has made anything, as two engines may.
+        made = await asyncio.gather(
+            worktree.add(where, "kit-1", "kit"),
+            worktree.add(where, "kit-1", "kit"),
+            return_exceptions=True,
+        )
+        records = [found for found in made if isinstance(found, Record)]
+        refused = [found for found in made if isinstance(found, worktree.Failed)]
+        assert len(records) == 1 and len(refused) == 1
+        assert "is there already" in str(refused[0])
+        # The one that was refused took nothing of the other's away.
+        path = Path(records[0].path)
+        assert (path / "a.txt").read_text() == "alpha\n"
+        assert worktree.read(path) == records[0]
+        assert await worktree.records(repo) == records
+        assert run_git(path, "symbolic-ref", "--short", "HEAD").strip() == "kit-1"
+
+    asyncio.run(go())
+
+
 def test_names_that_cannot_be_used(repo: Path, tmp_path: Path) -> None:
     async def go() -> None:
         where = await worktree.place(repo)
@@ -1440,3 +1463,46 @@ def test_two_sessions_in_a_worktree_that_is_a_project_are_both_asked_about_its_b
     ui.type("x")
     assert value(ui, f"[str(b.file) for b in _agent.unsaved({S})]") == [str(tree / "a.txt")]
     assert value(ui, f"[str(b.file) for b in _agent.unsaved({first})]") == [str(tree / "a.txt")]
+
+
+def test_a_lock_that_is_not_got_at_once_is_asked_for_again(ui: HeadlessUI, repo: Path) -> None:
+    # Another engine asks whether the lock is held at the moment that this one takes it.
+    ui.eval(
+        "from rig.agent import worktree as _w\n_lock = _w.lock\n_tries = []\n"
+        "def _busy_once(record):\n"
+        "    _tries.append(record.name)\n"
+        "    return None if len(_tries) == 1 else _lock(record)\n"
+        "_w.lock = _busy_once"
+    )
+    new_in_worktree(ui, "kit-1")
+    assert value(ui, "_tries") == ["kit-1", "kit-1"]
+    assert held(home(repo) / "kit-1")  # the session does not run without it
+    # A lock that another engine does hold fails the session, with the reason.
+    ui.eval("_w.lock = lambda record: None")
+    ui.call("agent.new", "kit", "kit-2")
+    wait_for(ui, "failed")
+    assert "Another Rig has a session in the worktree kit-2." in text(ui)
+
+
+def test_a_project_that_cannot_go_with_its_worktree_is_said(
+    ui: HeadlessUI, repo: Path, tmp_path: Path
+) -> None:
+    new_in_worktree(ui, "kit-1")
+    ui.call("agent.worktree_project")
+    # A file outside the worktree that was opened in its project is that project's.
+    outside = tmp_path.resolve() / "outside.txt"
+    outside.write_text("notes\n")
+    ui.open(outside)
+    ui.type("x")
+    assert value(ui, "ed.workspaces.of(_f.focus.buffer).name") == "alpha·kit-1"
+    ui.eval("ed.buffers.kill(_agent.sessions()[0].buffer)")
+    until(ui, lambda: not held(home(repo) / "kit-1"))
+    ui.call("project.switch", "alpha")
+    show_list(ui)
+    on_row(ui, "kit-1")
+    ui.keys("k")
+    until(ui, lambda: not home(repo).exists())
+    # The worktree has gone.  Its project could not be removed, and that is said.
+    until(ui, lambda: "Its project alpha·kit-1 stays" in ui.message)
+    assert "has unsaved buffers" in ui.message
+    assert value(ui, "[w.name for w in ed.workspaces if not w.meta]") == ["alpha", "alpha·kit-1"]
