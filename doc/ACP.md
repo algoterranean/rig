@@ -3062,7 +3062,7 @@ when the branch has another name.
 | Key | Command | What it does |
 |---|---|---|
 | `<return>` | `agent.worktree_show` | Shows the conversation of the line's session. With no session, continues an earlier session of the agent in that worktree, as `agent.resume` does in a project. |
-| `s` | `agent.worktree_new` | Starts a new session in the worktree of the line. It refuses while another session is alive there. |
+| `s` | `agent.worktree_new` | Starts a new session in the worktree of the line. It refuses while a session has a conversation there. |
 | `o` | `agent.worktree_project` | Makes the worktree a project and switches to it (29.6). |
 | `k` | `agent.worktree_remove` | Removes the worktree (29.7). |
 | `g` | `agent.worktrees` | Makes the list again. |
@@ -3135,11 +3135,14 @@ Rig removes a worktree in three cases, and in no other.
    that no session uses. A worktree whose branch has been merged into the
    project's branch goes at that moment.
 3. **`agent.worktree_remove` removes the worktree that the user names.** It
-   refuses while a session is alive in it. When files or buffers in it have
-   changes that are not committed, it names how many and asks "Remove it?
-   The changes will be lost. (y yes, n no)". It asks the same when `HEAD`
-   is detached at commits that no branch holds. Commits on a branch are not
-   lost, so it does not ask about those.
+   refuses while an agent runs in it. A session whose agent stopped, or
+   which waits to be continued, has ended and still has its conversation.
+   That conversation is closed with the worktree, and this is when the
+   command works in a conversation. When files or buffers in the worktree
+   have changes that are not committed, the command names how many and asks
+   "Remove it? The changes will be lost. (y yes, n no)". It asks the same
+   when `HEAD` is detached at commits that no branch holds. Commits on a
+   branch are not lost, so it does not ask about those.
 
 In the first two cases a worktree that was made a project (29.6) is left
 alone, because the user may be looking at it.
@@ -3291,6 +3294,10 @@ decided while building.
 - **The buffer tool that lists unsaved buffers** (section 28) reads every
   buffer and not the project's alone, because the files of a worktree that
   was made a project are that project's buffers.
+- **A session uses a worktree when its root is inside it.** This counts a
+  session that was started in the project that a worktree was made (29.6),
+  which has no worktree of its own, and a terminal session of that project.
+  The worktree is then neither removed nor given a second session.
 - **The manifest did not change**, because it lists the public classes and
   no command or option.
 - **Making a worktree** of this repository, which has 731 files, took 0.11

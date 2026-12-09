@@ -148,10 +148,38 @@ def _preparing() -> dict[int, Preparing]:
 # -- finding -----------------------------------------------------------------------------
 
 
-def session_in(record: Record) -> Session | None:
-    """The session that has a conversation and works in the worktree of RECORD."""
+def _inside(directory: Path | None, record: Record) -> bool:
+    """Whether DIRECTORY is in the worktree of RECORD."""
+    return directory is not None and directory.resolve().is_relative_to(Path(record.path))
+
+
+def sessions_in(record: Record) -> list[Session]:
+    """The sessions that have a conversation and work in the worktree of
+    RECORD, those that are alive first.  One of them may have been started
+    in the project that the worktree was made (29.6): its root is in the
+    worktree, and it has no worktree of its own."""
     path = Path(record.path)
-    return next((s for s in base.sessions() if s.worktree == path), None)
+    found = [s for s in base.sessions() if s.worktree == path or _inside(s.root, record)]
+    return sorted(found, key=lambda session: not session.alive)
+
+
+def session_in(record: Record) -> Session | None:
+    """The session that has a conversation and works in the worktree of
+    RECORD: one that is alive, if any is."""
+    return next(iter(sessions_in(record)), None)
+
+
+def alive_in(record: Record) -> str:
+    """The label of a session whose agent runs in the worktree of RECORD, or
+    nothing if there is none.  A terminal session works in the root of its
+    project, which the worktree may have been made."""
+    for session in sessions_in(record):
+        if session.alive:
+            return session.label
+    for terminal in base.terminal_sessions():
+        if _inside(getattr(terminal.workspace, "root", None), record):
+            return terminal.label or terminal.name
+    return ""
 
 
 def _project_of(record: Record) -> Workspace | None:
@@ -449,7 +477,7 @@ async def _tidy(records: list[Record], frame: Frame | None, *, closed: bool) -> 
     With CLOSED, the session of each has just been closed, and the user is
     told of a worktree that is kept."""
     for record in records:
-        if session_in(record) is not None or worktree.used_elsewhere(record):
+        if _occupied(record) or worktree.used_elsewhere(record):
             continue
         if _project_of(record) is not None:
             continue  # the user is looking at it
@@ -486,6 +514,10 @@ async def _remove(record: Record, base_commit: str, frame: Frame | None, *, forc
     for buffer in _buffers_in(record):
         if ed.buffers.get(buffer.name) is buffer:
             ed.buffers.kill(buffer)
+    # A session that had ended there cannot be started again: its directory has gone.
+    for session in sessions_in(record):
+        if ed.buffers.get(session.buffer.name) is session.buffer:
+            ed.buffers.kill(session.buffer)
     made = _project_of(record)
     if made is not None:
         with contextlib.suppress(RigError):
@@ -625,6 +657,14 @@ async def agent_worktrees() -> None:
     ed.show(buffer, "output", focus=True)
 
 
+def _occupied(record: Record) -> str:
+    """The label of the session that keeps the worktree of RECORD from being
+    given another: one whose agent runs there, or one whose conversation is
+    still there and can be started again."""
+    found = session_in(record)
+    return alive_in(record) or (found.label if found is not None else "")
+
+
 async def _start_in(record: Record, profile: Profile, *, pick: bool) -> None:
     """Start a session of PROFILE's agent in the worktree of RECORD, which
     has none.  With PICK it continues the one that the user chooses among
@@ -636,9 +676,9 @@ async def _start_in(record: Record, profile: Profile, *, pick: bool) -> None:
         raise RigError(f"{paths.abbreviate(root)} has gone")
     if not await base._agreed(profile, Path(record.project)):
         return
-    busy = session_in(record)
-    if busy is not None:
-        raise RigError(f"{busy.label} works in this worktree")
+    busy = _occupied(record)
+    if busy:
+        raise RigError(f"{busy} works in this worktree")
     if worktree.used_elsewhere(record):
         raise RigError("Another Rig has a session in this worktree")
     if frame.id not in ed.frames:
@@ -671,9 +711,9 @@ async def agent_worktree_new(
     must have no session: for work that goes on in a worktree whose session
     is gone."""
     row = _on_line()
-    busy = session_in(row.record)
-    if busy is not None:
-        raise RigError(f"{busy.label} works in this worktree")
+    busy = _occupied(row.record)
+    if busy:
+        raise RigError(f"{busy} works in this worktree")
     await _start_in(row.record, base._profile(agent), pick=False)
 
 
@@ -697,15 +737,17 @@ def agent_worktree_project() -> None:
 
 @command(name="agent.worktree_remove")
 async def agent_worktree_remove() -> None:
-    """Remove the worktree of this line, or of this conversation, whose
-    session must have ended.  Its commits stay on its branch.  When it
-    holds changes that are not committed, they are named and asked about
-    first, because they would be lost."""
+    """Remove the worktree of this line, or of this conversation.  It is
+    refused while an agent runs in the worktree.  The conversation of a
+    session there that has ended, because its agent stopped or because it
+    waits to be continued, is closed with it.  Its commits stay on its
+    branch.  When it holds changes that are not committed, they are named
+    and asked about first, because they would be lost."""
     record = _target()
     frame = base._frame()
-    busy = session_in(record)
-    if busy is not None:
-        raise RigError(f"{busy.label} works in this worktree: agent.close ends its session")
+    busy = alive_in(record)
+    if busy:
+        raise RigError(f"{busy} works in this worktree: agent.close ends its session")
     if worktree.used_elsewhere(record):
         raise RigError("Another Rig has a session in this worktree")
     base_commit = await _base(record)
@@ -725,7 +767,7 @@ async def agent_worktree_remove() -> None:
             ed.message(f"The worktree {record.name} was not removed")
             return
         force = True
-    if session_in(record) is not None:
+    if alive_in(record):
         raise RigError("A session was started in this worktree meanwhile")
     try:
         await _remove(record, base_commit, frame, force=force)
@@ -739,5 +781,7 @@ async def agent_worktree_remove() -> None:
         if answer != "yes":
             ed.message(f"The worktree {record.name} was not removed")
             return
+        if alive_in(record):
+            raise RigError("A session was started in this worktree meanwhile") from None
         await _remove(record, base_commit, frame, force=True)
     _refresh_lists()

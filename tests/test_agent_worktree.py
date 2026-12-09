@@ -914,3 +914,70 @@ def test_a_worktree_that_git_will_not_remove_is_kept_and_asked_about(
     ui.keys("<return>")
     until(ui, lambda: not home(repo).exists())
     assert branches(repo) == ["main"]
+
+
+def test_removing_from_a_conversation_whose_session_has_ended(ui: HeadlessUI, repo: Path) -> None:
+    new_in_worktree(ui, "kit-1")
+    tree = home(repo) / "kit-1"
+    # While the agent is alive, the command refuses.
+    ui.call("agent.worktree_remove")
+    assert "kit works in this worktree: agent.close ends its session" in ui.message
+    # The agent's process stops in the middle of a turn that changed a file.
+    (tree / "new.txt").write_text("untracked\n")
+    send(ui, "die")
+    wait_for(ui, "failed")
+    assert tree.is_dir() and value(ui, "len(_agent.sessions())") == 1
+    # The session has ended and its conversation is still there: the command
+    # works in it, and asks about what would be lost.
+    ui.eval(f"_f.focus_view(next(w for w in _f.windows() if w.buffer is {S}.buffer))")
+    ui.keys("M-x")
+    ui.type("agent.worktree_remove")
+    ui.keys("<return>")
+    asked(
+        ui,
+        "In the worktree kit-1, 1 file has changes that are not committed. Remove it? "
+        "The changes will be lost. (y yes, n no) ",
+    )
+    ui.type("y")
+    ui.keys("<return>")
+    until(ui, lambda: not home(repo).exists())
+    # The conversation of the session went with its directory.
+    until(ui, lambda: value(ui, "_agent.sessions()") == [])
+    assert value(ui, "ed.buffers.get('*agent: kit*')") is None
+    assert branches(repo) == ["main"]
+
+
+def test_a_session_that_was_started_in_a_worktree_that_is_a_project_uses_it(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    new_in_worktree(ui, "kit-1")
+    tree = home(repo) / "kit-1"
+    ui.call("agent.worktree_project")
+    assert value(ui, "_f.workspace.name") == "alpha·kit-1"
+    close(ui)
+    until(ui, lambda: worktree.read(tree).pid is None)  # type: ignore[union-attr]
+    # A session that is started in that project works in the worktree, and
+    # is a session of that project with no worktree of its own.
+    trust(ui, tree)
+    ui.call("agent.new", "kit")
+    until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
+    wait_for(ui, "idle")
+    assert value(ui, f"(str({S}.root), {S}.worktree, {S}.workspace.name)") == (
+        str(tree),
+        None,
+        "alpha·kit-1",
+    )
+    # The list of the project that the worktree was made for shows it, and
+    # the worktree is neither removed nor given a second session.
+    ui.call("project.switch", "alpha")
+    shown = show_list(ui)
+    assert shown.splitlines()[2].split() == ["kit-1", "kit", "idle", "nothing", "of", "its", "own"]
+    on_row(ui, "kit-1")
+    ui.keys("k")
+    assert "kit works in this worktree: agent.close ends its session" in ui.message
+    ui.keys("s")
+    ui.type("kit")
+    ui.keys("<return>")
+    assert "kit works in this worktree" in ui.message
+    assert tree.is_dir() and value(ui, "len(_agent.sessions())") == 1
+    assert value(ui, f"{S}.state") == "idle"
