@@ -3389,6 +3389,11 @@ decided while building.
   the user made while a question was open was not in the worktree.
   `worktree.add` reads it, and checks again that it holds the project's
   directory.
+- **One removal of a worktree runs at a time.** The rig review found that
+  `agent.worktree_remove` looked for a removal in progress only before its
+  question. A removal that began while the question was open was then
+  joined by a second one, which took away the mark of the first while its
+  git ran. `_remove` now refuses a worktree that is being removed.
 - **Asking about a lock keeps no session out.** The rig review found that
   the question took the lock that a session takes, so a session that was
   started during the question of another engine was refused. The question

@@ -657,7 +657,14 @@ async def _remove(record: Record, frame: Frame | None, *, force: bool) -> bool:
     """Remove the worktree of RECORD, the buffers of its files, and its
     project if it was made one.  Whether it was removed.  This engine holds
     the worktree's lock while git runs, so that no engine starts a session
-    in a directory that is going, and `_start_in` refuses it here."""
+    in a directory that is going, and `_start_in` refuses it here.
+
+    One removal of a worktree runs at a time.  A caller may have asked a
+    question since it looked, and another removal may have begun meanwhile:
+    a second one would take away the mark of the first while its git runs."""
+    if record.path in _removing():
+        ed.message(f"The worktree {record.name} is being removed", frame=frame)
+        return False
     held = record.path in _locks()  # by a session of this engine that has ended there
     if not _claim(record):
         ed.message(

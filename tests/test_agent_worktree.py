@@ -1827,3 +1827,33 @@ def test_a_relative_directory_for_the_worktrees_makes_none(ui: HeadlessUI, repo:
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
     assert "trees, is not an absolute path" in ui.message
     assert value(ui, f"(str({S}.root), {S}.worktree)") == (str(repo), None)
+
+
+def test_a_second_removal_of_a_worktree_leaves_the_first_one_at_work(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    record = asyncio.run(worktree.add(asyncio.run(worktree.place(repo)), "kit-1", "kit"))
+    tree = Path(record.path)
+    # Git takes a while over the first removal.
+    ui.eval(
+        "import asyncio as _asyncio\nfrom rig.agent import worktree as _w\n"
+        "from rig.std import agent_worktree as _aw\n_real = _w.remove\n_go = _asyncio.Event()\n"
+        "async def _slow(record, *, force=False):\n"
+        "    await _go.wait()\n    return await _real(record, force=force)\n"
+        "_w.remove = _slow\n"
+        f"_rec = _w.read(_Path({str(tree)!r}))\n"
+        "_first = _asyncio.ensure_future(_aw._remove(_rec, _f, force=False))"
+    )
+    until(ui, lambda: value(ui, "_rec.path in _aw._removing()"))
+    # A second removal, which was asked for before the first began and was
+    # answered after it: `agent.worktree_remove` after its question.
+    ui.eval("_second = _asyncio.ensure_future(_aw._remove(_rec, _f, force=True))")
+    until(ui, lambda: value(ui, "_second.done()"))
+    assert value(ui, "_second.result()") is False
+    assert "The worktree kit-1 is being removed" in ui.message
+    # The first is still at work, so no session is started in the directory.
+    assert value(ui, "_rec.path in _aw._removing()") is True and tree.is_dir()
+    ui.eval("_go.set()")
+    until(ui, lambda: value(ui, "_first.done()"))
+    assert value(ui, "_first.result()") is True and not tree.exists()
+    assert value(ui, "(_aw._removing(), _aw._locks())") == (set(), {})
