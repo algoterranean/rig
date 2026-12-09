@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -140,9 +139,45 @@ class _Nothing(Exception):
     """The user left a question, so no session is started."""
 
 
-def _preparing() -> dict[int, Preparing]:
-    """The worktrees that are being prepared, by the `id` of each session."""
-    return keep("agent worktrees preparing", dict[int, Preparing])
+def _preparing() -> dict[Session, Preparing]:
+    """The worktrees that are being made and prepared, by the session of each."""
+    return keep("agent worktrees preparing", dict[Session, Preparing])
+
+
+def _locks() -> dict[str, int]:
+    """The locks that this engine holds, by the path of each worktree: it
+    has a session there, or is removing it (doc/ACP.md 29.7)."""
+    return keep("agent worktree locks", dict[str, int])
+
+
+def _removing() -> set[str]:
+    """The paths of the worktrees that are being removed now."""
+    return keep("agent worktrees removing", set[str])
+
+
+def _claim(record: Record) -> bool:
+    """Take the lock of the worktree of RECORD for this engine, if it has
+    it not already.  False when another engine holds it."""
+    held = _locks()
+    if record.path in held:
+        return True
+    fd = worktree.lock(record)
+    if fd is None:
+        return False
+    held[record.path] = fd
+    return True
+
+
+def _release(path: str) -> None:
+    """Let go of the lock of the worktree at PATH, if this engine holds it."""
+    fd = _locks().pop(path, None)
+    if fd is not None:
+        worktree.unlock(fd)
+
+
+def _elsewhere(record: Record) -> bool:
+    """Whether another engine has a session in the worktree of RECORD."""
+    return record.path not in _locks() and worktree.locked(record)
 
 
 # -- finding -----------------------------------------------------------------------------
@@ -328,7 +363,7 @@ async def open_new(
             start=False,
         )
         waiting = Preparing()
-        _preparing()[id(session)] = waiting
+        _preparing()[session] = waiting
         waiting.task = ed.start_task(
             _prepare(session, plan, waiting),
             name=f"agent worktree {plan.name}",
@@ -347,24 +382,32 @@ async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
     the agent.  A session that is closed meanwhile gets no agent: `_ended`
     waits for this to end, and then looks at the worktree."""
     try:
-        record = await worktree.add(plan.place, plan.name, session.profile.name)
-    except worktree.Failed as exc:
-        session.worktree = None  # there is none: nothing is to be removed
-        session.give_up(f"The worktree {plan.name} could not be made: {exc}.")
-        return
-    worktree.claim(record, os.getpid())
-    if session.state != "starting":
-        return
-    dirty = await worktree.changed(plan.place.top)
-    if dirty:
-        have = "1 file of the project has" if dirty == 1 else f"{dirty} files of the project have"
-        session.note(
-            f"The worktree starts at the project's last commit. {have} changes that are "
-            "not committed, and the worktree does not have them."
-        )
-    await _run_setup(session, plan, record, waiting)
-    if session.state == "starting":
-        session.start()
+        try:
+            record = await worktree.add(plan.place, plan.name, session.profile.name)
+        except worktree.Failed as exc:
+            session.worktree = None  # there is none: nothing is to be removed
+            session.give_up(f"The worktree {plan.name} could not be made: {exc}.")
+            return
+        _claim(record)
+        _refresh_lists()  # a list that is shown gains the worktree
+        if session.state != "starting":
+            return
+        dirty = await worktree.changed(plan.place.top)
+        if dirty:
+            have = (
+                "1 file of the project has" if dirty == 1 else f"{dirty} files of the project have"
+            )
+            session.note(
+                f"The worktree starts at the project's last commit. {have} changes that are "
+                "not committed, and the worktree does not have them."
+            )
+        await _run_setup(session, plan, record, waiting)
+        if session.state == "starting":
+            session.start()
+    finally:
+        # A session that was closed meanwhile is `_ended`'s, which took the entry.
+        if _preparing().get(session) is waiting:
+            del _preparing()[session]
 
 
 async def _run_setup(session: Session, plan: Plan, record: Record, waiting: Preparing) -> None:
@@ -408,11 +451,12 @@ async def _run_setup(session: Session, plan: Plan, record: Record, waiting: Prep
 
 
 def claimed(session: Session) -> None:
-    """Note in the record of SESSION's worktree that this engine has a
-    session in it: the agent of SESSION is being started."""
+    """Take the lock of SESSION's worktree for this engine: the agent of
+    SESSION is about to be started.  It is refused when another engine has
+    a session there."""
     record = worktree.read(session.worktree) if session.worktree is not None else None
-    if record is not None:
-        worktree.claim(record, os.getpid())
+    if record is not None and not _claim(record):
+        raise RigError("Another Rig has a session in this worktree")
 
 
 # -- when a session ends, and the worktrees that were left (doc/ACP.md 29.7) -----------------------
@@ -430,7 +474,7 @@ def ended(session: Session) -> None:
 
 
 async def _ended(session: Session) -> None:
-    waiting = _preparing().pop(id(session), None)
+    waiting = _preparing().pop(session, None)
     with contextlib.suppress(Exception):
         await session.close()  # the agent has gone before its directory does
     if waiting is not None and waiting.task is not None:
@@ -442,9 +486,12 @@ async def _ended(session: Session) -> None:
     path = session.worktree
     record = worktree.read(path) if path is not None else None
     if record is None:
+        if path is not None:
+            _release(str(path))  # the worktree has gone, and its lock with it
         return
     if session_in(record) is None:
-        record = worktree.claim(record, None)
+        # This engine's own lock, and no other's: it has no session there now.
+        _release(record.path)
     await _tidy([record], session.frame, closed=True)
     _refresh_lists()
 
@@ -471,24 +518,40 @@ async def _base(record: Record) -> str:
     return found or record.start
 
 
+def _free(record: Record) -> bool:
+    """Whether Rig may remove the worktree of RECORD without being asked, as
+    far as who uses it goes: no session has a conversation there, no agent
+    runs there, no engine holds its lock, it is not being removed, and it
+    was not made a project, which the user may be looking at."""
+    return not (
+        _occupied(record)
+        or _elsewhere(record)
+        or record.path in _removing()
+        or _project_of(record) is not None
+    )
+
+
 async def _tidy(records: list[Record], frame: Frame | None, *, closed: bool) -> None:
     """Remove each of RECORDS that Rig may remove without being asked: no
     session uses it, it is no project, and it holds no work of its own.
     With CLOSED, the session of each has just been closed, and the user is
     told of a worktree that is kept."""
     for record in records:
-        if _occupied(record) or worktree.used_elsewhere(record):
+        if not _free(record):
             continue
-        if _project_of(record) is not None:
-            continue  # the user is looking at it
         base_commit = await _base(record)
         try:
             state = await worktree.state(record, base_commit)
         except worktree.Failed:
             continue
+        # Git took a while: a session may have been started there meanwhile,
+        # by this engine or by another, or the worktree may have gone.
+        if worktree.read(Path(record.path)) is None or not _free(record):
+            continue
         why = worktree.kept_because(state, _unsaved_in(record))
         if why is None:
             try:
+                # False when another engine took it at the last moment, which was said.
                 await _remove(record, base_commit, frame, force=False)
                 continue
             except worktree.Failed as exc:
@@ -503,14 +566,31 @@ async def _tidy(records: list[Record], frame: Frame | None, *, closed: bool) -> 
 
 async def _remove(record: Record, base_commit: str, frame: Frame | None, *, force: bool) -> bool:
     """Remove the worktree of RECORD, the buffers of its files, and its
-    project if it was made one.  Whether it was removed."""
+    project if it was made one.  Whether it was removed.  This engine holds
+    the worktree's lock while git runs, so that no engine starts a session
+    in a directory that is going, and `_start_in` refuses it here."""
+    held = record.path in _locks()  # by a session of this engine that has ended there
+    if not _claim(record):
+        ed.message(
+            f"The worktree {record.name} was not removed: another Rig has a session in it",
+            "warning",
+            frame=frame,
+        )
+        return False
+    _removing().add(record.path)
+    removed = False
     try:
         deleted = await worktree.remove(record, base_commit, force=force)
+        removed = True
     except worktree.Failed as exc:
         if force:
             ed.message(f"The worktree {record.name} was not removed: {exc}", "warning", frame=frame)
             return False
         raise
+    finally:
+        _removing().discard(record.path)
+        if removed or not held:
+            _release(record.path)
     for buffer in _buffers_in(record):
         if ed.buffers.get(buffer.name) is buffer:
             ed.buffers.kill(buffer)
@@ -679,12 +759,13 @@ async def _start_in(record: Record, profile: Profile, *, pick: bool) -> None:
     busy = _occupied(record)
     if busy:
         raise RigError(f"{busy} works in this worktree")
-    if worktree.used_elsewhere(record):
-        raise RigError("Another Rig has a session in this worktree")
+    if record.path in _removing() or worktree.read(Path(record.path)) is None:
+        raise RigError(f"The worktree {record.name} is being removed, or has gone")
     if frame.id not in ed.frames:
         return
+    if not _claim(record):
+        raise RigError("Another Rig has a session in this worktree")
     frame.switch(workspace)  # the conversation is a buffer of the project
-    worktree.claim(record, os.getpid())
     base.open_session(frame, profile, root, pick=pick, worktree=Path(record.path))
     _refresh_lists()
 
@@ -748,8 +829,10 @@ async def agent_worktree_remove() -> None:
     busy = alive_in(record)
     if busy:
         raise RigError(f"{busy} works in this worktree: agent.close ends its session")
-    if worktree.used_elsewhere(record):
+    if _elsewhere(record):
         raise RigError("Another Rig has a session in this worktree")
+    if record.path in _removing():
+        raise RigError(f"The worktree {record.name} is being removed")
     base_commit = await _base(record)
     try:
         state = await worktree.state(record, base_commit)

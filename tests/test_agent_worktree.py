@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -379,24 +380,57 @@ def test_a_worktree_of_the_users_own_has_no_record(repo: Path, tmp_path: Path) -
     asyncio.run(go())
 
 
-def test_a_record_names_the_engine_that_uses_the_worktree(repo: Path) -> None:
+HOLD = (
+    "import fcntl, os, sys, time\n"
+    "fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)\n"
+    "fcntl.flock(fd, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(60)\n"
+)
+
+
+def another_engine(tree: Path) -> subprocess.Popen[str]:
+    """A process that holds the lock of the worktree at TREE, as an engine
+    with a session in it does."""
+    record = worktree.read(tree)
+    assert record is not None
+    file = Path(record.admin) / worktree.LOCK
+    child = subprocess.Popen(
+        [sys.executable, "-c", HOLD, str(file)], stdout=subprocess.PIPE, text=True
+    )
+    assert child.stdout is not None and child.stdout.readline().strip() == "held"
+    return child
+
+
+def gone(child: subprocess.Popen[str]) -> None:
+    """Kill CHILD, as an engine is killed: it tidies nothing up."""
+    child.kill()
+    child.wait()
+    if child.stdout is not None:
+        child.stdout.close()
+
+
+def test_an_engine_holds_the_lock_of_a_worktree_and_a_dead_one_leaves_none(repo: Path) -> None:
     async def go() -> None:
         record = await worktree.add(await worktree.place(repo), "kit-1", "kit")
-        assert record.pid is None and not worktree.used_elsewhere(record)
-        mine = worktree.claim(record, os.getpid())
-        assert worktree.read(Path(record.path)) == mine
-        assert not worktree.used_elsewhere(mine)
-        # Another process that runs, and one that has gone.
-        child = subprocess.Popen(["sleep", "30"])
+        tree = Path(record.path)
+        assert not worktree.locked(record)
+        fd = worktree.lock(record)
+        assert fd is not None and fd != worktree.NO_LOCK
+        # A second descriptor is refused, in this process as in another.
+        assert worktree.lock(record) is None and worktree.locked(record)
+        worktree.unlock(fd)
+        assert not worktree.locked(record)
+        # Another process holds it.  When that process is killed, nothing is left
+        # of its claim: no number of a process is kept, and none is asked about.
+        child = another_engine(tree)
         try:
-            theirs = worktree.claim(mine, child.pid)
-            assert worktree.used_elsewhere(theirs)
+            assert worktree.locked(record) and worktree.lock(record) is None
         finally:
-            child.kill()
-            child.wait()
-        assert not worktree.used_elsewhere(theirs)
-        assert worktree.claim(theirs, None).pid is None
-        assert worktree.read(Path(record.path)) == record
+            gone(child)
+        assert not worktree.locked(record)
+        assert "pid" not in json.loads((Path(record.admin) / worktree.RECORD).read_text())
+        # The lock is in git's directory for the worktree, and goes with it.
+        assert await worktree.remove(record, record.start)
+        assert worktree.lock(record) == worktree.NO_LOCK
 
     asyncio.run(go())
 
@@ -426,6 +460,12 @@ def ui(engine: Any, repo: Path) -> Iterator[HeadlessUI]:
 
 def home(repo: Path) -> Path:
     return repo.parent / "alpha.worktrees"
+
+
+def held(tree: Path) -> bool:
+    """Whether an engine holds the lock of the worktree at TREE."""
+    record = worktree.read(tree)
+    return record is not None and worktree.locked(record)
 
 
 def ask_for(ui: HeadlessUI, *words: str) -> None:
@@ -756,9 +796,9 @@ def test_a_worktree_with_commits_stays_until_the_projects_branch_has_them(
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
     wait_for(ui, "idle")
     assert value(ui, f"(str({S}.root), {S}.workspace.name)") == (str(tree), "alpha")
-    assert worktree.read(tree).pid == value(ui, "__import__('os').getpid()")  # type: ignore[union-attr]
+    assert held(tree)  # by the engine, whose session works there
     close(ui)
-    until(ui, lambda: worktree.read(tree).pid is None)  # type: ignore[union-attr]
+    until(ui, lambda: not held(tree))
     assert tree.is_dir()
     # The branch is merged into the project's.  The next session that is started
     # in the project is when Rig looks, and the worktree goes with its branch.
@@ -782,7 +822,7 @@ def test_a_worktree_is_made_a_project(ui: HeadlessUI, repo: Path) -> None:
     assert value(ui, "ed.buffers.get('*agents*').text").split() == ["kit", "alpha·kit-1", "idle"]
     # A worktree that is a project is not removed when its session is closed.
     close(ui)
-    until(ui, lambda: worktree.read(tree).pid is None)  # type: ignore[union-attr]
+    until(ui, lambda: not held(tree))
     ui.idle()
     assert tree.is_dir()
     # `k` removes it, and its project with it.
@@ -860,11 +900,21 @@ def test_a_conversation_is_brought_back_into_its_worktree(tmp_path: Path, repo: 
         found = f"({last}.resting, str({last}.root), str({last}.worktree), {last}.workspace.name)"
         assert value(ui, found) == (True, str(tree), str(tree), "alpha")
         ui.eval(f"_f.focus_view(next(w for w in _f.windows() if w.buffer is {last}.buffer))")
+        # A conversation that rests holds nothing.  While another engine has a
+        # session in the worktree, it is not continued there.
+        assert not held(tree)
+        child = another_engine(tree)
+        try:
+            ui.keys("<return>")
+            assert "Another Rig has a session in this worktree" in ui.message
+            assert value(ui, f"({last}.resting, {last}.pid)") == (True, None)
+        finally:
+            gone(child)
         ui.keys("<return>")
         kept.wait_for(lambda: value(ui, f"{last}.state") == "idle", "the session to be continued")
         load = kept.sent(record, "session/load")[-1]["params"]
         assert (load["sessionId"], load["cwd"]) == ("session-1", str(tree))
-        assert worktree.read(tree).pid == value(ui, "__import__('os').getpid()")  # type: ignore[union-attr]
+        assert held(tree)  # by this engine, now that its agent runs there
         kept.stop(ui)
     # A worktree that was removed by hand: its conversation is not brought back.
     run_git(repo, "worktree", "remove", "--force", str(tree))
@@ -955,7 +1005,7 @@ def test_a_session_that_was_started_in_a_worktree_that_is_a_project_uses_it(
     ui.call("agent.worktree_project")
     assert value(ui, "_f.workspace.name") == "alpha·kit-1"
     close(ui)
-    until(ui, lambda: worktree.read(tree).pid is None)  # type: ignore[union-attr]
+    until(ui, lambda: not held(tree))
     # A session that is started in that project works in the worktree, and
     # is a session of that project with no worktree of its own.
     trust(ui, tree)
@@ -981,3 +1031,104 @@ def test_a_session_that_was_started_in_a_worktree_that_is_a_project_uses_it(
     assert "kit works in this worktree" in ui.message
     assert tree.is_dir() and value(ui, "len(_agent.sessions())") == 1
     assert value(ui, f"{S}.state") == "idle"
+
+
+def swept(ui: HeadlessUI) -> None:
+    """Wait until Rig has looked at the worktrees that sessions left behind."""
+    until(ui, lambda: value(ui, "[t.name for t in ed.tasks if t.name == 'agent worktrees']") == [])
+
+
+def test_a_worktree_that_another_engine_uses_is_left_alone(ui: HeadlessUI, repo: Path) -> None:
+    # A worktree of this project with no session here, and nothing of its own:
+    # Rig would remove it when a session is next started in the project.
+    record = asyncio.run(worktree.add(asyncio.run(worktree.place(repo)), "kit-1", "kit"))
+    tree = Path(record.path)
+    child = another_engine(tree)
+    try:
+        ui.eval("ed.options.agent_worktree = 'never'")
+        ui.call("agent.new", "kit")
+        wait_for(ui, "idle")
+        swept(ui)
+        assert tree.is_dir()
+        # It is neither removed nor given a session on command.
+        show_list(ui)
+        on_row(ui, "kit-1")
+        ui.keys("k")
+        assert "Another Rig has a session in this worktree" in ui.message
+        ui.keys("s")
+        ui.type("kit")
+        ui.keys("<return>")
+        until(ui, lambda: "Another Rig has a session in this worktree" in ui.message)
+        assert tree.is_dir() and value(ui, "len(_agent.sessions())") == 1
+    finally:
+        gone(child)
+    # The other engine was killed, and left no claim: the worktree goes.
+    on_row(ui, "kit-1")
+    ui.keys("k")
+    until(ui, lambda: not home(repo).exists())
+    assert branches(repo) == ["main"]
+
+
+def test_a_worktree_that_is_taken_while_git_is_asked_about_it_is_not_removed(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    record = asyncio.run(worktree.add(asyncio.run(worktree.place(repo)), "kit-1", "kit"))
+    tree = Path(record.path)
+    # While git says what the worktree holds, another engine starts a session in it.
+    ui.eval(
+        "from rig.agent import worktree as _w\n_real = _w.state\n_taken = []\n"
+        "async def _slow(record, base=None):\n"
+        "    found = await _real(record, base)\n"
+        "    _taken.append(_w.lock(record))\n"
+        "    return found\n"
+        "_w.state = _slow"
+    )
+    ui.eval("ed.options.agent_worktree = 'never'")
+    ui.call("agent.new", "kit")
+    wait_for(ui, "idle")
+    swept(ui)
+    assert value(ui, "len(_taken)") == 1 and tree.is_dir()
+    assert "was not removed" not in ui.message
+    # When that session has gone, the next look removes the worktree.
+    ui.eval("_w.unlock(_taken[0]); _w.state = _real")
+    ui.call("agent.new", "kit")
+    until(ui, lambda: not home(repo).exists())
+
+
+def test_closing_a_conversation_that_rests_leaves_another_engines_worktree(
+    tmp_path: Path, repo: Path
+) -> None:
+    data, record = tmp_path / "data", tmp_path / "record"
+    env = {**kept.agent_settings(tmp_path, record), **GIT_ENV}
+    last = "_agent.sessions()[-1]"
+    tree = home(repo) / "kit-1"
+    with kept.engine(data, env=env) as ui:
+        ui.call("project.add", str(repo))
+        ui.eval("from rig.std import agent as _agent")
+        trust(ui, repo)
+        ui.call("agent.new", "kit", "kit-1")
+        kept.wait_for(
+            lambda: value(ui, f"len(_agent.sessions()) == 1 and {last}.state") == "idle",
+            "the agent to start",
+        )
+        kept.stop(ui)
+    # The engine has gone, and its lock with it.  Another engine starts a
+    # session in the worktree, which holds nothing of its own.
+    assert tree.is_dir() and not held(tree)
+    child = another_engine(tree)
+    try:
+        with kept.engine(data, env=env) as ui:
+            ui.eval("from rig.std import agent as _agent")
+            assert value(ui, f"{last}.resting") is True
+            # Closing the conversation that rests here takes nothing from the other engine.
+            ui.eval(f"ed.buffers.kill({last}.buffer)")
+            kept.wait_for(lambda: value(ui, "_agent.sessions()") == [], "the conversation to go")
+            kept.wait_for(
+                lambda: value(ui, "[t.name for t in ed.tasks if 'worktree' in t.name]") == [],
+                "Rig to look at the worktree",
+            )
+            assert tree.is_dir() and held(tree)
+            kept.stop(ui)
+    finally:
+        gone(child)
+    assert tree.is_dir() and not held(tree)

@@ -3037,8 +3037,14 @@ Git keeps a directory for each worktree, `.git/worktrees/ID`, which `git
 rev-parse --git-dir` names. Rig writes `rig.json` there when it makes a
 worktree (W9). The file holds the project's root, the worktree's path, the
 session's `root`, the branch and whether Rig made it, the commit that the
-worktree started at, the agent's name, and the process number of the engine
-that has a session in it. It holds no session identifier and no text (A10).
+worktree started at, and the agent's name. It holds no session identifier
+and no text (A10).
+
+An engine that has a session in a worktree holds a lock on the file
+`rig.lock` beside the record, for as long as an agent of its runs there or
+can be started again there. The system lets go of the lock when the engine
+ends, however it ends. An engine that was killed therefore leaves no claim,
+and no process is asked whether it is alive.
 
 `agent.worktrees` shows the buffer `*agent worktrees: PROJECT*`, which lists
 the worktrees that Rig made for the frame's project. It reads the records
@@ -3160,9 +3166,13 @@ yes. These points follow.
 - **The buffers of the worktree's files are killed**, and so is its project
   if it was made one.
 - **`TOP.worktrees` is removed when it is empty.**
-- **A worktree that another engine uses is left alone.** The record names
-  the process of the engine that has a session in it, and a worktree whose
-  record names a living process that is not this engine is not removed.
+- **A worktree that another engine uses is left alone.** That engine holds
+  the worktree's lock (29.4), and Rig neither removes such a worktree nor
+  starts or continues a session in it. An engine takes the lock itself
+  before it removes a worktree, and holds it while git runs.
+- **Rig looks again before it removes a worktree by itself.** Git is asked
+  what the worktree holds, which takes a moment. A session that was started
+  there meanwhile, by this engine or by another, keeps the worktree.
 
 ### 29.8 After Rig is started again, and a session that is gone
 
@@ -3229,6 +3239,9 @@ of `doc/SUPERVISION.md`.
   worktrees out of it.
 - **A branch that was merged by squashing** has commits that the project's
   branch lacks, so its worktree is not removed by itself. `k` removes it.
+- **A system with no file locks** cannot say that another engine uses a
+  worktree. This is Windows, where Rig is deferred (section 23). Two
+  engines there are not kept apart.
 - **A submodule is not checked out in a new worktree**, as with any `git
   worktree add`. The setup line can do it. Git removes a worktree that has
   submodules only with `--force`, so such a worktree is removed only by
@@ -3248,7 +3261,9 @@ of `doc/SUPERVISION.md`.
   commit of the worktree is on its branch in the project's repository; a
   worktree with an uncommitted file, or with a commit that the project's
   branch lacks, is not removed without being asked; a clean and merged one
-  is removed with its branch; a worktree of the user's own is never listed.
+  is removed with its branch; a worktree of the user's own is never listed;
+  a lock that another process holds is seen, and is gone when that process
+  is killed.
 - The same file, under `HeadlessUI` with the scripted agent: two sessions
   of one project edit the same file and neither sees the other's edit;
   `agent.review` lists each session's own changes; the setup line of a
@@ -3256,7 +3271,8 @@ of `doc/SUPERVISION.md`.
   no worktree when it is closed, and one that changed a file leaves its
   worktree; a conversation is brought back into its worktree after a
   restart; the list shows a worktree with no session, and `k` asks before
-  it removes one with changes.
+  it removes one with changes; a worktree whose lock another process holds
+  is neither removed, nor given a session, nor continued in.
 - By hand, with the owner: two vendors' agents in one repository, each in
   its worktree.
 - `ruff check .`, `ruff format .`, `npx --yes pyright`, `python -m
@@ -3270,9 +3286,14 @@ decided while building.
 - **The code** is in two files, as 29.10 says. `rig/agent/worktree.py` runs
   git and imports nothing of the editor's. `rig/std/agent_worktree.py` has
   the options, the commands, the list and the tasks.
-- **The record is read again before every command of the list.** A line of
-  the list may be older than what its worktree holds, and the record says
-  which engine has a session in the worktree.
+- **The record is read again before every command of the list**, because a
+  line of the list may be older than its worktree.
+- **Which engine uses a worktree is a file lock and not a process number**
+  in the record. The rig review found that a number outlives its engine,
+  can come to name another process, and cannot be asked about on Windows
+  without ending that process. `rig.agent.worktree.lock` takes the lock with
+  `flock`, and `rig/std/agent_worktree.py` keeps the descriptors that this
+  engine holds.
 - **A name is checked before the conversation is made.** A name that cannot
   be a branch, and one whose directory is there already, start no session.
   What only git can refuse, such as a branch that another worktree has
@@ -3286,8 +3307,8 @@ decided while building.
 - **`agent.worktree_remove` asks a second time when git itself refuses**, as
   it does for a worktree with submodules. A yes removes the worktree with
   `--force`.
-- **The list is made again** when a worktree is made or removed and when a
-  session ends. It is not made again when a session changes its state: `g`
+- **The list is made again** when a worktree has been made or removed and
+  when a session ends. It is not made again when a session changes its state: `g`
   does that.
 - **A project that is made from a worktree** is called by the project and
   the directory, as in `rig·claude-2`.

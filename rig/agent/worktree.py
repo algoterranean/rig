@@ -10,6 +10,11 @@ The record of a worktree is the file `rig.json` in git's own directory for
 that worktree (`.git/worktrees/ID`).  Git deletes that directory with the
 worktree, so a record cannot name a worktree that is gone, and a worktree
 with no record is the user's own, which Rig never removes.
+
+An engine that has a session in a worktree holds a lock on the file
+`rig.lock` beside the record.  The system lets go of the lock when the
+engine ends, however it ends, so an engine that was killed leaves no claim,
+and no process is asked whether it is alive.
 """
 
 from __future__ import annotations
@@ -18,13 +23,20 @@ import contextlib
 import json
 import os
 import time
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
 
 from rig import proc
 
+try:
+    import fcntl
+except ImportError:  # no file locks on this system
+    fcntl = None
+
 RECORD = "rig.json"
+LOCK = "rig.lock"  # beside the record: held by an engine that has a session in the worktree
+NO_LOCK = -1  # what `lock` gives where nothing can be held
 FORMAT = 1
 SUFFIX = ".worktrees"  # after the name of the repository's top directory
 _TIMEOUT = 10.0
@@ -67,7 +79,6 @@ class Record:
     start: str  # the commit that it started at
     agent: str  # the name of the profile of its first session
     made: float  # when, in seconds since the epoch
-    pid: int | None = None  # the engine that has a session in it
     admin: str = ""  # git's directory for it, where this record is: not written
 
     @property
@@ -222,7 +233,6 @@ def _read(file: Path) -> Record | None:
         table = cast(dict[str, Any], data)
         if table.get("format") != FORMAT:
             return None
-        pid: Any = table.get("pid")
         return Record(
             project=str(table["project"]),
             path=str(table["path"]),
@@ -232,7 +242,6 @@ def _read(file: Path) -> Record | None:
             start=str(table["start"]),
             agent=str(table["agent"]),
             made=float(table["made"]),
-            pid=pid if isinstance(pid, int) else None,
             admin=str(file.parent),
         )
     except OSError, ValueError, KeyError, TypeError:
@@ -256,29 +265,45 @@ def write(record: Record) -> None:
     os.replace(tmp, file)
 
 
-def claim(record: Record, pid: int | None) -> Record:
-    """Note in RECORD that the engine PID has a session in the worktree, or
-    with None that no engine has.  A worktree that has gone is left alone."""
-    claimed = replace(record, pid=pid)
-    with contextlib.suppress(OSError):
-        # Written whatever RECORD says: it may have been read a while ago.
-        if Path(record.admin).is_dir():
-            write(claimed)
-    return claimed
+def lock(record: Record) -> int | None:
+    """Take the lock of the worktree of RECORD for this process, which then
+    has a session in it.  The descriptor that holds the lock is returned,
+    for `unlock`.  None when another process holds it.  `NO_LOCK` where
+    nothing can be held: the system has no file locks, or the worktree has
+    gone.
 
-
-def used_elsewhere(record: Record) -> bool:
-    """Whether another engine that is still running has a session in the worktree."""
-    pid = record.pid
-    if pid is None or pid == os.getpid():
-        return False
+    The lock belongs to the descriptor and not to the process, so a second
+    call in one process is refused like another's: the caller keeps count
+    of what it holds."""
+    if fcntl is None:
+        return NO_LOCK
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
+        fd = os.open(Path(record.admin) / LOCK, os.O_RDWR | os.O_CREAT, 0o600)
     except OSError:
-        return True  # it is there, and another user's
-    return True
+        return NO_LOCK
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def unlock(fd: int) -> None:
+    """Let go of a lock that `lock` gave."""
+    if fd != NO_LOCK:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+
+
+def locked(record: Record) -> bool:
+    """Whether a process holds the lock of the worktree of RECORD.  For a
+    caller that does not hold it itself: its own lock would be counted."""
+    fd = lock(record)
+    if fd is None:
+        return True
+    unlock(fd)
+    return False
 
 
 # -- git -----------------------------------------------------------------------------------
