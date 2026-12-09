@@ -3326,6 +3326,10 @@ decided while building.
   The worktree is then neither removed nor given a second session. The
   engine holds the worktree's lock for such a session too, and starts none
   there while another engine holds it.
+- **A preparation that is stopped, or that fails in a way of its own,**
+  leaves the session `failed` with the reason, and not in `starting`.
+  `agent.restart` then starts the agent in the worktree, without the setup
+  line.
 - **A session is not started again in a worktree that is being removed.**
   `agent.restart` refuses while git removes the directory.
 - **A worktree whose record cannot be written is taken away again**, with

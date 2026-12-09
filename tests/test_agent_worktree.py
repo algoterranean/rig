@@ -1250,3 +1250,62 @@ def test_a_terminal_session_in_a_worktree_that_is_a_project_shares_its_tree(
     assert value(ui, "_t.workspace.name") == "alpha"
     ui.keys("g")
     until(ui, lambda: "Another session works" not in value(ui, "_f.focus.buffer.text"))
+
+
+def test_a_preparation_that_is_stopped_fails_the_session(ui: HeadlessUI, repo: Path) -> None:
+    ui.eval("ed.options.agent_worktree_setup = 'sleep 30'")
+    ui.call("agent.new", "kit", "kit-1")
+    until(ui, lambda: "Preparing the worktree: sleep 30" in text(ui))
+    # The task that prepares the worktree is cancelled, and not the session.
+    ui.eval("[t.task.cancel() for t in ed.tasks if t.name == 'agent worktree kit-1']")
+    wait_for(ui, "failed")
+    assert (
+        "The worktree kit-1 was not prepared: its preparation was stopped. "
+        "agent.restart starts the agent in it."
+    ) in text(ui)
+    # The session is not left in `starting`: it can be started again, in the worktree.
+    ui.eval("ed.options.agent_worktree_setup = ''")
+    ui.call("agent.restart")
+    wait_for(ui, "idle")
+    assert value(ui, f"str({S}.root)") == str(home(repo) / "kit-1") and held(home(repo) / "kit-1")
+
+
+def test_a_preparation_that_fails_in_a_way_of_its_own_fails_the_session(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    ui.eval(
+        "from rig.agent import worktree as _w\n"
+        "async def _bad(directory):\n    raise RuntimeError('no such thing')\n"
+        "_w.changed = _bad"
+    )
+    ui.call("agent.new", "kit", "kit-1")
+    wait_for(ui, "failed")
+    assert "The worktree kit-1 was not prepared: RuntimeError: no such thing." in text(ui)
+
+
+def test_a_session_that_cannot_be_opened_in_a_worktree_leaves_its_lock(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    record = asyncio.run(worktree.add(asyncio.run(worktree.place(repo)), "kit-1", "kit"))
+    tree = Path(record.path)
+    ui.eval(
+        "from rig.errors import RigError as _E\n_open = _agent.open_session\n"
+        "def _closed(*args, **kwargs):\n    raise _E('no window for it')\n"
+        "_agent.open_session = _closed"
+    )
+    show_list(ui)
+    on_row(ui, "kit-1")
+    ui.keys("s")
+    ui.type("kit")
+    ui.keys("<return>")
+    until(ui, lambda: "no window for it" in ui.message)
+    # No session is there, so this engine holds nothing: another may use the worktree.
+    assert value(ui, "_agent.sessions()") == [] and not held(tree)
+    ui.eval("_agent.open_session = _open")
+    on_row(ui, "kit-1")
+    ui.keys("s")
+    ui.type("kit")
+    ui.keys("<return>")
+    until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
+    wait_for(ui, "idle")
+    assert held(tree)

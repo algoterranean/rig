@@ -380,7 +380,10 @@ async def open_new(
 async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
     """Make the worktree of PLAN for SESSION, run its setup line, and start
     the agent.  A session that is closed meanwhile gets no agent: `_ended`
-    waits for this to end, and then looks at the worktree."""
+    waits for this to end, and then looks at the worktree.  However this
+    ends, the session is not left in the state `starting` with no agent."""
+    made = started = False
+    why = "its preparation was stopped"  # this task was cancelled
     try:
         try:
             record = await worktree.add(plan.place, plan.name, session.profile.name)
@@ -388,6 +391,7 @@ async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
             session.worktree = None  # there is none: nothing is to be removed
             session.give_up(f"The worktree {plan.name} could not be made: {exc}.")
             return
+        made = True
         _claim(record)
         _refresh_lists()  # a list that is shown gains the worktree
         if session.state != "starting":
@@ -404,10 +408,22 @@ async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
         await _run_setup(session, plan, record, waiting)
         if session.state == "starting":
             session.start()
+            started = True
+    except Exception as exc:
+        why = f"{type(exc).__name__}: {exc}"
+        raise
     finally:
         # A session that was closed meanwhile is `_ended`'s, which took the entry.
         if _preparing().get(session) is waiting:
             del _preparing()[session]
+        if not started and session.state == "starting":
+            # A session in `starting` counts as alive, and could be neither
+            # started again nor told apart from one that is at work.
+            if made:
+                how = f"was not prepared: {why}. agent.restart starts the agent in it."
+            else:
+                how = f"was not made: {why}."
+            session.give_up(f"The worktree {plan.name} {how}")
 
 
 async def _run_setup(session: Session, plan: Plan, record: Record, waiting: Preparing) -> None:
@@ -811,10 +827,16 @@ async def _start_in(record: Record, profile: Profile, *, pick: bool) -> None:
         raise RigError(f"The worktree {record.name} is being removed, or has gone")
     if frame.id not in ed.frames:
         return
+    held = record.path in _locks()
     if not _claim(record):
         raise RigError("Another Rig has a session in this worktree")
-    frame.switch(workspace)  # the conversation is a buffer of the project
-    base.open_session(frame, profile, root, pick=pick, worktree=Path(record.path))
+    try:
+        frame.switch(workspace)  # the conversation is a buffer of the project
+        base.open_session(frame, profile, root, pick=pick, worktree=Path(record.path))
+    except BaseException:
+        if not held:
+            _release(record.path)  # no session is there: the lock is not this engine's to keep
+        raise
     _refresh_lists()
 
 
