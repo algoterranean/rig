@@ -978,7 +978,15 @@ def unsaved(session: Session) -> list[Buffer]:
             and buffer.modified
             and buffer.file.resolve().is_relative_to(root)
         ]
-    trees = [s.worktree.resolve() for s in sessions() if s.worktree is not None]
+    # The worktrees of other sessions, whose files this one's agent does not
+    # read.  A session that was started in a project that was made from a
+    # worktree works in that worktree, and reads its files.
+    root = session.root.resolve()
+    trees = [
+        tree
+        for tree in (s.worktree.resolve() for s in sessions() if s.worktree is not None)
+        if not root.is_relative_to(tree)
+    ]
     listed = ed.workspaces.listed(session.workspace)
     return [
         buffer

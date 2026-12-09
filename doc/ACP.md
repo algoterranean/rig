@@ -2991,7 +2991,9 @@ COMMIT`. These rules decide its details.
   directory inside the worktree.
 - **A project that is in no repository, or in one with no commit,** gets no
   worktree. The session works in the project's tree, and a message says
-  why. With `ask`, the question of step 2 is not asked.
+  why. With `ask`, the question of step 2 is not asked. The same holds for
+  a project whose root is a directory that the last commit does not hold,
+  because a worktree would not have that directory.
 - **A worktree that cannot be made** leaves the session in the state
   `failed`, and the conversation shows what git said. No agent is started
   in another directory in its place.
@@ -3119,7 +3121,9 @@ push that branch from the project with no step of Rig's.
   still counts for the project that it was started from.
 - **Unsaved buffers are asked about by tree** (12.2). A session in a
   worktree is asked about the buffers of its own worktree's files. A
-  session in the project's tree is not asked about a worktree's buffers.
+  session in the project's tree is not asked about a worktree's buffers. A
+  session that was started in a project that was made from a worktree works
+  in that worktree, and is asked about its buffers.
 - **The note of 27.1 about a shared tree** is shown only when another
   session works in the same directory, and not for every other session of
   the project. A terminal session of the project that a worktree was made
@@ -3163,11 +3167,12 @@ yes. These points follow.
 - **Files that git ignores go with the directory**: the `.env` that the
   setup copied, and what a build wrote. They are not work.
 - **The branch is kept**, because it is the work. Rig deletes a branch only
-  when Rig made it for the worktree, the project's branch holds every
-  commit of it, and no tree has it checked out. The user may have checked
-  it out in the project's tree to look at the work. Rig deletes it with `git
-  update-ref -d` and the commit that it checked, so a branch that moved
-  meanwhile is not deleted.
+  when Rig made it for the worktree, another branch holds every commit of
+  it, and no tree has it checked out. The user may have checked it out in
+  the project's tree to look at the work, or may have that tree detached at
+  its last commit, which is then on no other branch. Rig deletes the branch
+  with `git update-ref -d` and the commit that it checked, so a branch that
+  moved meanwhile is not deleted.
 - **The buffers of the worktree's files are killed**, and so is its project
   if it was made one.
 - **`TOP.worktrees` is removed when it is empty.**

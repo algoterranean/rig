@@ -248,7 +248,7 @@ def test_an_existing_branch_is_checked_out_and_never_deleted(repo: Path) -> None
         with pytest.raises(worktree.Failed, match="already"):
             await worktree.add(where, "main", "kit")
         assert not (where.home / "main").exists()
-        assert not await worktree.remove(record, where.head)
+        assert not await worktree.remove(record)
         assert "earlier" in branches(repo)
 
     asyncio.run(go())
@@ -362,11 +362,11 @@ def test_a_worktree_with_work_is_not_removed_unless_forced(repo: Path) -> None:
         path = Path(record.path)
         (path / "new.txt").write_text("untracked\n")
         with pytest.raises(worktree.Failed, match="modified or untracked"):
-            await worktree.remove(record, where.head)
+            await worktree.remove(record)
         assert (path / "new.txt").read_text() == "untracked\n"
         assert worktree.read(path) == record
         # With the user's say-so it goes, and its branch with it: nothing was committed.
-        assert await worktree.remove(record, where.head, force=True)
+        assert await worktree.remove(record, force=True)
         assert not path.exists() and not where.home.exists()
         assert branches(repo) == ["main"]
         assert await worktree.records(repo) == []
@@ -382,7 +382,7 @@ def test_removing_keeps_a_branch_that_holds_commits(repo: Path) -> None:
         made = commit(Path(first.path), "a.txt", "alpha\nbeta\n")
         (Path(first.path) / ".env").write_text("ignored, and gone with the directory\n")
         # The branch is the work: it stays, and the directory of the other worktree too.
-        assert not await worktree.remove(first, where.head)
+        assert not await worktree.remove(first)
         assert not Path(first.path).exists() and Path(second.path).is_dir()
         assert run_git(repo, "rev-parse", "kit-1").strip() == made
         # Once the project's branch has the commit, the branch goes with the worktree.
@@ -391,8 +391,8 @@ def test_removing_keeps_a_branch_that_holds_commits(repo: Path) -> None:
         merged = await worktree.head_of(repo)
         assert merged == made
         assert worktree.kept_because(await worktree.state(third, merged)) is None
-        assert await worktree.remove(third, merged)
-        assert await worktree.remove(second, merged)
+        assert await worktree.remove(third)
+        assert await worktree.remove(second)
         assert branches(repo) == ["kit-1", "main"]
         assert not where.home.exists()
 
@@ -414,11 +414,47 @@ def test_a_branch_that_another_tree_has_checked_out_is_not_deleted(repo: Path) -
         # The project's branch holds every commit, so the worktree may go.
         assert worktree.kept_because(await worktree.state(record, base)) is None
         # Its branch stays: the project's tree is on it.
-        assert not await worktree.remove(record, base)
+        assert not await worktree.remove(record)
         assert not path.exists() and "kit-1" in branches(repo)
         assert run_git(repo, "symbolic-ref", "--short", "HEAD").strip() == "kit-1"
         assert run_git(repo, "rev-parse", "HEAD").strip() == made
         assert run_git(repo, "status", "--porcelain").strip() == ""
+
+    asyncio.run(go())
+
+
+def test_a_branch_is_not_deleted_when_the_project_is_detached_at_its_tip(repo: Path) -> None:
+    async def go() -> None:
+        where = await worktree.place(repo)
+        record = await worktree.add(where, "kit-1", "kit")
+        made = commit(Path(record.path), "a.txt", "alpha\nbeta\n")
+        # The user looks at the work in the project's tree, which git lets
+        # them do only with a detached HEAD while the worktree has the branch.
+        run_git(repo, "checkout", "-q", "--detach", "kit-1")
+        base = await worktree.head_of(repo)
+        assert base == made
+        # The commit that the project's tree is at holds every commit, so the
+        # worktree may go.  No other branch holds them, so the branch stays.
+        assert worktree.kept_because(await worktree.state(record, base)) is None
+        assert not await worktree.remove(record)
+        assert run_git(repo, "rev-parse", "kit-1").strip() == made
+        run_git(repo, "checkout", "-q", "main")
+        assert run_git(repo, "branch", "--contains", made, "--format=%(refname:short)").split() == [
+            "kit-1"
+        ]
+
+    asyncio.run(go())
+
+
+def test_a_project_whose_directory_the_last_commit_lacks_gets_no_worktree(repo: Path) -> None:
+    (repo / "fresh").mkdir()
+    (repo / "fresh" / "notes.txt").write_text("not committed\n")
+
+    async def go() -> None:
+        # A worktree would not have the directory that the session is to work in.
+        with pytest.raises(worktree.Failed, match="the last commit does not hold fresh"):
+            await worktree.place(repo / "fresh")
+        assert (await worktree.place(repo / "sub")).project == repo / "sub"
 
     asyncio.run(go())
 
@@ -489,7 +525,7 @@ def test_an_engine_holds_the_lock_of_a_worktree_and_a_dead_one_leaves_none(repo:
         assert not worktree.locked(record)
         assert "pid" not in json.loads((Path(record.admin) / worktree.RECORD).read_text())
         # The lock is in git's directory for the worktree, and goes with it.
-        assert await worktree.remove(record, record.start)
+        assert await worktree.remove(record)
         assert worktree.lock(record) == worktree.NO_LOCK
 
     asyncio.run(go())
@@ -1003,9 +1039,9 @@ def test_a_worktree_that_git_will_not_remove_is_kept_and_asked_about(
     # Git refuses a worktree with submodules unless it is forced.
     ui.eval(
         "from rig.agent import worktree as _w\n_real = _w.remove\n"
-        "async def _refuse(record, base=None, *, force=False):\n"
+        "async def _refuse(record, *, force=False):\n"
         f"    if not force:\n        raise _w.Failed({said!r})\n"
-        "    return await _real(record, base, force=True)\n"
+        "    return await _real(record, force=True)\n"
         "_w.remove = _refuse"
     )
     close(ui)
@@ -1321,3 +1357,28 @@ def test_a_session_that_cannot_be_opened_in_a_worktree_leaves_its_lock(
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
     wait_for(ui, "idle")
     assert held(tree)
+
+
+def test_two_sessions_in_a_worktree_that_is_a_project_are_both_asked_about_its_buffers(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    new_in_worktree(ui, "kit-1")
+    tree = home(repo) / "kit-1"
+    first = "_agent.sessions()[0]"
+    ui.call("agent.worktree_project")
+    # A second session in that project shares the tree with the first.
+    trust(ui, tree)
+    ui.eval("ed.options.agent_worktree = 'never'")
+    ui.call("agent.new", "kit")
+    until(ui, lambda: value(ui, "len(_agent.sessions())") == 2)
+    wait_for(ui, "idle")
+    assert value(ui, f"(str({S}.root), {S}.worktree, str({first}.worktree))") == (
+        str(tree),
+        None,
+        str(tree),
+    )
+    # Both agents read the files of the worktree, so both are asked about its buffers.
+    ui.open(tree / "a.txt")
+    ui.type("x")
+    assert value(ui, f"[str(b.file) for b in _agent.unsaved({S})]") == [str(tree / "a.txt")]
+    assert value(ui, f"[str(b.file) for b in _agent.unsaved({first})]") == [str(tree / "a.txt")]

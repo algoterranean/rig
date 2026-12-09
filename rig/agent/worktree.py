@@ -364,6 +364,15 @@ async def place(project: Path, directory: Path | None = None) -> Place:
         raise Failed(f"the repository of {project.name} has no commit yet")
     if not project.is_relative_to(top):
         raise Failed(f"{project.name} is not inside {top}")
+    inside = project.relative_to(top).as_posix()
+    if inside != ".":
+        try:
+            kind = (await _git(top, "cat-file", "-t", f"{head}:{inside}")).strip()
+        except Failed:
+            kind = ""
+        if kind != "tree":
+            # The worktree would lack the directory that the session is to work in.
+            raise Failed(f"the last commit does not hold {inside}, the directory of the project")
     parent = directory.expanduser().resolve() if directory is not None else top.parent
     return Place(project, top, parent / f"{top.name}{SUFFIX}", head)
 
@@ -495,22 +504,27 @@ async def _checked_out(directory: Path, ref: str) -> bool:
     return f"branch {ref}" in listed.splitlines()
 
 
-async def remove(record: Record, base: str | None = None, *, force: bool = False) -> bool:
+async def remove(record: Record, *, force: bool = False) -> bool:
     """Remove the worktree of RECORD.  Without FORCE, git refuses one that
     has changed or untracked files.  The branch that Rig made for it is
-    deleted when BASE, the commit of the project's branch, holds every
-    commit of it and no tree has it checked out: whether it was deleted is
-    returned."""
+    deleted when another branch holds every commit of it and no tree has it
+    checked out, so that no commit is left on no branch: whether it was
+    deleted is returned."""
     path, admin = Path(record.path), Path(record.admin)
     common = admin.parent.parent  # `.git/worktrees/ID` is in `.git`
     args = ["worktree", "remove", *(["--force"] if force else []), str(path)]
     await _git(common, *args, timeout=_ADD_TIMEOUT)
     deleted = False
     ref = f"refs/heads/{record.branch}"
-    if record.new_branch and base is not None:
+    if record.new_branch:
         with contextlib.suppress(Failed):
             tip = (await _git(common, "rev-parse", "--verify", "-q", ref)).strip()
-            merged = tip and await _has(common, "merge-base", "--is-ancestor", tip, base)
+            # A commit that a tree is at is not a branch: the project's tree
+            # may be detached at this tip, and the commits must stay on a branch.
+            holders = await _git(
+                common, "for-each-ref", "--contains", tip, "--format=%(refname)", "refs/heads"
+            )
+            merged = tip and any(holder != ref for holder in holders.splitlines())
             # `update-ref` does not refuse a branch that a tree is on, as `git
             # branch -d` does: the project's tree may have checked it out.
             if merged and not await _checked_out(common, ref):

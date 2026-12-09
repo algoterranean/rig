@@ -616,7 +616,7 @@ async def _tidy(records: list[Record], frame: Frame | None, *, closed: bool) -> 
         if why is None:
             try:
                 # False when another engine took it at the last moment, which was said.
-                await _remove(record, base_commit, frame, force=False)
+                await _remove(record, frame, force=False)
                 continue
             except worktree.Failed as exc:
                 # Git holds it to be in use, as it does one with submodules.
@@ -628,7 +628,7 @@ async def _tidy(records: list[Record], frame: Frame | None, *, closed: bool) -> 
             )
 
 
-async def _remove(record: Record, base_commit: str, frame: Frame | None, *, force: bool) -> bool:
+async def _remove(record: Record, frame: Frame | None, *, force: bool) -> bool:
     """Remove the worktree of RECORD, the buffers of its files, and its
     project if it was made one.  Whether it was removed.  This engine holds
     the worktree's lock while git runs, so that no engine starts a session
@@ -644,7 +644,7 @@ async def _remove(record: Record, base_commit: str, frame: Frame | None, *, forc
     _removing().add(record.path)
     removed = False
     try:
-        deleted = await worktree.remove(record, base_commit, force=force)
+        deleted = await worktree.remove(record, force=force)
         removed = True
     except worktree.Failed as exc:
         if force:
@@ -923,7 +923,7 @@ async def agent_worktree_remove() -> None:
     if alive_in(record):
         raise RigError("A session was started in this worktree meanwhile")
     try:
-        await _remove(record, base_commit, frame, force=force)
+        await _remove(record, frame, force=force)
     except worktree.Failed as exc:
         # Git refuses a tree that it holds to be in use, such as one with submodules.
         answer = await files.choice(
@@ -936,5 +936,5 @@ async def agent_worktree_remove() -> None:
             return
         if alive_in(record):
             raise RigError("A session was started in this worktree meanwhile") from None
-        await _remove(record, base_commit, frame, force=True)
+        await _remove(record, frame, force=True)
     _refresh_lists()
