@@ -2257,5 +2257,6 @@ def test_the_menu_has_the_agents(ui: HeadlessUI) -> None:
         ("Show Conversation", "agent.show"),
         ("Cancel", "agent.cancel"),
         ("Review Changes", "agent.review"),
+        ("Worktrees", "agent.worktrees"),
         ("Agent in Terminal", "agent.terminal"),
     ]

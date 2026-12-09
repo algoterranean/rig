@@ -164,12 +164,25 @@ def _views(buffer: Buffer) -> list[View]:
 
 
 def _others(session: Session) -> bool:
-    """Whether another session works in the project of SESSION.  A
-    snapshot cannot tell its changes from this session's (doc/ACP.md 27.1)."""
+    """Whether another session works in the directory of SESSION.  A
+    snapshot cannot tell its changes from this session's (doc/ACP.md 27.1).
+    A terminal session works in the root of its project.  A session in a
+    worktree of its own shares its tree with no session of its project
+    (doc/ACP.md 29.6), and does share it with a terminal session of the
+    project that the worktree was made."""
     for other in base.sessions():
-        if other is not session and other.workspace is session.workspace and other.alive:
+        if other is not session and other.root == session.root and other.alive:
             return True
-    return any(other.workspace is session.workspace for other in base.terminal_sessions())
+    tree = session.worktree
+    for other in base.terminal_sessions():
+        if tree is None:
+            if other.workspace is session.workspace:
+                return True
+            continue
+        root = getattr(other.workspace, "root", None)
+        if root is not None and root.resolve().is_relative_to(tree):
+            return True
+    return False
 
 
 # -- the list ----------------------------------------------------------------------------
@@ -227,7 +240,7 @@ def _write(buffer: Buffer, shown: Shown) -> None:
         text.append(shown.note)
     if _others(session):
         text.append(
-            "Another session works in this project. The list cannot tell whose changes these are."
+            "Another session works in this directory. The list cannot tell whose changes these are."
         )
     text.append("")
     rows: dict[int, Change | Comment] = {}

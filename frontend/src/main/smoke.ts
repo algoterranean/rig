@@ -3309,9 +3309,10 @@ export async function runSmoke(
         "settings.a_project_has_a_tab_and_a_file_of_its_own",
         // The fifteen of how text is shown and typed, the names of its builds (ENGINE 11.4)
         // and of what it debugs (DEBUG.md 6), whether it is formatted when it is saved (LSP.md 9.3),
-        // the agent that it is worked on with, and what is done about its unsaved buffers
-        // when an agent is sent a prompt (ACP.md 19).
-        s.on === "Project (sproj)" && s.rows.length === 20 && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "agent_default") && s.rows.some((r) => r.name === "agent_unsaved") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        // the agent that it is worked on with, what is done about its unsaved buffers
+        // when an agent is sent a prompt (ACP.md 19), and whether a session gets a worktree
+        // of its own and what prepares one (ACP.md 29).
+        s.on === "Project (sproj)" && s.rows.length === 22 && s.rows.some((r) => r.name === "agent_worktree") && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "agent_default") && s.rows.some((r) => r.name === "agent_unsaved") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },

@@ -22,9 +22,10 @@ from pathlib import Path
 from typing import Annotated, Any, cast
 from urllib.parse import quote
 
-from rig import apropos, completion, history, outline, paths, project, trust
+from rig import apropos, completion, history, outline, paths, project, trust, vcs
 from rig import session as session_file
 from rig.agent import acp, context, find, hook, hooks, login, profiles, status, tools
+from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
@@ -414,6 +415,14 @@ async def _agreed(profile: Profile, root: Path) -> bool:
     return True
 
 
+def trusted_root(session: Session) -> Path:
+    """The directory that the agreement to start the agent of SESSION is
+    kept for: the root of its project, also when it works in a worktree of
+    its own, which holds the project's own files (doc/ACP.md 29.1, W4)."""
+    root = session.workspace.root
+    return root if session.worktree is not None and root is not None else session.root
+
+
 def _label(name: str) -> str:
     """NAME, with a number if a conversation has it already: `claude<2>`."""
     taken = {session.label for session in sessions()}
@@ -431,17 +440,23 @@ def open_session(
     *,
     continues: str | None = None,
     pick: bool = False,
+    worktree: Path | None = None,
+    start: bool = True,
 ) -> Session:
     """Make a conversation with PROFILE's agent in ROOT, show it in FRAME,
     and start the agent.  With CONTINUES the agent continues its session of
     that identifier, and with PICK the one that the user chooses among those
-    that the agent lists (doc/ACP.md 14)."""
+    that the agent lists (doc/ACP.md 14).  WORKTREE is the top of the
+    worktree that ROOT is in (doc/ACP.md 29).  Without START the agent is
+    not started: the caller does that when ROOT is ready."""
     session = make_session(frame, profile, root, continues=continues, pick=pick)
+    session.worktree = worktree
     view = ed.show(session.buffer, ROLE, focus=True)
     view.selections.set([(len(session.buffer), len(session.buffer))])
     if session.tail:
         _add_cell(session, frame, view)
-    session.start()
+    if start:
+        session.start()
     return session
 
 
@@ -504,12 +519,21 @@ def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
         return None
     profile = _table().get(name)
     root = Path(where)
-    workspace = next((w for w in ed.workspaces if w.root == root), None)
+    # A session in a worktree of its own is its project's (doc/ACP.md 29.8).
+    home, tree = state.get("project"), state.get("worktree")
+    project_root = Path(home) if isinstance(home, str) else root
+    workspace = next((w for w in ed.workspaces if w.root == project_root), None)
     if profile is None or workspace is None or not root.is_dir():
-        return None  # the agent is no longer defined, or the project has gone
+        return None  # the agent is no longer defined, or the directory has gone
     session = make_session(frame, profile, root, continues=ident, workspace=workspace)
+    if isinstance(home, str) and isinstance(tree, str):
+        session.worktree = Path(tree)
     title = state.get("title")
     session.rest(RESTING, title=title if isinstance(title, str) else None)
+    from rig.std import agent_worktree
+
+    # No other engine removes the worktree that it is to be continued in (29.4).
+    agent_worktree.rests(session)
     return session.buffer
 
 
@@ -578,6 +602,9 @@ def _killed(buffer: Buffer) -> None:
     with contextlib.suppress(ValueError):
         sessions().remove(session)
     session.close()
+    from rig.std import agent_worktree
+
+    agent_worktree.ended(session)  # which does nothing for a session in no worktree
     log = session.log
     if log is not None and ed.buffers.get(log.name) is log:
         ed.buffers.kill(log)
@@ -873,14 +900,23 @@ class _Completer:
 
 
 @command(name="agent.new")
-async def agent_new(agent: Annotated[str, Ask.choice("Agent: ", _names)] = "") -> None:
+async def agent_new(
+    agent: Annotated[str, Ask.choice("Agent: ", _names)] = "", worktree: str = ""
+) -> None:
     """Start a conversation with an agent in this project.  The first time
-    that an agent is started in a project, it is asked about."""
+    that an agent is started in a project, it is asked about.  When another
+    session of the project is alive, the new one is offered a git worktree
+    of its own, so that the two do not write to the same files: the option
+    `agent_worktree` says whether that is asked.  WORKTREE names the branch
+    of a worktree to make, and nothing is then asked about it."""
+    from rig.std import agent_worktree
+
     frame = _frame()
     profile = _profile(agent)
     root = _root(frame)
+    workspace = frame.workspace
     if await _agreed(profile, root):
-        open_session(frame, profile, root)
+        await agent_worktree.open_new(frame, workspace, profile, root, worktree.strip())
 
 
 def _of_root(root: Path, name: str) -> str:
@@ -932,9 +968,33 @@ async def _servers(session: Session) -> list[dict[str, Any]]:
 def unsaved(session: Session) -> list[Buffer]:
     """The buffers of the project of SESSION that visit a file and have
     changes that are not saved.  An agent reads files, so it sees none of
-    those changes."""
+    those changes.  A session in a worktree of its own reads that worktree's
+    files, and no other session reads them (doc/ACP.md 29.6)."""
+    if session.worktree is not None:
+        root = session.root.resolve()
+        return [
+            buffer
+            for buffer in ed.buffers
+            if buffer.file is not None
+            and buffer.modified
+            and buffer.file.resolve().is_relative_to(root)
+        ]
+    # Not the files of a worktree of Rig's that this session does not work
+    # in, whether that worktree has a session now or was kept when its
+    # session closed.  A session that was started in a project that was made
+    # from a worktree works in that worktree, and reads its files.
+    root = session.root.resolve()
+
+    def elsewhere(file: Path) -> bool:
+        record = worktrees.containing(file.resolve().parent)
+        return record is not None and not root.is_relative_to(Path(record.path))
+
     listed = ed.workspaces.listed(session.workspace)
-    return [buffer for buffer in listed if buffer.file is not None and buffer.modified]
+    return [
+        buffer
+        for buffer in listed
+        if buffer.file is not None and buffer.modified and not elsewhere(buffer.file)
+    ]
 
 
 async def _settled(session: Session) -> bool:
@@ -946,7 +1006,9 @@ async def _settled(session: Session) -> bool:
     found = unsaved(session)
     if not found:
         return True
-    wanted = _of_root(session.root, "agent_unsaved")
+    # The settings of the project, and not the copy of them in a worktree,
+    # which holds what was committed (doc/ACP.md 29.10).
+    wanted = _of_root(trusted_root(session), "agent_unsaved")
     if wanted not in ("save", "ignore"):
         count = "1 buffer has" if len(found) == 1 else f"{len(found)} buffers have"
         wanted = await files.choice(
@@ -1013,8 +1075,12 @@ async def agent_show(conversation: str = "") -> None:
             "Agent: ", completer=_choices(_names()), submit_selects=True
         )
     profile = _profile(name)
+    workspace = frame.workspace
     if await _agreed(profile, root):
-        open_session(frame, profile, root)
+        from rig.std import agent_worktree
+
+        # In a worktree of its own if the option says so, as `agent.new` does.
+        await agent_worktree.open_new(frame, workspace, profile, root)
 
 
 def _choices(items: list[str]) -> Any:
@@ -1780,7 +1846,11 @@ async def agent_resume(
     profile = _profile(agent)
     root = _root(frame)
     if await _agreed(profile, root):
-        open_session(frame, profile, root, continues=session.strip() or None, pick=not session)
+        from rig.std import agent_worktree
+
+        agent_worktree.open_in(
+            frame, profile, root, continues=session.strip() or None, pick=not session
+        )
 
 
 async def _restart(session: Session) -> None:
@@ -1789,10 +1859,17 @@ async def _restart(session: Session) -> None:
         raise RigError(f"{session.title} is running: agent.close ends the session")
     if not (session.state == "failed" or session.resting):
         raise RigError(f"This session with {session.title} has ended")
-    if not await _agreed(session.profile, session.root):
+    from rig.std import agent_worktree
+
+    if session.unmade:
+        agent_worktree.claimed(session)  # which says why it is not started
+    if not session.root.is_dir():
+        raise RigError(f"{paths.abbreviate(session.root)}, which this session worked in, has gone")
+    if not await _agreed(session.profile, trusted_root(session)):
         return
     if session.alive or not (session.state == "failed" or session.resting):
         return  # it changed while the question was open
+    agent_worktree.claimed(session)  # refused in a worktree that another Rig uses
     session.restart(continues=session.session_id)
     _show(session)
     ed.message(f"{session.title} is starting again")
@@ -1825,11 +1902,21 @@ def agent_log() -> None:
     ed.show(session.log, "output", focus=True)
 
 
+def project_and_branch(session: Session) -> str:
+    """The project of SESSION, and after `·` the branch of its worktree when
+    it has one of its own (doc/ACP.md 29.4)."""
+    name = session.workspace.name
+    if session.worktree is None:
+        return name
+    branch = vcs.branch(session.worktree / "x")
+    return f"{name}·{branch or session.worktree.name}"
+
+
 @command(name="agent.list")
 def agent_list() -> None:
     """List every session with an agent, with its project and its state.
     One that runs in the terminal panel says so."""
-    rows = [(s.label, s.workspace.name, s.state) for s in sessions()]
+    rows = [(s.label, project_and_branch(s), s.state) for s in sessions()]
     rows += [(s.label, s.workspace.name, f"{s.state} (terminal)") for s in terminal_sessions()]
     if not rows:
         raise RigError("There are no sessions with an agent")
@@ -1981,13 +2068,20 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
                 f"{profile.title} does not report its state to Rig: "
                 "agent.install_hooks adds the hooks"
             )
+    from rig.std import agent_worktree
+
     session = server.add(profile.name, profile.title, vendor, frame.workspace)
 
     def exited(_status: int) -> None:
         server.remove(session)
+        agent_worktree.left(root)
         ed.update_frames()
 
     try:
+        # In a project that was made from a worktree, the lock of the worktree
+        # is this engine's while the program runs (doc/ACP.md 29.7).  It is
+        # taken here, so that whatever fails after it lets it go.
+        agent_worktree.take(root)
         terminal = terminal_commands.open_terminal(
             frame,
             argv,
@@ -1998,6 +2092,7 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
         )
     except BaseException:
         server.remove(session)
+        agent_worktree.left(root)
         raise
     session.buffer = terminal.buffer
     session.label = str(terminal.buffer.locals.get("terminal_label", profile.name))
