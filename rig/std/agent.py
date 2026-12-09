@@ -1002,7 +1002,9 @@ async def _settled(session: Session) -> bool:
     found = unsaved(session)
     if not found:
         return True
-    wanted = _of_root(session.root, "agent_unsaved")
+    # The settings of the project, and not the copy of them in a worktree,
+    # which holds what was committed (doc/ACP.md 29.10).
+    wanted = _of_root(trusted_root(session), "agent_unsaved")
     if wanted not in ("save", "ignore"):
         count = "1 buffer has" if len(found) == 1 else f"{len(found)} buffers have"
         wanted = await files.choice(
@@ -2064,9 +2066,6 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
             )
     from rig.std import agent_worktree
 
-    # In a project that was made from a worktree, the lock of the worktree
-    # is this engine's while the program runs (doc/ACP.md 29.7).
-    agent_worktree.take(root)
     session = server.add(profile.name, profile.title, vendor, frame.workspace)
 
     def exited(_status: int) -> None:
@@ -2075,6 +2074,10 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
         ed.update_frames()
 
     try:
+        # In a project that was made from a worktree, the lock of the worktree
+        # is this engine's while the program runs (doc/ACP.md 29.7).  It is
+        # taken here, so that whatever fails after it lets it go.
+        agent_worktree.take(root)
         terminal = terminal_commands.open_terminal(
             frame,
             argv,

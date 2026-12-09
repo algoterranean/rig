@@ -3052,6 +3052,14 @@ is started. The system lets go of the lock when the engine ends, however it
 ends. An engine that was killed therefore leaves no claim, and no process
 is asked whether it is alive.
 
+An engine that asks whether another engine uses a worktree takes the lock
+shared, for a moment, and lets it go. The lock of a session refuses a
+shared lock, and a shared lock does not refuse another shared lock, so two
+engines that ask at the same moment both get the true answer. An engine
+that starts a session at that moment is refused once. It therefore waits
+0.02 seconds and asks a second time before it says that another Rig has a
+session in the worktree.
+
 `agent.worktrees` shows the buffer `*agent worktrees: PROJECT*`, which lists
 the worktrees that Rig made for the frame's project. It reads the records
 under `.git/worktrees`, so it also lists a worktree whose session is gone.
@@ -3126,7 +3134,13 @@ push that branch from the project with no step of Rig's.
   session in the project's tree is not asked about a worktree's buffers,
   whether that worktree has a session or was kept when its session closed. A
   session that was started in a project that was made from a worktree works
-  in that worktree, and is asked about its buffers.
+  in that worktree, and is asked about its buffers. The tool
+  `unsaved_buffers` of section 28 names the modified buffers under the
+  session's root, whichever project they belong to. It does not name a
+  buffer that was made for a moment's use, such as a side of a diff.
+- **The option `agent_unsaved` is read from the project's settings file**
+  for a session in a worktree too. The worktree's copy of that file holds
+  what was committed, and a file that is not tracked has no copy there.
 - **The note of 27.1 about a shared tree** is shown only when another
   session works in the same directory, and not for every other session of
   the project. A terminal session of the project that a worktree was made
@@ -3233,8 +3247,10 @@ of `doc/SUPERVISION.md`.
   made for it, or None. `Session.kept` adds the project's root.
 - `rig/std/agent.py`: `agent.new` asks the questions of 29.2, the agreement
   of 9.2 is kept for the project's root, a conversation is brought back
-  into its project, `agent.list` shows the branch, and `unsaved` follows
-  29.6.
+  into its project, `agent.list` shows the branch, and `unsaved` and the
+  reading of `agent_unsaved` follow 29.6.
+- `rig/agent/tools.py`: `unsaved_buffers` looks at every listed buffer under
+  the session's root, and not at the buffers of the session's project alone.
 - `rig/std/agent_review.py`: the note about a shared tree follows 29.6.
 - Section 23 no longer lists worktrees, and `doc/SUPERVISION.md` names the
   values of `agent_worktree`.
@@ -3256,6 +3272,10 @@ of `doc/SUPERVISION.md`.
   worktree. This is Windows, where Rig is deferred (section 23), and a
   repository on a file system whose locks do not work. Two engines there
   are not kept apart.
+- **An engine that is stopped while it asks about a lock** holds the shared
+  lock for longer than the 0.02 seconds that a session waits. A session of
+  another engine is then refused with "Another Rig has a session in this
+  worktree", and the command works when it is given again.
 - **A submodule is not checked out in a new worktree**, as with any `git
   worktree add`. The setup line can do it. Git removes a worktree that has
   submodules only with `--force`, so such a worktree is removed only by
@@ -3353,6 +3373,14 @@ decided while building.
 - **A file system with no locks is not read as another engine.** `flock`
   fails there for every file, as on some network mounts. Nothing is held
   then, as on a system with no file locks (29.11).
+- **Asking about a lock keeps no session out.** The rig review found that
+  the question took the lock that a session takes, so a session that was
+  started during the question of another engine was refused. The question
+  now takes a shared lock, and a lock that is refused is asked for a second
+  time (29.4).
+- **A terminal session takes the lock after it is added to the server**,
+  inside the block whose handler lets the lock go. A session that cannot be
+  added therefore leaves no lock.
 - **A project that cannot be removed with its worktree stays, and the
   message says so.** This happens when a file outside the worktree was
   opened in that project and is not saved.

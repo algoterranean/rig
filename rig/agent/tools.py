@@ -465,9 +465,13 @@ async def unsaved_buffers(session: Session, arguments: Mapping[str, Any]) -> dic
     names = sorted(
         buffer.file.relative_to(root).as_posix()
         # Every buffer, and not the project's alone: the files of a worktree that
-        # was made a project are that project's buffers (doc/ACP.md 29.6).
+        # was made a project are that project's buffers (doc/ACP.md 29.6).  Not
+        # one that was made for a moment's use, such as a side of a diff.
         for buffer in session.editor.buffers
-        if buffer.file is not None and buffer.modified and buffer.file.is_relative_to(root)
+        if buffer.file is not None
+        and buffer.modified
+        and not buffer.locals.get("unlisted")
+        and buffer.file.is_relative_to(root)
     )
     if not names:
         return said("No file of the project has unsaved changes in Rig.")

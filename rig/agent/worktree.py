@@ -39,6 +39,8 @@ except ImportError:  # no file locks on this system
 RECORD = "rig.json"
 LOCK = "rig.lock"  # beside the record: held by an engine that has a session in the worktree
 NO_LOCK = -1  # what `lock` gives where nothing can be held
+# Seconds that a refused lock is waited for: far longer than `locked` holds it.
+PROBE = 0.02
 FORMAT = 1
 SUFFIX = ".worktrees"  # after the name of the repository's top directory
 _TIMEOUT = 10.0
@@ -276,33 +278,51 @@ def write(record: Record) -> None:
     os.replace(tmp, file)
 
 
-def lock(record: Record) -> int | None:
-    """Take the lock of the worktree of RECORD for this process, which then
-    has a session in it.  The descriptor that holds the lock is returned,
-    for `unlock`.  None when another process holds it.  `NO_LOCK` where
-    nothing can be held: the system has no file locks, the file system of
-    the repository has none, or the worktree has gone.
-
-    The lock belongs to the descriptor and not to the process, so a second
-    call in one process is refused like another's: the caller keeps count
-    of what it holds."""
+def _flock(record: Record, *, shared: bool, wait: float) -> int | None:
+    """A descriptor that holds the lock of the worktree of RECORD, shared
+    with other holders or not.  None when the lock is refused, also after
+    WAIT seconds and a second try.  `NO_LOCK` where nothing can be held."""
     if fcntl is None:
         return NO_LOCK
     try:
         fd = os.open(Path(record.admin) / LOCK, os.O_RDWR | os.O_CREAT, 0o600)
     except OSError:
         return NO_LOCK
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        os.close(fd)
-        return None
-    except OSError:
-        # Not held by another: this file system has no locks, as some network
-        # mounts have none.  Every worktree would else seem to be another engine's.
-        os.close(fd)
-        return NO_LOCK
-    return fd
+    how = (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB
+    for last in (wait <= 0, True):
+        try:
+            fcntl.flock(fd, how)
+        except BlockingIOError:
+            if last:
+                break
+            time.sleep(wait)
+        except OSError:
+            # Not held by another: this file system has no locks, as some network
+            # mounts have none.  Every worktree would else seem to be another engine's.
+            os.close(fd)
+            return NO_LOCK
+        else:
+            return fd
+    os.close(fd)
+    return None
+
+
+def lock(record: Record, *, wait: float = 0.0) -> int | None:
+    """Take the lock of the worktree of RECORD for this process, which then
+    has a session in it.  The descriptor that holds the lock is returned,
+    for `unlock`.  None when another process holds it.  `NO_LOCK` where
+    nothing can be held: the system has no file locks, the file system of
+    the repository has none, or the worktree has gone.
+
+    With WAIT, a lock that is refused is asked for once more after that many
+    seconds.  `PROBE` is the wait for a caller that has a right to the lock:
+    another process that asks `locked` holds the lock for a moment, and that
+    moment is not a session.
+
+    The lock belongs to the descriptor and not to the process, so a second
+    call in one process is refused like another's: the caller keeps count
+    of what it holds."""
+    return _flock(record, shared=False, wait=wait)
 
 
 def unlock(fd: int) -> None:
@@ -314,8 +334,12 @@ def unlock(fd: int) -> None:
 
 def locked(record: Record) -> bool:
     """Whether a process holds the lock of the worktree of RECORD.  For a
-    caller that does not hold it itself: its own lock would be counted."""
-    fd = lock(record)
+    caller that does not hold it itself: its own lock would be counted.
+
+    The question is asked with a shared lock, which the lock of a session
+    refuses and which the question of another process does not: two
+    processes that ask at once both get the true answer."""
+    fd = _flock(record, shared=True, wait=0.0)
     if fd is None:
         return True
     unlock(fd)

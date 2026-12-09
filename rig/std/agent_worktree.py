@@ -157,11 +157,13 @@ def _removing() -> set[str]:
 
 def _claim(record: Record) -> bool:
     """Take the lock of the worktree of RECORD for this engine, if it has
-    it not already.  False when another engine holds it."""
+    it not already.  False when another engine holds it.  An engine that
+    only asks whether the lock is held has it for a moment, so a lock that is
+    refused is asked for a second time."""
     held = _locks()
     if record.path in held:
         return True
-    fd = worktree.lock(record)
+    fd = worktree.lock(record, wait=worktree.PROBE)
     if fd is None:
         return False
     held[record.path] = fd

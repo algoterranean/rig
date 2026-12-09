@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 import test_session as kept
+import vendorkit
 from test_agent import (
     WORKBENCH,
     S,
@@ -30,6 +31,7 @@ from test_agent import (
     value,
     wait_for,
 )
+from test_agent_tools import call
 
 from rig.agent import worktree
 from rig.agent.worktree import Record, State
@@ -656,6 +658,39 @@ def test_an_engine_holds_the_lock_of_a_worktree_and_a_dead_one_leaves_none(repo:
         # The lock is in git's directory for the worktree, and goes with it.
         assert await worktree.remove(record)
         assert worktree.lock(record) == worktree.NO_LOCK
+
+    asyncio.run(go())
+
+
+def test_a_question_about_the_lock_keeps_no_session_out(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def go() -> None:
+        record = await worktree.add(await worktree.place(repo), "kit-1", "kit")
+        # What `locked` holds for a moment in another engine that lists the worktrees.
+        asking = os.open(Path(record.admin) / worktree.LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        worktree.fcntl.flock(asking, worktree.fcntl.LOCK_SH | worktree.fcntl.LOCK_NB)
+        # Two engines that ask at once: neither takes the other for a session.
+        assert not worktree.locked(record)
+        # Asked for once, the lock is refused.  With a wait it is asked for a
+        # second time, and the question is over by then.
+        assert worktree.lock(record) is None
+        waits: list[float] = []
+
+        def over(seconds: float) -> None:
+            waits.append(seconds)
+            os.close(asking)
+
+        monkeypatch.setattr(worktree.time, "sleep", over)
+        fd = worktree.lock(record, wait=worktree.PROBE)
+        assert waits == [worktree.PROBE] and fd is not None and fd != worktree.NO_LOCK
+        assert worktree.locked(record)
+        # The lock of a session is refused after the wait as before it.
+        monkeypatch.setattr(worktree.time, "sleep", waits.append)
+        assert worktree.lock(record, wait=worktree.PROBE) is None
+        assert waits == [worktree.PROBE, worktree.PROBE]
+        worktree.unlock(fd)
+        assert not worktree.locked(record)
 
     asyncio.run(go())
 
@@ -1608,3 +1643,109 @@ def test_a_session_in_the_projects_tree_is_not_asked_about_a_worktree_that_was_k
     ui.open(repo / "sub" / "b.txt")
     ui.type("y")
     assert value(ui, f"[str(b.file) for b in _agent.unsaved({S})]") == [str(repo / "sub" / "b.txt")]
+
+
+def test_the_tool_names_the_unsaved_buffers_of_a_worktree_that_is_a_project(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    new_in_worktree(ui, "kit-1")
+    tree = home(repo) / "kit-1"
+    ui.call("agent.worktree_project")
+    ui.eval("from rig.agent import tools as _tools")
+    assert call(ui, "unsaved_buffers") == (
+        False,
+        ["No file of the project has unsaved changes in Rig."],
+    )
+    # The buffer is the new project's, and the session's project is still the old one.
+    ui.open(tree / "a.txt")
+    ui.type("x")
+    assert value(ui, f"(ed.workspaces.of(_f.focus.buffer).name, {S}.workspace.name)") == (
+        "alpha·kit-1",
+        "alpha",
+    )
+    # A buffer that was made for a moment's use, such as a side of a diff, is not named.
+    ui.open(tree / "sub" / "b.txt")
+    ui.type("y")
+    ui.eval("_f.focus.buffer.locals['unlisted'] = True")
+    # Neither is a buffer of the project's own tree, which the agent does not work in.
+    ui.open(repo / "a.txt")
+    ui.type("z")
+    assert call(ui, "unsaved_buffers") == (
+        False,
+        [
+            "These files have changes in Rig that are not saved. read_buffer gives their text:",
+            "a.txt",
+        ],
+    )
+
+
+def test_a_session_in_a_worktree_follows_the_unsaved_option_of_the_projects_settings(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    # The settings file is not committed, so the worktree has no copy of it.
+    (repo / ".rig").mkdir()
+    (repo / ".rig" / "settings.toml").write_text('[options]\nagent_unsaved = "save"\n')
+    new_in_worktree(ui, "kit-1")
+    tree = home(repo) / "kit-1"
+    assert not (tree / ".rig").exists()
+    ui.open(tree / "a.txt")
+    ui.type("x")
+    # No question is asked: the buffer is saved, as the project's settings say.
+    turn(ui, "one")
+    assert (tree / "a.txt").read_text() == "xalpha\n"
+    assert value(ui, f"_agent.unsaved({S})") == []
+
+
+def test_a_session_is_started_in_a_worktree_while_another_engine_asks_about_it(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    record = asyncio.run(worktree.add(asyncio.run(worktree.place(repo)), "kit-1", "kit"))
+    tree = Path(record.path)
+    # Another engine asks whether the worktree is used, and has its lock for
+    # that moment: here, until this engine waits for it.
+    ui.eval(
+        "import fcntl as _fcntl, os as _os, time as _time\n"
+        "from rig.std import agent_worktree as _aw\n"
+        f"_fd = _os.open({str(Path(record.admin) / worktree.LOCK)!r}, _os.O_RDWR | _os.O_CREAT, 0o600)\n"
+        "_fcntl.flock(_fd, _fcntl.LOCK_SH | _fcntl.LOCK_NB)\n"
+        "def _over(seconds, fd=_fd, real=_time.sleep, time=_time, os=_os):\n"
+        "    os.close(fd)\n    time.sleep = real\n"
+        "_time.sleep = _over\n"
+        f"_aw.take(_Path({str(tree)!r}))"
+    )
+    assert value(ui, "_time.sleep is not _over") is True
+    assert held(tree)
+    ui.eval(f"_aw.left(_Path({str(tree)!r}))")
+    assert not held(tree)
+
+
+def test_a_terminal_session_that_cannot_be_added_leaves_the_lock_of_its_worktree(
+    ui: HeadlessUI, repo: Path, tmp_path: Path
+) -> None:
+    record = asyncio.run(worktree.add(asyncio.run(worktree.place(repo)), "kit-1", "kit"))
+    tree = Path(record.path)
+    show_list(ui)
+    on_row(ui, "kit-1")
+    ui.keys("o")
+    until(ui, lambda: value(ui, "_f.workspace.name") == "alpha·kit-1")
+    entry = {
+        "command": ["kit-acp"],
+        "title": "Term",
+        "needs": vendorkit.command("claude", tmp_path / "bin"),
+        "hooks": "claude",
+    }
+    ui.eval(f"ed.options.agents = {{**ed.options.agents, 'term': {entry!r}}}")
+    trust(ui, tree, "term")
+    ui.eval(
+        "from rig.errors import RigError as _E\n_hooks = _agent.hook_server()\n"
+        "def _full(*args, **kwargs):\n    raise _E('no place for it')\n"
+        "_hooks.add = _full"
+    )
+    ui.keys("M-x")
+    ui.type("agent.terminal")
+    ui.keys("<return>")
+    ui.type("term")
+    ui.keys("<return>")
+    until(ui, lambda: "no place for it" in ui.message)
+    # No program runs in the worktree, so this engine holds nothing.
+    assert value(ui, "_agent.terminal_sessions()") == [] and not held(tree)
