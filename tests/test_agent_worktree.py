@@ -9,6 +9,7 @@ import asyncio
 import errno
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -261,7 +262,11 @@ def test_a_slash_in_the_branch_and_another_directory_for_the_worktrees(
 ) -> None:
     async def go() -> None:
         where = await worktree.place(repo, tmp_path / "elsewhere")
-        assert where.home == tmp_path.resolve() / "elsewhere" / "alpha.worktrees"
+        # The directory is for many repositories, so its name tells this one from
+        # another `alpha`: by 8 characters that stand for its path.
+        assert where.home.parent == tmp_path.resolve() / "elsewhere"
+        assert re.fullmatch(r"alpha-[0-9a-f]{8}\.worktrees", where.home.name)
+        assert (await worktree.place(repo, tmp_path / "elsewhere")).home == where.home
         record = await worktree.add(where, "fix/tab-order", "kit")
         assert Path(record.path) == where.home / "fix-tab-order"
         assert "fix/tab-order" in branches(repo)
@@ -312,9 +317,28 @@ def test_a_relative_directory_for_the_worktrees_is_refused(repo: Path) -> None:
     async def go() -> None:
         with pytest.raises(worktree.Failed, match="worktrees, is not an absolute path"):
             await worktree.place(repo, Path("worktrees"))
-        assert (await worktree.place(repo, Path("~/trees"))).home == (
-            Path.home().resolve() / "trees" / "alpha.worktrees"
-        )
+        where = await worktree.place(repo, Path("~/trees"))
+        assert where.home.parent == Path.home().resolve() / "trees"
+
+    asyncio.run(go())
+
+
+def test_two_repositories_of_one_name_do_not_share_a_directory_for_their_worktrees(
+    repo: Path, tmp_path: Path
+) -> None:
+    async def go() -> None:
+        other = make_repo((tmp_path / "elsewhere" / "alpha").resolve())
+        trees = tmp_path / "trees"
+        first, second = await worktree.place(repo, trees), await worktree.place(other, trees)
+        assert first.home != second.home and first.home.parent == second.home.parent
+        # Each has its own names: the same one is free in both.
+        one = await worktree.add(first, "kit-1", "kit")
+        assert await worktree.default_name(second, "kit") == "kit-1"
+        two = await worktree.add(second, "kit-1", "kit")
+        assert Path(one.path).parent == first.home and Path(two.path).parent == second.home
+        assert await worktree.records(repo) == [one] and await worktree.records(other) == [two]
+        # Beside a repository its name is its own, and the directory has no mark.
+        assert (await worktree.place(other)).home == other.parent / "alpha.worktrees"
 
     asyncio.run(go())
 

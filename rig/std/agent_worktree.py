@@ -74,9 +74,11 @@ Option(
     str,
     "",
     "The directory in which the worktrees of sessions with agents are made, each in "
-    "`NAME.worktrees` for its repository `NAME`. Empty for the directory that holds the "
-    "repository. It is an absolute path, or one that starts with `~`: no worktree is made "
-    "with another value. A project's settings file cannot set it.",
+    "`NAME-MARK.worktrees` for its repository `NAME`, where `MARK` is 8 characters that "
+    "stand for the repository's path. Empty for the directory that holds the repository, "
+    "where the worktrees are in `NAME.worktrees`. It is an absolute path, or one that "
+    "starts with `~`: no worktree is made with another value. A project's settings file "
+    "cannot set it.",
     group="Agents",
 )
 

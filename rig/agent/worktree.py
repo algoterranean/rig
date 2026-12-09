@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -65,7 +66,7 @@ class Place:
 
     project: Path  # the project's root
     top: Path  # the top directory of the tree that the project is in
-    home: Path  # the directory that holds the worktrees: `TOP.worktrees`
+    home: Path  # the directory that holds the worktrees: `TOP.worktrees` beside the repository
     head: str  # the commit that the project's tree had checked out when this was asked
 
     def path(self, name: str) -> Path:
@@ -399,9 +400,10 @@ async def head_of(directory: Path) -> str | None:
 
 
 async def place(project: Path, directory: Path | None = None) -> Place:
-    """Where the worktrees of the project in PROJECT go.  DIRECTORY is the
-    directory to make `TOP.worktrees` in, and without it that is the one
-    that holds the repository.  `Failed` says why the project can have none."""
+    """Where the worktrees of the project in PROJECT go: `TOP.worktrees` in
+    the directory that holds the repository.  With DIRECTORY they go in
+    `TOP-MARK.worktrees` in that directory, where the mark stands for the
+    repository's path.  `Failed` says why the project can have none."""
     project = project.resolve()
     try:
         found = (await _git(project, "rev-parse", "--show-toplevel")).strip()
@@ -411,15 +413,18 @@ async def place(project: Path, directory: Path | None = None) -> Place:
     if not project.is_relative_to(top):
         raise Failed(f"{project.name} is not inside {top}")
     head = await _start(project, top)
-    parent = top.parent
-    if directory is not None:
-        parent = directory.expanduser()
-        if not parent.is_absolute():
-            # Not made relative to the directory that the engine was started in,
-            # which has nothing to do with the project.
-            raise Failed(f"the directory for the worktrees, {directory}, is not an absolute path")
-        parent = parent.resolve()
-    return Place(project, top, parent / f"{top.name}{SUFFIX}", head)
+    if directory is None:
+        return Place(project, top, top.parent / f"{top.name}{SUFFIX}", head)
+    parent = directory.expanduser()
+    if not parent.is_absolute():
+        # Not made relative to the directory that the engine was started in,
+        # which has nothing to do with the project.
+        raise Failed(f"the directory for the worktrees, {directory}, is not an absolute path")
+    # Beside a repository, its name is its own.  In a directory for the
+    # worktrees of many, two repositories of one name would share a directory,
+    # and each would find the other's names taken: the path tells them apart.
+    mark = hashlib.sha256(str(top).encode()).hexdigest()[:8]
+    return Place(project, top, parent.resolve() / f"{top.name}-{mark}{SUFFIX}", head)
 
 
 async def _holds(top: Path, commit: str, inside: str) -> bool:

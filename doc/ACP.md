@@ -772,7 +772,9 @@ does. It is off by default.
   shown here".
 - The session file (`rig/session.py`) keeps, for each conversation that is
   open in a window, the profile's name, the session's identifier, the
-  project and the title. It keeps no text (A10).
+  project and the title. It keeps no text (A10). For a session in a
+  worktree of its own it keeps the worktree's directory as `root`, and the
+  project's root and the worktree's top directory beside it (29.8).
 - When the engine starts again, such a window shows a conversation with one
   line: "This session stopped when Rig stopped. Press `<return>` to continue
   it." No process is started until the user asks (R6).
@@ -3007,9 +3009,13 @@ COMMIT`. These rules decide its details.
   session, and it counts as working nowhere: the directory at its root, if
   there is one, is another session's.
 
-The option `agent_worktree_directory` names another directory to make
-`TOP.worktrees` in, for a repository whose own directory cannot hold it. Its
-value is an absolute path, or one that starts with `~`. No worktree is made
+The option `agent_worktree_directory` names another directory to make the
+worktrees in, for a repository whose own directory cannot hold them. The
+worktrees are then in `TOP-MARK.worktrees` in that directory. `MARK` is the
+first 8 characters of the SHA-256 of the path of the repository's top
+directory, so that two repositories of one name, such as `~/a/api` and
+`~/b/api`, do not share a directory and find each other's names taken. The
+option's value is an absolute path, or one that starts with `~`. No worktree is made
 with a relative path, because it would be read from the directory that the
 engine was started in, which has nothing to do with the project. A
 project's settings file cannot set that option, because a repository must
@@ -3243,7 +3249,7 @@ yes. These points follow.
 |---|---|---|
 | `agent_worktree` | `ask` | When a session gets a worktree of its own: `ask`, `always` or `never`. A project's settings file may set it. |
 | `agent_worktree_setup` | empty | The command line that prepares a new worktree (29.3). A project's settings file may set it, and its line is asked about. |
-| `agent_worktree_directory` | empty | The directory in which `TOP.worktrees` is made: an absolute path, or one that starts with `~`. Empty for the directory that holds the repository. A project's settings file cannot set it. |
+| `agent_worktree_directory` | empty | The directory in which `TOP-MARK.worktrees` is made (29.2): an absolute path, or one that starts with `~`. Empty for the directory that holds the repository, where the worktrees are in `TOP.worktrees`. A project's settings file cannot set it. |
 
 The commands are `agent.worktrees`, `agent.worktree_show`,
 `agent.worktree_new`, `agent.worktree_project` and `agent.worktree_remove`,
@@ -3404,6 +3410,11 @@ decided while building.
   The rig review found that it held nothing while it rested, so another
   engine removed a worktree with nothing of its own, and the conversation
   could not be continued in place.
+- **In a directory for the worktrees of many repositories, each
+  repository has its own.** The rig review found that two repositories of
+  one name shared `NAME.worktrees` under `agent_worktree_directory`, so
+  that a name which one used was refused for the other. The directory's
+  name there holds a mark of the repository's path (29.2).
 - **Asking about a lock keeps no session out.** The rig review found that
   the question took the lock that a session takes, so a session that was
   started during the question of another engine was refused. The question
