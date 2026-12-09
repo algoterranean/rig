@@ -3065,7 +3065,11 @@ shared lock, and a shared lock does not refuse another shared lock, so two
 engines that ask at the same moment both get the true answer. An engine
 that starts a session at that moment is refused once. It therefore waits
 0.02 seconds and asks a second time before it says that another Rig has a
-session in the worktree.
+session in the worktree. The engine does nothing else during that wait, and
+this is intended. The lock is taken between a check and the act that the
+check allows, such as starting an agent or marking a worktree as being
+removed, and no other task may run between the two. The wait happens only
+when another process holds the lock.
 
 `agent.worktrees` shows the buffer `*agent worktrees: PROJECT*`, which lists
 the worktrees that Rig made for the frame's project. It reads the records

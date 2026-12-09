@@ -160,7 +160,12 @@ def _claim(record: Record) -> bool:
     """Take the lock of the worktree of RECORD for this engine, if it has
     it not already.  False when another engine holds it.  An engine that
     only asks whether the lock is held has it for a moment, so a lock that is
-    refused is asked for a second time."""
+    refused is asked for a second time.
+
+    The engine waits `worktree.PROBE` seconds between the two, and does not
+    await: the callers take the lock between a check of a session or a
+    worktree and what they then do with it, and no other task may run
+    between those."""
     held = _locks()
     if record.path in held:
         return True

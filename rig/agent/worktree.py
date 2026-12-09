@@ -40,6 +40,11 @@ RECORD = "rig.json"
 LOCK = "rig.lock"  # beside the record: held by an engine that has a session in the worktree
 NO_LOCK = -1  # what `lock` gives where nothing can be held
 # Seconds that a refused lock is waited for: far longer than `locked` holds it.
+# The wait is a plain sleep, and it is meant to be: the engine does nothing
+# else for that time.  A caller takes the lock between a check and the act
+# that the check allows, such as starting an agent or marking a worktree as
+# being removed, and a wait that let other tasks run would part the two.  It
+# happens once for each refused lock, which is when another process holds it.
 PROBE = 0.02
 FORMAT = 1
 SUFFIX = ".worktrees"  # after the name of the repository's top directory
