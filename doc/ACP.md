@@ -3250,8 +3250,9 @@ of `doc/SUPERVISION.md`.
 - **A branch that was merged by squashing** has commits that the project's
   branch lacks, so its worktree is not removed by itself. `k` removes it.
 - **A system with no file locks** cannot say that another engine uses a
-  worktree. This is Windows, where Rig is deferred (section 23). Two
-  engines there are not kept apart.
+  worktree. This is Windows, where Rig is deferred (section 23), and a
+  repository on a file system whose locks do not work. Two engines there
+  are not kept apart.
 - **A submodule is not checked out in a new worktree**, as with any `git
   worktree add`. The setup line can do it. Git removes a worktree that has
   submodules only with `--force`, so such a worktree is removed only by
@@ -3341,10 +3342,14 @@ decided while building.
   be there. Of two sessions that ask for one name at the same moment, by
   one engine or by two, one makes the directory and the other is refused.
   Only what a call made itself is taken away when it fails.
-- **A session does not run without the lock of its new worktree.** The
-  lock is asked for a second time after a moment, because another engine
-  takes it briefly to see whether it is held. A session that still has none
-  fails with the reason.
+- **The lock of a new worktree is taken before its record is written.** A
+  worktree with no record is one that no engine lists or removes, so there
+  is no moment at which another engine sees a new worktree and finds it
+  free. A session whose lock cannot be taken fails with the reason, and its
+  worktree is taken away again.
+- **A file system with no locks is not read as another engine.** `flock`
+  fails there for every file, as on some network mounts. Nothing is held
+  then, as on a system with no file locks (29.11).
 - **A project that cannot be removed with its worktree stays, and the
   message says so.** This happens when a file outside the worktree was
   opened in that project and is not saved.

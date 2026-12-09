@@ -280,8 +280,8 @@ def lock(record: Record) -> int | None:
     """Take the lock of the worktree of RECORD for this process, which then
     has a session in it.  The descriptor that holds the lock is returned,
     for `unlock`.  None when another process holds it.  `NO_LOCK` where
-    nothing can be held: the system has no file locks, or the worktree has
-    gone.
+    nothing can be held: the system has no file locks, the file system of
+    the repository has none, or the worktree has gone.
 
     The lock belongs to the descriptor and not to the process, so a second
     call in one process is refused like another's: the caller keeps count
@@ -294,9 +294,14 @@ def lock(record: Record) -> int | None:
         return NO_LOCK
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except BlockingIOError:
         os.close(fd)
         return None
+    except OSError:
+        # Not held by another: this file system has no locks, as some network
+        # mounts have none.  Every worktree would else seem to be another engine's.
+        os.close(fd)
+        return NO_LOCK
     return fd
 
 
@@ -402,10 +407,18 @@ async def changed(directory: Path) -> int:
     return parse_status(said)[4]
 
 
-async def add(where: Place, name: str, agent: str) -> Record:
+async def add(
+    where: Place, name: str, agent: str, *, locks: dict[str, int] | None = None
+) -> Record:
     """Make the worktree NAME for a session of AGENT, and its record.  Its
     branch is made at the project's commit, or is checked out if there is a
-    branch of that name already."""
+    branch of that name already.
+
+    LOCKS is the caller's table of the locks that it holds, by the path of
+    each worktree.  With it, the lock of the new worktree is taken and put
+    there before the record is written.  A worktree with no record is one
+    that no engine lists or removes, so there is no moment at which another
+    engine sees this one and finds it free."""
     path = where.path(name)
     if not await valid(where.top, name):
         raise Failed(f"{name!r} is not a valid name for a branch")
@@ -447,6 +460,12 @@ async def add(where: Place, name: str, agent: str) -> Record:
             made=time.time(),
             admin=str(admin),
         )
+        if locks is not None:
+            held = lock(record)
+            if held is None:
+                # Nothing asks about a worktree that has no record yet.
+                raise Failed("another process holds the lock of the new worktree")
+            locks[record.path] = held
         try:
             write(record)
         except OSError as exc:
@@ -456,6 +475,10 @@ async def add(where: Place, name: str, agent: str) -> Record:
         # Git refused, was killed at the time limit or with this task, or the
         # record could not be written.  A worktree with no record is one that
         # Rig never lists or removes, so what was made is taken away again.
+        if locks is not None:
+            held = locks.pop(str(path), None)
+            if held is not None:
+                unlock(held)
         await _undo(where, path, ref, branch=not exists)
         raise
     return record

@@ -44,7 +44,6 @@ SETUP = "agent_worktree_setup"
 SETUP_BUFFER = "*agent worktree setup*"  # shows a setup line that is asked about
 SETUP_TIMEOUT = 600.0  # seconds that a setup line may run
 SETUP_LINES = 10  # of what a setup line wrote, which the conversation shows if it failed
-CLAIM_AGAIN = 0.1  # seconds before the lock of a new worktree is asked for a second time
 SHOWN = "agent_worktrees"  # in the locals of a list: what it shows
 RULE = "-" * 40
 
@@ -387,21 +386,13 @@ async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
     why = "its preparation was stopped"  # this task was cancelled
     try:
         try:
-            record = await worktree.add(plan.place, plan.name, session.profile.name)
+            # With this engine's lock on it from before its record is written.
+            record = await worktree.add(plan.place, plan.name, session.profile.name, locks=_locks())
         except (worktree.Failed, OSError) as exc:
             session.worktree = None  # there is none: nothing is to be removed
             session.give_up(f"The worktree {plan.name} could not be made: {exc}.")
             return
         made = True
-        if not _claim(record):
-            # Another engine may have been asking whether the lock is held,
-            # which it does by taking it for a moment.
-            await asyncio.sleep(CLAIM_AGAIN)
-            if not _claim(record):
-                # The session does not run without the lock: another engine
-                # would hold the worktree to be free, and could remove it.
-                session.give_up(f"Another Rig has a session in the worktree {plan.name}.")
-                return
         _refresh_lists()  # a list that is shown gains the worktree
         if session.state != "starting":
             return

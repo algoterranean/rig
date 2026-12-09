@@ -439,20 +439,16 @@ def open_session(
     *,
     continues: str | None = None,
     pick: bool = False,
-    workspace: Workspace | None = None,
     worktree: Path | None = None,
     start: bool = True,
 ) -> Session:
     """Make a conversation with PROFILE's agent in ROOT, show it in FRAME,
     and start the agent.  With CONTINUES the agent continues its session of
     that identifier, and with PICK the one that the user chooses among those
-    that the agent lists (doc/ACP.md 14).  WORKSPACE is the project of the
-    session when it is not FRAME's, and WORKTREE the top of the worktree
-    that ROOT is in (doc/ACP.md 29).  Without START the agent is not
-    started: the caller does that when ROOT is ready."""
-    session = make_session(
-        frame, profile, root, continues=continues, pick=pick, workspace=workspace
-    )
+    that the agent lists (doc/ACP.md 14).  WORKTREE is the top of the
+    worktree that ROOT is in (doc/ACP.md 29).  Without START the agent is
+    not started: the caller does that when ROOT is ready."""
+    session = make_session(frame, profile, root, continues=continues, pick=pick)
     session.worktree = worktree
     view = ed.show(session.buffer, ROLE, focus=True)
     view.selections.set([(len(session.buffer), len(session.buffer))])
