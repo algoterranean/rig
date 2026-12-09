@@ -3337,9 +3337,11 @@ decided while building.
   line.
 - **A session is not started again in a worktree that is being removed.**
   `agent.restart` refuses while git removes the directory.
-- **A worktree whose record cannot be written is taken away again**, with
-  the branch that was made for it, and the session fails with the reason.
-  Without its record it would be a worktree that Rig never lists.
+- **A worktree that was not finished is taken away again**, with the branch
+  that was made for it, and the session fails with the reason. This covers
+  a `git worktree add` that is killed at its time limit of 5 minutes or
+  with its task, and a record that cannot be written. Without its record it
+  would be a worktree that Rig never lists.
 - **The manifest did not change**, because it lists the public classes and
   no command or option.
 - **Making a worktree** of this repository, which has 731 files, took 0.11

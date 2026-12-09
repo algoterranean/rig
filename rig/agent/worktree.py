@@ -19,9 +19,11 @@ and no process is asked whether it is alive.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
+import shutil
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -424,38 +426,54 @@ async def add(where: Place, name: str, agent: str) -> Record:
         admin = _admin_of(path)
         if admin is None:
             raise Failed(f"git made no worktree at {path}")
-    except Failed:
-        # Nothing was made: the directory for the worktrees goes again, if this
-        # would have been the first one in it.
-        with contextlib.suppress(OSError):
-            where.home.rmdir()
+        start = await head_of(path) or where.head
+        record = Record(
+            project=str(where.project),
+            path=str(path),
+            root=str(where.root(name)),
+            branch=name,
+            new_branch=not exists,
+            start=start,
+            agent=agent,
+            made=time.time(),
+            admin=str(admin),
+        )
+        try:
+            write(record)
+        except OSError as exc:
+            why = exc.strerror or str(exc)
+            raise Failed(f"the record of the worktree could not be written: {why}") from None
+    except BaseException:
+        # Git refused, was killed at the time limit or with this task, or the
+        # record could not be written.  A worktree with no record is one that
+        # Rig never lists or removes, so what was made is taken away again.
+        await _undo(where, path, ref, branch=not exists)
         raise
-    start = await head_of(path) or where.head
-    record = Record(
-        project=str(where.project),
-        path=str(path),
-        root=str(where.root(name)),
-        branch=name,
-        new_branch=not exists,
-        start=start,
-        agent=agent,
-        made=time.time(),
-        admin=str(admin),
-    )
-    try:
-        write(record)
-    except OSError as exc:
-        # Without its record the worktree would be one that Rig never lists
-        # or removes, so it is taken away again, with the branch that was made.
-        with contextlib.suppress(Failed):
-            await _git(where.top, "worktree", "remove", "--force", str(path))
-            if not exists:
-                await _git(where.top, "update-ref", "-d", ref, start)
-        with contextlib.suppress(OSError):
-            where.home.rmdir()
-        why = exc.strerror or str(exc)
-        raise Failed(f"the record of the worktree could not be written: {why}") from None
     return record
+
+
+async def _undo(where: Place, path: Path, ref: str, *, branch: bool) -> None:
+    """Take away what a `git worktree add` at PATH left behind: the
+    directory, git's entry for it, with BRANCH the branch REF that was made
+    for it, and the directory for the worktrees if nothing else is in it.
+    Nothing was at PATH before, so all of it is this worktree's.  What
+    cannot be taken away is left: the caller has its own failure to report."""
+    with contextlib.suppress(Failed):
+        await _git(where.top, "worktree", "remove", "--force", str(path), timeout=_ADD_TIMEOUT)
+    with contextlib.suppress(Failed, OSError):
+        if path.exists():
+            # Git does not know a tree that it had not finished making.
+            await asyncio.to_thread(shutil.rmtree, path, True)
+        found = await _git(where.top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        for entry in (Path(found.strip()) / "worktrees").glob("*/gitdir"):
+            if Path(entry.read_text(encoding="utf-8").strip()) == path / ".git":
+                shutil.rmtree(entry.parent, True)  # its entry, and no other worktree's
+    if branch:
+        with contextlib.suppress(Failed):
+            # Only at the commit that it was made at: it holds nothing of its own.
+            await _git(where.top, "update-ref", "-d", ref, where.head)
+    with contextlib.suppress(OSError):
+        where.home.rmdir()
 
 
 async def records(directory: Path) -> list[Record]:

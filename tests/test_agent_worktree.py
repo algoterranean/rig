@@ -266,6 +266,64 @@ def test_a_first_worktree_that_git_refuses_leaves_no_directory(repo: Path) -> No
     asyncio.run(go())
 
 
+def slow_checkout(repo: Path) -> Path:
+    """Make git wait at the end of a checkout in REPO, when the worktree, its
+    branch and git's entry for it are all made.  The hook is returned."""
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nsleep 30\n")
+    hook.chmod(0o755)
+    return hook
+
+
+def nothing_left(repo: Path, where: worktree.Place) -> bool:
+    """Whether a worktree that was not finished left nothing behind."""
+    listed = run_git(repo, "worktree", "list", "--porcelain").count("worktree ")
+    entries = repo / ".git" / "worktrees"
+    return (
+        not where.home.exists()
+        and branches(repo) == ["main"]
+        and listed == 1
+        and not (entries.is_dir() and any(entries.iterdir()))
+    )
+
+
+def test_a_worktree_that_git_did_not_finish_in_time_is_taken_away(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hook = slow_checkout(repo)
+    monkeypatch.setattr(worktree, "_ADD_TIMEOUT", 1.0)
+
+    async def go() -> None:
+        where = await worktree.place(repo)
+        # Git is killed at the time limit, with the worktree half made.
+        with pytest.raises(worktree.Failed, match="did not finish"):
+            await worktree.add(where, "kit-1", "kit")
+        assert nothing_left(repo, where)
+        # The name is free again.
+        hook.unlink()
+        record = await worktree.add(where, "kit-1", "kit")
+        assert await worktree.records(repo) == [record]
+
+    asyncio.run(go())
+
+
+def test_a_worktree_whose_making_is_cancelled_is_taken_away(repo: Path) -> None:
+    slow_checkout(repo)
+
+    async def go() -> None:
+        where = await worktree.place(repo)
+        making = asyncio.ensure_future(worktree.add(where, "kit-1", "kit"))
+        while not ((where.path("kit-1") / "a.txt").exists() and "kit-1" in branches(repo)):
+            await asyncio.sleep(0.02)
+        making.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await making
+        assert nothing_left(repo, where)
+
+    asyncio.run(go())
+
+
 def test_names_that_cannot_be_used(repo: Path, tmp_path: Path) -> None:
     async def go() -> None:
         where = await worktree.place(repo)
