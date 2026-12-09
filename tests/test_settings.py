@@ -284,9 +284,12 @@ def test_a_value_set_for_a_project_is_that_projects_only(tmp_path: Path) -> None
         # the agent that it is worked on with, each of which is run only
         # once the user has agreed to it (ENGINE 11.4, doc/DEBUG.md 6.2,
         # doc/ACP.md 9.2).  It may also say what is done about its unsaved
-        # buffers when an agent is sent a prompt (doc/ACP.md 12.2).
+        # buffers when an agent is sent a prompt (doc/ACP.md 12.2), whether a
+        # session gets a worktree of its own, and the line that prepares
+        # one, which is also run only once the user has agreed (doc/ACP.md 29.3).
         assert [e["name"] for e in described["settings"] if e["project"]] == [
-            "agent_default", "agent_unsaved", "auto_indent", "auto_pair", "auto_snippets",
+            "agent_default", "agent_unsaved", "agent_worktree", "agent_worktree_setup",
+            "auto_indent", "auto_pair", "auto_snippets",
             "build_commands",
             "debug_configurations", "fill_column",
             "indent_with_tabs", "line_numbers", "lsp_format_on_save", "show_matching_bracket",

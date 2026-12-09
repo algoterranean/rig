@@ -391,4 +391,10 @@ stage 1 is merged by then.
 
 ## 15. As built, and as measured
 
-Nothing is built yet.
+- **Stage 1, worktrees for sessions (ALG-58)** is built. Its design and its
+  "as built" notes are section 29 of `doc/ACP.md`. A session has
+  `worktree`, the top directory of the worktree that Rig made for it, or
+  None. `rig.std.agent.project_and_branch` gives what the board shows in
+  its Project column, and `agent.list` shows it already.
+
+The other stages are not built yet.

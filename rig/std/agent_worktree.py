@@ -1,0 +1,743 @@
+"""Standard commands: a git worktree for each session of an agent (doc/ACP.md 29).
+
+`agent.new` gives a session a worktree of its own when another session of
+the project is alive, so that two agents do not write to the same files.
+This file decides that, prepares the worktree before the agent starts,
+removes it when its session has ended and it holds no work of its own, and
+has the list of a project's worktrees, `agent.worktrees`.
+
+The worktrees themselves, their records and the parts that need no editor
+are in `rig/agent/worktree.py`.  This file is a part of the agent commands
+of `rig/std/agent.py`, kept apart for its length, and uses what is private
+to that file.
+"""
+# pyright: reportPrivateUsage=false
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Annotated, Any, cast
+
+from rig import paths, proc, project, trust
+from rig.agent import worktree
+from rig.agent.profiles import Profile
+from rig.agent.session import Session
+from rig.agent.worktree import Record, State
+from rig.commands import Ask, command
+from rig.editor import ed
+from rig.errors import RigError
+from rig.keymap import Keymap
+from rig.live import keep
+from rig.live.run import SpecialMode, finish_special, special_buffer
+from rig.options import Option
+from rig.std import agent as base
+from rig.std import build, files
+from rig.text.buffer import Buffer
+from rig.window import Frame, View
+from rig.workspace import Workspace
+
+TRUSTED = "trusted-worktree-setup.json"  # in the data directory (rig/trust.py)
+SETUP = "agent_worktree_setup"
+SETUP_BUFFER = "*agent worktree setup*"  # shows a setup line that is asked about
+SETUP_TIMEOUT = 600.0  # seconds that a setup line may run
+SETUP_LINES = 10  # of what a setup line wrote, which the conversation shows if it failed
+SHOWN = "agent_worktrees"  # in the locals of a list: what it shows
+RULE = "-" * 40
+
+Option(
+    "agent_worktree",
+    str,
+    "ask",
+    "When a new session with an agent gets a git worktree of its own, so that it does not "
+    "write to the files of another session: `ask` to be asked when another session of the "
+    "project is alive, `always`, or `never`.",
+    choices=("ask", "always", "never"),
+    project=True,
+    group="Agents",
+)
+Option(
+    SETUP,
+    str,
+    "",
+    "A command line that prepares a new worktree of a session with an agent: it is run in "
+    "the worktree before the agent starts, with the project's root in `RIG_PROJECT`. A "
+    "worktree has only the files that git tracks. A line that a project's settings file "
+    "names is shown and asked about before its first run.",
+    project=True,
+    group="Agents",
+)
+Option(
+    "agent_worktree_directory",
+    str,
+    "",
+    "The directory in which the worktrees of sessions with agents are made, each in "
+    "`NAME.worktrees` for its repository `NAME`. Empty for the directory that holds the "
+    "repository. A project's settings file cannot set it.",
+    group="Agents",
+)
+
+
+class AgentWorktreesMode(SpecialMode):
+    """The mode of the list of a project's worktrees."""
+
+    name = "agent-worktrees"
+    label = "Worktrees"
+    keymap = Keymap("agent-worktrees")
+
+
+_keys = cast(Keymap, AgentWorktreesMode.keymap)
+for _key, _command in {
+    "<return>": "agent.worktree_show",
+    "s": "agent.worktree_new",
+    "o": "agent.worktree_project",
+    "k": "agent.worktree_remove",
+    "g": "agent.worktrees",
+}.items():
+    _keys.bind(_key, _command)
+
+
+@dataclass
+class Plan:
+    """What `agent.new` decided about the worktree of a new session."""
+
+    place: worktree.Place
+    name: str  # of the branch
+    setup: str = ""  # the command line that prepares it
+    refused: bool = False  # the user did not agree to that line
+
+
+@dataclass
+class Preparing:
+    """A worktree that is being made and prepared for a session."""
+
+    task: asyncio.Task[Any] | None = None
+    setup: asyncio.Future[proc.Completed] | None = None  # the setup line, while it runs
+
+
+@dataclass
+class Row:
+    """A line of the list."""
+
+    record: Record
+    state: State | None  # None when git could not say
+    session: Session | None
+
+
+@dataclass
+class Shown:
+    """What a list shows: the worktrees that Rig made for the project in ROOT."""
+
+    workspace: Workspace
+    root: Path
+    rows: dict[int, Row] = field(default_factory=dict[int, Row])
+
+
+class _Nothing(Exception):
+    """The user left a question, so no session is started."""
+
+
+def _preparing() -> dict[int, Preparing]:
+    """The worktrees that are being prepared, by the `id` of each session."""
+    return keep("agent worktrees preparing", dict[int, Preparing])
+
+
+# -- finding -----------------------------------------------------------------------------
+
+
+def session_in(record: Record) -> Session | None:
+    """The session that has a conversation and works in the worktree of RECORD."""
+    path = Path(record.path)
+    return next((s for s in base.sessions() if s.worktree == path), None)
+
+
+def _project_of(record: Record) -> Workspace | None:
+    """The project that the worktree of RECORD was made, if it was made one."""
+    root = Path(record.root)
+    return next((w for w in ed.workspaces if w.root is not None and w.root == root), None)
+
+
+def _buffers_in(record: Record) -> list[Buffer]:
+    """The buffers that visit a file of the worktree of RECORD."""
+    path = Path(record.path).resolve()
+    return [b for b in ed.buffers if b.file is not None and b.file.resolve().is_relative_to(path)]
+
+
+def _unsaved_in(record: Record) -> int:
+    return sum(1 for buffer in _buffers_in(record) if buffer.modified)
+
+
+def _others(workspace: Workspace, root: Path) -> str:
+    """The label of a session that is alive in WORKSPACE or works in ROOT,
+    or nothing if there is none: one that a new session would share files with."""
+    for session in base.sessions():
+        if session.alive and (session.workspace is workspace or session.root == root):
+            return session.label
+    for terminal in base.terminal_sessions():
+        if terminal.workspace is workspace:
+            return terminal.label or terminal.name
+    return ""
+
+
+# -- the plan of a new session (doc/ACP.md 29.2) ------------------------------------------------
+
+
+def _setup_line(root: Path) -> tuple[str, Path | None]:
+    """The command line that prepares a worktree of the project in ROOT, and
+    the project's settings file if the line is from it."""
+    file = root / project.DIRECTORY / project.FILE
+    with contextlib.suppress(OSError):
+        if file.is_file():
+            # Read now, so that the line shown is the line that is run.
+            found: Any = project.read(root).general.get(SETUP)
+            if isinstance(found, str) and found.strip():
+                return found.strip(), file
+    return str(getattr(ed.options, SETUP)).strip(), None
+
+
+async def _setup_agreed(root: Path, line: str, file: Path) -> bool:
+    """Whether the user lets LINE, which FILE of a project names, be run in
+    each new worktree of the project.  A line from the project's directory
+    is code from there, and is run only once the user has seen all of it
+    (EXTENSIONS 8.1), as a build's line is (ENGINE 11.4, B8)."""
+    if trust.agreed(TRUSTED, "setup", root, SETUP) == line:
+        return True
+    buffer = special_buffer(SETUP_BUFFER, SpecialMode)
+    shown = (
+        f"{paths.abbreviate(file)} names this command line to prepare a new worktree.\n"
+        f"It has not been run from here before. All of it is between the two rules.\n"
+        f"{RULE}\n{build._visible(line)}\n{RULE}\n"
+    )
+    buffer.insert(0, shown)
+    finish_special(buffer)
+    buffer.options.wrap = True
+    view = ed.show(buffer, "output")
+    view.selections.set([(0, 0)])
+    answer = await files.choice(
+        f"Run the command line that {buffer.name} shows in each new worktree of this "
+        "project? (y yes, n no) ",
+        {"y": "yes"},
+    )
+    if answer != "yes":
+        return False
+    if ed.buffers.get(SETUP_BUFFER) is not buffer or buffer.text != shown:
+        raise RigError(f"{SETUP_BUFFER} no longer shows the command line that was asked about")
+    trust.agree(TRUSTED, "setup", root, SETUP, line)
+    return True
+
+
+async def _plan(workspace: Workspace, profile: Profile, root: Path, name: str) -> Plan | None:
+    """The worktree that a new session of PROFILE's agent in ROOT gets, or
+    None for a session that works in the project's own tree.  NAME is the
+    branch that the caller wants, and with it nothing is asked about
+    whether.  `_Nothing` is raised when the user left a question."""
+    wanted = base._of_root(root, "agent_worktree")
+    other = "" if name or wanted != "ask" else _others(workspace, root)
+    if not name and (wanted == "never" or (wanted == "ask" and not other)):
+        return None
+    directory = str(ed.options.agent_worktree_directory).strip()
+    try:
+        where = await worktree.place(root, Path(directory) if directory else None)
+    except worktree.Failed as exc:
+        if name:
+            raise RigError(f"No worktree can be made: {exc}") from None
+        ed.message(f"The session works in the project's own tree: {exc}")
+        return None
+    if not name:
+        if wanted == "ask":
+            answer = await files.choice(
+                f"{other} is at work in this project. Give the new session a worktree "
+                "of its own? (y yes, n no) ",
+                {"y": "yes", "n": "no"},
+            )
+            if answer == "no":
+                return None
+            if answer != "yes":
+                raise _Nothing
+        default = await worktree.default_name(where, profile.name)
+        typed = await ed.minibuffer.read(f"Branch of the worktree (default {default}): ")
+        name = typed.strip() or default
+    if not await worktree.valid(where.top, name):
+        raise RigError(f"{name!r} is not a valid name for a branch")
+    if where.path(name).exists():
+        raise RigError(
+            f"{paths.abbreviate(where.path(name))} is there already: "
+            "agent.worktrees lists the worktrees of this project"
+        )
+    line, file = _setup_line(root)
+    refused = bool(line) and file is not None and not await _setup_agreed(root, line, file)
+    return Plan(where, name, line, refused)
+
+
+async def open_new(
+    frame: Frame, workspace: Workspace, profile: Profile, root: Path, name: str = ""
+) -> None:
+    """Start a session of PROFILE's agent for the project WORKSPACE, whose
+    root is ROOT, in FRAME: in a worktree of its own if the user or the
+    option `agent_worktree` wants one, and else in ROOT.  NAME is the branch
+    of a worktree that is wanted whatever the option says."""
+    try:
+        plan = await _plan(workspace, profile, root, name)
+    except _Nothing:
+        ed.message("No session was started")
+        return
+    if frame.id not in ed.frames or frame.workspace is not workspace:
+        # A question gave up the command lane, and the frame went elsewhere:
+        # the conversation would be shown in another project.
+        ed.message("No session was started: the frame shows another project now")
+        return
+    if plan is None:
+        base.open_session(frame, profile, root)
+    else:
+        session = base.open_session(
+            frame,
+            profile,
+            plan.place.root(plan.name),
+            worktree=plan.place.path(plan.name),
+            start=False,
+        )
+        waiting = Preparing()
+        _preparing()[id(session)] = waiting
+        waiting.task = ed.start_task(
+            _prepare(session, plan, waiting),
+            name=f"agent worktree {plan.name}",
+            frame=frame,
+            owner=__name__,
+        ).task
+    # The worktrees that sessions left behind are looked at now (29.7).
+    ed.start_task(_sweep(root, frame), name="agent worktrees", frame=frame, owner=__name__)
+
+
+# -- preparing (doc/ACP.md 29.3) ---------------------------------------------------------------
+
+
+async def _prepare(session: Session, plan: Plan, waiting: Preparing) -> None:
+    """Make the worktree of PLAN for SESSION, run its setup line, and start
+    the agent.  A session that is closed meanwhile gets no agent: `_ended`
+    waits for this to end, and then looks at the worktree."""
+    try:
+        record = await worktree.add(plan.place, plan.name, session.profile.name)
+    except worktree.Failed as exc:
+        session.worktree = None  # there is none: nothing is to be removed
+        session.give_up(f"The worktree {plan.name} could not be made: {exc}.")
+        return
+    worktree.claim(record, os.getpid())
+    if session.state != "starting":
+        return
+    dirty = await worktree.changed(plan.place.top)
+    if dirty:
+        have = "1 file of the project has" if dirty == 1 else f"{dirty} files of the project have"
+        session.note(
+            f"The worktree starts at the project's last commit. {have} changes that are "
+            "not committed, and the worktree does not have them."
+        )
+    await _run_setup(session, plan, record, waiting)
+    if session.state == "starting":
+        session.start()
+
+
+async def _run_setup(session: Session, plan: Plan, record: Record, waiting: Preparing) -> None:
+    """Run the setup line of PLAN in the worktree of RECORD, and say in the
+    conversation of SESSION how it went."""
+    if plan.refused:
+        session.note("The worktree was not prepared: its setup line was refused.")
+        return
+    if not plan.setup or session.state != "starting":
+        return
+    session.note(f"Preparing the worktree: {plan.setup}")
+    session.flush()
+    waiting.setup = asyncio.ensure_future(
+        proc.run(
+            proc.shell_argv(plan.setup),
+            cwd=record.root,
+            env={"RIG_PROJECT": record.project, "RIG_WORKTREE": record.path},
+            timeout=SETUP_TIMEOUT,
+        )
+    )
+    try:
+        done = await waiting.setup
+    except asyncio.CancelledError:
+        task = asyncio.current_task()
+        if task is not None and task.cancelling():
+            raise  # this task is to stop, and not the line alone
+        return  # the session was closed, which kills the line
+    except (OSError, proc.ProcessError) as exc:
+        session.note(f"The setup of the worktree failed: {exc}.", "error")
+        return
+    finally:
+        waiting.setup = None
+    if done.returncode == 0:
+        session.note("The worktree is prepared.")
+        return
+    said = (done.stdout + done.stderr).strip().splitlines()[-SETUP_LINES:]
+    session.note(
+        "\n".join([f"The setup of the worktree failed with status {done.returncode}.", *said]),
+        "error",
+    )
+
+
+def claimed(session: Session) -> None:
+    """Note in the record of SESSION's worktree that this engine has a
+    session in it: the agent of SESSION is being started."""
+    record = worktree.read(session.worktree) if session.worktree is not None else None
+    if record is not None:
+        worktree.claim(record, os.getpid())
+
+
+# -- when a session ends, and the worktrees that were left (doc/ACP.md 29.7) -----------------------
+
+
+def ended(session: Session) -> None:
+    """The conversation of SESSION was killed.  Its worktree is removed if
+    it holds no work of its own, and is kept and named otherwise."""
+    ed.start_task(
+        _ended(session),
+        name=f"agent worktree {session.label}",
+        frame=session.frame,
+        owner=__name__,
+    )
+
+
+async def _ended(session: Session) -> None:
+    waiting = _preparing().pop(id(session), None)
+    with contextlib.suppress(Exception):
+        await session.close()  # the agent has gone before its directory does
+    if waiting is not None and waiting.task is not None:
+        # Git is left to finish making the worktree.  The setup line is killed.
+        while not waiting.task.done():
+            if waiting.setup is not None:
+                waiting.setup.cancel()
+            await asyncio.wait({waiting.task}, timeout=0.05)
+    path = session.worktree
+    record = worktree.read(path) if path is not None else None
+    if record is None:
+        return
+    if session_in(record) is None:
+        record = worktree.claim(record, None)
+    await _tidy([record], session.frame, closed=True)
+    _refresh_lists()
+
+
+async def _sweep(root: Path, frame: Frame | None) -> None:
+    """Remove the worktrees of the project in ROOT that no session uses and
+    that hold no work of their own."""
+    await _tidy(await _records(root), frame, closed=False)
+    _refresh_lists()
+
+
+async def _records(root: Path) -> list[Record]:
+    """The worktrees that Rig made for the project in ROOT."""
+    home = str(root.resolve())
+    return [record for record in await worktree.records(root) if record.project == home]
+
+
+async def _base(record: Record) -> str:
+    """The commit of the project's branch, for the worktree of RECORD: what
+    the project's tree has checked out.  Failing that, the commit that the
+    worktree started at."""
+    home = Path(record.project)
+    found = await worktree.head_of(home) if home.is_dir() else None
+    return found or record.start
+
+
+async def _tidy(records: list[Record], frame: Frame | None, *, closed: bool) -> None:
+    """Remove each of RECORDS that Rig may remove without being asked: no
+    session uses it, it is no project, and it holds no work of its own.
+    With CLOSED, the session of each has just been closed, and the user is
+    told of a worktree that is kept."""
+    for record in records:
+        if session_in(record) is not None or worktree.used_elsewhere(record):
+            continue
+        if _project_of(record) is not None:
+            continue  # the user is looking at it
+        base_commit = await _base(record)
+        try:
+            state = await worktree.state(record, base_commit)
+        except worktree.Failed:
+            continue
+        why = worktree.kept_because(state, _unsaved_in(record))
+        if why is None:
+            try:
+                await _remove(record, base_commit, frame, force=False)
+                continue
+            except worktree.Failed as exc:
+                # Git holds it to be in use, as it does one with submodules.
+                why = f"git did not remove it ({exc})"
+        if closed:
+            ed.message(
+                f"The worktree {record.name} is kept: {why}. agent.worktrees lists it",
+                frame=frame,
+            )
+
+
+async def _remove(record: Record, base_commit: str, frame: Frame | None, *, force: bool) -> bool:
+    """Remove the worktree of RECORD, the buffers of its files, and its
+    project if it was made one.  Whether it was removed."""
+    try:
+        deleted = await worktree.remove(record, base_commit, force=force)
+    except worktree.Failed as exc:
+        if force:
+            ed.message(f"The worktree {record.name} was not removed: {exc}", "warning", frame=frame)
+            return False
+        raise
+    for buffer in _buffers_in(record):
+        if ed.buffers.get(buffer.name) is buffer:
+            ed.buffers.kill(buffer)
+    made = _project_of(record)
+    if made is not None:
+        with contextlib.suppress(RigError):
+            ed.workspaces.remove(made)
+    how = "with its branch" if deleted else "and its branch stays"
+    ed.message(f"The worktree {record.name} was removed, {how}", frame=frame)
+    ed.update_frames()
+    return True
+
+
+# -- the list (doc/ACP.md 29.4) -----------------------------------------------------------------
+
+
+def _list_name(workspace: Workspace) -> str:
+    return f"*agent worktrees: {workspace.name}*"
+
+
+def _views(buffer: Buffer) -> list[View]:
+    return [v for frame in ed.frames.values() for v in frame.views.values() if v.buffer is buffer]
+
+
+async def _row(record: Record) -> Row:
+    try:
+        state = await worktree.state(record, await _base(record))
+    except worktree.Failed:
+        state = None
+    return Row(record, state, session_in(record))
+
+
+async def _list(workspace: Workspace, root: Path) -> Buffer:
+    """Make the list of the worktrees of WORKSPACE, whose root is ROOT, in
+    its buffer, which is made if it is not there.  The cursor of each window
+    stays on its line."""
+    found = await asyncio.gather(*(_row(record) for record in await _records(root)))
+    name = _list_name(workspace)
+    was = ed.buffers.get(name)
+    views = _views(was) if was is not None else []
+    at = [view.buffer.line_of(view.cursor.pos) for view in views]
+    buffer = special_buffer(name, AgentWorktreesMode)
+    shown = Shown(workspace, root)
+    text = [f"Worktrees of {workspace.name}"]
+    if found:
+        text[0] += f", in {paths.abbreviate(Path(found[0].record.path).parent)}"
+    text.append("")
+    rows = [
+        (
+            worktree.label(row.record, row.state),
+            row.session.label if row.session is not None else "",
+            row.session.state if row.session is not None else "no session",
+            worktree.work(row.state) if row.state is not None else "git could not read it",
+        )
+        for row in found
+    ]
+    for row, line in zip(found, worktree.lines(rows), strict=True):
+        shown.rows[len(text) + 1] = row
+        text.append(line)
+    if not found:
+        text.append("  Rig has made no worktree for this project.")
+    buffer.locals[SHOWN] = shown
+    buffer.replace(0, len(buffer), "\n".join(text) + "\n")
+    finish_special(buffer)
+    for view, line in zip(views, at, strict=True):
+        start = buffer.line_start(max(1, min(line, buffer.line_count)))
+        view.selections.set([(start, start)])
+    ed.update_frames()
+    return buffer
+
+
+def _refresh_lists() -> None:
+    """Make every list that is shown again: a worktree was made or removed."""
+    for buffer in list(ed.buffers):
+        shown: Any = buffer.locals.get(SHOWN)
+        if isinstance(shown, Shown) and _views(buffer):
+            ed.start_task(
+                _list(shown.workspace, shown.root), name="agent worktrees", owner=__name__
+            )
+
+
+def _shown_here() -> tuple[View, Shown] | None:
+    """The view that has the keyboard and what it shows, if it shows a list."""
+    view = base._frame().focus
+    found: Any = view.buffer.locals.get(SHOWN)
+    return (view, found) if isinstance(found, Shown) else None
+
+
+def _on_line() -> Row:
+    """The worktree of the line that the cursor of the list is on."""
+    here = _shown_here()
+    if here is None:
+        raise RigError("This is for the list that agent.worktrees shows")
+    view, shown = here
+    row = shown.rows.get(view.buffer.line_of(view.cursor.pos))
+    if row is None:
+        raise RigError("No worktree is on this line")
+    # The record as it is now: the list may have been made a while ago.
+    record = worktree.read(Path(row.record.path))
+    if record is None:
+        raise RigError(f"The worktree {row.record.name} has gone: g makes the list again")
+    return Row(record, row.state, session_in(record))
+
+
+def _target() -> Record:
+    """The worktree that a command is about: that of the line of the list,
+    or else that of the session of the conversation."""
+    if _shown_here() is not None:
+        return _on_line().record
+    session = base._here()
+    record = worktree.read(session.worktree) if session.worktree is not None else None
+    if record is None:
+        raise RigError(f"{session.title} works in the project's own tree, and has no worktree")
+    return record
+
+
+def _home(record: Record) -> Workspace:
+    """The project that the worktree of RECORD was made for."""
+    root = Path(record.project)
+    found = next((w for w in ed.workspaces if w.root is not None and w.root == root), None)
+    if found is None:
+        raise RigError(f"{paths.abbreviate(root)}, the project of this worktree, is not open")
+    return found
+
+
+@command(name="agent.worktrees")
+async def agent_worktrees() -> None:
+    """List the git worktrees that Rig made for the sessions of this
+    project: the branch of each, its session, and where its work is.
+    <return> on a line shows the conversation, or continues a session in a
+    worktree that has none, `s` starts a new session in it, `o` makes it a
+    project of its own, and `k` removes it.  Run in the list, it makes the
+    list again."""
+    here = _shown_here()
+    if here is not None:
+        await _list(here[1].workspace, here[1].root)
+        return
+    frame = base._frame()
+    buffer = await _list(frame.workspace, base._root(frame))
+    ed.show(buffer, "output", focus=True)
+
+
+async def _start_in(record: Record, profile: Profile, *, pick: bool) -> None:
+    """Start a session of PROFILE's agent in the worktree of RECORD, which
+    has none.  With PICK it continues the one that the user chooses among
+    those that the agent has for that directory (doc/ACP.md 14)."""
+    frame = base._frame()
+    workspace = _home(record)
+    root = Path(record.root)
+    if not root.is_dir():
+        raise RigError(f"{paths.abbreviate(root)} has gone")
+    if not await base._agreed(profile, Path(record.project)):
+        return
+    busy = session_in(record)
+    if busy is not None:
+        raise RigError(f"{busy.label} works in this worktree")
+    if worktree.used_elsewhere(record):
+        raise RigError("Another Rig has a session in this worktree")
+    if frame.id not in ed.frames:
+        return
+    frame.switch(workspace)  # the conversation is a buffer of the project
+    worktree.claim(record, os.getpid())
+    base.open_session(frame, profile, root, pick=pick, worktree=Path(record.path))
+    _refresh_lists()
+
+
+@command(name="agent.worktree_show")
+async def agent_worktree_show() -> None:
+    """Show the conversation of the session that works in the worktree of
+    this line.  For a worktree with no session, the agent that it was made
+    for is started there and lists its earlier sessions of that directory,
+    and the one that is chosen is continued."""
+    row = _on_line()
+    session = session_in(row.record)
+    if session is not None:
+        base._show(session)
+        return
+    await _start_in(row.record, base._profile(row.record.agent), pick=True)
+
+
+@command(name="agent.worktree_new")
+async def agent_worktree_new(
+    agent: Annotated[str, Ask.choice("Agent: ", base._names)] = "",
+) -> None:
+    """Start a new session with an agent in the worktree of this line, which
+    must have no session: for work that goes on in a worktree whose session
+    is gone."""
+    row = _on_line()
+    busy = session_in(row.record)
+    if busy is not None:
+        raise RigError(f"{busy.label} works in this worktree")
+    await _start_in(row.record, base._profile(agent), pick=False)
+
+
+@command(name="agent.worktree_project")
+def agent_worktree_project() -> None:
+    """Make the worktree of this line, or of this conversation, a project
+    of its own and switch to it.  The file tree, the git panel, a search and
+    a build then work on the worktree.  Its session still counts for the
+    project that it was started from."""
+    record = _target()
+    frame = base._frame()
+    root = Path(record.root)
+    if not root.is_dir():
+        raise RigError(f"{paths.abbreviate(root)} has gone")
+    made = _project_of(record)
+    if made is None:
+        made = ed.workspaces.add(root, f"{_home(record).name}·{record.name}")
+    frame.switch(made)
+    ed.update_frames()
+
+
+@command(name="agent.worktree_remove")
+async def agent_worktree_remove() -> None:
+    """Remove the worktree of this line, or of this conversation, whose
+    session must have ended.  Its commits stay on its branch.  When it
+    holds changes that are not committed, they are named and asked about
+    first, because they would be lost."""
+    record = _target()
+    frame = base._frame()
+    busy = session_in(record)
+    if busy is not None:
+        raise RigError(f"{busy.label} works in this worktree: agent.close ends its session")
+    if worktree.used_elsewhere(record):
+        raise RigError("Another Rig has a session in this worktree")
+    base_commit = await _base(record)
+    try:
+        state = await worktree.state(record, base_commit)
+    except worktree.Failed as exc:
+        raise RigError(f"Git could not read the worktree {record.name}: {exc}") from None
+    what = worktree.lost(state, _unsaved_in(record))
+    force = False
+    if what is not None:
+        answer = await files.choice(
+            f"In the worktree {record.name}, {what}. Remove it? The changes will be lost. "
+            "(y yes, n no) ",
+            {"y": "yes"},
+        )
+        if answer != "yes":
+            ed.message(f"The worktree {record.name} was not removed")
+            return
+        force = True
+    if session_in(record) is not None:
+        raise RigError("A session was started in this worktree meanwhile")
+    try:
+        await _remove(record, base_commit, frame, force=force)
+    except worktree.Failed as exc:
+        # Git refuses a tree that it holds to be in use, such as one with submodules.
+        answer = await files.choice(
+            f"Git did not remove the worktree {record.name}: {exc}. Remove it all the "
+            "same? (y yes, n no) ",
+            {"y": "yes"},
+        )
+        if answer != "yes":
+            ed.message(f"The worktree {record.name} was not removed")
+            return
+        await _remove(record, base_commit, frame, force=True)
+    _refresh_lists()

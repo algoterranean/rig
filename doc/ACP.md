@@ -984,6 +984,9 @@ status bar's items are items, and the bell is the bell.
 | `agent_claude_status_line` | on | Section 15.4. |
 | `agent_snapshot` | on | Records the working tree in git when a turn starts (section 27.1). Not a project option. |
 | `agent_buffer_tools` | on | Gives the agent of an ACP session the tools that read and edit buffers (section 28). Not a project option. |
+| `agent_worktree` | `ask` | When a session gets a git worktree of its own: `ask`, `always` or `never` (section 29.2). A project option. |
+| `agent_worktree_setup` | `""` | The command line that prepares a new worktree (section 29.3). A project option, whose line is asked about. |
+| `agent_worktree_directory` | `""` | Where the worktrees are made, when not beside the repository (section 29.2). Not a project option. |
 
 ## 20. Stages
 
@@ -3006,6 +3009,7 @@ A new worktree has the files that git tracks. It has no `.venv`, no
 this line in `.rig/settings.toml`.
 
 ```toml
+[options]
 agent_worktree_setup = 'ln -s "$RIG_PROJECT/.venv" .venv && cp "$RIG_PROJECT/.env" .env'
 ```
 
@@ -3129,14 +3133,16 @@ Rig removes a worktree in three cases, and in no other.
 2. **The same worktrees are removed when a session is started in the
    project**, which is when Rig looks at all of the project's worktrees
    that no session uses. A worktree whose branch has been merged into the
-   project's branch goes at that moment. One that is open as a project is
-   left alone.
+   project's branch goes at that moment.
 3. **`agent.worktree_remove` removes the worktree that the user names.** It
    refuses while a session is alive in it. When files or buffers in it have
    changes that are not committed, it names how many and asks "Remove it?
    The changes will be lost. (y yes, n no)". It asks the same when `HEAD`
    is detached at commits that no branch holds. Commits on a branch are not
    lost, so it does not ask about those.
+
+In the first two cases a worktree that was made a project (29.6) is left
+alone, because the user may be looking at it.
 
 A worktree is removed with `git worktree remove`, which refuses a tree that
 has changed or untracked files. Rig adds `--force` only after the user's
@@ -3252,3 +3258,51 @@ of `doc/SUPERVISION.md`.
   its worktree.
 - `ruff check .`, `ruff format .`, `npx --yes pyright`, `python -m
   rig.tools.reevaluate` and `python -m rig.tools.manifest --write`.
+
+### 29.13 As built
+
+Everything in 29.2 to 29.9 is built as it is described. These points were
+decided while building.
+
+- **The code** is in two files, as 29.10 says. `rig/agent/worktree.py` runs
+  git and imports nothing of the editor's. `rig/std/agent_worktree.py` has
+  the options, the commands, the list and the tasks.
+- **The record is read again before every command of the list.** A line of
+  the list may be older than what its worktree holds, and the record says
+  which engine has a session in the worktree.
+- **A name is checked before the conversation is made.** A name that cannot
+  be a branch, and one whose directory is there already, start no session.
+  What only git can refuse, such as a branch that another worktree has
+  checked out, leaves the session `failed`, as 29.2 says.
+- **A frame that shows another project when the questions have been
+  answered** gets no session. A question gives up the command lane, and the
+  conversation would be a buffer of the wrong project.
+- **Closing a session while its worktree is being made** lets git finish
+  and kills the setup line. The worktree then holds nothing of its own, and
+  is removed.
+- **`agent.worktree_remove` asks a second time when git itself refuses**, as
+  it does for a worktree with submodules. A yes removes the worktree with
+  `--force`.
+- **The list is made again** when a worktree is made or removed and when a
+  session ends. It is not made again when a session changes its state: `g`
+  does that.
+- **A project that is made from a worktree** is called by the project and
+  the directory, as in `rig·claude-2`.
+- **The buffer tool that lists unsaved buffers** (section 28) reads every
+  buffer and not the project's alone, because the files of a worktree that
+  was made a project are that project's buffers.
+- **The manifest did not change**, because it lists the public classes and
+  no command or option.
+- **Making a worktree** of this repository, which has 731 files, took 0.11
+  seconds on macOS with git 2.54.
+
+These parts are not built, or not verified.
+
+- No session was run with a vendor's agent. Whether each agent works in a
+  worktree as it does in a project, and whether it lists its sessions by
+  the worktree's directory, is checked by hand with the owner.
+- A terminal session has no worktree (W10).
+- Nothing in the protocol or in the Electron frontend changed. The smoke
+  test was run because it starts a session with `open_session`, whose
+  arguments this stage added to, and because it counts the options that a
+  project may set, which are now 22.

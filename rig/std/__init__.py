@@ -7,6 +7,7 @@ from rig.keymap import global_map
 from rig.std import (
     agent,
     agent_review,
+    agent_worktree,
     appearance,
     apropos,
     bookmarks,
@@ -60,6 +61,7 @@ from rig.std import (
 __all__ = [
     "agent",
     "agent_review",
+    "agent_worktree",
     "apropos",
     "appearance",
     "bookmarks",
@@ -320,6 +322,7 @@ MENU = [
     ("Tools/Agents/Show Conversation", "agent.show"),
     ("Tools/Agents/Cancel", "agent.cancel"),
     ("Tools/Agents/Review Changes", "agent.review"),
+    ("Tools/Agents/Worktrees", "agent.worktrees"),
     ("Tools/Agents/Agent in Terminal", "agent.terminal"),
     ("Tools/Git/Stage This File", "git.stage"),
     ("Tools/Git/Unstage This File", "git.unstage"),

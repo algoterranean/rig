@@ -464,7 +464,9 @@ async def unsaved_buffers(session: Session, arguments: Mapping[str, Any]) -> dic
     root = session.root.resolve()
     names = sorted(
         buffer.file.relative_to(root).as_posix()
-        for buffer in session.editor.workspaces.listed(session.workspace)
+        # Every buffer, and not the project's alone: the files of a worktree that
+        # was made a project are that project's buffers (doc/ACP.md 29.6).
+        for buffer in session.editor.buffers
         if buffer.file is not None and buffer.modified and buffer.file.is_relative_to(root)
     )
     if not names:

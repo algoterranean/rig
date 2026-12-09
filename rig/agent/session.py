@@ -173,6 +173,10 @@ class Session:
         self.profile = profile
         self.workspace = workspace
         self.root = root
+        # The top directory of the git worktree that Rig made for this
+        # session, in which `root` then is (doc/ACP.md 29).  None for a
+        # session that works in its project's own tree.
+        self.worktree: Path | None = None
         self.buffer = buffer
         # What tells this session from another of the same agent: `claude<2>`.
         self.label = label or profile.name
@@ -521,16 +525,22 @@ class Session:
     def kept(self) -> dict[str, Any] | None:
         """What the session file keeps of the conversation: the agent, the
         session of the protocol, the project and the title, and no text
-        (decision A10).  None for a session that has nothing to continue."""
+        (decision A10).  A session in a worktree of its own also keeps the
+        project that it was started from (doc/ACP.md 29.8).  None for a
+        session that has nothing to continue."""
         ident = self.session_id or self.continues
         if ident is None or self.detached or self._closing is not None:
             return None
-        return {
+        kept = {
             "agent": self.profile.name,
             "session": ident,
             "root": str(self.root),
             "title": self.named or "",
         }
+        if self.worktree is not None and self.workspace.root is not None:
+            kept["project"] = str(self.workspace.root)
+            kept["worktree"] = str(self.worktree)
+        return kept
 
     # -- signing in and out (doc/ACP.md 8) ---------------------------------------------
 
@@ -688,6 +698,11 @@ class Session:
         self.note(text, "error")
         self.flush()
         self.editor.message(text.split("\n", 1)[0], "error", frame=self.frame)
+
+    def give_up(self, text: str) -> None:
+        """Say that the session cannot start, with TEXT as the reason: what
+        it needs before its agent is started could not be made."""
+        self._fail(text)
 
     def close(self) -> asyncio.Task[None]:
         """End the session and stop its process.  The task that does so is

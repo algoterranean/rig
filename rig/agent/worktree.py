@@ -1,0 +1,455 @@
+"""A git worktree for a session (doc/ACP.md 29): making one, the record that
+tells Rig's worktrees from the user's, what a worktree holds, and removing it.
+
+Nothing here knows of a session or of the editor.  `rig/std/agent_worktree.py`
+decides when a worktree is made and when it is removed, and this file runs
+git and holds the parts that need no git: the names, the words for what a
+worktree holds, and the lines of the list.
+
+The record of a worktree is the file `rig.json` in git's own directory for
+that worktree (`.git/worktrees/ID`).  Git deletes that directory with the
+worktree, so a record cannot name a worktree that is gone, and a worktree
+with no record is the user's own, which Rig never removes.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import time
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import Any, cast
+
+from rig import proc
+
+RECORD = "rig.json"
+FORMAT = 1
+SUFFIX = ".worktrees"  # after the name of the repository's top directory
+_TIMEOUT = 10.0
+# A checkout writes every tracked file, which takes as long as the repository is large.
+_ADD_TIMEOUT = 300.0
+_ENV = {"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+
+
+class Failed(Exception):
+    """Git could not do what was asked.  The text is what it said."""
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where the worktrees of a project go, and what a new one starts at."""
+
+    project: Path  # the project's root
+    top: Path  # the top directory of the tree that the project is in
+    home: Path  # the directory that holds the worktrees: `TOP.worktrees`
+    head: str  # the commit that the project's tree has checked out
+
+    def path(self, name: str) -> Path:
+        """The top directory of the worktree NAME."""
+        return self.home / directory_name(name)
+
+    def root(self, name: str) -> Path:
+        """The directory of the worktree NAME that corresponds to the project's root."""
+        return self.path(name) / self.project.relative_to(self.top)
+
+
+@dataclass(frozen=True)
+class Record:
+    """What Rig keeps about a worktree that it made."""
+
+    project: str  # the root of the project that it was made for
+    path: str  # its top directory
+    root: str  # the directory in it that corresponds to the project's root
+    branch: str  # the branch that it was made with
+    new_branch: bool  # whether Rig made that branch
+    start: str  # the commit that it started at
+    agent: str  # the name of the profile of its first session
+    made: float  # when, in seconds since the epoch
+    pid: int | None = None  # the engine that has a session in it
+    admin: str = ""  # git's directory for it, where this record is: not written
+
+    @property
+    def name(self) -> str:
+        """The name of its directory."""
+        return Path(self.path).name
+
+
+@dataclass(frozen=True)
+class State:
+    """What a worktree holds now."""
+
+    branch: str | None  # None when HEAD is detached
+    head: str | None
+    changed: int  # the files with changes that are not committed
+    ahead: int  # the commits that the project's branch lacks
+    upstream: str | None = None  # the branch that its branch follows
+    unpushed: int = 0  # the commits that the upstream lacks
+    loose: bool = False  # HEAD is detached at commits that no branch holds
+
+
+# -- the pure parts ------------------------------------------------------------------------
+
+
+def directory_name(name: str) -> str:
+    """The name of the directory of the worktree whose branch is NAME."""
+    return name.replace("/", "-")
+
+
+def first_free(agent: str, taken: set[str]) -> str:
+    """The default name of a worktree for AGENT: its name and the lowest
+    number that is in TAKEN neither as a branch nor as a directory."""
+    stem = directory_name(agent.strip()) or "agent"
+    number = 1
+    while f"{stem}-{number}" in taken:
+        number += 1
+    return f"{stem}-{number}"
+
+
+def _count(number: int, one: str, many: str) -> str:
+    return f"{number} {one if number == 1 else many}"
+
+
+def work(state: State) -> str:
+    """Where the work of a worktree is, for a line of the list."""
+    said: list[str] = []
+    if state.ahead:
+        said.append(_count(state.ahead, "commit", "commits"))
+        if state.upstream is not None:
+            said.append("pushed" if not state.unpushed else f"{state.unpushed} not pushed")
+    if state.loose:
+        said.append("on no branch")
+    if state.changed:
+        said.append(_count(state.changed, "file", "files") + " not committed")
+    return ", ".join(said) or "nothing of its own"
+
+
+def kept_because(state: State, unsaved: int = 0) -> str | None:
+    """Why Rig does not remove a worktree by itself: the work of its own
+    that it holds.  None when it holds none.  UNSAVED is the number of
+    buffers of its files with changes that are not saved."""
+    if state.changed:
+        has = "file has" if state.changed == 1 else "files have"
+        return f"{state.changed} {has} changes that are not committed"
+    if unsaved:
+        has = "buffer has" if unsaved == 1 else "buffers have"
+        return f"{unsaved} {has} changes that are not saved"
+    if state.ahead:
+        are = "commit is" if state.ahead == 1 else "commits are"
+        return f"{state.ahead} {are} not in the project's branch"
+    return None
+
+
+def lost(state: State, unsaved: int = 0) -> str | None:
+    """What removing a worktree would lose, for the question that is asked
+    first.  None when nothing would be lost: commits on a branch are kept."""
+    said: list[str] = []
+    if state.changed:
+        has = "file has" if state.changed == 1 else "files have"
+        said.append(f"{state.changed} {has} changes that are not committed")
+    if unsaved:
+        has = "buffer has" if unsaved == 1 else "buffers have"
+        said.append(f"{unsaved} {has} changes that are not saved")
+    if state.loose:
+        said.append("its commits are on no branch")
+    return ", and ".join(said) or None
+
+
+def label(record: Record, state: State | None) -> str:
+    """What the list calls a worktree: its branch as it is now, and the
+    name of its directory when the branch has another name."""
+    if state is None:
+        return record.name
+    branch = state.branch or "(no branch)"
+    return branch if directory_name(branch) == record.name else f"{branch} [{record.name}]"
+
+
+def lines(rows: list[tuple[str, str, str, str]]) -> list[str]:
+    """The lines of the list.  Each of ROWS has the worktree, its session,
+    that session's state, and where its work is."""
+    widths = [max((len(row[column]) for row in rows), default=0) for column in range(3)]
+    return [
+        "  " + "  ".join([*(f"{row[c]:<{widths[c]}}" for c in range(3)), row[3]]).rstrip()
+        for row in rows
+    ]
+
+
+def parse_status(output: str) -> tuple[str | None, str | None, str | None, int, int]:
+    """The branch, the commit, the upstream, the commits that the upstream
+    lacks and the number of changed files, from what `git status
+    --porcelain=v2 --branch` printed."""
+    branch = head = upstream = None
+    unpushed = changed = 0
+    for line in output.splitlines():
+        if line.startswith("# branch.head "):
+            found = line.split(" ", 2)[2]
+            branch = None if found == "(detached)" else found
+        elif line.startswith("# branch.oid "):
+            found = line.split(" ", 2)[2]
+            head = None if found == "(initial)" else found
+        elif line.startswith("# branch.upstream "):
+            upstream = line.split(" ", 2)[2]
+        elif line.startswith("# branch.ab "):
+            with contextlib.suppress(IndexError, ValueError):
+                unpushed = int(line.split()[2].lstrip("+"))
+        elif line and not line.startswith("#"):
+            changed += 1
+    return branch, head, upstream, unpushed, changed
+
+
+# -- the record ----------------------------------------------------------------------------
+
+
+def _admin_of(path: Path) -> Path | None:
+    """Git's directory for the worktree whose top is PATH, as the file
+    `.git` there names it.  None if PATH is no linked worktree."""
+    try:
+        text = (path / ".git").read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        return None  # a directory, as in the main tree, or nothing
+    if not text.startswith("gitdir: "):
+        return None
+    admin = Path(text[len("gitdir: ") :].strip())
+    return admin if admin.is_absolute() else (path / admin).resolve()
+
+
+def _read(file: Path) -> Record | None:
+    try:
+        data: Any = json.loads(file.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        table = cast(dict[str, Any], data)
+        if table.get("format") != FORMAT:
+            return None
+        pid: Any = table.get("pid")
+        return Record(
+            project=str(table["project"]),
+            path=str(table["path"]),
+            root=str(table["root"]),
+            branch=str(table["branch"]),
+            new_branch=bool(table["new_branch"]),
+            start=str(table["start"]),
+            agent=str(table["agent"]),
+            made=float(table["made"]),
+            pid=pid if isinstance(pid, int) else None,
+            admin=str(file.parent),
+        )
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+
+
+def read(path: Path) -> Record | None:
+    """The record of the worktree whose top directory is PATH.  None for a
+    worktree that Rig did not make, and for a directory that is none."""
+    admin = _admin_of(path)
+    return _read(admin / RECORD) if admin is not None else None
+
+
+def write(record: Record) -> None:
+    """Write RECORD in git's directory for its worktree."""
+    data = {"format": FORMAT, **asdict(record)}
+    del data["admin"]
+    file = Path(record.admin) / RECORD
+    tmp = file.with_name(f"{RECORD}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    os.replace(tmp, file)
+
+
+def claim(record: Record, pid: int | None) -> Record:
+    """Note in RECORD that the engine PID has a session in the worktree, or
+    with None that no engine has.  A worktree that has gone is left alone."""
+    claimed = replace(record, pid=pid)
+    with contextlib.suppress(OSError):
+        # Written whatever RECORD says: it may have been read a while ago.
+        if Path(record.admin).is_dir():
+            write(claimed)
+    return claimed
+
+
+def used_elsewhere(record: Record) -> bool:
+    """Whether another engine that is still running has a session in the worktree."""
+    pid = record.pid
+    if pid is None or pid == os.getpid():
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True  # it is there, and another user's
+    return True
+
+
+# -- git -----------------------------------------------------------------------------------
+
+
+async def _git(directory: Path, *args: str, timeout: float = _TIMEOUT) -> str:
+    """What git prints for ARGS in DIRECTORY."""
+    try:
+        done = await proc.run(["git", "-C", str(directory), *args], env=_ENV, timeout=timeout)
+    except (OSError, proc.ProcessError) as exc:
+        raise Failed(str(exc)) from None
+    if done.returncode != 0:
+        said = [line for line in done.stderr.strip().splitlines() if line.strip()]
+        first = next((line for line in said if line.startswith(("fatal: ", "error: "))), "")
+        text = first.split(": ", 1)[1] if first else (said[-1] if said else "")
+        raise Failed(text or f"git {args[0]} exited with status {done.returncode}")
+    return done.stdout
+
+
+async def _has(directory: Path, *args: str) -> bool:
+    """Whether git answers ARGS with success."""
+    try:
+        await _git(directory, *args)
+    except Failed:
+        return False
+    return True
+
+
+async def head_of(directory: Path) -> str | None:
+    """The commit that the tree of DIRECTORY has checked out, if any."""
+    try:
+        return (await _git(directory, "rev-parse", "--verify", "-q", "HEAD^{commit}")).strip()
+    except Failed:
+        return None
+
+
+async def place(project: Path, directory: Path | None = None) -> Place:
+    """Where the worktrees of the project in PROJECT go.  DIRECTORY is the
+    directory to make `TOP.worktrees` in, and without it that is the one
+    that holds the repository.  `Failed` says why the project can have none."""
+    project = project.resolve()
+    try:
+        found = (await _git(project, "rev-parse", "--show-toplevel")).strip()
+    except Failed:
+        raise Failed(f"{project.name} is not in a git repository") from None
+    top = Path(found).resolve()
+    head = await head_of(project)
+    if head is None:
+        raise Failed(f"the repository of {project.name} has no commit yet")
+    if not project.is_relative_to(top):
+        raise Failed(f"{project.name} is not inside {top}")
+    parent = directory.expanduser().resolve() if directory is not None else top.parent
+    return Place(project, top, parent / f"{top.name}{SUFFIX}", head)
+
+
+async def valid(directory: Path, name: str) -> bool:
+    """Whether NAME can be the name of a branch."""
+    return bool(name) and await _has(directory, "check-ref-format", "--branch", name)
+
+
+async def default_name(where: Place, agent: str) -> str:
+    """The name that a new worktree for AGENT has unless the user gives one."""
+    listed = await _git(where.top, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+    taken = {directory_name(line) for line in listed.splitlines()}
+    with contextlib.suppress(OSError):
+        taken |= {entry.name for entry in where.home.iterdir()}
+    return first_free(agent, taken)
+
+
+async def changed(directory: Path) -> int:
+    """How many files of the tree of DIRECTORY have changes that are not committed."""
+    try:
+        said = await _git(directory, "status", "--porcelain=v2", "--untracked-files=all")
+    except Failed:
+        return 0
+    return parse_status(said)[4]
+
+
+async def add(where: Place, name: str, agent: str) -> Record:
+    """Make the worktree NAME for a session of AGENT, and its record.  Its
+    branch is made at the project's commit, or is checked out if there is a
+    branch of that name already."""
+    path = where.path(name)
+    if not await valid(where.top, name):
+        raise Failed(f"{name!r} is not a valid name for a branch")
+    if path.exists():
+        raise Failed(f"{path} is there already")
+    ref = f"refs/heads/{name}"
+    exists = await _has(where.top, "rev-parse", "--verify", "-q", ref)
+    try:
+        where.home.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise Failed(f"{where.home} cannot be made: {exc.strerror or exc}") from None
+    if exists:
+        args = ["worktree", "add", str(path), name]
+    else:
+        args = ["worktree", "add", "-b", name, str(path), where.head]
+    await _git(where.top, *args, timeout=_ADD_TIMEOUT)
+    admin = _admin_of(path)
+    if admin is None:
+        raise Failed(f"git made no worktree at {path}")
+    start = await head_of(path) or where.head
+    record = Record(
+        project=str(where.project),
+        path=str(path),
+        root=str(where.root(name)),
+        branch=name,
+        new_branch=not exists,
+        start=start,
+        agent=agent,
+        made=time.time(),
+        admin=str(admin),
+    )
+    write(record)
+    return record
+
+
+async def records(directory: Path) -> list[Record]:
+    """The worktrees that Rig made in the repository of DIRECTORY, oldest
+    first.  A worktree of the user's own has no record and is not among them."""
+    try:
+        found = await _git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    except Failed:
+        return []
+    listed: list[Record] = []
+    with contextlib.suppress(OSError):
+        for file in (Path(found.strip()) / "worktrees").glob(f"*/{RECORD}"):
+            record = _read(file)
+            # A directory that was deleted by hand has its record until git prunes it.
+            if record is not None and _admin_of(Path(record.path)) == file.parent:
+                listed.append(record)
+    return sorted(listed, key=lambda record: (record.made, record.path))
+
+
+async def state(record: Record, base: str | None = None) -> State:
+    """What the worktree of RECORD holds now.  BASE is the commit of the
+    project's branch, and without it the commit that the worktree started at."""
+    path = Path(record.path)
+    said = await _git(path, "status", "--porcelain=v2", "--branch", "--untracked-files=all")
+    branch, head, upstream, unpushed, files = parse_status(said)
+    ahead = 0
+    loose = False
+    if head is not None:
+        counted = await _git(path, "rev-list", "--count", f"{base or record.start}..{head}")
+        ahead = int(counted.strip() or 0)
+        if branch is None and ahead:
+            holders = await _git(
+                path, "for-each-ref", "--count=1", "--contains", head, "refs/heads", "refs/remotes"
+            )
+            loose = not holders.strip()
+    return State(branch, head, files, ahead, upstream, unpushed, loose)
+
+
+async def remove(record: Record, base: str | None = None, *, force: bool = False) -> bool:
+    """Remove the worktree of RECORD.  Without FORCE, git refuses one that
+    has changed or untracked files.  The branch that Rig made for it is
+    deleted when BASE, the commit of the project's branch, holds every
+    commit of it: whether it was deleted is returned."""
+    path, admin = Path(record.path), Path(record.admin)
+    common = admin.parent.parent  # `.git/worktrees/ID` is in `.git`
+    args = ["worktree", "remove", *(["--force"] if force else []), str(path)]
+    await _git(common, *args, timeout=_ADD_TIMEOUT)
+    deleted = False
+    ref = f"refs/heads/{record.branch}"
+    if record.new_branch and base is not None:
+        with contextlib.suppress(Failed):
+            tip = (await _git(common, "rev-parse", "--verify", "-q", ref)).strip()
+            if tip and await _has(common, "merge-base", "--is-ancestor", tip, base):
+                # With the commit that was checked: a branch that moved meanwhile stays.
+                await _git(common, "update-ref", "-d", ref, tip)
+                deleted = True
+    with contextlib.suppress(OSError):
+        path.parent.rmdir()  # `TOP.worktrees`, when this was the last one in it
+    return deleted
