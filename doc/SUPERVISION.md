@@ -467,7 +467,10 @@ stage 1 is merged by then.
     prompt and switches to no project. While a form is asked in the
     frame, the command does not go to a session of another project, and
     says why: a switch of projects closes the prompt area, and the agent
-    would be told that its form was left.
+    would be told that its form was left. A form that is asked in another
+    frame cannot be answered from this one. The command passes over its
+    session while another session waits, and otherwise says where the form
+    is.
   - `agent.list` says of each session that waits whether it needs you or
     is done, in a column after its state. The summary item links to that
     list, and the state alone does not show which sessions it counts.

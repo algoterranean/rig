@@ -174,7 +174,11 @@ def show(session: AnySession) -> None:
         if asked is not None:
             # A form is answered where it is asked, which is the prompt area
             # of the frame that had the keyboard, in whatever project.
-            if asked is frame and frame.prompts:
+            if asked is not frame:
+                raise RigError(
+                    f"{session.title} asks for a form, in the prompt area of another frame"
+                )
+            if frame.prompts:
                 frame.focus_view(frame.prompts[-1].view)
             ed.message(f"{session.title} asks for a form, in the prompt area")
             return
@@ -209,6 +213,15 @@ def show(session: AnySession) -> None:
     ed.message(f"{session.title} asks: {title}")
 
 
+def _form_elsewhere(session: AnySession, frame: Any) -> bool:
+    """Whether SESSION waits for a form alone, which is asked in the prompt
+    area of a frame that is not FRAME."""
+    if not isinstance(session, Session) or session.waiting():
+        return False
+    asked = base.form_frame(session)
+    return asked is not None and asked is not frame
+
+
 @command(name="agent.next_waiting")
 def agent_next_waiting() -> None:
     """Go to the session with an agent that has waited longest for you, in
@@ -221,6 +234,11 @@ def agent_next_waiting() -> None:
     order = [session for session, _ in queue()]
     if not order:
         raise RigError("No session with an agent waits for you")
+    # A form that is asked in another frame cannot be answered from this
+    # one.  Its session is passed over while another session waits, so that
+    # the key does not stop at it.
+    near = [session for session in order if not _form_elsewhere(session, frame)]
+    order = near or order
     buffer = frame.focus.buffer
     here = base.session_of(buffer) or base.terminal_session_of(buffer)
     if here is None and any(frame.focus is prompt.view for prompt in frame.prompts):

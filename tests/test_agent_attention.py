@@ -306,6 +306,38 @@ def test_a_form_stays_open_when_the_key_goes_to_its_session(
     assert here(ui) == ("alpha", "kit<2>") and at_request(ui, B)
 
 
+def test_a_form_in_another_frame_does_not_stop_the_key(
+    engine: Any, ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    ui.call("agent.new", "kit")
+    wait_for(ui, "idle", B)
+    with HeadlessUI(engine, rows=24, cols=90, attach=kit.WORKBENCH) as second:
+        # The form of the first session is asked in the frame that had the
+        # keyboard last, which is the second one.
+        ui.eval(f"ed.last_frame = ed.frames[{second.frame_id}]")
+        send_from(ui, "form", A)
+        until(second, lambda: "Branch name" in second.prompt_label())
+        assert queued(ui) == [("kit", "blocked")]
+        # From the first frame the form cannot be answered, and the key says where it is.
+        ui.keys(*NEXT)
+        assert ui.message == ("Scripted agent asks for a form, in the prompt area of another frame")
+        # A session that asks later is reached all the same, at each press.
+        send_from(ui, "ask", B)
+        wait_for(ui, "asking", B)
+        assert queued(ui) == [("kit", "blocked"), ("kit<2>", "blocked")]
+        ui.call("files.find", str(project / "notes.txt"))
+        ui.keys(*NEXT)
+        assert here(ui) == ("alpha", "kit<2>") and at_request(ui, B)
+        ui.call("files.find", str(project / "notes.txt"))
+        ui.keys(*NEXT)
+        assert here(ui) == ("alpha", "kit<2>") and at_request(ui, B)
+        # The form is open still, in the frame in which it was asked.
+        assert "Branch name" in second.prompt_label() and value(ui, f"len({A}._forms)") == 1
+        second.keys("C-g")
+        until(ui, lambda: value(ui, f"len({A}._forms)") == 0)
+
+
 def test_a_turn_that_ends_off_screen_is_done_until_it_is_looked_at(
     ui: HeadlessUI, project: Path
 ) -> None:
@@ -327,6 +359,12 @@ def test_a_turn_that_ends_off_screen_is_done_until_it_is_looked_at(
     wait_for(ui, "idle", A)
     assert queued(ui) == [("kit", "finished")]
     assert left(ui) == ["◆ kit: done"]
+    # A sign-in between two turns blocks the session, and it is finished
+    # still when the sign-in is done.
+    ui.eval(f"{A}._set_state('signed_out')")
+    assert queued(ui) == [("kit", "blocked")] and left(ui) == ["◆ kit: sign in"]
+    ui.eval(f"{A}._set_state('idle')")
+    assert queued(ui) == [("kit", "finished")] and left(ui) == ["◆ kit: done"]
     seen = value(ui, f"{A}.attention.serial")
     assert seen < value(ui, f"{A}.transcript.serial")
     # A click on the item shows the conversation, which is then looked at.

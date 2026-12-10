@@ -1134,9 +1134,11 @@ class Session:
     def _set_state(self, state: str) -> None:
         if state != self.state:
             # A session that needs a sign-in or has stopped is blocked from
-            # now on, and one in which nothing has ended is not finished.
+            # now on.  A turn that ended is no longer the last thing that
+            # happened once another starts, or the session stops or starts
+            # again.  A sign-in between two turns leaves it as it is.
             self.attention.blocked = attention.now() if state in BLOCKING else None
-            if state != "idle":
+            if state not in ("idle", "signed_out"):
                 self.attention.ended = None
         self.state = state
         self.editor.update_frames()
