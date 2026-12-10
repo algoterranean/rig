@@ -109,9 +109,10 @@ sessions follow, in the same order.
   the frame to the session's project and shows the conversation with the
   cursor at the request, or shows the terminal's tab. The request is then
   answered where it is shown, with the keys that a conversation has. The
-  key is `C-c i a` in every buffer, the tab of a terminal session among
-  them (S14), so going to the oldest request and allowing it is four keys
-  from anywhere, however many sessions there are.
+  key is `C-c i a` in every buffer but an ordinary terminal, where `C-c`
+  is the program's. It works in the tab of a terminal session (S14). So
+  going to the oldest request and allowing it is four keys from any of
+  those buffers, however many sessions there are.
 - **`agent.answer`** stays as it is: the oldest request, in the prompt
   area, without leaving the buffer.
 - **The status bar** shows the sessions of the frame's project as items, as
@@ -458,7 +459,9 @@ stage 1 is merged by then.
     `C-c C-c` to `terminal.send_key` (S14). That makes `C-c` a prefix
     there, so the keys of the global map that begin with it work. The
     keymap is taken away when the program exits, so that any one key
-    closes the tab, as in every terminal.
+    closes the tab, as in every terminal. An ordinary terminal has no
+    such keymap: `C-c` is its program's, and the keys for agents do not
+    work in it.
   - The prefix is `C-c i`, as S15 decides, and the key menu `agents` is
     at `i` in the main menu. The design had `C-c a`, which the debugger's
     keymap binds to `debug.abort` (`rig/debug/ui.py`). That keymap is ahead

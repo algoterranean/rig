@@ -595,16 +595,16 @@ verify, and the prompt area is the fallback if it does not hold.
 
 | Command | Key in a conversation | What it does |
 |---|---|---|
-| `agent.new` | `C-c i n` in every buffer | Asks which agent, and starts a session in this project. |
-| `agent.show` | `C-c i s` in every buffer | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
-| `agent.next_waiting` | `C-c i a` in every buffer | Goes to the session that has waited longest, in whatever project it is (`doc/SUPERVISION.md`, section 5). |
+| `agent.new` | `C-c i n` outside a conversation too | Asks which agent, and starts a session in this project. |
+| `agent.show` | `C-c i s` outside a conversation too | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
+| `agent.next_waiting` | `C-c i a` outside a conversation too | Goes to the session that has waited longest, in whatever project it is (`doc/SUPERVISION.md`, section 5). |
 | `agent.send` | `<return>` in the input cell | Sends the prompt. |
 | `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
 | `agent.cancel` | `C-c C-c` | Cancels the turn. |
 | `agent.unqueue` | `C-c C-u` | Takes the queued prompt back into the input cell. |
 | `agent.allow`, `agent.allow_always` | `a`, `A`; `C-c C-a` in the cell | Answers the oldest permission request. |
 | `agent.reject`, `agent.reject_always` | `r`, `R`; `C-c C-r` in the cell | Answers the oldest permission request. |
-| `agent.answer` | `C-c i y` in every buffer | Asks about the oldest permission request in the prompt area, from any buffer. |
+| `agent.answer` | `C-c i y` outside a conversation too | Asks about the oldest permission request in the prompt area, from any buffer. |
 | `agent.diff` | `d`; `C-c C-d` in the cell | Compares the before and after of the tool call at the cursor, or of the oldest request. |
 | `agent.open` | `<return>` on a tool call | Opens the file of the tool call at its line. |
 | `agent.next`, `agent.previous` | `n`, `p` | Moves to the next or previous tool call. |
@@ -615,14 +615,18 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.restart` | | Starts the process again and continues the session. |
 | `agent.close` | `q` closes the window; `s-w` ends the session | Ends the session and stops its process. |
 | `agent.log` | | Shows the agent's error output. |
-| `agent.list` | `C-c i l` in every buffer | Lists every session, with its project and state, and whether it needs you or is done. |
-| `agent.review` | `v`; `C-c i v` in every buffer | Lists what the last turn changed, to compare, restore or comment on (section 27). |
+| `agent.list` | `C-c i l` outside a conversation too | Lists every session, with its project and state, and whether it needs you or is done. |
+| `agent.review` | `v`; `C-c i v` outside a conversation too | Lists what the last turn changed, to compare, restore or comment on (section 27). |
 | `agent.comment`, `agent.send_comments` | `C-c = c`; `C-c C-c` in the list | Attaches a comment to a line, and sends the comments as a prompt (section 27.6). |
 | `agent.refresh` | | Reads the shell's `PATH` and the programs' versions again. |
 | `agent.terminal` | | Starts an agent's own program in the terminal panel (section 15). |
 | `agent.show_terminal` | a click on the item in the status bar | Shows the tab of an agent that runs in the terminal panel. |
 | `agent.install_hooks` | | Adds Rig's hooks to an agent's hooks file, after showing the lines and asking (section 15.3). |
 | `agent.remove_hooks` | | Takes Rig's hooks out of that file, after showing the lines and asking. |
+
+The keys that begin with `C-c i` work in every buffer but an ordinary
+terminal, where `C-c` is the program's (`doc/TERMINAL.md`, decision T4).
+They work in the tab of an agent's terminal session (section 15).
 
 The application menu gains **Tools/Agents** with New Conversation, Show
 Conversation, Cancel and Agent in Terminal. Stage 2 of
