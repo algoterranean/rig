@@ -390,7 +390,7 @@ def agent_list() -> None:
         buffer.option_values.update({"wrap": False, "line_numbers": "off"})
     first = base.board_rows(buffer) is None
     write(buffer)
-    view = ed.show(buffer, "output", focus=True)
+    view = ed.show(buffer, base.BOARD_ROLE, focus=True)
     if first or base.on_line(view) is None:
         # On the line of the first session, where the keys of the board act.
         at = buffer.line_start(min(3, buffer.line_count))

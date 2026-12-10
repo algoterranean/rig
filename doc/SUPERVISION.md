@@ -542,13 +542,17 @@ stage 1 is merged by then.
   - The times on the lines grow old while nothing else changes. While a
     window or a panel shows the board, it is written again when the text of
     a time would change, which is once a second at most.
-  - The board is shown with the role `output`, as the list was. With
-    Electron that is the panel at the bottom, which shows about ten lines
-    until it is made larger. The option `placement` moves it.
+  - The board has a role of its own, `agent-board`, which the option
+    `placement` puts in the main area. The owner decided this on
+    2026-12-10, "for now". The list was shown with the role `output`, which
+    is the panel at the bottom, and that panel shows about ten lines until
+    it is made larger. The board takes the place of the buffer in the
+    window that has the keyboard, and `q` shows that buffer again. A
+    conversation that `<return>` shows goes in a window beside the board.
   - **The benchmark** has the run `with_thirty_sessions_and_the_board` when
     `--agent` is given. Thirty scripted sessions stream text into
     conversations that no window shows, and the board is on screen. On
-    macOS, with 2,000 keys, the 99th percentile in the engine was 1.8 ms
+    macOS, with 2,000 keys, the 99th percentile in the engine was 1.5 ms
     against the limit of 5 ms, and no step of a session held the loop for
     longer than 0.2 ms. Without `--agent` the benchmark starts no agent, so
     the command is `python -m rig.tools.bench --keys 2000 --check --agent

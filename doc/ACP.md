@@ -2647,7 +2647,8 @@ decided while building.
 - **A prompt that would steer a turn** (`busy = send`) is queued while that
   turn still waits for its snapshot, so that the two prompts arrive in
   their order.
-- **The list is shown with the role `output`**, as `agent.list` is. A
+- **The list is shown with the role `output`**, as `agent.list` was until
+  the board got a role of its own (`doc/SUPERVISION.md`, section 15). A
   comparison that it opens goes in a window of the main area that shows
   neither the list nor the conversation, where there is one.
 - **A comment in a file that is no part of a comparison** goes to the

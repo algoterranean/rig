@@ -22,8 +22,8 @@ The agent is given the prompt `stream SECONDS`, which the scripted agent of
 the tests answers with text in small pieces for that long.
 
 A second run with `--agent` types while thirty sessions stream, each into a
-conversation that no window shows, and the board is on screen in the panel
-below the file (doc/SUPERVISION.md 6).  Its limits are the same.
+conversation that no window shows, and the board is in the window beside
+the file (doc/SUPERVISION.md 6).  Its limits are the same.
 """
 
 from __future__ import annotations
@@ -191,9 +191,9 @@ def measure_with_agent(ui: HeadlessUI, keys: list[str]) -> dict[str, Any]:
 
 def start_sessions(ui: HeadlessUI, argv: list[str], root: Path, seconds: float = 60.0) -> int:
     """Start `SESSIONS` conversations with the agent that ARGV runs, none of
-    them in a window, and show the board, which goes in the panel below.
-    The window that is typed in keeps the keyboard.  Returns how many of the
-    sessions are ready for a prompt."""
+    them in a window, and show the board in a window beside the one that is
+    typed in, which keeps the keyboard.  Returns how many of the sessions
+    are ready for a prompt."""
     ui.eval(
         "from rig.std import agent as _agent; from rig.agent.profiles import Profile as _Profile; "
         "from pathlib import Path as _Path; "
@@ -201,7 +201,11 @@ def start_sessions(ui: HeadlessUI, argv: list[str], root: Path, seconds: float =
         f"_sessions = [_agent.make_session(_frame, "
         f"_Profile('bench', 'Bench agent', {tuple(argv)!r}), _Path({str(root)!r})) "
         f"for _ in range({SESSIONS})]; "
-        "[_one.start() for _one in _sessions]"
+        "[_one.start() for _one in _sessions]; "
+        # The board is shown in the window that has the keyboard.
+        "_beside = next((w for w in _frame.windows() if w is not _typed_in), None) "
+        "or _frame.split(_typed_in, 'h', focus=False); "
+        "_frame.focus_view(_beside)"
     )
     ui.call("agent.list")
     ui.eval("_frame.focus_view(_typed_in)")

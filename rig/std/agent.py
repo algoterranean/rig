@@ -59,6 +59,7 @@ RULE = "─" * 40
 # line, a rule, and the line that the cell is in.
 TAIL = f"\n{RULE}\n"
 LIST = "*agents*"  # the board (rig/std/agent_board.py)
+BOARD_ROLE = "agent-board"  # where the board is shown: the option `placement` says
 BOARD = "agent_board"  # in the locals of the board: the session of each line, by its number
 HOOKS_BUFFER = "*agent hooks*"  # the lines that a hooks file gains or loses
 KIND = "agent"  # of a conversation, in the session file (rig/session.py)

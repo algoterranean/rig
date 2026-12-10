@@ -20,7 +20,7 @@ from rig.testing.headless import HeadlessUI
 
 A, B, C = (f"_agent.sessions()[{index}]" for index in range(3))
 LIST = "ed.buffers.get('*agents*')"
-VIEW = f"next(v for v in _f.views.values() if v.buffer is {LIST})"
+VIEW = f"next(v for v in _f.views_in_order() if v.buffer is {LIST})"
 REQUEST = "Scripted agent asks: notes.txt?  a Allow  A Always allow  r Reject"
 
 
@@ -140,6 +140,11 @@ def test_a_line_says_what_its_session_does_and_a_request_is_answered_from_it(
     assert cursor(ui) == (4, "kit<2>")
     ui.keys("p", "r")
     assert cursor(ui) == (3, "kit") and ui.message == "Scripted agent waits for no answer"
+    # The board is in a window of the main area, where thirty lines are one
+    # screen, and `q` shows what that window showed before.
+    assert value(ui, f"_f.window.buffer is {LIST} and _f.focus is _f.window")
+    ui.keys("q")
+    assert "notes.txt" in value(ui, "_f.window.buffer.name")
 
 
 def test_return_shows_the_first_entry_that_was_not_seen(ui: HeadlessUI) -> None:

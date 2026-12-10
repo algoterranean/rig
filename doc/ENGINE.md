@@ -2399,6 +2399,8 @@ placement = {
     "output": InPanel("bottom", dock="bottom"),
     "terminal": InPanel("terminal", dock="bottom", size=0.25),  # doc/TERMINAL.md
     "peek": InPanel("peek", floating="cursor", transient=True),
+    "agent": Main(split="h"),  # a conversation with an agent: doc/ACP.md
+    "agent-board": Main(),  # the list of the sessions: doc/SUPERVISION.md
 }
 ```
 
