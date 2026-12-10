@@ -419,11 +419,11 @@ stage 1 is merged by then.
     record, and has `agent.next_waiting`. A session is looked at after each
     command, when a request arrives and when a turn ends. After the hook
     `window_changed` it is looked at when whatever changed the windows
-    lets the event loop run again. For a command that waits for nothing,
-    that is when it has finished: a switch of projects shows the windows
-    as they were left before it shows the session that was asked for, and
-    a conversation that was on screen only on the way was not seen. A
-    command that waits for something looks where it first waits.
+    lets the event loop run again. No frontend draws anything before
+    that, so a conversation that code showed and took away again in one
+    step was never on a screen, and was not looked at. For a command that
+    waits for nothing, that moment is when it has finished. A command
+    that waits for something looks where it first waits.
   - A session whose agent has a form filled in is blocked, as section 3
     says, whatever its state is: an agent may ask for a form while a turn
     runs or while none does. Its item says "needs you". Each form keeps

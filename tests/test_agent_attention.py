@@ -409,6 +409,30 @@ def test_a_turn_that_ends_off_screen_is_done_until_it_is_looked_at(
     assert value(ui, f"{A}.attention.serial == {A}.transcript.serial")
 
 
+def test_what_code_shows_and_takes_away_in_one_step_is_not_looked_at(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    ui.call("files.find", str(project / "notes.txt"))
+    ui.call("delete_other_windows")
+    send_from(ui, "say done", A)
+    until(ui, lambda: value(ui, f"{A}.attention.ended is not None"))
+    assert queued(ui) == [("kit", "finished")]
+    # One step of code shows the conversation, which runs `window_changed`,
+    # and removes its window before the loop runs again.  No frontend drew
+    # it, so nobody looked at it.
+    ui.eval(
+        f"_shown = ed.show({A}.buffer, 'agent', focus=True)\n"
+        f"_was = _agent._on_screen({A}, _f)\n"
+        f"_f.delete_window(next(w for w in _f.windows() if w.buffer is {A}.buffer))"
+    )
+    assert value(ui, f"(_was, _agent._on_screen({A}, _f))") == (True, False)
+    assert queued(ui) == [("kit", "finished")] and left(ui) == ["◆ kit: done"]
+    # Shown and left on screen, it is looked at.
+    ui.eval(f"_shown = ed.show({A}.buffer, 'agent', focus=True)")
+    until(ui, lambda: queued(ui) == [])
+
+
 def test_a_request_that_goes_with_its_turn_was_dropped(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
     send_from(ui, "ask")

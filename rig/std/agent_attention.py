@@ -89,10 +89,10 @@ def look() -> None:
 
 
 def _window_changed(_frame: Any) -> None:
-    """Look once whatever changed the windows lets the loop run again.  A
-    command may show one buffer on its way to showing another, as a switch
-    of projects does, and what was on screen only on the way was not looked
-    at.  For a command that waits for nothing, this is when it has
+    """Look once whatever changed the windows lets the loop run again.  No
+    frontend draws anything before that, so a conversation that code showed
+    and took away again in one step was never on a screen, and was not
+    looked at.  For a command that waits for nothing, this is when it has
     finished.  One that waits looks where it first waits, with what is on
     screen then."""
     try:

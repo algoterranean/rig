@@ -302,6 +302,47 @@ def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
     until(ui, lambda: value(ui, "len(_agent.terminal_sessions())") == 0)
 
 
+def test_a_tab_that_a_command_only_passes_is_not_looked_at(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    """A switch of projects brings the panel back with the tab that it
+    showed, and the session that was asked for is then shown in its place.
+    The tab that was replaced was not looked at."""
+    define(ui, tmp_path)
+    start(ui)
+    start(ui)
+    ui.eval(
+        "_t1, _t2 = _agent.terminal_sessions(); from rig.std import agent_attention as _attention"
+    )
+
+    def queued() -> list[tuple[str, str]]:
+        return value(ui, "[(s.label, w.kind) for s, w in _attention.queue()]")
+
+    # The tab of the second session is the one that the panel shows.
+    first, second = value(ui, "(_t1.label, _t2.label)")
+    assert value(ui, "_f.focus.buffer is _t2.buffer")
+    typed(ui, "UserPromptSubmit", session="_t1")
+    typed(ui, "UserPromptSubmit", session="_t2")
+    other = (tmp_path / "beta").resolve()
+    other.mkdir()
+    ui.call("project.add", str(other))
+    # While beta is on screen, the second ends its turn and the first asks.
+    typed(ui, "Stop", session="_t2")
+    typed(ui, "PermissionRequest", session="_t1")
+    until(ui, lambda: queued() == [(first, "blocked"), (second, "finished")])
+    # The key goes to the first, whose tab takes the place of the second's.
+    ui.keys("C-c", "i", "a")
+    assert value(ui, "_f.workspace.name") == "alpha"
+    assert value(ui, "_f.focus.buffer is _t1.buffer")
+    assert value(ui, "all(v.buffer is not _t2.buffer for v in _f.views_in_order())")
+    # Nobody saw the tab of the second, so it is finished still.
+    assert queued() == [(first, "blocked"), (second, "finished")]
+    # The next press shows it, and then it has been looked at.
+    ui.keys("C-c", "i", "a")
+    assert value(ui, "_f.focus.buffer is _t2.buffer")
+    assert queued() == [(first, "blocked")]
+
+
 def test_a_question_is_dropped_when_its_program_exits(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:
