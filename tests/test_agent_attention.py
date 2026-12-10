@@ -13,8 +13,9 @@ import pytest
 import test_agent as kit
 from test_agent import send_from, start, state, until, value, wait_for
 
-from rig.agent import attention, status
-from rig.agent.attention import BLOCKED, FINISHED, Attention, Waits
+from rig.agent import acp, attention, status
+from rig.agent.attention import BLOCKED, FINISHED, Attention, Row, Since, Waits
+from rig.agent.transcript import Transcript
 from rig.testing import running_engine
 from rig.testing.headless import HeadlessUI
 
@@ -110,6 +111,149 @@ def test_the_record_is_a_ring() -> None:
     assert [event.request for event in record.events()] == [2, 3, 4]
     assert record.events()[0] == attention.Event(attention.ARRIVED, 2.0, "kit", 2)
     assert attention.Record()._events.maxlen == 1000  # pyright: ignore[reportPrivateUsage]
+
+
+def tool(ident: str, title: str, kind: str, status: str, *files: str) -> acp.ToolCall:
+    places = tuple(acp.Location(file) for file in files)
+    return acp.ToolCall(ident, title, kind, status, locations=places)
+
+
+OPTIONS = (acp.PermissionOption("yes", "Allow", "allow_once"),)
+
+
+def test_what_a_conversation_gained_since_the_user_looked() -> None:
+    transcript = Transcript("Kit")
+    transcript.header(["Kit"])
+    entries = transcript.entries
+    assert attention.since(entries, 0) == Since()
+    prompt = transcript.user("change two files")
+    first = transcript.apply(tool("t1", "Edit a.py", "edit", "completed", "/p/a.py"))
+    seen = transcript.serial
+    # Nothing is after what was seen last.
+    assert attention.since(entries, seen) == Since()
+    # A user who never looked has seen nothing: the first entry is the prompt.
+    assert attention.since(entries, 0) == Since(tools=1, files=1, first=prompt)
+    second = transcript.apply(tool("t2", "Edit a.py again", "edit", "completed", "/p/a.py"))
+    change = acp.Diff("/p/b.py", "new\n", "old\n")
+    transcript.apply(acp.ToolCall("t3", "Edit b.py", "edit", "pending", (change,)))
+    said = transcript.apply(acp.AgentMessageChunk(acp.Text("Both are changed.")))
+    # One tool call names a file, and the change of the other names another.
+    assert attention.since(entries, seen) == Since(tools=2, files=2, first=second)
+    # A permission that is asked for a tool call is after what was seen,
+    # though the tool call itself was seen.
+    seen = transcript.serial
+    transcript.ask(acp.ToolCallUpdate("t1"), OPTIONS)
+    assert attention.since(entries, seen) == Since(questions=1, first=first)
+    # So is the end of a turn, at the entry that was the last.
+    seen = transcript.serial
+    assert transcript.end_turn() is said
+    assert attention.since(entries, seen) == Since(turns=1, first=said)
+    # Two of the three tool calls name one file, which is counted once.
+    assert attention.since(entries, 0) == Since(1, 3, 2, 1, prompt)
+    # The plan is after every entry, and is not something that was not seen.
+    transcript.apply(acp.Plan((acp.PlanEntry("One", status="completed"), acp.PlanEntry("Two"))))
+    assert attention.since(entries, transcript.serial) == Since()
+    # A second turn: what the first gained was seen, and is not counted again.
+    seen = transcript.serial
+    again = transcript.user("and a third")
+    transcript.apply(tool("t4", "Read c.py", "read", "completed", "/p/c.py"))
+    transcript.end_turn()
+    assert attention.since(entries, seen) == Since(turns=1, tools=1, files=1, first=again)
+    assert attention.since(entries, 0).turns == 2
+
+
+def test_what_changed_since_in_words() -> None:
+    assert Since().words() == ""
+    assert Since(turns=2, tools=14, files=5).words() == "2 turns, 14 tools, 5 files"
+    assert Since(turns=1, tools=1, files=1, questions=1).words() == (
+        "1 turn, 1 tool, 1 file, 1 question"
+    )
+    assert Since(tools=2, questions=2).words() == "2 tools, 2 questions"
+
+
+def test_the_tool_call_that_says_what_an_agent_does() -> None:
+    transcript = Transcript("Kit")
+    transcript.header(["Kit"])
+    entries = transcript.entries
+    assert attention.doing(entries) is None
+    transcript.user("go")
+    assert attention.doing(entries) is None  # the turn has used no tool
+    done = transcript.apply(tool("t1", "Read a.py", "read", "completed"))
+    assert attention.doing(entries) is done
+    # A tool call that has not ended comes before a newer one that has.
+    runs = transcript.apply(tool("t2", "Run the tests", "execute", "in_progress"))
+    late = transcript.apply(tool("t3", "Read b.py", "read", "completed"))
+    assert attention.doing(entries) is runs
+    # The tool call that a request waits on comes before both.
+    assert attention.doing(entries, done) is done
+    transcript.apply(acp.ToolCallUpdate("t2", status="completed"))
+    assert attention.doing(entries) is late
+    # After the turn has ended it is still the last tool call of that turn.
+    transcript.apply(acp.AgentMessageChunk(acp.Text("Done.")))
+    transcript.end_turn()
+    assert attention.doing(entries) is late
+    # A note that is added between two turns leaves it so.
+    transcript.note("Context compacted")
+    assert attention.doing(entries) is late
+    # A turn that uses no tool has none, whatever the turn before it used.
+    transcript.user("thanks")
+    transcript.apply(acp.AgentMessageChunk(acp.Text("Any time.")))
+    assert attention.doing(entries) is None
+    # A turn that was cancelled ends at the note that says so.
+    transcript.end_turn()
+    transcript.user("run them")
+    ran = transcript.apply(tool("t4", "Run the tests", "execute", "cancelled"))
+    transcript.note("stopped: cancelled", "warning")
+    transcript.end_turn()
+    assert attention.doing(entries) is ran
+    transcript.user("never mind")
+    assert attention.doing(entries) is None
+
+
+def test_for_how_long_as_the_board_writes_it() -> None:
+    said = [attention.age(seconds) for seconds in (0, 40.9, 60, 119, 3599, 3600, 86399, 200_000)]
+    assert said == ["0s", "40s", "1m", "1m", "59m", "1h", "23h", "2d"]
+    # When the text of a time changes next.
+    assert attention.until_older(40.25) == 0.75
+    assert attention.until_older(61) == 59
+    assert attention.until_older(3600 + 1800) == 1800
+    assert attention.age(61 + attention.until_older(61)) == "2m"
+
+
+def test_the_lines_of_the_board() -> None:
+    rows = [
+        Row("claude", "rig", "needs you", BLOCKED, 125, "Run: git push origin main",
+            "14 tools, 5 files", (3, 7)),
+        Row("codex<2>", "rig·alg-61", "needs you", BLOCKED, 40, "Edit rig/window.py",
+            "2 tools, 1 file"),
+        Row("claude<3>", "notes", "done", FINISHED, 370, "Read notes.md", "1 turn, 9 tools",
+            (5, 5), "after lunch"),
+        # A session in a terminal says its state and since when, and no more.
+        Row("claude", "site", "working", None, 60, "in the terminal panel"),
+        # A session with no plan, and nothing new, that does not wait.
+        Row("agy", "rig·alg-62", "idle"),
+    ]  # fmt: skip
+    wide = attention.widths(rows)
+    assert [attention.line(row, wide) for row in rows] == [
+        "! claude     rig         needs you  2m  Run: git push origin main  14 tools, 5 files  3/7",
+        "! codex<2>   rig·alg-61  needs you 40s  Edit rig/window.py         2 tools, 1 file",
+        "+ claude<3>  notes       done       6m  Read notes.md              1 turn, 9 tools    5/5"
+        "  after lunch",
+        "  claude     site        working    1m  in the terminal panel",
+        "  agy        rig·alg-62  idle",
+    ]
+    # One line is one line, whatever a tool call is called.
+    long = Row("kit", "alpha", "working", now="Run: make\n  " + "x" * 80)
+    said = attention.line(long, attention.widths([long]))
+    assert "\n" not in said and said.endswith("…")
+    assert len(said) == len("  kit  alpha  working   ") + attention.NOW_WIDTH
+
+
+def test_the_first_line_of_the_board_counts_the_sessions() -> None:
+    counts = {status.NEED: 2, status.DONE: 3, status.WORKING: 5, "idle": 0}
+    assert attention.head(counts) == "Sessions: 2 need you, 3 done, 5 working."
+    assert attention.head({status.NEED: 1, "idle": 4}) == "Sessions: 1 needs you, 4 idle."
+    assert attention.head({status.NEED: 0}) == "No sessions."
 
 
 def test_the_keys_for_agents_are_not_cut_short_by_the_debuggers() -> None:
@@ -229,13 +373,15 @@ def test_one_key_goes_to_the_session_that_has_waited_longest(
     assert queued(ui) == [("kit", "blocked"), ("kit<3>", "blocked"), ("kit<2>", "finished")]
     # Sessions of another project are not idle, so one item counts them all.
     assert left(ui) == ["◆ 2 need you · 1 done"]
-    # The list that the item links to says which sessions it counts.
+    # The board that the item links to says which sessions it counts.
     ui.call("agent.list")
-    assert value(ui, "ed.buffers.get('*agents*').text") == (
-        "kit     alpha  asking  needs you\n"
-        "kit<2>  alpha  idle    done\n"
-        "kit<3>  beta   asking  needs you\n"
-    )
+    listed = value(ui, "ed.buffers.get('*agents*').text").splitlines()
+    assert listed[0] == "Sessions: 2 need you, 1 done."
+    assert [line.split()[:3] for line in listed[2:]] == [
+        ["!", "kit", "alpha"],
+        ["+", "kit<2>", "alpha"],
+        ["!", "kit<3>", "beta"],
+    ]
     ui.keys("q")
     index = [item["text"] for item in ui.model.status[0]].index(left(ui)[0])
     assert ui.model.status[0][index]["command"] == "agent.list"
@@ -456,6 +602,33 @@ def test_a_frame_that_gains_the_keyboard_looks_at_what_it_shows(
         # The user goes to the window of the second frame, with no key and no click in it.
         second.client.notify("input.focus", True)
         until(ui, lambda: queued(ui) == [])
+
+
+def test_a_turn_that_ends_after_its_frame_went_was_not_seen(
+    engine: Any, ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    with HeadlessUI(engine, rows=24, cols=90, attach=kit.WORKBENCH) as second:
+        # The second frame shows the conversation and has the keyboard, and
+        # the first shows a file.
+        second.call("agent.show", "kit")
+        ui.call("files.find", str(project / "notes.txt"))
+        ui.call("delete_other_windows")
+        second.client.notify("input.focus", True)
+        second.idle()
+        send_from(ui, "ask", A)
+        wait_for(ui, "asking", A)
+        assert value(ui, f"ed.last_frame.id == {second.frame_id}")
+        assert value(ui, f"{A}.attention.serial == {A}.transcript.serial")
+        # That frame goes, and nothing says so to whoever notes the looks.
+        ui.eval(f"ed.frames[{second.frame_id}].delete()")
+        assert value(ui, f"{second.frame_id} not in ed.frames")
+        # The request is answered from the frame that is left, and the turn
+        # ends where nobody sees it.
+        ui.eval(f"{A}.answer({A}.waiting()[0], 'allow')")
+        until(ui, lambda: value(ui, f"{A}.attention.ended is not None"))
+        assert queued(ui) == [("kit", "finished")]
+        assert value(ui, f"{A}.attention.serial < {A}.transcript.serial")
 
 
 def test_a_request_that_goes_with_its_turn_was_dropped(ui: HeadlessUI, project: Path) -> None:

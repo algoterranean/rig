@@ -255,7 +255,7 @@ class TerminalSession:
             before = self.state
             self.state = advance(vendor, before, report)
             if self.state != before:
-                at = now()
+                at = self.attention.changed = now()
                 self.asked = at if self.state == ASKING else None
                 self.attention.ended = at if self.state == DONE else None
                 if self.state == ASKING:

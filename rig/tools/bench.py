@@ -20,6 +20,10 @@ that run is the same as that of the others.  It also gives the longest that
 one step of the session's took on the loop, which `--check` holds to 50 ms.
 The agent is given the prompt `stream SECONDS`, which the scripted agent of
 the tests answers with text in small pieces for that long.
+
+A second run with `--agent` types while thirty sessions stream, each into a
+conversation that no window shows, and the board is in the window beside
+the file (doc/SUPERVISION.md 6).  Its limits are the same.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ LINES = 10_000
 LIMIT_MS = 5.0
 # The longest that one step of an agent's session may hold the loop.
 AGENT_STEP_LIMIT_MS = 50.0
+SESSIONS = 30  # that stream while the board is on screen
 
 HIGHLIGHT = """
 import re as _re
@@ -184,6 +189,73 @@ def measure_with_agent(ui: HeadlessUI, keys: list[str]) -> dict[str, Any]:
     return result
 
 
+def start_sessions(ui: HeadlessUI, argv: list[str], root: Path, seconds: float = 60.0) -> int:
+    """Start `SESSIONS` conversations with the agent that ARGV runs, none of
+    them in a window, and show the board in a window beside the one that is
+    typed in, which keeps the keyboard.  Returns how many of the sessions
+    are ready for a prompt."""
+    ui.eval(
+        "from rig.std import agent as _agent; from rig.agent.profiles import Profile as _Profile; "
+        "from pathlib import Path as _Path; "
+        f"_frame = ed.frames[{ui.frame_id}]; _typed_in = _frame.window; "
+        f"_sessions = [_agent.make_session(_frame, "
+        f"_Profile('bench', 'Bench agent', {tuple(argv)!r}), _Path({str(root)!r})) "
+        f"for _ in range({SESSIONS})]; "
+        "[_one.start() for _one in _sessions]; "
+        # The board is shown in the window that has the keyboard.
+        "_beside = next((w for w in _frame.windows() if w is not _typed_in), None) "
+        "or _frame.split(_typed_in, 'h', focus=False); "
+        "_frame.focus_view(_beside)"
+    )
+    ui.call("agent.list")
+    ui.eval("_frame.focus_view(_typed_in)")
+    deadline = time.monotonic() + seconds
+    ready = 0
+    while time.monotonic() < deadline:
+        ready = int(ui.client.eval("sum(1 for _one in _sessions if _one.state == 'idle')"))
+        if ready == SESSIONS:
+            break
+        time.sleep(0.1)
+    ui.idle()
+    return ready
+
+
+def measure_with_sessions(ui: HeadlessUI, keys: list[str]) -> dict[str, Any]:
+    """Time KEYS while the sessions of `start_sessions` stream, and the
+    board says of each that it works."""
+    ui.client.eval(
+        "[(_one.slowest.clear(), _one.send('stream 3600')) for _one in _sessions]; "
+        "_board_buffer = ed.buffers.get(_agent.LIST); _board_tick = _board_buffer.tick"
+    )
+    time.sleep(0.5)  # the first pieces are there before the first key
+    before = int(ui.client.eval("sum(len(_one.buffer) for _one in _sessions)"))
+    result = measure(ui, keys)
+    after = int(ui.client.eval("sum(len(_one.buffer) for _one in _sessions)"))
+    slowest: dict[str, float] = json.loads(
+        ui.client.eval(
+            "__import__('json').dumps({_step: max(_one.slowest.get(_step, 0) "
+            "for _one in _sessions) for _step in ('read', 'message', 'write')})"
+        )[1:-1]
+    )
+    working = int(ui.client.eval("sum(1 for _one in _sessions if _one.state == 'working')"))
+    lines = int(ui.client.eval("len(_agent.board_rows(_board_buffer))"))
+    shown = ui.client.eval(
+        "any(_view.buffer is _board_buffer for _view in _frame.views_in_order())"
+    )
+    changes = int(ui.client.eval("_board_buffer.tick - _board_tick"))
+    # The conversations go, and their agents with them.
+    ui.eval("[ed.buffers.kill(_one.buffer) for _one in _sessions]")
+    result["sessions"] = {
+        "working_while_typing": working,
+        "lines_of_the_board": lines,
+        "board_on_screen": shown == "True",
+        "changes_to_the_board": changes,
+        "characters_streamed": after - before,
+        "slowest_step_ms": {step: round(s * 1000, 3) for step, s in slowest.items()},
+    }
+    return result
+
+
 def run(
     count: int, server: list[str] | None = None, agent: list[str] | None = None
 ) -> dict[str, Any]:
@@ -238,6 +310,12 @@ def run(
                 results["agent"] = f"{agent[0]}: {state}"
                 if state == "idle":
                     results["with_an_agent_streaming"] = measure_with_agent(ui, typing)
+                    ready = start_sessions(ui, agent, Path(tmp))
+                    results["sessions"] = f"{ready} of {SESSIONS} started"
+                    if ready == SESSIONS:
+                        results["with_thirty_sessions_and_the_board"] = measure_with_sessions(
+                            ui, typing
+                        )
             # A burst: keys sent without waiting, as held-down key repeat would.
             started = time.perf_counter()
             batches = ui.batches
@@ -299,6 +377,27 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if told["state_while_typing"] != "working" or told["characters_streamed"] <= 0:
             print("the agent did not stream while the keys were typed", file=sys.stderr)
+            return 1
+    many: Any = results.get("with_thirty_sessions_and_the_board")
+    if isinstance(streaming, dict) and many is None:
+        print(f"the sessions did not start ({results.get('sessions')})", file=sys.stderr)
+        return 1
+    if isinstance(many, dict):
+        told = cast(dict[str, Any], many)["sessions"]
+        steps = cast(dict[str, float], told["slowest_step_ms"])
+        slow = [f"{step} {ms} ms" for step, ms in steps.items() if ms > AGENT_STEP_LIMIT_MS]
+        if slow:
+            print(
+                f"with {SESSIONS} sessions, a step of a session held the loop for more than "
+                f"{AGENT_STEP_LIMIT_MS:g} ms: {', '.join(slow)}",
+                file=sys.stderr,
+            )
+            return 1
+        if told["working_while_typing"] != SESSIONS or told["characters_streamed"] <= 0:
+            print("the sessions did not all stream while the keys were typed", file=sys.stderr)
+            return 1
+        if not told["board_on_screen"] or told["lines_of_the_board"] != SESSIONS:
+            print("the board did not show every session while the keys were typed", file=sys.stderr)
             return 1
     if over:
         print(f"p99 over {args.limit_ms} ms in: {', '.join(over)}", file=sys.stderr)

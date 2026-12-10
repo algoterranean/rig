@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
 import time
@@ -200,11 +201,15 @@ def test_an_agent_in_the_terminal_panel_reports_its_state(
     # A hook of Rig's printed nothing each time, so it decided nothing.
     for event in ("SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop"):
         assert f"did {event}: 0 {NO_HOOK}" in screen(ui).replace("\n", "")
-    # The list of sessions has it, and it goes when the program does.
+    # The list of sessions has it, and it goes when the program does.  Its
+    # turn ended on screen, so it does not wait.
     ui.call("agent.list")
-    assert value(ui, "ed.buffers.get('*agents*').text") == "claude  alpha  done (terminal)\n"
+    assert value(ui, "ed.buffers.get('*agents*').text") == (
+        "Sessions: 1 idle.\n\n  claude  alpha  idle   in the terminal panel\n"
+    )
     ui.eval(f"terminal_of({TS}.buffer).write('quit\\n')")
     until(ui, lambda: value(ui, "len(_agent.terminal_sessions())") == 0)
+    until(ui, lambda: value(ui, "ed.buffers.get('*agents*').text") == "No sessions.\n\n")
 
 
 def test_an_agent_that_is_not_on_screen_rings_when_it_wants_an_answer(
@@ -243,6 +248,19 @@ def test_an_agent_that_is_not_on_screen_rings_when_it_wants_an_answer(
     typed(ui, "PermissionRequest", session="_ts")
     until(ui, lambda: ui.message == "Kit needs you in its terminal (alpha)")
     assert ui.model.bells == bells + 1 and left(ui) == ["◆ claude: needs you"]
+    # The board has a line for it, with the mark of a session that is
+    # blocked.  A key of the board answers nothing in a terminal, and
+    # <return> shows its tab.
+    ui.call("agent.list")
+    listed = value(ui, "ed.buffers.get('*agents*').text").splitlines()
+    assert listed[0] == "Sessions: 1 needs you."
+    assert re.sub(r" +\d+s", "", listed[2]) == "! claude  alpha  needs you  in the terminal panel"
+    assert ui.message == "Kit asks in its terminal: <return> shows it"
+    ui.keys("a")
+    assert ui.message == "Kit runs in a terminal, and is answered there: <return> shows it"
+    ui.keys("<return>")
+    until(ui, lambda: ui.panels()["terminal"]["visible"])
+    assert value(ui, "_f.focus.buffer is _ts.buffer")
 
 
 def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(

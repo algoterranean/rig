@@ -1191,7 +1191,8 @@ def test_a_worktree_is_made_a_project(ui: HeadlessUI, repo: Path) -> None:
     # The session still counts for the project that it was started from.
     assert value(ui, f"{S}.workspace.name") == "alpha"
     ui.call("agent.list")
-    assert value(ui, "ed.buffers.get('*agents*').text").split() == ["kit", "alpha·kit-1", "idle"]
+    listed = value(ui, "ed.buffers.get('*agents*').text").splitlines()
+    assert listed[2].split() == ["kit", "alpha·kit-1", "idle"]
     # A worktree that is a project is not removed when its session is closed.
     close(ui)
     until(ui, lambda: not held(tree))

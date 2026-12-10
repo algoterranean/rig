@@ -54,6 +54,10 @@ PLACEMENT: dict[str, Main | InPanel] = {
     # A conversation with an agent: a window beside the current one the first
     # time, and the window that shows it after that (doc/ACP.md 10.1).
     "agent": Main(split="h"),
+    # The board, which lists every session with an agent: a window of the
+    # main area, because thirty lines are to be one screen
+    # (doc/SUPERVISION.md 6).
+    "agent-board": Main(),
 }
 
 Option(

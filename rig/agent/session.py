@@ -85,6 +85,15 @@ agent_permission_requested = Hook(
     "is `asking.request`. Nothing that a function here returns answers it: a person does.",
 )
 
+agent_session_changed = Hook(
+    "agent_session_changed",
+    "Run when what a list of the sessions with agents says of one has changed, with "
+    "(session, what). WHAT is `state` when the session's state changed, when it began or "
+    "ceased to wait for you, or when it came or went, and `activity` when its agent "
+    "started, changed or ended a tool call, or changed its plan. The session is a "
+    "conversation's, or that of an agent in the terminal panel.",
+)
+
 # A notice's severity, as the kind of a message.
 SEVERITIES = {"info": "info", "warning": "warning", "error": "error"}
 
@@ -440,6 +449,8 @@ class Session:
                 self._loading = None
             # A tool call that the earlier process left running will not finish.
             self.transcript.cancel_tools()
+            # What was sent again is not part of the turn that comes next.
+            self.transcript.end_turn()
             self._dirty()
         elif capabilities.resume_session:
             opened = await acp.resume_session(peer, ident, root, mcp_servers=servers)
@@ -514,6 +525,8 @@ class Session:
             self._unlocked(clear)
         old = self.transcript
         self.transcript = Transcript(self.profile.title)
+        # What the user saw of the old entries is not seen of the new ones.
+        self.transcript.follow(old)
         self.transcript.show_thoughts = old.show_thoughts
         self.transcript.output_lines = old.output_lines
         self._write_header()
@@ -879,6 +892,11 @@ class Session:
         except Gone:
             # The process went: `_exited` has said so, and the state is `failed`.
             self._turns -= 1
+            if self._turns <= 0:
+                self.transcript.end_turn()  # the turn is over, though no agent ended it
+                # The state changed before this, when the process went: a
+                # list of the sessions is told of the turn that it now counts.
+                agent_session_changed.run(self, "state")
             agent_turn_ended.run(self, "")
             return
         except RemoteError as exc:
@@ -898,6 +916,8 @@ class Session:
                 self.transcript.cancel_tools()
             for asked in list(self._forms):
                 asked.cancel()  # a form that outlived its turn has nobody to answer to
+            # The last entry keeps that a turn ended at it (doc/SUPERVISION.md 4).
+            self.transcript.end_turn()
         self.flush()
         # What the turn wrote is seen now, and not at the next poll (12.3).
         self._look()
@@ -906,6 +926,7 @@ class Session:
         if last and self.state == "idle":
             # Since when the session is finished, until the user looks at it.
             self.attention.ended = attention.now()
+            agent_session_changed.run(self, "state")
         agent_turn_ended.run(self, reason)
         if self.state == "idle" and self.queued:
             # The oldest prompt that waited is sent, and the others wait for its turn.
@@ -964,8 +985,11 @@ class Session:
             self._dirty()
             if not loading:  # what is sent again happened before
                 self._tool_changed(entry, *was)
+            agent_session_changed.run(self, "activity")
         elif self.transcript.apply(update, loading=loading) is not None:
             self._dirty()
+            if isinstance(update, acp.Plan):
+                agent_session_changed.run(self, "activity")
             if isinstance(update, acp.Notice) and not loading:
                 kind = SEVERITIES.get(update.severity, "info")
                 self.editor.message(f"{self.title}: {update.title}", kind, frame=self.frame)
@@ -1047,6 +1071,8 @@ class Session:
         if self.state != "asking":
             self._before_asking = self.state
             self._set_state("asking")
+        else:
+            agent_session_changed.run(self, "state")  # it asks one thing more
         self.flush()
         if self.requested is not None:
             self.editor.guard("asking about a permission", self.requested, self, asking)
@@ -1067,6 +1093,8 @@ class Session:
             self._dirty()
             if self.state == "asking" and not self.requests:
                 self._set_state(self._before_asking)
+            else:
+                agent_session_changed.run(self, "state")  # it asks one thing fewer
 
     def waiting(self) -> list[Asking]:
         """The permission requests that wait for the user, oldest first."""
@@ -1096,6 +1124,7 @@ class Session:
         # away when its turn is cancelled or ends, as a request is.
         asked = asyncio.ensure_future(self.elicit(self, form))
         self._forms[asked] = attention.now()
+        agent_session_changed.run(self, "state")  # it waits for the form
         try:
             return await asked
         except asyncio.CancelledError:
@@ -1105,6 +1134,7 @@ class Session:
             raise
         finally:
             del self._forms[asked]
+            agent_session_changed.run(self, "state")
 
     def answer(self, asking: Asking, option_id: str) -> None:
         """Answer a permission request with one of its options."""
@@ -1132,17 +1162,21 @@ class Session:
         self._dirty()
 
     def _set_state(self, state: str) -> None:
-        if state != self.state:
+        changed = state != self.state
+        if changed:
             # A session that needs a sign-in or has stopped is blocked from
             # now on.  A turn that ended is no longer the last thing that
             # happened once another starts, or the session stops or starts
             # again.  A sign-in or a permission request between two turns
             # leaves it as it is.
-            self.attention.blocked = attention.now() if state in BLOCKING else None
+            at = self.attention.changed = attention.now()
+            self.attention.blocked = at if state in BLOCKING else None
             if state in ("starting", "working", "ended", "failed"):
                 self.attention.ended = None
         self.state = state
         self.editor.update_frames()
+        if changed:
+            agent_session_changed.run(self, "state")
 
     # -- modes and options (doc/ACP.md 13) ---------------------------------------------
 

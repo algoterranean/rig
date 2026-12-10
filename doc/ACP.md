@@ -615,7 +615,7 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.restart` | | Starts the process again and continues the session. |
 | `agent.close` | `q` closes the window; `s-w` ends the session | Ends the session and stops its process. |
 | `agent.log` | | Shows the agent's error output. |
-| `agent.list` | `C-c i l` outside a conversation too | Lists every session, with its project and state, and whether it needs you or is done. |
+| `agent.list` | `C-c i l` outside a conversation too | Shows the board: every session on one line, with keys that act on the session of the line (`doc/SUPERVISION.md`, section 6). |
 | `agent.review` | `v`; `C-c i v` outside a conversation too | Lists what the last turn changed, to compare, restore or comment on (section 27). |
 | `agent.comment`, `agent.send_comments` | `C-c = c`; `C-c C-c` in the list | Attaches a comment to a line, and sends the comments as a prompt (section 27.6). |
 | `agent.refresh` | | Reads the shell's `PATH` and the programs' versions again. |
@@ -2277,7 +2277,9 @@ such as `◆ claude: needs you`. The name is the name of the tab.
 - The plan's limit is at the right of the status bar while the session's
   terminal has the keyboard. A run of the status line that has no
   `rate_limits` leaves the numbers as they were.
-- `agent.list` lists terminal sessions too, and marks each "(terminal)".
+- `agent.list` lists terminal sessions too. It marked each "(terminal)"
+  until the list became the board, which says "in the terminal panel" of
+  each (`doc/SUPERVISION.md`, section 6).
 
 **`agent.terminal`** offers the agents whose profile has `needs`.
 
@@ -2647,7 +2649,8 @@ decided while building.
 - **A prompt that would steer a turn** (`busy = send`) is queued while that
   turn still waits for its snapshot, so that the two prompts arrive in
   their order.
-- **The list is shown with the role `output`**, as `agent.list` is. A
+- **The list is shown with the role `output`**, as `agent.list` was until
+  the board got a role of its own (`doc/SUPERVISION.md`, section 15). A
   comparison that it opens goes in a window of the main area that shows
   neither the list nor the conversation, where there is one.
 - **A comment in a file that is no part of a comparison** goes to the

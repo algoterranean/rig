@@ -7,6 +7,7 @@ from rig.keymap import global_map
 from rig.std import (
     agent,
     agent_attention,
+    agent_board,
     agent_review,
     agent_worktree,
     appearance,
@@ -62,6 +63,7 @@ from rig.std import (
 __all__ = [
     "agent",
     "agent_attention",
+    "agent_board",
     "agent_review",
     "agent_worktree",
     "apropos",

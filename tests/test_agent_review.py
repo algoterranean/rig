@@ -556,6 +556,40 @@ def test_a_project_with_no_repository_lists_the_tool_calls(ui: HeadlessUI, plain
     )
 
 
+def test_a_turn_with_no_snapshot_is_not_listed_from_a_conversation_that_was_sent_again(
+    ui: HeadlessUI, plain: Path
+) -> None:
+    begin(ui, plain)
+    turn(ui, "change a.txt")
+    assert show_list(ui).splitlines()[3:] == ["    M  a.txt  +1    -1"]
+    # The agent's process goes, and it is started again.  It sends the
+    # conversation again, with a tool call that sent a change.
+    ui.eval(f"_f.focus_view({S}.cell.view)")
+    send(ui, "die")
+    wait_for(ui, "failed")
+    ui.call("agent.restart")
+    wait_for(ui, "idle")
+    change = "_acp.Diff('b.txt', 'new', 'old')"
+    ui.eval(
+        f"{S}.transcript.apply(_acp.ToolCall('e9', 'Edit b.txt', 'edit', 'completed', ({change},)))"
+    )
+    # That tool call is of neither turn from before: nothing says whose it is.
+    ui.eval("from rig.std import agent_review as _review")
+    told = value(ui, f"[sorted(_review._told({S}, p)) for p in {R}.points if p.kind == 'turn']")
+    assert told == [[], []]
+    lines = show_list(ui).splitlines()
+    assert lines[1] == (
+        "This turn has no snapshot: the project is not in a git repository. The agent has "
+        "sent the conversation again since, and the tool calls of this turn are not known."
+    )
+    assert lines[3:] == ["  No file has changed."]
+    # A turn after that is listed from its own tool calls.
+    turn(ui, "change a.txt")
+    lines = show_list(ui).splitlines()
+    assert "The list holds the files of the tool calls that sent a change" in lines[1]
+    assert [line.split()[:2] for line in lines[3:]] == [["M", "a.txt"]]
+
+
 def test_the_option_turns_the_snapshots_off(ui: HeadlessUI, project: Path) -> None:
     ui.eval("ed.options.agent_snapshot = False")
     begin(ui, project)

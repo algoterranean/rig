@@ -483,3 +483,22 @@ def test_an_edit_under_unsaved_text_is_said_under_the_tool_call() -> None:
     assert [(drawn.text[a:b], props[LINK]) for a, b, props in drawn.links] == [
         (line, ("unsaved", "notes.txt"))
     ]
+
+
+def test_a_transcript_that_takes_the_place_of_another_is_numbered_after_it() -> None:
+    earlier = Transcript("Scripted agent")
+    earlier.user("one")
+    earlier.apply(acp.ToolCall("t1", "Read a.py", "read", "completed"))
+    earlier.end_turn()
+    assert (earlier.serial, earlier.tool_changes) == (3, 1)
+    later = Transcript("Scripted agent")
+    assert later.base == 0
+    later.follow(earlier)
+    assert (later.serial, later.base, later.tool_changes) == (3, 3, 1)
+    # Every entry of the later one is after what was seen of the earlier.
+    assert later.user("again").serial == 4
+    assert later.end_turn() is later.entries[-1] and later.entries[-1].ended == 5
+    # The header is before everything, and a turn does not end at it.
+    empty = Transcript("Scripted agent")
+    empty.header(["Scripted agent"])
+    assert empty.end_turn() is None and empty.serial == 0

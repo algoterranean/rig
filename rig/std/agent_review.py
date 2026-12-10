@@ -188,10 +188,22 @@ def _others(session: Session) -> bool:
 # -- the list ----------------------------------------------------------------------------
 
 
+def _replaced(session: Session, point: Point) -> bool:
+    """Whether the turn of POINT was of the conversation as it was before
+    the agent sent it again.  The entries of that turn are not there any
+    more, and those that were sent again have other serial numbers."""
+    base = session.transcript.base
+    return bool(base) and point.first <= base
+
+
 def _told(session: Session, point: Point) -> dict[str, Entry]:
     """The tool calls of the turn of POINT that sent a change, by the path
     of each: the last one for a path.  A turn with no snapshot is listed
-    from them."""
+    from them.  None, for a turn of a conversation that was sent again
+    since: which of the tool calls that were sent again are that turn's is
+    not known."""
+    if _replaced(session, point):
+        return {}
     later = [p.first for p in session.review.points if p.kind == "turn" and p.first > point.first]
     end = min(later, default=None)
     found: dict[str, Entry] = {}
@@ -295,10 +307,16 @@ async def _list(session: Session, point: Point, *, follows: bool | None = None) 
     else:
         shown.entries = _told(session, point)
         shown.changes = _told_changes(shown.entries)
-        shown.note = (
-            f"This turn has no snapshot: {point.why}. The list holds the files of the "
-            "tool calls that sent a change, and nothing can be restored."
-        )
+        if _replaced(session, point):
+            shown.note = (
+                f"This turn has no snapshot: {point.why}. The agent has sent the "
+                "conversation again since, and the tool calls of this turn are not known."
+            )
+        else:
+            shown.note = (
+                f"This turn has no snapshot: {point.why}. The list holds the files of the "
+                "tool calls that sent a change, and nothing can be restored."
+            )
     buffer = was[0] if was is not None else special_buffer(_list_name(session), AgentReviewMode)
     buffer.locals[SHOWN] = shown
     _write(buffer, shown)
