@@ -1,5 +1,6 @@
 """What a session keeps of the user's attention, the queue of the sessions
-that wait, and what the board says of a session (doc/SUPERVISION.md 3 to 6).
+that wait, what the board says of a session, and the order of its lines,
+which is the user's (doc/SUPERVISION.md 3 to 6).
 
 Nothing of the editor's is imported here.  Every time is a reading of `now`
 that is given to a function, so that the parts are pure and a unit test can
@@ -11,9 +12,9 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
     from rig.agent.transcript import Entry
@@ -31,6 +32,7 @@ EVENTS = 1000  # that the record keeps
 
 # The mark of urgency of a line of the board, by how its session waits.
 MARKS = {BLOCKED: "!", FINISHED: "+"}
+PIN = "*"  # the mark of a line that the user pinned
 NOW_WIDTH = 40  # the most characters of what an agent does now that a line shows
 # The statuses of a tool call that has ended, as in `rig.agent.transcript`.
 ENDED = ("completed", "failed", "cancelled")
@@ -246,6 +248,111 @@ def doing(entries: Sequence[Entry], asked: Entry | None = None) -> Entry | None:
     return newest
 
 
+# -- the user's order of the board (section 6, decision S7) ----------------------------
+
+GROUPS = range(1, 10)  # the groups that a line can be given
+
+
+@dataclass
+class Place:
+    """Where the user put the line of a session on the board, and what the
+    user said of the session.  Rig changes none of it by itself (S7)."""
+
+    # The place of the line in the user's order: a line with a lower number
+    # is above.  None for a session that has had no line yet, which is new
+    # and goes to the end.
+    rank: int | None = None
+    pinned: bool = False  # pinned lines are first
+    note: str = ""  # the user's own words about the session
+    group: int | None = None  # one of GROUPS, or None for no group
+
+    def kept(self) -> dict[str, Any]:
+        """What the session file keeps of this, beside what continues the
+        session.  What the user never set is left out."""
+        found: dict[str, Any] = {}
+        if self.rank is not None:
+            found["place"] = self.rank
+        if self.pinned:
+            found["pin"] = True
+        if self.note:
+            found["note"] = self.note
+        if self.group is not None:
+            found["group"] = self.group
+        return found
+
+    @staticmethod
+    def of(state: Mapping[str, Any]) -> Place:
+        """The place that the session file kept in STATE.  The file can be
+        written by anything, so a value of the wrong kind is passed over."""
+        rank, pin, note, group = (state.get(key) for key in ("place", "pin", "note", "group"))
+        return Place(
+            rank if isinstance(rank, int) and not isinstance(rank, bool) else None,
+            pin is True,
+            " ".join(note.split()) if isinstance(note, str) else "",
+            group if isinstance(group, int) and group in GROUPS else None,
+        )
+
+
+def _index[T](order: Sequence[T], session: T) -> int | None:
+    """Where SESSION itself is in ORDER, and not one that is equal to it."""
+    return next((index for index, other in enumerate(order) if other is session), None)
+
+
+def in_order[T](sessions: Iterable[T], place: Callable[[T], Place]) -> list[T]:
+    """SESSIONS in the user's order, which takes no account of the pins.
+    PLACE gives the place of a session.  A session that has no place yet
+    follows those that have one, and two such stay in the order in which
+    they were given, as do two with the same place."""
+
+    def key(session: T) -> tuple[bool, int]:
+        rank = place(session).rank
+        return rank is None, rank or 0
+
+    return sorted(sessions, key=key)
+
+
+def arranged[T](
+    sessions: Iterable[T], place: Callable[[T], Place], show: int | None = None
+) -> list[T]:
+    """The sessions of the lines of the board, the top line first: SESSIONS
+    in the user's order, with those that are pinned before the others.  With
+    SHOW, only the sessions of that group have a line.  Nothing else decides
+    the order: not the state of a session, and not the time."""
+    found = [s for s in in_order(sessions, place) if show is None or place(s).group == show]
+    return sorted(found, key=lambda session: not place(session).pinned)
+
+
+def moved[T](
+    sessions: Iterable[T],
+    place: Callable[[T], Place],
+    session: T,
+    by: int,
+    show: int | None = None,
+) -> list[T] | None:
+    """The user's order of all of SESSIONS after the line of SESSION has
+    moved by one line: up if BY is -1, and down if it is 1.  The line goes
+    to the other side of the line that is next to it on the board, as
+    `arranged` gives the lines with SHOW.  It passes the lines between the
+    two that the board does not show, and no other line changes its place
+    among the others.
+
+    None if there is no such line: SESSION has the first or the last of the
+    pinned lines or of the others, or it has no line."""
+    order = in_order(sessions, place)
+    lines = arranged(order, place, show)
+    at = _index(lines, session)
+    if at is None or not 0 <= at + by < len(lines):
+        return None
+    other = lines[at + by]
+    if place(other).pinned != place(session).pinned:
+        return None
+    order = [found for found in order if found is not session]
+    beside = _index(order, other)
+    assert beside is not None
+    order.insert(beside + (by > 0), session)
+    return order
+
+
 # -- the lines of the board (section 6) ------------------------------------------------
 
 
@@ -280,7 +387,8 @@ class Row:
     another.  `age` is for how many seconds the session has been in its
     state, or None where the board gives no time.  `plan` is the steps of
     the agent's plan that are done and those that it has, or None for a
-    session with no plan."""
+    session with no plan.  `pinned`, `group` and `note` are the user's,
+    as a `Place` has them."""
 
     session: str  # its label, as its tab has it
     project: str  # and the branch after `·` when the session has a worktree
@@ -291,10 +399,14 @@ class Row:
     since: str = ""  # what changed since the user last looked
     plan: tuple[int, int] | None = None
     note: str = ""  # the user's own words about the session
+    pinned: bool = False
+    group: int | None = None
 
     def cells(self) -> tuple[str, ...]:
         """The columns as text, in the order in which a line has them."""
         return (
+            PIN if self.pinned else "",
+            "" if self.group is None else str(self.group),
             MARKS.get(self.waits or "", ""),
             self.session,
             self.project,
@@ -309,7 +421,7 @@ class Row:
 
 def widths(rows: Iterable[Row]) -> tuple[int, ...]:
     """The width of each column of ROWS: that of its longest text."""
-    found = [0] * 9
+    found = [0] * 11
     for row in rows:
         found = [max(width, len(cell)) for width, cell in zip(found, row.cells(), strict=True)]
     return tuple(found)
@@ -317,29 +429,37 @@ def widths(rows: Iterable[Row]) -> tuple[int, ...]:
 
 def line(row: Row, wide: Sequence[int]) -> str:
     """The line of ROW, with each column as wide as WIDE says, which is what
-    `widths` gives for the rows of one board.  The time is next to the state
-    that it is the time of, and it and the plan are set to the right."""
-    mark, session, project, state, time_, now_, changed, plan, note = row.cells()
+    `widths` gives for the rows of one board.  The pin, the group and the
+    mark have a column of one character each, on every board, so that a line
+    does not shift when the first line is pinned.  The time is next to the
+    state that it is the time of, and it and the plan are set to the right."""
+    pin, group, mark, session, project, state, time_, now_, changed, plan, note = row.cells()
     parts = (
-        f"{mark:<1} {session:<{wide[1]}}",
-        f"{project:<{wide[2]}}",
-        f"{state:<{wide[3]}} {time_:>{wide[4]}}",
-        f"{now_:<{wide[5]}}",
-        f"{changed:<{wide[6]}}",
-        f"{plan:>{wide[7]}}",
+        f"{pin:<1} {group:<1} {mark:<1} {session:<{wide[3]}}",
+        f"{project:<{wide[4]}}",
+        f"{state:<{wide[5]}} {time_:>{wide[6]}}",
+        f"{now_:<{wide[7]}}",
+        f"{changed:<{wide[8]}}",
+        f"{plan:>{wide[9]}}",
         note,
     )
     return "  ".join(parts).rstrip()
 
 
-def head(counts: Mapping[str, int]) -> str:
+def head(counts: Mapping[str, int], group: tuple[int, int] | None = None) -> str:
     """The first line of the board, which counts the sessions by state:
     "Sessions: 2 need you, 3 done, 5 working."  COUNTS has the number of
     each state by its words, in the order in which they are said.  A count
-    that is zero is left out."""
+    that is zero is left out.  The counts are of every session.  When the
+    board shows the lines of one group only, GROUP is that group and how
+    many lines it has, and the line says so and names the key that shows
+    all."""
     parts = [
         f"{number} {'needs you' if words == 'need you' and number == 1 else words}"
         for words, number in counts.items()
         if number
     ]
-    return f"Sessions: {', '.join(parts)}." if parts else "No sessions."
+    said = f"Sessions: {', '.join(parts)}." if parts else "No sessions."
+    if group is None:
+        return said
+    return f"{said}  Group {group[0]} only, {_count(group[1], 'line')}: 0 shows all."

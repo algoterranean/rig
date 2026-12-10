@@ -24,7 +24,7 @@ from urllib.parse import quote
 
 from rig import apropos, completion, history, outline, paths, project, trust, vcs
 from rig import session as session_file
-from rig.agent import acp, context, find, hook, hooks, login, profiles, status, tools
+from rig.agent import acp, attention, context, find, hook, hooks, login, profiles, status, tools
 from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
@@ -554,6 +554,8 @@ def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
     session = make_session(frame, profile, root, continues=ident, workspace=workspace)
     if isinstance(home, str) and isinstance(tree, str):
         session.worktree = Path(tree)
+    # Its line on the board is where the user put it (doc/SUPERVISION.md 6).
+    session.board = attention.Place.of(state)
     title = state.get("title")
     session.rest(RESTING, title=title if isinstance(title, str) else None)
     from rig.std import agent_worktree

@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from rig.agent import hook
-from rig.agent.attention import Attention, Waits, now
+from rig.agent.attention import Attention, Place, Waits, now
 
 HOOK = Path(__file__).with_name("hook.py")
 # What every command of Rig's has in it, whichever Python and whichever copy
@@ -233,6 +233,9 @@ class TerminalSession:
     # When the user last looked at the terminal, and when its last turn
     # ended (doc/SUPERVISION.md 4).
     attention: Attention = field(default_factory=Attention)
+    # Where the user put its line on the board, with the pin, the note and
+    # the group.  It is in memory only: a terminal session is not continued.
+    board: Place = field(default_factory=Place)
     # Since when the program wants an answer, or None while it wants none.
     asked: float | None = None
     # The share of the plan's limits that is used, as `limits` gives it.

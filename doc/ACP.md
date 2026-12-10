@@ -791,7 +791,9 @@ does. It is off by default.
   open in a window, the profile's name, the session's identifier, the
   project and the title. It keeps no text (A10). For a session in a
   worktree of its own it keeps the worktree's directory as `root`, and the
-  project's root and the worktree's top directory beside it (29.8).
+  project's root and the worktree's top directory beside it (29.8). It also
+  keeps where the user put the session's line on the board, with the pin,
+  the note and the group (`doc/SUPERVISION.md`, section 6).
 - When the engine starts again, such a window shows a conversation with one
   line: "This session stopped when Rig stopped. Press `<return>` to continue
   it." No process is started until the user asks (R6).

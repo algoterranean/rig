@@ -205,7 +205,7 @@ def test_an_agent_in_the_terminal_panel_reports_its_state(
     # turn ended on screen, so it does not wait.
     ui.call("agent.list")
     assert value(ui, "ed.buffers.get('*agents*').text") == (
-        "Sessions: 1 idle.\n\n  claude  alpha  idle   in the terminal panel\n"
+        "Sessions: 1 idle.\n\n      claude  alpha  idle   in the terminal panel\n"
     )
     ui.eval(f"terminal_of({TS}.buffer).write('quit\\n')")
     until(ui, lambda: value(ui, "len(_agent.terminal_sessions())") == 0)
@@ -254,10 +254,19 @@ def test_an_agent_that_is_not_on_screen_rings_when_it_wants_an_answer(
     ui.call("agent.list")
     listed = value(ui, "ed.buffers.get('*agents*').text").splitlines()
     assert listed[0] == "Sessions: 1 needs you."
-    assert re.sub(r" +\d+s", "", listed[2]) == "! claude  alpha  needs you  in the terminal panel"
+    assert re.sub(r" +\d+s", "", listed[2]) == (
+        "    ! claude  alpha  needs you  in the terminal panel"
+    )
     assert ui.message == "Kit asks in its terminal: <return> shows it"
     ui.keys("a")
     assert ui.message == "Kit runs in a terminal, and is answered there: <return> shows it"
+    # Its line takes a pin, a group and a note as any other does.
+    ui.keys("*", "G", "5")
+    ui.call("agent.board_note", "by hand")
+    listed = value(ui, "ed.buffers.get('*agents*').text").splitlines()
+    assert re.sub(r" +\d+s", "", listed[2]) == (
+        "* 5 ! claude  alpha  needs you  in the terminal panel      by hand"
+    )
     ui.keys("<return>")
     until(ui, lambda: ui.panels()["terminal"]["visible"])
     assert value(ui, "_f.focus.buffer is _ts.buffer")
