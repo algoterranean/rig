@@ -615,7 +615,7 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.restart` | | Starts the process again and continues the session. |
 | `agent.close` | `q` closes the window; `s-w` ends the session | Ends the session and stops its process. |
 | `agent.log` | | Shows the agent's error output. |
-| `agent.list` | `C-c i l` outside a conversation too | Lists every session, with its project and state, and whether it needs you or is done. |
+| `agent.list` | `C-c i l` outside a conversation too | Shows the board: every session on one line, with keys that act on the session of the line (`doc/SUPERVISION.md`, section 6). |
 | `agent.review` | `v`; `C-c i v` outside a conversation too | Lists what the last turn changed, to compare, restore or comment on (section 27). |
 | `agent.comment`, `agent.send_comments` | `C-c = c`; `C-c C-c` in the list | Attaches a comment to a line, and sends the comments as a prompt (section 27.6). |
 | `agent.refresh` | | Reads the shell's `PATH` and the programs' versions again. |

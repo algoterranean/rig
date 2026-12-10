@@ -1162,7 +1162,7 @@ def test_two_sessions_in_two_projects(ui: HeadlessUI, project: Path, tmp_path: P
     assert "from beta" in text(ui, b) and "from beta" not in text(ui, a)
     ui.call("agent.list")
     assert value(ui, "ed.buffers.get('*agents*').text") == (
-        "kit     alpha  idle\nkit<2>  beta   idle\n"
+        "Sessions: 2 idle.\n\n  kit     alpha  idle\n  kit<2>  beta   idle\n"
     )
     # `agent.show` shows the conversation of the project that the frame is in.
     ui.call("project.switch", "alpha")

@@ -20,7 +20,13 @@ import asyncio
 from typing import Any, cast
 
 from rig.agent import attention, hooks
-from rig.agent.session import Asking, Session, agent_permission_requested, agent_turn_ended
+from rig.agent.session import (
+    Asking,
+    Session,
+    agent_permission_requested,
+    agent_session_changed,
+    agent_turn_ended,
+)
 from rig.agent.transcript import one_line
 from rig.commands import command
 from rig.editor import ed
@@ -59,22 +65,31 @@ def queue() -> list[tuple[AnySession, attention.Waits]]:
 # -- looking ---------------------------------------------------------------------------
 
 
+def on_screen() -> set[int]:
+    """The identities of the buffers that are on screen in the frame that
+    has the keyboard: a session whose buffer is one of them is looked at."""
+    frame = ed.last_frame
+    if frame is None or frame.id not in ed.frames:
+        return set()
+    return {id(view.buffer) for view in frame.views_in_order()}
+
+
 def look() -> None:
     """Note that the user looks at each session that is on screen in the
     frame that has the keyboard.  A session that was finished waits no
-    longer, which the status bar then shows."""
+    longer, which the status bar and the board then show."""
     sessions = every()
-    frame = ed.last_frame
-    if not sessions or frame is None or frame.id not in ed.frames:
+    shown = on_screen() if sessions else set[int]()
+    if not shown:
         return
-    shown = {id(view.buffer) for view in frame.views_in_order()}
     at = attention.now()
-    changed = False
+    finished: list[AnySession] = []
     for session in sessions:
         if id(session.buffer) not in shown:
             continue
         waits = session.waits()
-        changed = changed or (waits is not None and waits.kind == attention.FINISHED)
+        if waits is not None and waits.kind == attention.FINISHED:
+            finished.append(session)
         if isinstance(session, Session):
             seen = session.attention.look(at, session.transcript.serial)
             numbers = [asking.number for asking in session.waiting()]
@@ -84,8 +99,10 @@ def look() -> None:
         for number in numbers:
             if number > seen:
                 record().add(attention.LOOKED, at, name(session), number)
-    if changed:
+    if finished:
         ed.update_frames()
+    for session in finished:
+        agent_session_changed.run(session, "state")
 
 
 def _window_changed(_frame: Any) -> None:
@@ -232,11 +249,18 @@ def agent_next_waiting() -> None:
     before one whose turn has ended.  The request is answered where it is
     shown, with the keys of a conversation.  From a session that waits,
     this goes to the one after it, so pressing it again steps through all
-    that wait."""
+    that wait.  On the list of the sessions it goes to the session's line,
+    where the keys of the list answer."""
     frame = base._frame()
     waiting = [session for session, _ in queue()]
     if not waiting:
         raise RigError("No session with an agent waits for you")
+    if base.board_rows(frame.focus.buffer) is not None:
+        from rig.std import agent_board
+
+        # On the board, the cursor goes to the line of the session.
+        agent_board.next_waiting(frame.focus, waiting)
+        return
     # A form that is asked in another frame cannot be answered from this
     # one.  Its session is passed over while another session waits, so that
     # the key does not stop at it.

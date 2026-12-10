@@ -1,0 +1,277 @@
+"""The board, which is the list of every session with an agent
+(doc/SUPERVISION.md 6).  Scripted sessions are driven under `HeadlessUI`,
+with the helpers of `tests/test_agent.py`.  What a line says, as text, is
+tested without an engine in `tests/test_agent_attention.py`."""
+
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import test_agent as kit
+from test_agent import send_from, start, until, value, wait_for
+
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
+
+A, B, C = (f"_agent.sessions()[{index}]" for index in range(3))
+LIST = "ed.buffers.get('*agents*')"
+VIEW = f"next(v for v in _f.views.values() if v.buffer is {LIST})"
+REQUEST = "Scripted agent asks: notes.txt?  a Allow  A Always allow  r Reject"
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Any]:
+    env = {"RIG_DATA_DIR": str(tmp_path / "data"), "SHELL": "/bin/sh"}
+    with running_engine(env=env) as path:
+        yield path
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    return kit.make_project(tmp_path, "alpha")
+
+
+@pytest.fixture
+def ui(engine: Any, project: Path, tmp_path: Path) -> Iterator[HeadlessUI]:
+    """Three sessions in the project alpha, and the frame in the project
+    beta, so that no conversation is on screen."""
+    with HeadlessUI(engine, rows=30, cols=160, attach=kit.WORKBENCH) as session:
+        kit.prepare(session)
+        session.eval(
+            "from rig.std import agent_attention as _attention, agent_board as _board\n"
+            # Three sessions in one directory that is not a repository: nothing is asked.
+            "ed.options.agent_worktree = 'never'"
+        )
+        session.call("project.add", str(project))
+        start(session, project)
+        for name in (B, C):
+            session.call("agent.new", "kit")
+            wait_for(session, "idle", name)
+        other = kit.make_project(tmp_path, "beta")
+        session.call("project.add", str(other))
+        session.call("files.find", str(other / "notes.txt"))
+        yield session
+
+
+def lines(ui: HeadlessUI) -> list[str]:
+    """The lines of the board, each with one space between its words, and
+    without the time for which its session has been in its state."""
+    ui.idle()
+    found: list[str] = []
+    for line in value(ui, f"{LIST}.text").splitlines():
+        words = [word for word in line.split() if not re.fullmatch(r"\d+[smhd]", word)]
+        found.append(" ".join(words))
+    return found
+
+
+def cursor(ui: HeadlessUI) -> tuple[int, str | None]:
+    """The line of the board that the cursor is on, and the label of the
+    session of that line."""
+    ui.idle()
+    return value(
+        ui,
+        f"({LIST}.line_of({VIEW}.cursor.pos), getattr(_agent.on_line({VIEW}), 'label', None))",
+    )
+
+
+def on_board(ui: HeadlessUI) -> bool:
+    return value(ui, f"_f.focus.buffer is {LIST}")
+
+
+def test_a_line_says_what_its_session_does_and_a_request_is_answered_from_it(
+    ui: HeadlessUI,
+) -> None:
+    # The first ends a turn with a plan, the second asks about a change, and
+    # the third works.  None of them is on screen.
+    send_from(ui, "plan", A)
+    until(ui, lambda: value(ui, f"{A}.attention.ended is not None"))
+    send_from(ui, "askdiff", B)
+    wait_for(ui, "asking", B)
+    send_from(ui, "wait", C)
+    wait_for(ui, "working", C)
+    until(ui, lambda: value(ui, f"len({C}.transcript.entries) > 3"))
+    ui.call("agent.list")
+    assert lines(ui) == [
+        "Sessions: 1 needs you, 1 done, 1 working.",
+        "",
+        "+ kit alpha done Read: notes.txt 1 turn, 1 tool 1/2",
+        "! kit<2> alpha needs you Edit: notes.txt 1 tool, 1 file, 1 question",
+        "kit<3> alpha working Run: sleep 600 1 tool",
+    ]
+    assert value(ui, f"{LIST}.mode.name") == "agent-board"
+    # A time is given for each, next to its state.
+    assert re.search(r"needs you +\d+s  ", value(ui, f"{LIST}.text"))
+    # The cursor is on the line of the first session, which asks nothing.
+    assert on_board(ui) and cursor(ui) == (3, "kit")
+    assert ui.message != REQUEST
+    ui.keys("a")
+    assert ui.message == "Scripted agent waits for no answer"
+    # On the line of a session that asks, the echo area has the whole request.
+    ui.keys("n")
+    assert cursor(ui) == (4, "kit<2>") and ui.message == REQUEST
+    # `d` compares the change that the request is about.  Closing the
+    # comparison goes back to the board, and to the line.
+    ui.keys("d")
+    assert value(ui, "_f.diff is not None") and not on_board(ui)
+    ui.call("diff.close")
+    assert value(ui, "_f.diff is None") and on_board(ui) and cursor(ui) == (4, "kit<2>")
+    # `a` allows it from the line, and the agent goes on.  The frame is
+    # still in the other project: nothing was shown to answer.
+    ui.keys("a")
+    wait_for(ui, "idle", B)
+    assert "The answer was allow." in kit.text(ui, B)
+    assert value(ui, "_f.workspace.name") == "beta" and on_board(ui)
+    # The board is written again when its turn ends, and the cursor is
+    # still on its session.
+    until(ui, lambda: lines(ui)[3].startswith("+ kit<2> alpha done"))
+    assert lines(ui)[0] == "Sessions: 2 done, 1 working."
+    assert lines(ui)[3] == "+ kit<2> alpha done Edit: notes.txt 1 turn, 1 tool, 1 file, 1 question"
+    assert cursor(ui) == (4, "kit<2>")
+    # `v` lists what the last turn of the line's session changed.
+    ui.keys("v")
+    until(ui, lambda: value(ui, "_f.focus.buffer.name") == "*agent review: kit<2>*")
+    # A session in a terminal has no request that a key of the board answers.
+    ui.call("agent.list")
+    assert cursor(ui) == (4, "kit<2>")
+    ui.keys("p", "r")
+    assert cursor(ui) == (3, "kit") and ui.message == "Scripted agent waits for no answer"
+
+
+def test_return_shows_the_first_entry_that_was_not_seen(ui: HeadlessUI) -> None:
+    # Two turns end in a conversation that is not on screen.
+    seen = value(ui, f"{A}.attention.serial")
+    assert seen == value(ui, f"{A}.transcript.serial")
+    send_from(ui, "say one", A)
+    until(ui, lambda: value(ui, f"{A}.attention.ended is not None"))
+    send_from(ui, "tool", A)
+    until(ui, lambda: value(ui, f"{A}.state == 'idle' and {A}.transcript.serial > {seen} + 5"))
+    ui.call("agent.list")
+    assert lines(ui)[2] == "+ kit alpha done Read: notes.txt 2 turns, 1 tool, 1 file"
+    # <return> shows the conversation in its own project, with the cursor at
+    # the first prompt that was sent since the user last looked.
+    ui.keys("<return>")
+    assert value(ui, "_f.workspace.name") == "alpha"
+    assert value(ui, f"_f.focus.buffer is {A}.buffer and _f.focus is not {A}.cell.view")
+    at = value(ui, "_f.focus.cursor.pos")
+    shown = kit.text(ui, A)
+    assert shown[at:].startswith("▍You\nsay one\n") and shown.count("▍You\nsay one\n") == 1
+    # It has been looked at now: its line has nothing new, and no mark.
+    assert value(ui, f"{A}.attention.serial == {A}.transcript.serial")
+    until(ui, lambda: lines(ui)[2] == "kit alpha idle Read: notes.txt")
+    assert lines(ui)[0] == "Sessions: 3 idle."
+    # With nothing new, <return> shows the conversation as `agent.show` does.
+    ui.call("project.switch", "beta")
+    ui.call("agent.list")
+    assert cursor(ui) == (3, "kit")
+    ui.keys("<return>")
+    assert value(ui, f"_f.workspace.name == 'alpha' and _f.focus is {A}.cell.view")
+    # A line with no session has nothing to show.
+    ui.call("agent.list")
+    ui.eval(f"{VIEW}.selections.set([(0, 0)])")
+    ui.keys("<return>")
+    assert ui.message == "No session is on this line"
+
+
+def test_the_cursor_stays_on_its_session_and_the_key_goes_to_who_waits(ui: HeadlessUI) -> None:
+    ui.call("agent.list")
+    assert lines(ui) == ["Sessions: 3 idle.", "", "kit alpha idle", "kit<2> alpha idle"] + [
+        "kit<3> alpha idle"
+    ]
+    ui.keys("n", "n")
+    assert cursor(ui) == (5, "kit<3>")
+    # A line above changes, and the cursor is where it was.
+    send_from(ui, "ask", A)
+    wait_for(ui, "asking", A)
+    until(ui, lambda: lines(ui)[2].startswith("! kit alpha needs you Edit notes.txt"))
+    assert cursor(ui) == (5, "kit<3>")
+    # A turn of the second ends where nobody sees it.
+    send_from(ui, "say done", B)
+    until(ui, lambda: lines(ui)[3].startswith("+ kit<2> alpha done"))
+    assert lines(ui)[0] == "Sessions: 1 needs you, 1 done, 1 idle."
+    assert cursor(ui) == (5, "kit<3>")
+    # `N` goes to the line of the session at the front of the queue, which
+    # is the one that asks, and the echo area has its request.
+    ui.keys("N")
+    assert on_board(ui) and cursor(ui) == (3, "kit")
+    assert ui.message.startswith("Scripted agent asks: Edit notes.txt?  a Allow")
+    # From there it goes to the next that waits, and then to the front again.
+    ui.keys("N")
+    assert cursor(ui) == (4, "kit<2>")
+    ui.keys("N")
+    assert cursor(ui) == (3, "kit")
+    # The request is refused from the line.
+    ui.keys("r")
+    wait_for(ui, "idle", A)
+    assert "The answer was reject." in kit.text(ui, A)
+    until(ui, lambda: lines(ui)[2].startswith("+ kit alpha done"))
+    # A session that goes takes its line with it.  The cursor stays on its
+    # session, which is one line higher now.
+    ui.keys("n", "n")
+    assert cursor(ui) == (5, "kit<3>")
+    ui.eval(f"ed.buffers.kill({A}.buffer)")
+    until(ui, lambda: len(lines(ui)) == 4)
+    assert lines(ui)[0] == "Sessions: 1 done, 1 idle."
+    assert cursor(ui) == (4, "kit<3>")
+    # From a session that does not wait, `N` goes to the only one that does.
+    ui.keys("N")
+    assert cursor(ui) == (3, "kit<2>")
+    ui.keys("N")
+    assert cursor(ui) == (3, "kit<2>")
+    assert ui.message == "Scripted agent is the only session that waits"
+
+
+def gaps(ui: HeadlessUI, what: str, seconds: float) -> list[float]:
+    """Say for SECONDS that something of the kind WHAT changed, many times a
+    second, and give the times between the writes of the board that
+    followed, as the engine's clock has them."""
+    ui.eval("_writes.clear()")
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        ui.eval(
+            "_before = len(_writes)\n"
+            f"for _ in range(20): _board.changed(None, {what!r})\n"
+            "_middle = len(_writes) - _before"
+        )
+        assert value(ui, "_middle") == 0  # none is written in the middle of what changes
+        time.sleep(0.02)
+    until(ui, lambda: value(ui, "_board._pace().timer is None"))
+    times = value(ui, "list(_writes)")
+    return [later - earlier for earlier, later in zip(times, times[1:], strict=False)]
+
+
+def test_the_board_is_written_at_most_four_times_a_second(ui: HeadlessUI) -> None:
+    ui.call("agent.list")
+    # No session works or waits, so no line has a time that grows old, and
+    # nothing writes the board but what the test says has changed.
+    assert lines(ui)[0] == "Sessions: 3 idle."
+    until(ui, lambda: value(ui, "_board._pace().timer is None"))
+    ui.eval(
+        "_writes = []\n"
+        "_write = _board.write\n"
+        "def _counted(buffer):\n"
+        "    _writes.append(ed.loop.time())\n"
+        "    _write(buffer)\n"
+        "_board.write = _counted"
+    )
+    try:
+        # States that change all the time are written every quarter of a second.
+        between = gaps(ui, "state", 1.2)
+        assert 2 <= len(between) <= 5 and min(between) >= 0.25
+        # What the agents do is written once a second.
+        between = gaps(ui, "activity", 2.3)
+        assert 1 <= len(between) <= 2 and min(between) >= 0.99
+        # A change of state does not wait for that second.
+        ui.eval(
+            "_writes.clear(); _asked = ed.loop.time(); "
+            "_board.changed(None, 'activity'); _board.changed(None, 'state')"
+        )
+        until(ui, lambda: value(ui, "len(_writes)") == 1)
+        assert value(ui, "_writes[0] - _asked") < 0.9
+        assert value(ui, "_board._pace().timer is None")
+    finally:
+        ui.eval("_board.write = _write")

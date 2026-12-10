@@ -485,4 +485,73 @@ stage 1 is merged by then.
     is done, in a column after its state. The summary item links to that
     list, and the state alone does not show which sessions it counts.
 
-Stages 3 to 7 are not built yet.
+- **Stage 3, the board (ALG-60)** is built as section 6 describes, without
+  the user's order, and with these differences and additions.
+  - `rig/std/agent_board.py` has the mode `agent-board`, `agent.list` and
+    `agent.board_open`. What a line says is in `rig/agent/attention.py`:
+    `since`, `doing`, `Row`, `line`, `head` and `age` are pure functions.
+  - A line has no column for a pin yet, and its note is always empty: both
+    are stage 4. The first line counts the sessions by state, and the count
+    of interruptions is stage 5. It also counts the sessions that are idle.
+  - **What changed since** needs to know what happened to an entry after the
+    user saw it. So the end of a turn and each permission request take a
+    serial number of their own, which the entry keeps (`Entry.ended` and
+    `Entry.asked`). A turn that ended after the user looked is counted even
+    when its last entry was on screen already. `since` reads the entries
+    from the end, back to the end of a turn that was seen.
+  - The board counts what changed once for each pair of serial numbers, that
+    of the conversation and that of the last look. A conversation that is on
+    screen in the frame that has the keyboard has nothing new.
+  - **The state** is in the words of the status bar: "needs you", "done",
+    "working", "starting", "sign in" and "stopped". A session that neither
+    works nor waits is "idle". The time is since when a session waits. For
+    a session that works it is since its state last changed
+    (`Attention.changed`), and an idle session has none.
+  - **The Now column** names the tool call of the request that waits, or
+    the newest tool call of the last turn that has not ended, or the newest
+    of that turn. It gives the kind as a word and then the title, as in
+    "Run: git push", and it is cut at 40 characters. A session whose agent
+    asks for a form says "asks for a form", and one that needs a sign-in
+    says so. A terminal session says "in the terminal panel".
+  - The "Changed 3 files" of the example in section 6 is not built. Only
+    the snapshot of a turn has that number, and git has to be asked for it.
+    `v` on the line lists those files.
+  - The line of a session that is blocked has the face `agent-asking`.
+  - **Every command for "this conversation" is about the session of the
+    line** while the board has the keyboard, because `_here()` finds that
+    session. So `a`, `A`, `r`, `R`, `d` and `v` are the commands that a
+    conversation binds to the same keys. On the line of a terminal session
+    they say that it is answered in its terminal.
+  - The echo area shows the whole request once, when the cursor comes to
+    the line or the request arrives there, after a command. It has the keys
+    of the answers, as the question of `agent.answer` has.
+  - Closing the comparison that `d` opened goes back to the board, and not
+    to the conversation.
+  - `<return>` puts the cursor at the first entry that was not seen, at the
+    top of the window. When everything was seen, the session is shown as
+    `agent.next_waiting` shows it.
+  - `N` steps through the queue on the board as `agent.next_waiting` does
+    elsewhere: from the line of a session that waits, it goes to the line
+    of the next. `g` is `agent.list`.
+  - **Writing again** follows the new hook `agent_session_changed`, which
+    runs with a session and `state` or `activity`. A change of state is
+    written a quarter of a second after the last write, and a change of
+    tool call or plan a second after it. The write is always made from the
+    event loop, never in the middle of what changed. Only the text that
+    differs is replaced.
+  - The times on the lines grow old while nothing else changes. While a
+    window or a panel shows the board, it is written again when the text of
+    a time would change, which is once a second at most.
+  - The board is shown with the role `output`, as the list was. With
+    Electron that is the panel at the bottom, which shows about ten lines
+    until it is made larger. The option `placement` moves it.
+  - **The benchmark** has the run `with_thirty_sessions_and_the_board` when
+    `--agent` is given. Thirty scripted sessions stream text into
+    conversations that no window shows, and the board is on screen. On
+    macOS, with 2,000 keys, the 99th percentile in the engine was 1.8 ms
+    against the limit of 5 ms, and no step of a session held the loop for
+    longer than 0.2 ms. Without `--agent` the benchmark starts no agent, so
+    the command is `python -m rig.tools.bench --keys 2000 --check --agent
+    "python tests/acpkit.py plain"`.
+
+Stages 4 to 7 are not built yet.

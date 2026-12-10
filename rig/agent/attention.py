@@ -1,5 +1,5 @@
-"""What a session keeps of the user's attention, and the queue of the
-sessions that wait (doc/SUPERVISION.md 3 to 5).
+"""What a session keeps of the user's attention, the queue of the sessions
+that wait, and what the board says of a session (doc/SUPERVISION.md 3 to 6).
 
 Nothing of the editor's is imported here.  Every time is a reading of `now`
 that is given to a function, so that the parts are pure and a unit test can
@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from rig.agent.transcript import Entry
 
 # How a session waits (section 3).
 BLOCKED = "blocked"  # its agent can do nothing until the user acts
@@ -25,6 +28,12 @@ LOOKED = "looked"  # the session of a request that waits was looked at
 ANSWERED = "answered"  # the user answered the request
 DROPPED = "dropped"  # the request went with its turn or its agent, and nobody answered
 EVENTS = 1000  # that the record keeps
+
+# The mark of urgency of a line of the board, by how its session waits.
+MARKS = {BLOCKED: "!", FINISHED: "+"}
+NOW_WIDTH = 40  # the most characters of what an agent does now that a line shows
+# The statuses of a tool call that has ended, as in `rig.agent.transcript`.
+ENDED = ("completed", "failed", "cancelled")
 
 
 def now() -> float:
@@ -59,6 +68,8 @@ class Attention:
     blocked: float | None = None
     # When the last turn ended, or None while one runs and before the first.
     ended: float | None = None
+    # When the session's state last changed, or None if it never has.
+    changed: float | None = None
     # How many requests the session has made, which numbers them in the
     # record, and the number of the newest that the user has looked at.
     requests: int = 0
@@ -136,3 +147,195 @@ class Record:
 
     def __len__(self) -> int:
         return len(self._events)
+
+
+# -- what changed since the user last looked (section 4) -------------------------------
+
+
+def _count(number: int, word: str) -> str:
+    return f"{number} {word}{'' if number == 1 else 's'}"
+
+
+class Since(NamedTuple):
+    """What a conversation gained after what the user saw of it last: the
+    turns that ended, the tool calls, the files that those tool calls named,
+    and the questions that were asked.  `first` is the first entry that was
+    not seen, or None if there is none."""
+
+    turns: int = 0
+    tools: int = 0
+    files: int = 0
+    questions: int = 0
+    first: Entry | None = None
+
+    def words(self) -> str:
+        """As the board writes it: "2 turns, 14 tools, 5 files".  A count
+        that is zero is left out, so nothing new is the empty string."""
+        counts = (
+            (self.turns, "turn"),
+            (self.tools, "tool"),
+            (self.files, "file"),
+            (self.questions, "question"),
+        )
+        return ", ".join(_count(number, word) for number, word in counts if number)
+
+
+def since(entries: Sequence[Entry], serial: int) -> Since:
+    """What ENTRIES gained after the serial number SERIAL, which is that of
+    the conversation when the user last looked at it.
+
+    An entry is after SERIAL if its own number is.  So is what happened to
+    an entry later, whatever its own number: a permission that was asked
+    for a tool call, and the end of a turn at its last entry.  The first
+    entry that was not seen is the first that is after SERIAL in either way.
+
+    The entries are read from the end, back to the last entry of a turn
+    whose end was seen.  Nothing before it can be after SERIAL: a turn ends
+    at an entry of its own, and a permission is asked for a tool call of
+    the turn that asks."""
+    turns = tools = questions = 0
+    files: set[str] = set()
+    first: Entry | None = None
+    for entry in reversed(entries):
+        if entry.kind in ("header", "plan"):
+            continue
+        new = entry.serial > serial
+        asked = sum(1 for at in entry.asked if at > serial)
+        ended = entry.ended > serial
+        if new or asked or ended:
+            first = entry
+        turns += ended
+        questions += asked
+        if new and entry.kind == "tool":
+            tools += 1
+            files.update(place.path for place in entry.locations)
+            found = entry.diff
+            if found is not None:
+                files.add(found.path)
+        if 0 < entry.ended <= serial:
+            break
+    return Since(turns, tools, len(files), questions, first)
+
+
+def doing(entries: Sequence[Entry], asked: Entry | None = None) -> Entry | None:
+    """The tool call that says what an agent does now: ASKED, which a
+    request waits on, or else the newest tool call of the last turn that has
+    not ended, or else the newest of that turn.  None if the turn has used
+    no tool.  The last turn is what follows the last entry of the turn
+    before it, which is the newest entry but the last at which a turn ended."""
+    if asked is not None:
+        return asked
+    newest: Entry | None = None
+    last = True
+    for entry in reversed(entries):
+        if entry.kind == "plan":
+            continue
+        if entry.ended and not last:
+            break
+        last = False
+        if entry.kind != "tool":
+            continue
+        if entry.status not in ENDED:
+            return entry
+        if newest is None:
+            newest = entry
+    return newest
+
+
+# -- the lines of the board (section 6) ------------------------------------------------
+
+
+def age(seconds: float) -> str:
+    """For how long, as the board writes it: `40s`, `2m`, `3h`, `5d`."""
+    whole = max(0, int(seconds))
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
+        if whole >= size:
+            return f"{whole // size}{unit}"
+    return f"{whole}s"
+
+
+def until_older(seconds: float) -> float:
+    """How many seconds from now `age` says something else of a time that
+    is SECONDS long now."""
+    seconds = max(0.0, seconds)
+    step = next((size for size in (86400, 3600, 60) if seconds >= size), 1)
+    return step - seconds % step
+
+
+def cut(text: str, width: int) -> str:
+    """TEXT on one line, and no longer than WIDTH: what is cut ends in `…`."""
+    text = " ".join(text.split())
+    return text if len(text) <= width else f"{text[: max(0, width - 1)]}…"
+
+
+@dataclass(frozen=True)
+class Row:
+    """What the board says of one session.
+
+    `waits` is BLOCKED or FINISHED for a session that waits, and None for
+    another.  `age` is for how many seconds the session has been in its
+    state, or None where the board gives no time.  `plan` is the steps of
+    the agent's plan that are done and those that it has, or None for a
+    session with no plan."""
+
+    session: str  # its label, as its tab has it
+    project: str  # and the branch after `·` when the session has a worktree
+    state: str  # as a word
+    waits: str | None = None
+    age: float | None = None
+    now: str = ""  # what the agent does
+    since: str = ""  # what changed since the user last looked
+    plan: tuple[int, int] | None = None
+    note: str = ""  # the user's own words about the session
+
+    def cells(self) -> tuple[str, ...]:
+        """The columns as text, in the order in which a line has them."""
+        return (
+            MARKS.get(self.waits or "", ""),
+            self.session,
+            self.project,
+            self.state,
+            "" if self.age is None else age(self.age),
+            cut(self.now, NOW_WIDTH),
+            self.since,
+            "" if self.plan is None else f"{self.plan[0]}/{self.plan[1]}",
+            cut(self.note, 10_000),
+        )
+
+
+def widths(rows: Iterable[Row]) -> tuple[int, ...]:
+    """The width of each column of ROWS: that of its longest text."""
+    found = [0] * 9
+    for row in rows:
+        found = [max(width, len(cell)) for width, cell in zip(found, row.cells(), strict=True)]
+    return tuple(found)
+
+
+def line(row: Row, wide: Sequence[int]) -> str:
+    """The line of ROW, with each column as wide as WIDE says, which is what
+    `widths` gives for the rows of one board.  The time is next to the state
+    that it is the time of, and it and the plan are set to the right."""
+    mark, session, project, state, time_, now_, changed, plan, note = row.cells()
+    parts = (
+        f"{mark:<1} {session:<{wide[1]}}",
+        f"{project:<{wide[2]}}",
+        f"{state:<{wide[3]}} {time_:>{wide[4]}}",
+        f"{now_:<{wide[5]}}",
+        f"{changed:<{wide[6]}}",
+        f"{plan:>{wide[7]}}",
+        note,
+    )
+    return "  ".join(parts).rstrip()
+
+
+def head(counts: Mapping[str, int]) -> str:
+    """The first line of the board, which counts the sessions by state:
+    "Sessions: 2 need you, 3 done, 5 working."  COUNTS has the number of
+    each state by its words, in the order in which they are said.  A count
+    that is zero is left out."""
+    parts = [
+        f"{number} {'needs you' if words == 'need you' and number == 1 else words}"
+        for words, number in counts.items()
+        if number
+    ]
+    return f"Sessions: {', '.join(parts)}." if parts else "No sessions."

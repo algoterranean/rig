@@ -1,0 +1,450 @@
+"""Standard commands: the board, which is the list of every session with an
+agent (doc/SUPERVISION.md 6).
+
+`agent.list` shows it.  It has one line for each session, of every project
+and of both kinds, in the order in which the sessions were started.  A line
+says what its agent is doing and what has changed since the user last looked
+at the session, and the keys of the board act on the session of the line
+that the cursor is on: they show it, answer its request, or compare its
+change.
+
+The board is written again as the sessions change, at most four times a
+second, and the cursor of a window stays on its session.
+
+What a line says is in `rig/agent/attention.py`, which needs no editor.  This
+file is a part of the agent commands of `rig/std/agent.py`, kept apart for
+its length, and uses what is private to that file.
+"""
+# pyright: reportPrivateUsage=false
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from typing import Any, cast
+
+from rig.agent import attention, hooks, status
+from rig.agent.session import Session, agent_session_changed
+from rig.agent.transcript import FACE_ASKING, KINDS, Entry, difference, one_line
+from rig.commands import command
+from rig.editor import ed
+from rig.errors import RigError
+from rig.hooks import post_command, window_changed
+from rig.keymap import Keymap
+from rig.live import keep
+from rig.live.run import SpecialMode, finish_special
+from rig.std import agent as base
+from rig.std import agent_attention
+from rig.std.agent_attention import AnySession
+from rig.text.buffer import Buffer
+from rig.window import View
+
+LAYER = "agent-board"  # the faces of the board
+STATE_EVERY = 0.25  # seconds between two writes when a session changed state
+NOW_EVERY = 1.0  # the same when what an agent does changed, and nothing else
+IDLE = "idle"  # what is said of a session that neither works nor waits
+# What the Now column says of a session that has no tool call to name.
+IN_TERMINAL = "in the terminal panel"
+FORM = "asks for a form"
+SIGN_IN = "needs a sign-in: agent.login"
+
+
+class AgentBoardMode(SpecialMode):
+    """The mode of the board.  Only Rig writes there, so a plain key is a
+    command, and it is about the session of the line."""
+
+    name = "agent-board"
+    label = "Sessions"
+    keymap = Keymap("agent-board")
+
+
+_keys = cast(Keymap, AgentBoardMode.keymap)
+for _key, _command in {
+    "<return>": "agent.board_open",
+    "a": "agent.allow",
+    "A": "agent.allow_always",
+    "r": "agent.reject",
+    "R": "agent.reject_always",
+    "d": "agent.diff",
+    "v": "agent.review",
+    "N": "agent.next_waiting",
+    "n": "next_line",
+    "p": "previous_line",
+    "g": "agent.list",
+    "q": "quit_window",
+}.items():
+    _keys.bind(_key, _command)
+
+
+# -- what a line says ------------------------------------------------------------------
+
+
+def _seen() -> dict[int, tuple[tuple[int, int], attention.Since]]:
+    """What each conversation gained since the user last looked, by the
+    identity of its session, with the two serial numbers that it was
+    counted at.  The count reads the entries of a turn or more, and nothing
+    that it counts changes while both numbers stay as they are."""
+    return keep("agent board since", dict[int, tuple[tuple[int, int], attention.Since]])
+
+
+def since(session: Session, shown: set[int] | None = None) -> attention.Since:
+    """What the conversation of SESSION gained since the user last looked
+    at it.  Nothing, while the user looks at it: what is on screen in the
+    frame that has the keyboard is seen as it arrives.  SHOWN is what
+    `agent_attention.on_screen` gives, for a caller that has it already."""
+    if id(session.buffer) in (agent_attention.on_screen() if shown is None else shown):
+        return attention.Since()
+    key = (session.transcript.serial, session.attention.serial)
+    found = _seen().get(id(session))
+    if found is None or found[0] != key:
+        counted = attention.since(session.transcript.entries, session.attention.serial)
+        found = _seen()[id(session)] = (key, counted)
+    return found[1]
+
+
+def _tool(entry: Entry) -> str:
+    """A tool call as the Now column names it: its kind as a word and its
+    title, such as "Run: git push".  A title that begins with the word is
+    not given it twice."""
+    title = one_line(entry.title)
+    if entry.tool_kind == "other" and title:
+        return title
+    kind = KINDS.get(entry.tool_kind, entry.tool_kind)
+    if not title or title.lower().startswith(kind.lower()):
+        return title or kind
+    return f"{kind}: {title}"
+
+
+def _now(session: Session) -> str:
+    """What the agent of SESSION does now: the request that waits, the tool
+    call that runs, or the last one that ended."""
+    asking = next(iter(session.waiting()), None)
+    if asking is None:
+        if base.form_frame(session) is not None:
+            return FORM
+        if session.state == "signed_out":
+            return SIGN_IN
+    found = attention.doing(session.transcript.entries, asking.entry if asking else None)
+    if found is not None:
+        return _tool(found)
+    # A request for a tool call that the conversation does not show.
+    return one_line(asking.request.tool_call.title or "") or "use a tool" if asking else ""
+
+
+def row(session: AnySession, at: float, shown: set[int] | None = None) -> tuple[attention.Row, str]:
+    """What the board says of SESSION at the time AT, and the count of the
+    first line that the session is part of.  SHOWN is as for `since`."""
+    waits = session.waits()
+    if isinstance(session, Session):
+        said = status._conversation(session)
+        project = base.project_and_branch(session)
+    else:
+        said = status._terminal(session)
+        project = str(getattr(session.workspace, "name", ""))
+    # A session that neither works nor waits is idle, or has ended.
+    state = session.state if isinstance(session, Session) and session.state == "ended" else IDLE
+    words, count = said if said is not None else (state, state)
+    since_when = waits.since if waits is not None else None
+    if since_when is None and count == status.WORKING:
+        since_when = session.attention.changed
+    kind = waits.kind if waits is not None else None
+    age = at - since_when if since_when is not None else None
+    if not isinstance(session, Session):
+        # A terminal has no conversation that Rig can read (section 4).
+        return attention.Row(session.label, project, words, kind, age, IN_TERMINAL), count
+    steps = session.transcript.plan
+    done = sum(1 for step in steps if step.status == "completed")
+    found = attention.Row(
+        session.label,
+        project,
+        words,
+        kind,
+        age,
+        now=_now(session),
+        since=since(session, shown).words(),
+        plan=(done, len(steps)) if steps else None,
+    )
+    return found, count
+
+
+@dataclass
+class Text:
+    """The board as text.  `rows` has the session of each line that has
+    one, by the number of the line.  `blocked` are the lines of the
+    sessions that are blocked.  `ages` are the times that the lines give,
+    in seconds."""
+
+    text: str
+    rows: dict[int, AnySession]
+    blocked: list[int]
+    ages: list[float]
+
+
+def text(at: float) -> Text:
+    """The board at the time AT: a line that counts the sessions by state,
+    and a line for each session, in the order in which they were started."""
+    shown = agent_attention.on_screen()
+    found = [(session, *row(session, at, shown)) for session in agent_attention.every()]
+    counts = {status.NEED: 0, status.DONE: 0, status.WORKING: 0, IDLE: 0}
+    for _, _, count in found:
+        counts[count] = counts.get(count, 0) + 1
+    wide = attention.widths(said for _, said, _ in found)
+    lines = [attention.head(counts), ""]
+    rows: dict[int, AnySession] = {}
+    blocked: list[int] = []
+    for session, said, _ in found:
+        number = len(lines) + 1
+        rows[number] = session
+        if said.waits == attention.BLOCKED:
+            blocked.append(number)
+        lines.append(attention.line(said, wide))
+    ages = [said.age for _, said, _ in found if said.age is not None]
+    return Text("\n".join(lines) + "\n", rows, blocked, ages)
+
+
+# -- writing ---------------------------------------------------------------------------
+
+
+def board() -> Buffer | None:
+    """The board, if it has been made."""
+    buffer = ed.buffers.get(base.LIST)
+    return buffer if buffer is not None and base.board_rows(buffer) is not None else None
+
+
+def _views(buffer: Buffer) -> list[View]:
+    return [v for frame in ed.frames.values() for v in frame.views.values() if v.buffer is buffer]
+
+
+def _line_of(rows: dict[int, AnySession], session: AnySession) -> int | None:
+    return next((number for number, other in rows.items() if other is session), None)
+
+
+def write(buffer: Buffer) -> None:
+    """Write the board again.  Only what differs is written.  The cursor of
+    each window stays on its session, wherever the line of that session now
+    is, and at its place in the line."""
+    pace = _pace()
+    if pace.timer is not None:
+        pace.timer.cancel()
+        pace.timer = None
+    loop = ed.loop
+    if loop is not None:
+        pace.written = loop.time()
+    found = text(attention.now())
+    was = base.board_rows(buffer) or {}
+    cursors: list[tuple[View, AnySession | None, int, int]] = []
+    for view in _views(buffer):
+        line, column = buffer.line_offset(view.cursor.pos)
+        cursors.append((view, was.get(line), line, column))
+    live = {id(session) for session in found.rows.values()}
+    for key in [key for key in _seen() if key not in live]:
+        del _seen()[key]  # of a session that has gone
+    buffer.locals[base.BOARD] = found.rows
+    start, end, new = difference(buffer.text, found.text)
+    if start != end or new:
+        buffer.read_only = False
+        buffer.replace(start, end, new)
+        finish_special(buffer)
+        layer = buffer.layer(LAYER)
+        layer.clear()
+        for line in found.blocked:
+            layer.add(buffer.line_start(line), buffer.line_end(line), face=FACE_ASKING)
+        for view, session, line, column in cursors:
+            there = _line_of(found.rows, session) if session is not None else None
+            line = there if there is not None else max(1, min(line, buffer.line_count))
+            at = min(buffer.line_start(line) + column, buffer.line_end(line))
+            if view.cursor.pos != at:
+                view.selections.set([(at, at)])
+        ed.update_frames()
+    if loop is not None and found.ages and _views(buffer):
+        # A time that a line gives grows old while nothing else changes.
+        wait = min(attention.until_older(age) for age in found.ages)
+        _later(max(wait, STATE_EVERY))
+
+
+@dataclass
+class _Pace:
+    """When the board was last written, on the loop's clock, and the timer
+    of the write that is to come, with the time that it is set for."""
+
+    written: float = 0.0
+    timer: asyncio.TimerHandle | None = None
+    due: float = 0.0
+
+
+def _pace() -> _Pace:
+    return keep("agent board pace", _Pace)
+
+
+def _write_now() -> None:
+    _pace().timer = None
+    buffer = board()
+    if buffer is not None:
+        write(buffer)
+
+
+def _later(wait: float) -> None:
+    """Have the board written in WAIT seconds, unless it is to be written
+    before that already."""
+    loop = ed.loop
+    if loop is None:
+        return
+    pace = _pace()
+    due = loop.time() + wait
+    if pace.timer is not None:
+        if pace.due <= due:
+            return
+        pace.timer.cancel()
+    pace.due = due
+    pace.timer = loop.call_later(wait, ed.guard, "writing the list of sessions", _write_now)
+
+
+def changed(_session: Any = None, what: str = "state") -> None:
+    """Something that the board says of a session has changed.  The board
+    is written again a quarter of a second after it was last written, or at
+    once if that is past.  When only what an agent does has changed, it is
+    written a second after it was last written."""
+    if board() is None:
+        return
+    loop = ed.loop
+    if loop is None:
+        _write_now()  # nothing runs that could write it later
+        return
+    every = STATE_EVERY if what == "state" else NOW_EVERY
+    _later(max(0.0, _pace().written + every - loop.time()))
+
+
+def _window_changed(_frame: Any) -> None:
+    """The board may be on screen now, with times that have grown old, or
+    the user may look at another session, whose line then has nothing new."""
+    changed()
+
+
+agent_session_changed.add(changed)
+window_changed.add(_window_changed)
+
+
+# -- the request of the line ---------------------------------------------------------------
+
+
+def _said() -> dict[int, tuple[Any, int]]:
+    """For each view of the board, the session and the number of the
+    request that the echo area was last given there."""
+    return keep("agent board requests", dict[int, tuple[Any, int]])
+
+
+def _echo(_command: Any = None) -> None:
+    """Show the whole request of the line that the cursor is on in the echo
+    area, once for each request: the line has room for its start only.  A
+    key of the board then answers it."""
+    frame = ed.frame
+    if frame is None or base.board_rows(frame.focus.buffer) is None:
+        return
+    view = frame.focus
+    said = _said()
+    for key in [key for key in said if key not in frame.views]:
+        said.pop(key)  # of a view that has gone
+    session = base.on_line(view)
+    number = 0
+    words = ""
+    if isinstance(session, Session):
+        asking = next(iter(session.waiting()), None)
+        if asking is not None:
+            number, words = asking.number, base._question(session, asking)
+        elif base.form_frame(session) is not None:
+            number, words = -1, f"{session.title} asks for a form, in the prompt area"
+    elif session is not None and session.state == hooks.ASKING:
+        number = session.attention.requests
+        words = f"{session.title} asks in its terminal: <return> shows it"
+    now = (session, number)
+    if said.get(view.id) == now:
+        return
+    said[view.id] = now
+    if words:
+        ed.message(words, frame=frame)
+
+
+post_command.add(_echo)
+
+
+# -- commands --------------------------------------------------------------------------
+
+
+@command(name="agent.list")
+def agent_list() -> None:
+    """Show the board: every session with an agent on one line, with its
+    project, its state and since when, what its agent does now, what has
+    changed since you last looked at it, and how far its plan is.  `!`
+    marks a session that needs you, and `+` one whose turn has ended.
+
+    <return> shows the session of the line, at the first thing that you
+    have not seen.  `a`, `A`, `r` and `R` answer its request, `d` compares
+    the change that it asks about, and `v` lists what its last turn changed.
+    `N` goes to the line of the session that has waited longest, and `g`
+    writes the board again."""
+    if not agent_attention.every():
+        raise RigError("There are no sessions with an agent")
+    buffer = ed.buffers.get(base.LIST) or ed.buffers.new(base.LIST)
+    if not isinstance(buffer.mode, AgentBoardMode):
+        buffer.set_mode(AgentBoardMode)
+        buffer.option_values.update({"wrap": False, "line_numbers": "off"})
+    first = base.board_rows(buffer) is None
+    write(buffer)
+    view = ed.show(buffer, "output", focus=True)
+    if first or base.on_line(view) is None:
+        # On the line of the first session, where the keys of the board act.
+        at = buffer.line_start(min(3, buffer.line_count))
+        view.selections.set([(at, at)])
+    changed()  # it is on screen now, and its times are kept up
+
+
+def _board_view() -> View:
+    view = base._frame().focus
+    if base.board_rows(view.buffer) is None:
+        raise RigError("This is for the list that agent.list shows")
+    return view
+
+
+@command(name="agent.board_open")
+def agent_board_open() -> None:
+    """Show the session of this line of the board.  A conversation has the
+    cursor at the first thing in it that you have not seen, and if you have
+    seen it all it is shown as `agent.show` shows it.  A session in a
+    terminal is shown by its tab."""
+    session = base.on_line(_board_view())
+    if session is None:
+        raise RigError("No session is on this line")
+    # What was not seen is found before the conversation is shown, and seen.
+    first = since(session).first if isinstance(session, Session) else None
+    agent_attention.show(session)
+    if first is None or not isinstance(session, Session):
+        return
+    if not session.waiting() and base.form_frame(session) is not None:
+        return  # the keyboard is in the form that its agent asks for
+    frame = base._frame()
+    view = next((w for w in frame.windows() if w.buffer is session.buffer), None)
+    session.flush()  # the entry is in the buffer before the cursor is put there
+    place = session.place_of(first)
+    if view is None or place is None:
+        return
+    frame.focus_view(view)
+    view.selections.set([(place, place)])
+    view.reveal(place, "top")
+
+
+def next_waiting(view: View, waiting: list[AnySession]) -> None:
+    """`agent.next_waiting` on the board: the cursor of VIEW goes to the
+    line of the session at the front of WAITING, which is the queue.  From
+    the line of a session that waits, it goes to the session after it."""
+    buffer = view.buffer
+    write(buffer)  # a session that has just begun to wait has its line
+    rest = attention.after(waiting, base.on_line(view))
+    target = rest[0] if rest else waiting[0]
+    line = _line_of(base.board_rows(buffer) or {}, target)
+    if line is None:
+        raise RigError(f"{target.title} has no line here")
+    at = buffer.line_start(line)
+    view.selections.set([(at, at)])
+    view.reveal(at, "nearest")
+    if not rest:
+        ed.message(f"{target.title} is the only session that waits")

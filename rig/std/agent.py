@@ -29,7 +29,7 @@ from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
-from rig.agent.session import Asking, Session
+from rig.agent.session import Asking, Session, agent_session_changed
 from rig.agent.transcript import LINK, Entry, one_line, option_keys
 from rig.commands import Ask, command
 from rig.completion import Candidate, Part
@@ -58,7 +58,8 @@ RULE = "─" * 40
 # What stays at the end of a conversation that has an input cell: a blank
 # line, a rule, and the line that the cell is in.
 TAIL = f"\n{RULE}\n"
-LIST = "*agents*"
+LIST = "*agents*"  # the board (rig/std/agent_board.py)
+BOARD = "agent_board"  # in the locals of the board: the session of each line, by its number
 HOOKS_BUFFER = "*agent hooks*"  # the lines that a hooks file gains or loses
 KIND = "agent"  # of a conversation, in the session file (rig/session.py)
 # What a conversation says that was brought back with the windows.
@@ -288,10 +289,33 @@ def _of_project(workspace: Workspace) -> list[Session]:
     return [session for session in sessions() if session.workspace is workspace]
 
 
+def board_rows(buffer: Buffer) -> dict[int, Any] | None:
+    """The session of each line of BUFFER that has one, by the number of the
+    line, if BUFFER is the board (doc/SUPERVISION.md 6).  None if it is not."""
+    found: Any = buffer.locals.get(BOARD)
+    return cast(dict[int, Any], found) if isinstance(found, dict) else None
+
+
+def on_line(view: View) -> Session | hooks.TerminalSession | None:
+    """The session of the line of the board that the cursor of VIEW is on."""
+    rows = board_rows(view.buffer)
+    return rows.get(view.buffer.line_of(view.cursor.pos)) if rows else None
+
+
 def _here() -> Session:
     """The session that a command is about: that of the conversation or the
-    input cell that has the keyboard, or else the project's newest."""
+    input cell that has the keyboard, or else the project's newest.  On the
+    board it is the session of the line that the cursor is on."""
     frame = _frame()
+    if board_rows(frame.focus.buffer) is not None:
+        on_board = on_line(frame.focus)
+        if on_board is None:
+            raise RigError("No session is on this line")
+        if not isinstance(on_board, Session):
+            raise RigError(
+                f"{on_board.title} runs in a terminal, and is answered there: <return> shows it"
+            )
+        return on_board
     found = session_of(frame.focus.buffer) or session_of(frame.window.buffer)
     if found is not None:
         return found
@@ -507,6 +531,7 @@ def make_session(
     # What a tab says: `Claude`, and `Claude <2>` for a second conversation.
     buffer.locals["tab_title"] = f"{profile.title} {label[len(profile.name) :]}".strip()
     sessions().append(session)
+    agent_session_changed.run(session, "state")  # a list of the sessions has one more
     return session
 
 
@@ -603,6 +628,7 @@ def _killed(buffer: Buffer) -> None:
         session.cell = None
     with contextlib.suppress(ValueError):
         sessions().remove(session)
+    agent_session_changed.run(session, "state")  # a list of the sessions has one fewer
     session.close()
     from rig.std import agent_worktree
 
@@ -1361,9 +1387,11 @@ def _elsewhere(session: Session) -> None:
         frame.focus_view(other)
 
 
-def _compare(session: Session, entry: Entry) -> None:
+def _compare(session: Session, entry: Entry, home: Buffer | None = None) -> None:
     """Show the change that the tool call ENTRY carries: what the file held
-    at the left of what it will hold (doc/ACP.md 11.2)."""
+    at the left of what it will hold (doc/ACP.md 11.2).  HOME is the buffer
+    to go back to when the comparison is closed, which is the board when the
+    comparison was asked for there, and otherwise the conversation."""
     found = entry.diff
     if found is None:
         raise RigError("This tool call changes no file")
@@ -1380,13 +1408,23 @@ def _compare(session: Session, entry: Entry) -> None:
         has the keyboard if that window had it.  A comparison that ended
         because the user showed something else in one of its windows leaves
         what the user showed, and the keyboard, where they are."""
-        if not closed or session.detached or frame.id not in ed.frames:
-            return
-        if frame.workspace is not session.workspace or window not in frame.windows():
+        if not closed or frame.id not in ed.frames or window not in frame.windows():
             return
         if window.buffer is not new:
             return  # the user has put something else there
         there = frame.focus is window
+        if home is not None:
+            if ed.buffers.get(home.name) is not home:
+                return
+            shown = next((v for v in frame.views_in_order() if v.buffer is home), None)
+            if shown is None:
+                window.show(home)
+                shown = window
+            if there:
+                frame.focus_view(shown)
+            return
+        if session.detached or frame.workspace is not session.workspace:
+            return
         if not _on_screen(session, frame):
             window.show(session.buffer)
         if there:
@@ -1483,9 +1521,12 @@ def _tool_for_diff(session: Session) -> Entry:
 def agent_diff() -> None:
     """Compare what a file held with what a tool call of the agent makes of
     it: the tool call at the cursor, or else that of the oldest permission
-    request.  `diff.close` goes back to the conversation."""
+    request.  `diff.close` goes back to the conversation, or to the list of
+    the sessions if the comparison was asked for there."""
     session = _here()
-    _compare(session, _tool_for_diff(session))
+    asked_in = _frame().focus.buffer
+    home = asked_in if board_rows(asked_in) is not None else None
+    _compare(session, _tool_for_diff(session), home)
 
 
 @command(name="agent.open")
@@ -1935,31 +1976,6 @@ def project_and_branch(session: Session) -> str:
     return f"{name}·{branch or session.worktree.name}"
 
 
-@command(name="agent.list")
-def agent_list() -> None:
-    """List every session with an agent, with its project and its state.
-    One that runs in the terminal panel says so, and one that waits for you
-    says whether it needs you or is done."""
-    rows = [(s.label, project_and_branch(s), s.state, s.waits()) for s in sessions()]
-    rows += [
-        (s.label, s.workspace.name, f"{s.state} (terminal)", s.waits()) for s in terminal_sessions()
-    ]
-    if not rows:
-        raise RigError("There are no sessions with an agent")
-    buffer = special_buffer(LIST, SpecialMode)
-    width = max(len(label) for label, _, _, _ in rows)
-    names = max(len(name) for _, name, _, _ in rows)
-    states = max(len(state) for _, _, state, _ in rows)
-    for label, name, state, waits in rows:
-        # A session that waits says how, in the words of the status bar's
-        # count (doc/SUPERVISION.md 5): its state alone does not.
-        mark = "" if waits is None else status.WAITS[waits.kind]
-        line = f"{label:<{width}}  {name:<{names}}  {state:<{states}}  {mark}"
-        buffer.insert(len(buffer), f"{line.rstrip()}\n")
-    finish_special(buffer)
-    ed.show(buffer, "output", focus=True)
-
-
 # -- agents in the terminal panel (doc/ACP.md 15) -------------------------------------
 
 # The keys of a terminal in which an agent's program runs.  Another terminal
@@ -2003,6 +2019,7 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
 
         # The record of its question, and whether its tab is looked at now.
         agent_attention.reported(session, before)
+        agent_session_changed.run(session, "state")
     ed.update_frames()  # the item in the status bar, and the plan's limit
     if session.state == before:
         return
@@ -2107,6 +2124,7 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
 
         server.remove(session)
         agent_attention.gone(session)  # the record of a question that it still asked
+        agent_session_changed.run(session, "state")  # a list of the sessions has one fewer
         if session.buffer is not None:
             # The tab stays until a key closes it, and every key is one
             # again: `C-c` is no prefix where no program is left to send to.
@@ -2136,6 +2154,7 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
     session.label = str(terminal.buffer.locals.get("terminal_label", profile.name))
     # The right of the status bar, while this terminal is the one described.
     terminal.buffer.locals["terminal_status"] = lambda: status.limit_items(session)
+    agent_session_changed.run(session, "state")  # a list of the sessions has one more
     if said:
         ed.message(". ".join(said))
 

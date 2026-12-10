@@ -143,6 +143,13 @@ class Entry:
     # The files that a tool call changed under a buffer with unsaved text
     # (doc/ACP.md 12.3), as the tool call names them.
     collides: tuple[str, ...] = ()
+    # The serial numbers at which a permission was asked for a tool call,
+    # and the one at which a turn ended whose last entry this is, or 0.
+    # Each is a number of its own, which no entry has.  So what happened to
+    # an entry that the user had seen already is still after what the user
+    # saw (doc/SUPERVISION.md 4).
+    asked: tuple[int, ...] = ()
+    ended: int = 0
     # The counts of the comparison that was counted last, and what it was.
     _counted: tuple[acp.Diff, int, int] | None = None
 
@@ -207,9 +214,30 @@ class Transcript:
 
     @property
     def serial(self) -> int:
-        """The serial number of the entry that was added last, or 0 if
-        there is none yet."""
+        """The serial number that was given last: that of the newest entry,
+        or that of something that has happened to an entry since (`_mark`).
+        0 if there is none yet."""
         return self._serial
+
+    @property
+    def plan(self) -> tuple[acp.PlanEntry, ...]:
+        """The steps of the agent's plan, or none if it has sent no plan."""
+        return self._plan.plan if self._plan is not None else ()
+
+    def _mark(self) -> int:
+        """A serial number for something that happened to an entry that is
+        there already.  No entry has the number."""
+        self._serial += 1
+        return self._serial
+
+    def end_turn(self) -> Entry | None:
+        """A turn has ended: the entry that is the last keeps when, and is
+        returned.  None if the conversation has no entry that a turn made."""
+        entry = self._last()
+        if entry is None or entry.kind == "header":
+            return None
+        entry.ended = self._mark()
+        return entry
 
     # -- what Rig writes itself --------------------------------------------------------
 
@@ -259,6 +287,7 @@ class Transcript:
         drawn under it.  The tool call is shown, if it was not already."""
         entry = self.tool_update(call)
         entry.options = options
+        entry.asked = (*entry.asked, self._mark())
         return entry
 
     def answered(self, entry: Entry) -> None:
