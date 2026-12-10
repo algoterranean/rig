@@ -454,10 +454,10 @@ stage 1 is merged by then.
     one request: it arrives when the session becomes `asking`, and it is
     answered when the program goes on or ends its turn. It is dropped when
     the program starts a session anew or exits. The label of a
-    terminal session ends in " (terminal)". The interruptions of stage 5
-    are not recorded yet. A form is not recorded either: it is asked at
-    once in the prompt area of the frame that has the keyboard, so there
-    is no way to it that a time could measure.
+    terminal session ends in " (terminal)". An interruption is recorded
+    since stage 5, as an event of a fifth kind. A form is not recorded: it
+    is asked at once in the prompt area of the frame that has the
+    keyboard, so there is no way to it that a time could measure.
   - The queue has three groups, as S13 decides: the sessions whose agents
     ask something, then those that need a sign-in or have stopped, then
     the finished ones. `Waits.asks` tells the first group from the second.
@@ -492,8 +492,9 @@ stage 1 is merged by then.
     `agent.board_open`. What a line says is in `rig/agent/attention.py`:
     `since`, `doing`, `Row`, `line`, `head` and `age` are pure functions.
   - A line has no column for a pin yet, and its note is always empty: both
-    are stage 4. The first line counts the sessions by state, and the count
-    of interruptions is stage 5. It also counts the sessions that are idle.
+    are stage 4. The first line counts the sessions by state, and since
+    stage 5 the interruptions of the last hour. It also counts the sessions
+    that are idle.
   - **What changed since** needs to know what happened to an entry after the
     user saw it. So the end of a turn and each permission request take a
     serial number of their own, which the entry keeps (`Entry.ended` and

@@ -163,6 +163,7 @@ def _schedule(*, again: bool = False) -> None:
 def _tick() -> None:
     """The time of a notice that was held is up."""
     _timer().handle = None
+    _prune()  # with or without a frame: a notice must not keep a session that has gone
     frame = _frame()
     if frame is None:
         # Nobody is there to be told.  The notices stay held, and the timer
@@ -170,7 +171,6 @@ def _tick() -> None:
         # long past, and nothing else would deliver them then.
         _schedule(again=True)
         return
-    _prune()
     _deliver(frame, budget().tick(attention.now(), _longest(), key=_key()))
     _schedule()
 
@@ -207,11 +207,10 @@ def notify(session: AnySession, kind: str, text: str, frame: Frame | None = None
 
 
 def _at_boundary() -> None:
-    frame = _frame()
-    if frame is None:
-        return
     _prune()
-    _deliver(frame, budget().boundary(attention.now(), key=_key()))
+    frame = _frame()
+    if frame is not None:
+        _deliver(frame, budget().boundary(attention.now(), key=_key()))
     _schedule()
 
 

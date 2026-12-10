@@ -477,11 +477,17 @@ def test_a_save_that_the_user_did_not_ask_for_is_no_boundary(ui: HeadlessUI, pro
 def test_the_timer_tries_again_while_no_frame_has_the_keyboard(
     ui: HeadlessUI, project: Path
 ) -> None:
-    sessions(ui, project, 1)
+    sessions(ui, project, 2)
     bells = ui.model.bells
     finish(ui, A)
-    # The time of the notice comes while no frame has the keyboard: nobody
-    # is told, the notice stays, and the timer is set for a minute later.
+    finish(ui, B)
+    assert held(ui) == [("kit", "finished"), ("kit<2>", "finished")]
+    ui.eval(f"ed.buffers.kill({B}.buffer)")
+    until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
+    # The time of the notices comes while no frame has the keyboard: nobody
+    # is told, the notice of the session that is still there stays, and the
+    # timer is set for a minute later.  The session that has gone is not
+    # kept by its notice.
     ui.eval(
         "_last, ed.last_frame = ed.last_frame, None\n"
         "_budget._tick()\n"
