@@ -97,7 +97,7 @@ def test_a_line_says_what_its_session_does_and_a_request_is_answered_from_it(
     until(ui, lambda: value(ui, f"len({C}.transcript.entries) > 3"))
     ui.call("agent.list")
     assert lines(ui) == [
-        "Sessions: 1 needs you, 1 done, 1 working.",
+        "Sessions: 1 needs you, 1 done, 1 working. Interruptions in the last hour: 1.",
         "",
         "+ kit alpha done Read: notes.txt 1 turn, 1 tool 1/2",
         "! kit<2> alpha needs you Edit: notes.txt 1 tool, 1 file, 1 question",
@@ -129,7 +129,7 @@ def test_a_line_says_what_its_session_does_and_a_request_is_answered_from_it(
     # The board is written again when its turn ends, and the cursor is
     # still on its session.
     until(ui, lambda: lines(ui)[3].startswith("+ kit<2> alpha done"))
-    assert lines(ui)[0] == "Sessions: 2 done, 1 working."
+    assert lines(ui)[0] == "Sessions: 2 done, 1 working. Interruptions in the last hour: 1."
     assert lines(ui)[3] == "+ kit<2> alpha done Edit: notes.txt 1 turn, 1 tool, 1 file, 1 question"
     assert cursor(ui) == (4, "kit<2>")
     # `v` lists what the last turn of the line's session changed.
@@ -199,7 +199,9 @@ def test_the_cursor_stays_on_its_session_and_the_key_goes_to_who_waits(ui: Headl
     # A turn of the second ends where nobody sees it.
     send_from(ui, "say done", B)
     until(ui, lambda: lines(ui)[3].startswith("+ kit<2> alpha done"))
-    assert lines(ui)[0] == "Sessions: 1 needs you, 1 done, 1 idle."
+    assert lines(ui)[0] == (
+        "Sessions: 1 needs you, 1 done, 1 idle. Interruptions in the last hour: 1."
+    )
     assert cursor(ui) == (5, "kit<3>")
     # `N` goes to the line of the session at the front of the queue, which
     # is the one that asks, and the echo area has its request.
@@ -222,7 +224,7 @@ def test_the_cursor_stays_on_its_session_and_the_key_goes_to_who_waits(ui: Headl
     assert cursor(ui) == (5, "kit<3>")
     ui.eval(f"ed.buffers.kill({A}.buffer)")
     until(ui, lambda: len(lines(ui)) == 4)
-    assert lines(ui)[0] == "Sessions: 1 done, 1 idle."
+    assert lines(ui)[0] == "Sessions: 1 done, 1 idle. Interruptions in the last hour: 1."
     assert cursor(ui) == (4, "kit<3>")
     # From a session that does not wait, `N` goes to the only one that does.
     ui.keys("N")
@@ -233,7 +235,8 @@ def test_the_cursor_stays_on_its_session_and_the_key_goes_to_who_waits(ui: Headl
     # The session of the cursor's own line goes.  The line holds another
     # session now, and the cursor is not left there for the next key.
     ui.eval(f"ed.buffers.kill({A}.buffer)")
-    until(ui, lambda: lines(ui) == ["Sessions: 1 idle.", "", "kit<3> alpha idle"])
+    first = "Sessions: 1 idle. Interruptions in the last hour: 1."
+    until(ui, lambda: lines(ui) == [first, "", "kit<3> alpha idle"])
     assert cursor(ui) == (1, None)
     ui.keys("a")
     assert ui.message == "No session is on this line"
@@ -483,7 +486,8 @@ def test_a_board_that_comes_back_has_times_that_grow_old_and_its_cursor(ui: Head
     ui.eval("ed.buffers.kill(_agent.sessions()[-1].buffer)")  # the third session
     ui.idle()
     ui.call("agent.list")
-    assert lines(ui)[0] == "Sessions: 1 needs you." and cursor(ui) == (3, "kit<2>")
+    assert lines(ui)[0] == "Sessions: 1 needs you. Interruptions in the last hour: 1."
+    assert cursor(ui) == (3, "kit<2>")
 
 
 def test_the_cursor_of_a_window_that_does_not_show_the_board_stays_on_its_session(
@@ -655,7 +659,9 @@ def test_a_note_and_a_group_and_the_lines_of_one_group(ui: HeadlessUI) -> None:
     # A session of no group that asks gets no line.  The first line counts it.
     send_from(ui, "ask", B)
     wait_for(ui, "asking", B)
-    until(ui, lambda: lines(ui)[0].startswith("Sessions: 1 needs you, 2 idle. Group 2 only"))
+    # Its request rang the bell, which the first line counts too.
+    said = "Sessions: 1 needs you, 2 idle. Interruptions in the last hour: 1. Group 2 only"
+    until(ui, lambda: lines(ui)[0].startswith(said))
     assert len(lines(ui)) == 4
     # What it gained since the last look is still counted once, and kept:
     # the first line needs its state at every write.
@@ -667,7 +673,7 @@ def test_a_note_and_a_group_and_the_lines_of_one_group(ui: HeadlessUI) -> None:
     assert [line.split()[1] for line in lines(ui)[2:]] == ["kit<3>", "kit"]
     # `0` shows all.  The line that was moved passed the one that was hidden.
     ui.keys("0")
-    assert lines(ui)[0] == "Sessions: 1 needs you, 2 idle."
+    assert lines(ui)[0] == "Sessions: 1 needs you, 2 idle. Interruptions in the last hour: 1."
     assert [line.split()[1] for line in lines(ui)[2:]] == ["kit<3>", "kit", "kit<2>"]
     assert cursor(ui) == (3, "kit<3>")
     # Run by its name, the command has no digit, and asks for one.

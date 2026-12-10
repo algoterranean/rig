@@ -1,6 +1,6 @@
 """What a session keeps of the user's attention, the queue of the sessions
-that wait, what the board says of a session, and the order of its lines,
-which is the user's (doc/SUPERVISION.md 3 to 6).
+that wait, what the board says of a session, the order of its lines, which
+is the user's, and the budget for interruptions (doc/SUPERVISION.md 3 to 7).
 
 Nothing of the editor's is imported here.  Every time is a reading of `now`
 that is given to a function, so that the parts are pure and a unit test can
@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
@@ -28,7 +28,15 @@ ARRIVED = "arrived"  # a request for the user arrived
 LOOKED = "looked"  # the session of a request that waits was looked at
 ANSWERED = "answered"  # the user answered the request
 DROPPED = "dropped"  # the request went with its turn or its agent, and nobody answered
+INTERRUPTED = "interrupted"  # an interruption was delivered: a bell with a message
 EVENTS = 1000  # that the record keeps
+
+# The kinds of notice (section 7).  A session that needs the user interrupts
+# at once, and the notice of one that has finished or stopped is held.
+NEEDS = "needs"  # its agent asks something, and can do nothing until it is answered
+STOPPED = "stopped"  # its agent has stopped
+APART = 60.0  # seconds that two interruptions are apart, at the least
+HOUR = 3600.0  # seconds of which the board counts the interruptions
 
 # The mark of urgency of a line of the board, by how its session waits.
 MARKS = {BLOCKED: "!", FINISHED: "+"}
@@ -76,6 +84,9 @@ class Attention:
     # record, and the number of the newest that the user has looked at.
     requests: int = 0
     seen: int = 0
+    # The time of `blocked` at which a notice was made of the session's
+    # stop, so that one stop makes one notice (section 7).
+    noticed: float | None = None
 
     def look(self, at: float, serial: int = 0) -> int:
         """The user looks at the session at the time AT, when the last
@@ -129,10 +140,13 @@ def after[T](order: Sequence[T], here: T | None) -> list[T]:
 class Event:
     """Something that happened to a request, for the measurement of section 11."""
 
-    kind: str  # ARRIVED, LOOKED, ANSWERED or DROPPED
+    kind: str  # ARRIVED, LOOKED, ANSWERED, DROPPED or INTERRUPTED
     at: float
-    session: str  # the label of the session
-    request: int  # the session's own number for the request
+    # The label of the session.  That of an interruption is the session of
+    # its notice, or empty if it delivered the notices of several sessions.
+    session: str
+    request: int  # the session's own number for the request, and 0 for an interruption
+    notices: int = 0  # how many notices an interruption delivered
 
 
 class Record:
@@ -141,14 +155,138 @@ class Record:
     def __init__(self, size: int = EVENTS) -> None:
         self._events: deque[Event] = deque(maxlen=size)
 
-    def add(self, kind: str, at: float, session: str, request: int) -> None:
-        self._events.append(Event(kind, at, session, request))
+    def add(self, kind: str, at: float, session: str, request: int, notices: int = 0) -> None:
+        self._events.append(Event(kind, at, session, request, notices))
 
     def events(self) -> list[Event]:
         return list(self._events)
 
     def __len__(self) -> int:
         return len(self._events)
+
+
+# -- the budget for interruptions (section 7) ------------------------------------------
+
+
+@dataclass(frozen=True)
+class Notice:
+    """That a session began to wait while the user did not look at it.
+    `kind` is NEEDS, FINISHED or STOPPED, `session` is whatever stands for
+    the session, which is compared by identity, and `text` is the message of
+    an interruption that delivers this notice alone."""
+
+    kind: str
+    session: Any
+    at: float
+    text: str
+
+
+class Interruption(NamedTuple):
+    """What is delivered at once: one message, with one bell, for `notices`."""
+
+    message: str
+    notices: tuple[Notice, ...]
+
+
+def said(notices: Sequence[Notice], key: str = "") -> str:
+    """The one message for NOTICES.  A notice that is alone has its own
+    text.  Several are counted by kind, as in "3 sessions finished, 1
+    stopped: C-c i a goes to the oldest", where KEY is the key that goes to
+    the front of the queue.  Nothing is said of the key if there is none."""
+    if len(notices) == 1:
+        return notices[0].text
+    parts: list[str] = []
+    for kind, one, many in (
+        (NEEDS, "needs you", "need you"),
+        (FINISHED, "finished", "finished"),
+        (STOPPED, "stopped", "stopped"),
+    ):
+        number = sum(1 for notice in notices if notice.kind == kind)
+        if not number:
+            continue
+        words = one if number == 1 else many
+        parts.append(f"{number} {words}" if parts else f"{_count(number, 'session')} {words}")
+    return ", ".join(parts) + (f": {key} goes to the oldest" if key else "")
+
+
+@dataclass
+class Budget:
+    """Which notices are held, joined and dropped (section 7, decision S12).
+
+    A notice of the kind NEEDS interrupts at once, and every other notice is
+    held until a boundary, or for `longest` seconds at the most.  Two
+    interruptions are APART seconds apart at the least, so a notice that
+    would interrupt sooner is held until that time is up.  An interruption
+    delivers everything that is held, as one message: the user is
+    interrupted already, and one message costs no more than another.
+
+    Every time is given, and nothing here reads a clock or rings a bell.
+    The caller does what an `Interruption` says."""
+
+    held: list[Notice] = field(default_factory=list[Notice])
+    # When each interruption of the last hour was delivered, oldest first.
+    delivered: list[float] = field(default_factory=list[float])
+
+    def free(self, now: float) -> bool:
+        """Whether an interruption may be delivered at the time NOW."""
+        return not self.delivered or now - self.delivered[-1] >= APART
+
+    def arrive(
+        self, notice: Notice, now: float, *, key: str = "", ration: bool = True
+    ) -> Interruption | None:
+        """NOTICE arrives at the time NOW.  It takes the place of a notice
+        that is held for the same session: a session has one notice, which
+        says how it waits now.  One that says the same as the held one
+        keeps the time of the held one, so that it is not held for longer.
+
+        It is delivered at once if it is of the kind NEEDS and an
+        interruption may be delivered.  Without RATION one may always be,
+        which is `agent_notify_when = at_once`."""
+        for index, other in enumerate(self.held):
+            if other.session is notice.session:
+                del self.held[index]
+                if other.kind == notice.kind:
+                    notice = Notice(notice.kind, notice.session, other.at, notice.text)
+                break
+        self.held.append(notice)
+        if notice.kind == NEEDS and (not ration or self.free(now)):
+            return self._deliver(now, key)
+        return None
+
+    def boundary(self, now: float, *, key: str = "") -> Interruption | None:
+        """The user finishes something at the time NOW: what is held is
+        delivered, unless an interruption was delivered too short a time ago."""
+        return self._deliver(now, key) if self.held and self.free(now) else None
+
+    def due(self, longest: float) -> float | None:
+        """When what is held is delivered though no boundary comes, with
+        LONGEST the most seconds that a notice is held.  A notice of the
+        kind NEEDS waits only for the time between two interruptions.  None
+        if nothing is held."""
+        if not self.held:
+            return None
+        at = min(notice.at if notice.kind == NEEDS else notice.at + longest for notice in self.held)
+        return max(at, self.delivered[-1] + APART) if self.delivered else at
+
+    def tick(self, now: float, longest: float, *, key: str = "") -> Interruption | None:
+        """What is delivered at the time NOW because its time is up."""
+        due = self.due(longest)
+        return self._deliver(now, key) if due is not None and due <= now else None
+
+    def drop(self, session: Any) -> None:
+        """Forget the notice of SESSION: the user has looked at the session,
+        or it waits no longer, or it has gone."""
+        self.held = [notice for notice in self.held if notice.session is not session]
+
+    def count(self, now: float) -> int:
+        """How many interruptions were delivered in the hour before NOW."""
+        return sum(1 for at in self.delivered if now - at < HOUR)
+
+    def _deliver(self, now: float, key: str) -> Interruption:
+        notices, self.held = tuple(self.held), []
+        self.delivered = [at for at in self.delivered if now - at < HOUR]
+        self.delivered.append(now)
+        return Interruption(said(notices, key), notices)
 
 
 # -- what changed since the user last looked (section 4) -------------------------------
@@ -453,11 +591,16 @@ def line(row: Row, wide: Sequence[int]) -> str:
     return "  ".join(parts).rstrip()
 
 
-def head(counts: Mapping[str, int], group: tuple[int, int] | None = None) -> str:
+def head(
+    counts: Mapping[str, int], group: tuple[int, int] | None = None, interruptions: int = 0
+) -> str:
     """The first line of the board, which counts the sessions by state:
     "Sessions: 2 need you, 3 done, 5 working."  COUNTS has the number of
     each state by its words, in the order in which they are said.  A count
-    that is zero is left out.  The counts are of every session.  When the
+    that is zero is left out.  The counts are of every session.
+
+    INTERRUPTIONS is how many interruptions were delivered in the last
+    hour, which the line says unless there were none (section 7).  When the
     board shows the lines of one group only, GROUP is that group and how
     many lines it has, and the line says so and names the key that shows
     all."""
@@ -466,7 +609,9 @@ def head(counts: Mapping[str, int], group: tuple[int, int] | None = None) -> str
         for words, number in counts.items()
         if number
     ]
-    said = f"Sessions: {', '.join(parts)}." if parts else "No sessions."
+    line = f"Sessions: {', '.join(parts)}." if parts else "No sessions."
+    if interruptions:
+        line += f"  Interruptions in the last hour: {interruptions}."
     if group is None:
-        return said
-    return f"{said}  Group {group[0]} only, {_count(group[1], 'line')}: 0 shows all."
+        return line
+    return f"{line}  Group {group[0]} only, {_count(group[1], 'line')}: 0 shows all."

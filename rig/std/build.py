@@ -18,6 +18,7 @@ from rig.commands import command
 from rig.completion import Candidate, FunctionCompleter, rank
 from rig.editor import ed
 from rig.errors import RigError
+from rig.hooks import build_ended
 from rig.keymap import Keymap
 from rig.live import keep
 from rig.live import run as live
@@ -364,6 +365,7 @@ async def _start(
             writer.note(f"\nBuild {how} after {seconds:.1f} seconds: {found}.\n")
         _forget_ended()
         ed.message(f"Build {how}: {found}.", kind="info" if status == 0 else "warning")
+        build_ended.run(workspace, None if process.error is not None else status)
 
     state.process = ed.spawn(
         shell_argv(line), on_output=output, on_exit=finished, cwd=root, name="build"

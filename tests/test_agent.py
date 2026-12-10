@@ -506,6 +506,8 @@ def test_a_request_for_a_conversation_that_is_not_on_screen(
     )
     ui.call("project.add", str(make_project(tmp_path, "beta")))
     assert value(ui, "_f.workspace.name") == "beta"
+    # Every request rings: `tests/test_agent_budget.py` has the bell that is rationed.
+    ui.eval("ed.options.agent_notify_when = 'at_once'")
     bells = ui.model.bells
     send_from(ui, "ask")
     wait_for(ui, "asking")

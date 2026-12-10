@@ -232,12 +232,40 @@ def test_the_board_has_both_kinds_of_session_in_the_order_in_which_they_started(
     ]
 
 
+def test_a_turn_that_ends_in_a_terminal_is_said_when_the_user_finishes_something(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    define(ui, tmp_path)
+    start(ui)
+    ui.eval(f"_ts = {TS}\nfrom rig.std import agent_budget as _budget")
+    hide(ui)
+    typed(ui, "UserPromptSubmit", session="_ts")
+    bells = ui.model.bells
+    ui.eval("ed.message('quiet')")
+    # The turn ends while nobody looks: the status bar says so, and no more.
+    typed(ui, "Stop", session="_ts")
+    until(ui, lambda: left(ui) == ["◆ claude: done"])
+    assert ui.message == "quiet" and ui.model.bells == bells
+    assert value(ui, "[(n.session is _ts, n.kind) for n in _budget.budget().held]") == [
+        (True, "finished")
+    ]
+    # A prompt that is sent in the terminal of another session is a boundary.
+    start(ui)
+    assert value(ui, f"{TS} is not _ts and _f.focus.buffer is {TS}.buffer")
+    assert left(ui) == ["◆ claude: done"]
+    typed(ui, "UserPromptSubmit")
+    until(ui, lambda: ui.model.bells == bells + 1)
+    assert ui.message == "Kit has ended its turn (alpha)"
+    assert value(ui, "_budget.budget().held") == []
+
+
 def test_an_agent_that_is_not_on_screen_rings_when_it_wants_an_answer(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:
     define(ui, tmp_path)
     start(ui)
-    ui.eval(f"_ts = {TS}")
+    # Nothing is held and no bell is left out: the budget has tests of its own.
+    ui.eval(f"_ts = {TS}\ned.options.agent_notify_when = 'at_once'")
     hide(ui)
     typed(ui, "UserPromptSubmit", session="_ts")
     bells = ui.model.bells
@@ -273,7 +301,8 @@ def test_an_agent_that_is_not_on_screen_rings_when_it_wants_an_answer(
     # <return> shows its tab.
     ui.call("agent.list")
     listed = value(ui, "ed.buffers.get('*agents*').text").splitlines()
-    assert listed[0] == "Sessions: 1 needs you."
+    # The two messages that said so are counted, the one without a bell too.
+    assert listed[0] == "Sessions: 1 needs you.  Interruptions in the last hour: 2."
     assert re.sub(r" +\d+s", "", listed[2]) == (
         "    ! claude  alpha  needs you  in the terminal panel"
     )
@@ -325,7 +354,11 @@ def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
     assert value(ui, "_f.workspace.name") == "alpha"
     assert ui.panels()["terminal"]["visible"] and value(ui, "_f.focus.buffer is _ts.buffer")
     assert left(ui) == ["◆ claude: needs you"]
-    assert events() == [("arrived", "claude (terminal)", 1), ("looked", "claude (terminal)", 1)]
+    assert events() == [
+        ("arrived", "claude (terminal)", 1),
+        ("interrupted", "claude (terminal)", 0),  # the bell, which is of no one request
+        ("looked", "claude (terminal)", 1),
+    ]
     # In its tab, C-c begins a key of Rig's and is not the program's: the
     # same key is a command there, and the program is sent nothing.
     before = screen(ui, "_ts")

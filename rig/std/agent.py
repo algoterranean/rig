@@ -180,8 +180,9 @@ Option(
     "agent_notify",
     bool,
     True,
-    "Whether the bell is rung when an agent that is not on screen asks for a permission, "
-    "or wants an answer in its terminal. The message is shown either way.",
+    "Whether the bell is rung when you are told of an agent that is not on screen: one "
+    "that asks for a permission or wants an answer in its terminal, or one that has "
+    "finished or stopped (`agent_notify_when`). The message is shown either way.",
     group="Agents",
 )
 Option(
@@ -746,19 +747,21 @@ def _requested(session: Session, asking: Asking) -> None:
     """The agent of SESSION asks for a permission.  The options are under
     the tool call, and nothing is asked in the prompt area: a key that was
     meant as text is never taken as an answer.  Where the frame that has the
-    keyboard does not show the conversation, its bell is rung and a message
-    says who waits (doc/ACP.md 11.1)."""
-    frame = ed.last_frame if ed.last_frame is not None else session.frame
-    if frame is None or frame.id not in ed.frames:
-        return
-    title = one_line(asking.request.tool_call.title or "") or "use a tool"
-    if _on_screen(session, frame):
+    keyboard shows the conversation, a message says what is asked.  Where it
+    does not, `rig/std/agent_budget.py` rings its bell and says who waits
+    (doc/ACP.md 11.1 and doc/SUPERVISION.md 7)."""
+    frame = asked_frame(session)
+    if frame is not None and _on_screen(session, frame):
+        title = one_line(asking.request.tool_call.title or "") or "use a tool"
         ed.message(f"{session.title} asks: {title}", frame=frame)
-        return
-    if ed.options.agent_notify:
-        frame.bell()
-    who = session.named or session.title
-    ed.message(f"{who} needs you ({session.workspace.name})", frame=frame)
+
+
+def asked_frame(session: Session) -> Frame | None:
+    """The frame that is told of a request of SESSION: the one that has the
+    keyboard, or the session's own before any has had it.  None if that
+    frame has gone."""
+    frame = ed.last_frame if ed.last_frame is not None else session.frame
+    return frame if frame is not None and frame.id in ed.frames else None
 
 
 def _choose(kind: str) -> None:
@@ -1189,6 +1192,10 @@ async def agent_send() -> None:
 def _send(session: Session, prompt: Prompt) -> None:
     if not session.send(prompt):
         ed.message(f"Queued until {session.title} has finished: agent.unqueue takes it back")
+    from rig.std import agent_budget
+
+    # The user has finished something: the notices that were held are said.
+    agent_budget.boundary()
 
 
 async def _prompt(session: Session) -> None:
@@ -2042,13 +2049,16 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
     """A hook of SESSION's program reported, and SESSION was in the state
     BEFORE.  Where the frame that has the keyboard does not show the
     terminal, its bell is rung when the program wants an answer, and a
-    message says who waits.  The question itself is the program's, and is
-    answered in its terminal: Rig answers nothing for the user."""
-    if session.state != before:
-        from rig.std import agent_attention
+    message says who waits.  A turn that ends there is said when the user
+    next finishes something (doc/SUPERVISION.md 7).  The question itself is
+    the program's, and is answered in its terminal: Rig answers nothing for
+    the user."""
+    from rig.std import agent_attention, agent_budget
 
+    if session.state != before:
         # The record of its question, and whether its tab is looked at now.
         agent_attention.reported(session, before)
+        agent_budget.reported(session, before)
         agent_session_changed.run(session, "state")
     ed.update_frames()  # the item in the status bar, and the plan's limit
     if session.state == before:
@@ -2061,11 +2071,12 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
         return
     project = getattr(session.workspace, "name", "")
     if session.state == hooks.DONE:
-        ed.message(f"{session.title} has ended its turn ({project})", frame=frame)
+        text = f"{session.title} has ended its turn ({project})"
+        if not agent_budget.notify(session, attention.FINISHED, text, frame):
+            ed.message(text, frame=frame)  # nothing is held: it is said now, with no bell
         return
-    if ed.options.agent_notify:
-        frame.bell()
-    ed.message(f"{session.title} needs you in its terminal ({project})", frame=frame)
+    text = f"{session.title} needs you in its terminal ({project})"
+    agent_budget.notify(session, attention.NEEDS, text, frame)
 
 
 def _own_names() -> list[str]:
