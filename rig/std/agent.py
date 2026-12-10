@@ -2064,17 +2064,23 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
     if session.state == before:
         return
     frame = ed.last_frame
-    if frame is None or frame.id not in ed.frames:
-        return
-    on_screen = any(view.buffer is session.buffer for view in frame.views_in_order())
+    if frame is not None and frame.id not in ed.frames:
+        frame = None
+    on_screen = frame is not None and any(
+        view.buffer is session.buffer for view in frame.views_in_order()
+    )
     if on_screen or session.state not in (hooks.ASKING, hooks.DONE):
         return
     project = getattr(session.workspace, "name", "")
     if session.state == hooks.DONE:
+        # While no frame has the keyboard the notice is held all the same,
+        # as a conversation's is, until somebody is there to be told.
         text = f"{session.title} has ended its turn ({project})"
-        if not agent_budget.notify(session, attention.FINISHED, text, frame):
+        held = agent_budget.notify(session, attention.FINISHED, text, frame)
+        if not held and frame is not None:
             ed.message(text, frame=frame)  # nothing is held: it is said now, with no bell
         return
+    # With no frame, nobody is there to be interrupted, and nothing is done.
     text = f"{session.title} needs you in its terminal ({project})"
     agent_budget.notify(session, attention.NEEDS, text, frame)
 

@@ -257,6 +257,19 @@ def test_a_turn_that_ends_in_a_terminal_is_said_when_the_user_finishes_something
     until(ui, lambda: ui.model.bells == bells + 1)
     assert ui.message == "Kit has ended its turn (alpha)"
     assert value(ui, "_budget.budget().held") == []
+    # A turn that ends while no frame has the keyboard is held too, as a
+    # conversation's is, and nobody is told until a frame has it again.
+    ui.eval(f"_other = {TS}\n_last, ed.last_frame = ed.last_frame, None")
+    hide(ui)
+    ui.eval("ed.last_frame = None")
+    typed(ui, "Stop", session="_other")
+    until(ui, lambda: value(ui, "_other.state") == "done")
+    assert value(ui, "ed.last_frame") is None
+    assert value(ui, "[(n.session is _other, n.kind) for n in _budget.budget().held]") == [
+        (True, "finished")
+    ]
+    assert ui.model.bells == bells + 1
+    ui.eval("ed.last_frame = _last")
 
 
 def test_an_agent_that_is_not_on_screen_rings_when_it_wants_an_answer(
