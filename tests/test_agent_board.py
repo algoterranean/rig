@@ -165,13 +165,14 @@ def test_return_shows_the_first_entry_that_was_not_seen(ui: HeadlessUI) -> None:
     at = value(ui, "_f.focus.cursor.pos")
     shown = kit.text(ui, A)
     assert shown[at:].startswith("▍You\nsay one\n") and shown.count("▍You\nsay one\n") == 1
-    # It has been looked at now: its line has nothing new, and no mark.
+    # It has been looked at now.  The board is not on screen in this
+    # project.  Shown again, its line has nothing new, and no mark.
     assert value(ui, f"{A}.attention.serial == {A}.transcript.serial")
-    until(ui, lambda: lines(ui)[2] == "kit alpha idle Read: notes.txt")
-    assert lines(ui)[0] == "Sessions: 3 idle."
-    # With nothing new, <return> shows the conversation as `agent.show` does.
     ui.call("project.switch", "beta")
     ui.call("agent.list")
+    assert lines(ui)[2] == "kit alpha idle Read: notes.txt"
+    assert lines(ui)[0] == "Sessions: 3 idle."
+    # With nothing new, <return> shows the conversation as `agent.show` does.
     assert cursor(ui) == (3, "kit")
     ui.keys("<return>")
     assert value(ui, f"_f.workspace.name == 'alpha' and _f.focus is {A}.cell.view")
@@ -432,6 +433,71 @@ def test_a_request_that_arrives_on_the_line_of_the_cursor_is_shown_whole(ui: Hea
     ui.keys("r")
     wait_for(ui, "idle", A)
     assert "The answer was reject." in kit.text(ui, A)
+
+
+def test_a_board_that_comes_back_has_times_that_grow_old_and_its_cursor(ui: HeadlessUI) -> None:
+    def age() -> str:
+        """The time on the line of the second session."""
+        line = next(row for row in value(ui, f"{LIST}.text").splitlines() if "kit<2>" in row)
+        return line.split()[5]
+
+    # The second session asks, so its line has a time, and the cursor is on it.
+    send_from(ui, "ask", B)
+    wait_for(ui, "asking", B)
+    ui.call("agent.list")
+    ui.keys("n")
+    assert cursor(ui) == (4, "kit<2>") and re.fullmatch(r"\d+s", age())
+    # The board is hidden.  The time that was set for its next write comes,
+    # and nothing is written.
+    ui.keys("q")
+    until(ui, lambda: value(ui, "_board._pace().timer is None"))
+    assert value(ui, "_board._pace().stale")
+    hidden = value(ui, "_board._pace().written")
+    # The first session goes meanwhile, which no view of the board shows.
+    ui.eval(f"ed.buffers.kill({A}.buffer)")
+    time.sleep(1.2)
+    assert value(ui, "_board._pace().written") == hidden
+    assert len(lines(ui)) == 5
+    # A command shows the buffer again, with no change of a session.  The
+    # cursor is on its session, which is a line higher, and not on the line
+    # that it had, which holds another session now.
+    ui.call("buffers.switch", "*agents*")
+    assert len(lines(ui)) == 4 and cursor(ui) == (3, "kit<2>")
+    # Its times grow old again.
+    shown = age()
+    until(ui, lambda: age() != shown, seconds=5.0)
+    # `agent.list` shows it before it writes it, with the same care.
+    ui.keys("q")
+    ui.eval("ed.buffers.kill(_agent.sessions()[-1].buffer)")  # the third session
+    ui.idle()
+    ui.call("agent.list")
+    assert lines(ui)[0] == "Sessions: 1 needs you." and cursor(ui) == (3, "kit<2>")
+
+
+def test_a_key_of_the_board_answers_only_the_request_that_was_shown(ui: HeadlessUI) -> None:
+    send_from(ui, "asktwo", A)
+    wait_for(ui, "asking", A)
+    until(ui, lambda: value(ui, f"len({A}.waiting())") == 2)
+    ui.call("agent.list")
+    assert cursor(ui) == (3, "kit")
+    assert ui.message.startswith("Scripted agent asks: Edit notes.txt?")
+    # The request that was shown is answered elsewhere, and the key comes
+    # before the board is written again.  The other request is the oldest
+    # now, and it was never shown.
+    ui.eval("_later = _board._later; _board._later = lambda wait: None")
+    try:
+        ui.eval(f"{A}.answer({A}.waiting()[0], 'reject')")
+        ui.keys("a")
+        assert ui.message.startswith(
+            "Not answered: this request is new. Scripted agent asks: Edit other.txt?"
+        )
+        assert value(ui, f"len({A}.waiting())") == 1
+    finally:
+        ui.eval("_board._later = _later")
+    # It has been shown now, and the same key answers it.
+    ui.keys("a")
+    wait_for(ui, "idle", A)
+    assert "The answers were reject and allow." in kit.text(ui, A)
 
 
 def gaps(ui: HeadlessUI, what: str, seconds: float) -> list[float]:

@@ -294,10 +294,19 @@ def _pace() -> _Pace:
 
 
 def _write_now() -> None:
-    _pace().timer = None
+    """The time of a write has come.  A board that no view shows is not
+    written, whatever set the time: its times would stop growing old with
+    that write, and the cursor that its window comes back with is kept for
+    the text that the window last showed."""
+    pace = _pace()
+    pace.timer = None
     buffer = board()
-    if buffer is not None:
-        write(buffer)
+    if buffer is None:
+        return
+    if not _views(buffer):
+        pace.stale = True
+        return
+    write(buffer)
 
 
 def _later(wait: float) -> None:
@@ -363,7 +372,8 @@ def _echo(_command: Any = None) -> None:
     if frame is None or base.board_rows(frame.focus.buffer) is None:
         return
     if _pace().stale:
-        # A command showed the board where it was not written meanwhile.
+        # A command showed the board, which was not written while no view
+        # showed it.
         write(frame.focus.buffer)  # which shows the request too
     else:
         _echo_in(frame)
@@ -403,6 +413,21 @@ def _echo_in(frame: Any) -> None:
 post_command.add(_echo)
 
 
+def check_shown(frame: Any, session: Session, asking: Any) -> None:
+    """A key of the board is about to answer ASKING, the oldest request of
+    SESSION.  Refuse unless the echo area of FRAME has shown that request.
+    The board is written a moment after a request arrives, so the oldest
+    request may be another than the one that the line and the echo area
+    showed when the key was pressed.  That one is shown now, and the next
+    key answers it."""
+    view = frame.focus
+    shown = (session, asking.number)
+    if _said().get(view.id) == shown:
+        return
+    _said()[view.id] = shown
+    raise RigError(f"Not answered: this request is new. {base._question(session, asking)}")
+
+
 # -- commands --------------------------------------------------------------------------
 
 
@@ -425,13 +450,16 @@ def agent_list() -> None:
         buffer.set_mode(AgentBoardMode)
         buffer.option_values.update({"wrap": False, "line_numbers": "off"})
     first = base.board_rows(buffer) is None
-    write(buffer)
+    was_shown = any(view.buffer is buffer for view in base._frame().views_in_order())
+    # It is shown before it is written.  A window that shows it again has
+    # the cursor where it was in the text that it last showed, and the
+    # write then keeps that cursor on its session.
     view = ed.show(buffer, base.BOARD_ROLE, focus=True)
-    if first or base.on_line(view) is None:
+    write(buffer)
+    if first or (not was_shown and base.on_line(view) is None):
         # On the line of the first session, where the keys of the board act.
         at = buffer.line_start(min(3, buffer.line_count))
         view.selections.set([(at, at)])
-    changed()  # it is on screen now, and its times are kept up
 
 
 def _board_view() -> View:

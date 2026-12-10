@@ -761,6 +761,12 @@ def _choose(kind: str) -> None:
     asking = next(iter(session.waiting()), None)
     if asking is None:
         raise RigError(f"{session.title} waits for no answer")
+    frame = _frame()
+    if board_rows(frame.focus.buffer) is not None:
+        from rig.std import agent_board
+
+        # On the board the request is not in sight but for the echo area.
+        agent_board.check_shown(frame, session, asking)
     option = next((o for o in asking.request.options if o.kind == kind), None)
     if option is None:
         offered = ", ".join(o.name for o in asking.request.options)

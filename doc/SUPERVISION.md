@@ -541,6 +541,11 @@ stage 1 is merged by then.
     brings the cursor to the line, and when the board is written with a
     request that has arrived on that line. It has the keys of the answers,
     as the question of `agent.answer` has.
+  - A key of the board answers only the request that the echo area has
+    shown there. The board is written a moment after a request arrives, so
+    the oldest request of the line's session may be another by the time of
+    the key. The key then shows that request and answers nothing, and the
+    next key answers it.
   - On the board `d` compares the change of the oldest request of the
     line's session, which is the request that `a` answers and that the echo
     area shows. When that request changes no file, `d` says so, and does
@@ -557,8 +562,11 @@ stage 1 is merged by then.
     written a quarter of a second after the last write, and a change of
     tool call or plan a second after it. The write is always made from the
     event loop, never in the middle of what changed. Only the text that
-    differs is replaced. A board that no window or panel shows is not
-    written. It is written when it is shown again.
+    differs is replaced. A board that no window or panel shows is never
+    written, by a change of a session or by a time that grows old. It is
+    written when it is shown again, and `agent.list` shows it before it
+    writes it. So the cursor that a window comes back with is on the text
+    that the window last showed, and stays on its session.
   - The cursor stays on its session. When that session goes, the cursor
     goes to the first line, which has no session. The line that it was on
     may hold another session then, and the next key must not answer that
