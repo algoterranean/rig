@@ -414,6 +414,22 @@ def test_nothing_stays_held_when_the_option_is_set_to_at_once(
     ui.eval("ed.options.agent_notify_when = 'boundary'")
     finish(ui, B)
     assert held(ui) == [("kit<2>", "finished")] and ui.model.bells == bells + 2
+    # Set while no frame has the keyboard, nobody is told: what is held is
+    # dropped, and no interruption is counted that never was.
+    ui.eval(f"{C}.cancel()")
+    wait_for(ui, "idle", C)
+    send_from(ui, "ask", C)
+    wait_for(ui, "asking", C)
+    assert held(ui) == [("kit<2>", "finished"), ("kit<3>", "needs")]
+    counted = value(ui, "len(_budget.budget().delivered)")
+    ui.eval(
+        "_last, ed.last_frame = ed.last_frame, None\n"
+        "ed.options.agent_notify_when = 'at_once'\n"
+        "ed.last_frame = _last"
+    )
+    assert held(ui) == [] and value(ui, "_budget._timer().handle") is None
+    assert value(ui, "len(_budget.budget().delivered)") == counted
+    assert len(interruptions(ui)) == 2 and ui.model.bells == bells + 2
 
 
 def test_an_agent_that_stops_is_held_and_sending_a_prompt_is_a_boundary(

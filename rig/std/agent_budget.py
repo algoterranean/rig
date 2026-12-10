@@ -292,13 +292,14 @@ def _when_changed(_value: Any = None, _buffer: Any = None) -> None:
     if ed.options.agent_notify_when != AT_ONCE or not found.held:
         return
     _prune()
-    for notice in list(found.held):
-        if notice.kind != attention.NEEDS:
-            found.drop(notice.session)
     frame = _frame()
-    told = found.flush(attention.now(), key=_key())
+    for notice in list(found.held):
+        # With no frame, nobody is there to be interrupted, and a request
+        # has no notice either: nothing is delivered, and nothing counted.
+        if frame is None or notice.kind != attention.NEEDS:
+            found.drop(notice.session)
     if frame is not None:
-        _deliver(frame, told)  # with no frame, nobody is there to be interrupted
+        _deliver(frame, found.flush(attention.now(), key=_key()))
     _schedule()
 
 
