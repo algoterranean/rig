@@ -231,6 +231,7 @@ def write(buffer: Buffer) -> None:
     if pace.timer is not None:
         pace.timer.cancel()
         pace.timer = None
+    pace.stale = False
     loop = ed.loop
     if loop is not None:
         pace.written = loop.time()
@@ -269,11 +270,14 @@ def write(buffer: Buffer) -> None:
 @dataclass
 class _Pace:
     """When the board was last written, on the loop's clock, and the timer
-    of the write that is to come, with the time that it is set for."""
+    of the write that is to come, with the time that it is set for.  `stale`
+    is whether something has changed that was not written, because no view
+    showed the board."""
 
     written: float = 0.0
     timer: asyncio.TimerHandle | None = None
     due: float = 0.0
+    stale: bool = False
 
 
 def _pace() -> _Pace:
@@ -307,8 +311,13 @@ def changed(_session: Any = None, what: str = "state") -> None:
     """Something that the board says of a session has changed.  The board
     is written again a quarter of a second after it was last written, or at
     once if that is past.  When only what an agent does has changed, it is
-    written a second after it was last written."""
-    if board() is None:
+    written a second after it was last written.  A board that no window
+    or panel shows is not written: it is when it is shown again."""
+    buffer = board()
+    if buffer is None:
+        return
+    if not _views(buffer):
+        _pace().stale = True
         return
     loop = ed.loop
     if loop is None:
@@ -319,8 +328,9 @@ def changed(_session: Any = None, what: str = "state") -> None:
 
 
 def _window_changed(_frame: Any) -> None:
-    """The board may be on screen now, with times that have grown old, or
-    the user may look at another session, whose line then has nothing new."""
+    """The board may be on screen now, with what changed while it was not
+    and with times that have grown old.  Or the user may look at another
+    session, whose line then has nothing new."""
     changed()
 
 
@@ -345,6 +355,9 @@ def _echo(_command: Any = None) -> None:
     if frame is None or base.board_rows(frame.focus.buffer) is None:
         return
     view = frame.focus
+    if _pace().stale:
+        # A command showed the board where it was not written meanwhile.
+        write(view.buffer)
     said = _said()
     for key in [key for key in said if key not in frame.views]:
         said.pop(key)  # of a view that has gone

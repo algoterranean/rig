@@ -289,6 +289,91 @@ def test_a_line_says_that_its_session_asks_for_a_form_or_needs_a_sign_in(
     until(ui, lambda: "asks for a form" not in lines(ui)[2])
 
 
+def test_what_arrived_on_screen_was_seen_when_the_board_takes_its_window(ui: HeadlessUI) -> None:
+    # The first conversation is in the window that has the keyboard.
+    ui.call("project.switch", "alpha")
+    kit.in_conversation(ui, A)
+    # Its agent works while the user watches, and presses no key.
+    send_from(ui, "wait", A)
+    wait_for(ui, "working", A)
+    until(ui, lambda: value(ui, f"len({A}.transcript.entries) > 3"))
+    assert value(ui, f"{A}.attention.serial < {A}.transcript.serial")
+    # The board takes the place of the conversation in that window.
+    ui.call("agent.list")
+    assert on_board(ui) and value(ui, f"not _agent._on_screen({A}, _f)")
+    # What the user watched arrive is not new.
+    assert value(ui, f"{A}.attention.serial == {A}.transcript.serial")
+    assert value(ui, f"tuple(_board.since({A})[:4])") == (0, 0, 0, 0)
+    ui.keys("g")
+    assert lines(ui)[2] == "kit alpha working Run: sleep 600"
+    # So <return> has no entry to go to, and shows it as `agent.show` does.
+    ui.keys("<return>")
+    assert value(ui, f"_f.focus is {A}.cell.view")
+    # What arrives now that it is on screen again is seen too, when the
+    # board is given the keyboard without a command.
+    ui.eval(f"{A}.transcript.apply(_acp.ToolCall('t9', 'Read z.py', 'read', 'completed'))")
+    ui.eval(f"_f.focus_view({VIEW})")
+    ui.idle()
+    assert value(ui, f"{A}.attention.serial == {A}.transcript.serial")
+
+
+def test_the_comparison_on_the_board_is_of_the_request_that_the_keys_answer(
+    ui: HeadlessUI,
+) -> None:
+    # Two requests wait in one session.  The second carries a change, and
+    # the first, which the keys of the board answer, carries none.
+    send_from(ui, "asktwo", A)
+    wait_for(ui, "asking", A)
+    until(ui, lambda: value(ui, f"len({A}.waiting())") == 2)
+    change = "_acp.Diff('other.txt', 'new', 'old')"
+    ui.eval(f"{A}.transcript.apply(_acp.ToolCallUpdate('edit-2', content=({change},)))")
+    ui.call("agent.list")
+    assert cursor(ui) == (3, "kit")
+    assert ui.message.startswith("Scripted agent asks: Edit notes.txt?")
+    # `d` does not show the change of the second, which `a` would not allow.
+    ui.keys("d")
+    assert ui.message == "The request that waits changes no file: Edit notes.txt"
+    assert value(ui, "_f.diff is None") and on_board(ui)
+    # Once the first is answered, the echo area and the keys are about the second.
+    ui.keys("a")
+    assert value(ui, f"len({A}.waiting())") == 1
+    assert ui.message.startswith("Scripted agent asks: Edit other.txt?")
+    ui.keys("d")
+    assert value(ui, "_f.diff is not None")
+    ui.call("diff.close")
+    assert on_board(ui) and cursor(ui) == (3, "kit")
+    ui.keys("a")
+    wait_for(ui, "idle", A)
+    assert "The answers were allow and allow." in kit.text(ui, A)
+    # A line with no request has no change to compare.
+    ui.keys("n", "d")
+    assert ui.message == "There is no change to compare here"
+
+
+def test_a_board_that_nothing_shows_is_written_when_it_is_shown_again(ui: HeadlessUI) -> None:
+    ui.call("agent.list")
+    ui.keys("q")
+    shown = f"any(v.buffer is {LIST} for f in ed.frames.values() for v in f.views.values())"
+    assert not value(ui, shown)
+    until(ui, lambda: value(ui, "_board._pace().timer is None"))
+    written = value(ui, "_board._pace().written")
+    # A session changes while no window shows the board: nothing is written.
+    send_from(ui, "ask", A)
+    wait_for(ui, "asking", A)
+    ui.idle()
+    assert value(ui, "(_board._pace().written, _board._pace().timer, _board._pace().stale)") == (
+        written,
+        None,
+        True,
+    )
+    assert lines(ui)[2] == "kit alpha idle"
+    # A command that shows the buffer has it written before the next key.
+    ui.call("buffers.switch", "*agents*")
+    assert value(ui, shown) and on_board(ui)
+    assert lines(ui)[2].startswith("! kit alpha needs you Edit notes.txt")
+    assert not value(ui, "_board._pace().stale")
+
+
 def gaps(ui: HeadlessUI, what: str, seconds: float) -> list[float]:
     """Say for SECONDS that something of the kind WHAT changed, many times a
     second, and give the times between the writes of the board that

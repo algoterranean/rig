@@ -74,18 +74,33 @@ def on_screen() -> set[int]:
     return {id(view.buffer) for view in frame.views_in_order()}
 
 
+def _watched() -> list[AnySession]:
+    """The sessions that were on screen when `look` last ran."""
+    return keep("agent sessions on screen", list[AnySession])
+
+
 def look() -> None:
     """Note that the user looks at each session that is on screen in the
     frame that has the keyboard.  A session that was finished waits no
-    longer, which the status bar and the board then show."""
+    longer, which the status bar and the board then show.
+
+    A session that was on screen the last time is looked at once more,
+    though it has left the screen since.  It was on screen until the windows
+    changed, and what its agent wrote until then was seen as it arrived.
+    Nothing notes a look while entries arrive, so without this the board
+    would count what the user watched as new once the conversation is
+    hidden, which showing the board in its window does."""
     sessions = every()
     shown = on_screen() if sessions else set[int]()
-    if not shown:
+    watched = _watched()
+    if not shown and not watched:
         return
     at = attention.now()
     finished: list[AnySession] = []
+    before = list(watched)
+    watched[:] = [session for session in sessions if id(session.buffer) in shown]
     for session in sessions:
-        if id(session.buffer) not in shown:
+        if id(session.buffer) not in shown and not any(session is other for other in before):
             continue
         waits = session.waits()
         if waits is not None and waits.kind == attention.FINISHED:

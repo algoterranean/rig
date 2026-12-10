@@ -1505,9 +1505,22 @@ def _open_tool(session: Session, entry: Entry) -> None:
     open_location(str(file), line)
 
 
-def _tool_for_diff(session: Session) -> Entry:
+def _tool_for_diff(session: Session, *, oldest: bool = False) -> Entry:
     """The tool call that `agent.diff` is about: the one at the cursor, or
-    else that of the oldest permission request that carries a change."""
+    else that of the oldest permission request that carries a change.
+
+    With OLDEST it is the tool call of the oldest request, whatever that
+    request carries.  That is for the board, which shows one request of a
+    session, and whose keys answer that one: a comparison of another
+    request's change would be taken for the change that is being allowed."""
+    if oldest:
+        asking = next(iter(session.waiting()), None)
+        if asking is None:
+            raise RigError("There is no change to compare here")
+        if asking.entry is None or asking.entry.diff is None:
+            title = one_line(asking.request.tool_call.title or "") or "use a tool"
+            raise RigError(f"The request that waits changes no file: {title}")
+        return asking.entry
     view = _conversation(session)
     at = session.entry_at(view.cursor.pos) if view is not None else None
     if at is not None and at.diff is not None:
@@ -1522,12 +1535,15 @@ def _tool_for_diff(session: Session) -> Entry:
 def agent_diff() -> None:
     """Compare what a file held with what a tool call of the agent makes of
     it: the tool call at the cursor, or else that of the oldest permission
-    request.  `diff.close` goes back to the conversation, or to the list of
-    the sessions if the comparison was asked for there."""
+    request.  `diff.close` goes back to the conversation.
+
+    On the list of the sessions it compares the change of the request that
+    the keys there answer, which is the oldest of the line's session, and
+    `diff.close` goes back to the list."""
     session = _here()
     asked_in = _frame().focus.buffer
     home = asked_in if board_rows(asked_in) is not None else None
-    _compare(session, _tool_for_diff(session), home)
+    _compare(session, _tool_for_diff(session, oldest=home is not None), home)
 
 
 @command(name="agent.open")

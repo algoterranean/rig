@@ -505,6 +505,11 @@ stage 1 is merged by then.
     that changes takes no serial number, and may name a file that it did
     not name before. A conversation that is on screen in the frame that has
     the keyboard has nothing new.
+  - A session that was on screen at one look is looked at once more at the
+    next, though it has left the screen since. Nothing notes a look while
+    entries arrive, and what the user watched arrive was seen. Without
+    this, a conversation that the board took the window of had everything
+    of its running turn counted as new.
   - **The state** is in the words of the status bar: "needs you", "done",
     "working", "starting", "sign in" and "stopped". A session that neither
     works nor waits is "idle". The time is since when a session waits. For
@@ -528,8 +533,11 @@ stage 1 is merged by then.
   - The echo area shows the whole request once, when the cursor comes to
     the line or the request arrives there, after a command. It has the keys
     of the answers, as the question of `agent.answer` has.
-  - Closing the comparison that `d` opened goes back to the board, and not
-    to the conversation.
+  - On the board `d` compares the change of the oldest request of the
+    line's session, which is the request that `a` answers and that the echo
+    area shows. When that request changes no file, `d` says so, and does
+    not show the change of a later request. Closing the comparison goes
+    back to the board, and not to the conversation.
   - `<return>` puts the cursor at the first entry that was not seen, at the
     top of the window. When everything was seen, the session is shown as
     `agent.next_waiting` shows it.
@@ -541,7 +549,8 @@ stage 1 is merged by then.
     written a quarter of a second after the last write, and a change of
     tool call or plan a second after it. The write is always made from the
     event loop, never in the middle of what changed. Only the text that
-    differs is replaced.
+    differs is replaced. A board that no window or panel shows is not
+    written. It is written when it is shown again.
   - The times on the lines grow old while nothing else changes. While a
     window or a panel shows the board, it is written again when the text of
     a time would change, which is once a second at most.
