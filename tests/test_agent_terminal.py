@@ -245,6 +245,52 @@ def test_an_agent_that_is_not_on_screen_rings_when_it_wants_an_answer(
     assert ui.model.bells == bells + 1 and left(ui) == ["◆ claude: needs you"]
 
 
+def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    """doc/SUPERVISION.md 5: a terminal session waits as a conversation
+    does, and `agent.next_waiting` shows its tab from another project."""
+    define(ui, tmp_path)
+    start(ui)
+    ui.eval(f"_ts = {TS}; from rig.std import agent_attention as _attention")
+
+    def queued() -> list[tuple[str, str]]:
+        return value(ui, "[(s.label, w.kind) for s, w in _attention.queue()]")
+
+    def events() -> list[tuple[str, str, int]]:
+        return value(ui, "[(e.kind, e.session, e.request) for e in _attention.record().events()]")
+
+    typed(ui, "UserPromptSubmit", session="_ts")
+    assert queued() == []
+    # Its program asks while another project is on screen.
+    other = (tmp_path / "beta").resolve()
+    other.mkdir()
+    ui.call("project.add", str(other))
+    typed(ui, "PermissionRequest", session="_ts")
+    until(ui, lambda: state(ui, "_ts") == "asking")
+    assert queued() == [("claude", "blocked")]
+    assert value(ui, "_ts.attention.blocked is not None and _ts.attention.looked is not None")
+    # A session of another project has no item of its own: one item counts it.
+    assert left(ui) == ["◆ 1 needs you"]
+    # The key goes to its project and shows its tab, which has the keyboard.
+    ui.keys("C-c", "a", "a")
+    assert value(ui, "_f.workspace.name") == "alpha"
+    assert ui.panels()["terminal"]["visible"] and value(ui, "_f.focus.buffer is _ts.buffer")
+    assert left(ui) == ["◆ claude: needs you"]
+    assert events() == [("arrived", "claude (terminal)", 1), ("looked", "claude (terminal)", 1)]
+    # The program goes on when its question is answered, in its terminal.
+    typed(ui, "PostToolUse", session="_ts")
+    assert queued() == [] and events()[-1] == ("answered", "claude (terminal)", 1)
+    # A turn that ends where nobody looks makes it finished, until somebody looks.
+    hide(ui)
+    typed(ui, "Stop", session="_ts")
+    until(ui, lambda: queued() == [("claude", "finished")])
+    ui.keys("C-c", "a", "a")
+    assert value(ui, "_f.focus.buffer is _ts.buffer")
+    assert queued() == [] and left(ui) == []
+    assert value(ui, "_ts.attention.looked >= _ts.attention.ended")
+
+
 def test_a_report_with_a_wrong_token_is_dropped(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:

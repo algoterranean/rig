@@ -2255,6 +2255,8 @@ def test_the_menu_has_the_agents(ui: HeadlessUI) -> None:
     assert [(item["label"], item["command"]) for item in agents["children"]] == [
         ("New Conversation", "agent.new"),
         ("Show Conversation", "agent.show"),
+        ("Sessions", "agent.list"),
+        ("Next Waiting", "agent.next_waiting"),
         ("Cancel", "agent.cancel"),
         ("Review Changes", "agent.review"),
         ("Worktrees", "agent.worktrees"),

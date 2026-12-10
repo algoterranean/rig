@@ -1,0 +1,302 @@
+"""What a session keeps of the user's attention, and the queue of the sessions
+that wait (doc/SUPERVISION.md 4 and 5).  The first tests are of the pure
+parts of `rig/agent/attention.py`.  The others drive scripted sessions in two
+projects under `HeadlessUI`, with the helpers of `tests/test_agent.py`."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import test_agent as kit
+from test_agent import send_from, start, state, until, value, wait_for
+
+from rig.agent import attention, status
+from rig.agent.attention import BLOCKED, FINISHED, Attention, Waits
+from rig.testing import running_engine
+from rig.testing.headless import HeadlessUI
+
+A, B, C = (f"_agent.sessions()[{index}]" for index in range(3))
+NEXT = ("C-c", "a", "a")
+
+
+# -- the pure parts --------------------------------------------------------------------
+
+
+def test_what_counts_as_waiting() -> None:
+    mine = Attention()
+    # A session in which nothing has happened does not wait.
+    assert mine.waits() is None
+    # A permission request blocks it since the request arrived.
+    assert mine.waits(asked=5.0) == Waits(BLOCKED, 5.0)
+    # So does a sign-in or an agent that stopped, and the earlier of the two counts.
+    mine.blocked = 3.0
+    assert mine.waits() == Waits(BLOCKED, 3.0)
+    assert mine.waits(asked=5.0) == Waits(BLOCKED, 3.0)
+    assert mine.waits(asked=1.0) == Waits(BLOCKED, 1.0)
+    # A turn that ended is finished until the user looks, and not before one ends.
+    mine.blocked = None
+    mine.ended = 10.0
+    assert mine.waits() == Waits(FINISHED, 10.0)
+    mine.look(9.0)
+    assert mine.waits() == Waits(FINISHED, 10.0)
+    mine.look(10.0)  # it ended on screen
+    assert mine.waits() is None
+    mine.ended = 12.0
+    assert mine.waits() == Waits(FINISHED, 12.0)
+    # A session that is blocked is not also finished.
+    assert mine.waits(asked=11.0) == Waits(BLOCKED, 11.0)
+
+
+def test_looking_keeps_the_time_the_entry_and_the_requests_that_were_seen() -> None:
+    mine = Attention()
+    assert (mine.looked, mine.serial) == (None, 0)
+    mine.requests = 2
+    # Both requests are seen for the first time, and neither is the next time.
+    assert mine.look(4.0, serial=7) == 0
+    assert (mine.looked, mine.serial, mine.seen) == (4.0, 7, 2)
+    assert mine.look(5.0, serial=9) == 2
+    mine.requests = 3
+    assert mine.look(6.0, serial=9) == 2 and mine.seen == 3
+
+
+def test_the_order_of_the_queue() -> None:
+    found = [
+        ("done early", Waits(FINISHED, 1.0)),
+        ("idle", None),
+        ("asked late", Waits(BLOCKED, 9.0)),
+        ("done late", Waits(FINISHED, 8.0)),
+        ("asked early", Waits(BLOCKED, 2.0)),
+        ("asked with it", Waits(BLOCKED, 2.0)),
+    ]
+    # Blocked sessions first, the one that has waited longest at the front.
+    # Finished sessions follow in the same order.  A tie keeps the order given.
+    assert [name for name, _ in attention.queue(found)] == [
+        "asked early",
+        "asked with it",
+        "asked late",
+        "done early",
+        "done late",
+    ]
+    assert attention.queue([("idle", None)]) == []
+
+
+def test_stepping_through_the_queue_from_a_session() -> None:
+    a, b, c = object(), object(), object()
+    order = [a, b, c]
+    # From a session that is not in the queue, the whole queue.
+    assert attention.after(order, None) == order
+    assert attention.after(order, object()) == order
+    # From one that is, what follows it and then what precedes it.
+    assert attention.after(order, a) == [b, c]
+    assert attention.after(order, b) == [c, a]
+    assert attention.after(order, c) == [a, b]
+    assert attention.after([a], a) == []
+
+
+def test_the_record_is_a_ring() -> None:
+    record = attention.Record(size=3)
+    for number in range(5):
+        record.add(attention.ARRIVED, float(number), "kit", number)
+    assert len(record) == 3
+    assert [event.request for event in record.events()] == [2, 3, 4]
+    assert record.events()[0] == attention.Event(attention.ARRIVED, 2.0, "kit", 2)
+    assert attention.Record()._events.maxlen == 1000  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_summary_leaves_out_a_count_that_is_zero() -> None:
+    counts = {status.NEED: 2, status.DONE: 3, status.WORKING: 5}
+    assert status.summary(counts) == "◆ 2 need you · 3 done · 5 working"
+    assert status.summary({status.NEED: 1, status.WORKING: 4}) == "◆ 1 needs you · 4 working"
+    assert status.summary({status.DONE: 1, status.NEED: 0}) == "◆ 1 done"
+
+
+# -- scripted sessions in two projects -------------------------------------------------
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Any]:
+    env = {"RIG_DATA_DIR": str(tmp_path / "data"), "SHELL": "/bin/sh"}
+    with running_engine(env=env) as path:
+        yield path
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    return kit.make_project(tmp_path, "alpha")
+
+
+@pytest.fixture
+def ui(engine: Any, project: Path) -> Iterator[HeadlessUI]:
+    with HeadlessUI(engine, rows=24, cols=90, attach=kit.WORKBENCH) as session:
+        kit.prepare(session)
+        session.eval(
+            "from rig.std import agent_attention as _attention\n"
+            # Two sessions in one directory that is not a repository: nothing is asked.
+            "ed.options.agent_worktree = 'never'"
+        )
+        session.call("project.add", str(project))
+        yield session
+
+
+def left(ui: HeadlessUI) -> list[str]:
+    ui.idle()
+    return [item["text"] for item in ui.model.status[0] if item["text"].startswith("◆")]
+
+
+def queued(ui: HeadlessUI) -> list[tuple[str, str]]:
+    """The queue: the label of each session, and how it waits."""
+    return value(ui, "[(s.label, w.kind) for s, w in _attention.queue()]")
+
+
+def here(ui: HeadlessUI) -> tuple[str, str | None]:
+    """The project that the frame shows, and the label of the session whose
+    conversation or input cell has the keyboard."""
+    return value(
+        ui,
+        "(_f.workspace.name, getattr(_agent.session_of(_f.focus.buffer), 'label', None))",
+    )
+
+
+def at_request(ui: HeadlessUI, session: str) -> bool:
+    """Whether the conversation of SESSION has the keyboard, with the cursor
+    at the tool call that its oldest request is about."""
+    return value(
+        ui,
+        f"_f.focus.buffer is {session}.buffer and "
+        f"_f.focus.cursor.pos == {session}.place_of({session}.waiting()[0].entry)",
+    )
+
+
+def test_one_key_goes_to_the_session_that_has_waited_longest(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    other = kit.make_project(tmp_path, "beta")
+    # Two sessions in alpha and one in beta, which is the project on screen.
+    start(ui, project)
+    ui.call("agent.new", "kit")
+    wait_for(ui, "idle", B)
+    # The window of the second is closed, so that alpha shows the first alone.
+    kit.in_conversation(ui, B)
+    ui.call("delete_window")
+    assert value(ui, f"_agent._on_screen({A}, _f) and not _agent._on_screen({B}, _f)")
+    ui.call("project.add", str(other))
+    start(ui, other)
+    assert value(ui, "[s.label for s in _agent.sessions()]") == ["kit", "kit<2>", "kit<3>"]
+    assert queued(ui) == [] and left(ui) == []
+    # The first of alpha asks, the second ends a turn that nobody sees, and
+    # then the one of beta asks, in a conversation that is on screen.
+    send_from(ui, "ask", A)
+    wait_for(ui, "asking", A)
+    send_from(ui, "say done", B)
+    until(ui, lambda: value(ui, f"{B}.attention.ended is not None"))
+    send_from(ui, "ask", C)
+    wait_for(ui, "asking", C)
+    # Blocked sessions come first, the oldest at the front, and the finished one follows.
+    assert queued(ui) == [("kit", "blocked"), ("kit<3>", "blocked"), ("kit<2>", "finished")]
+    # Sessions of another project are not idle, so one item counts them all.
+    assert left(ui) == ["◆ 2 need you · 1 done"]
+    index = [item["text"] for item in ui.model.status[0]].index(left(ui)[0])
+    assert ui.model.status[0][index]["command"] == "agent.list"
+    # From an ordinary buffer of beta, the key shows the oldest request, which
+    # is in alpha, with the cursor at it.
+    ui.call("files.find", str(other / "notes.txt"))
+    assert here(ui) == ("beta", None)
+    ui.keys(*NEXT)
+    assert here(ui) == ("alpha", "kit") and at_request(ui, A)
+    assert ui.message == "Scripted agent asks: Edit notes.txt"
+    # A second press goes to the next, which is back in beta.
+    ui.keys(*NEXT)
+    assert here(ui) == ("beta", "kit<3>") and at_request(ui, C)
+    # The finished session follows the blocked ones.  It is shown as
+    # `agent.show` shows it, and once it has been looked at it waits no longer.
+    ui.keys(*NEXT)
+    assert here(ui) == ("alpha", "kit<2>")
+    assert value(ui, f"_f.focus is {B}.cell.view")
+    assert queued(ui) == [("kit", "blocked"), ("kit<3>", "blocked")]
+    assert value(ui, f"{B}.attention.serial == {B}.transcript.serial > 0")
+    # From a session that does not wait, the key goes to the front again.
+    # The request is answered where it is shown: four keys from anywhere.
+    ui.keys(*NEXT)
+    assert here(ui) == ("alpha", "kit") and at_request(ui, A)
+    ui.keys("a")
+    wait_for(ui, "idle", A)
+    assert "The answer was allow." in kit.text(ui, A)
+    # Its turn ended on screen, so it is not finished.
+    assert queued(ui) == [("kit<3>", "blocked")]
+    # One session of another project still waits.
+    assert left(ui) == ["◆ 1 needs you"]
+    ui.keys(*NEXT)
+    assert here(ui) == ("beta", "kit<3>") and at_request(ui, C)
+    assert left(ui) == ["◆ kit<3>: needs you"]
+    # From the only session that waits there is nowhere else to go.
+    ui.keys(*NEXT)
+    assert here(ui) == ("beta", "kit<3>") and at_request(ui, C)
+    assert ui.message == "Scripted agent is the only session that waits"
+    ui.keys("r")
+    wait_for(ui, "idle", C)
+    assert queued(ui) == [] and left(ui) == []
+    ui.keys(*NEXT)
+    assert ui.message == "No session with an agent waits for you"
+    # The record has what happened to each request, in order.
+    events = value(ui, "[(e.kind, e.session, e.request) for e in _attention.record().events()]")
+    assert events == [
+        ("arrived", "kit", 1),
+        ("arrived", "kit<3>", 1),
+        ("looked", "kit<3>", 1),  # it arrived on screen
+        ("looked", "kit", 1),
+        ("answered", "kit", 1),
+        ("answered", "kit<3>", 1),
+    ]
+    times = value(ui, "[e.at for e in _attention.record().events()]")
+    assert times == sorted(times)
+
+
+def test_a_turn_that_ends_off_screen_is_done_until_it_is_looked_at(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    # A turn that ends on screen leaves nothing to look at.
+    send_from(ui, "say one")
+    until(ui, lambda: value(ui, f"{A}.attention.ended is not None"))
+    assert state(ui, A) == "idle" and queued(ui) == [] and left(ui) == []
+    # While a turn runs, nothing has ended.
+    ui.call("files.find", str(project / "notes.txt"))
+    ui.call("delete_other_windows")
+    assert value(ui, f"not _agent._on_screen({A}, _f)")
+    send_from(ui, "wait", A)
+    wait_for(ui, "working", A)
+    assert value(ui, f"{A}.attention.ended") is None
+    assert left(ui) == ["◆ kit: working"] and queued(ui) == []
+    # It ends where nobody sees it: the session is finished, and its item says so.
+    ui.eval(f"{A}.cancel()")
+    wait_for(ui, "idle", A)
+    assert queued(ui) == [("kit", "finished")]
+    assert left(ui) == ["◆ kit: done"]
+    seen = value(ui, f"{A}.attention.serial")
+    assert seen < value(ui, f"{A}.transcript.serial")
+    # A click on the item shows the conversation, which is then looked at.
+    index = [item["text"] for item in ui.model.status[0]].index("◆ kit: done")
+    ui.client.notify("ui.status", "left", index)
+    until(ui, lambda: left(ui) == [])
+    assert queued(ui) == []
+    assert value(ui, f"{A}.attention.serial == {A}.transcript.serial")
+
+
+def test_a_request_that_goes_with_its_turn_was_dropped(ui: HeadlessUI, project: Path) -> None:
+    start(ui, project)
+    send_from(ui, "ask")
+    wait_for(ui, "asking")
+    asked = value(ui, f"{A}.waiting()[0].arrived")
+    assert value(ui, f"tuple({A}.waits())") == (BLOCKED, asked)
+    ui.eval(f"{A}.cancel()")
+    wait_for(ui, "idle")
+    kinds = value(ui, "[(e.kind, e.request) for e in _attention.record().events()]")
+    assert kinds == [("arrived", 1), ("looked", 1), ("dropped", 1)]
+    # An agent that stopped blocks its session from the moment it stopped.
+    send_from(ui, "die")
+    wait_for(ui, "failed")
+    assert queued(ui) == [("kit", "blocked")] and left(ui) == ["◆ kit: stopped"]
+    assert value(ui, f"{A}.attention.blocked is not None")

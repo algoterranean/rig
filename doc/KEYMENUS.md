@@ -270,6 +270,7 @@ them in an editor's registry when the editor is made.
 | `projects` | Switch, next and previous, add, rename, remove, the file tree, search, build. |
 | `search` | Search and replace in the buffer, search in the project, results, search everything. |
 | `git` | Stage, commit, stash, status, diff, log, blame, branches, fetch, pull, push. |
+| `agents` | The session that has waited longest, answering a request, the list of sessions, a new conversation, showing one, and the review of a turn. The keys are those of the prefix `C-c a`. |
 | `code` | The language server's commands, comments, and starting the debugger. |
 | `toggle` | Options and parts of the interface, each with its value where it has one. It stays open. |
 | `help` | Describe a key, a command or an option; find commands and source; messages. |

@@ -576,8 +576,9 @@ def _cell(session: Session, frame: Frame, view: View) -> Minibuffer | None:
     return cast(Minibuffer, session.cell)
 
 
-def _show(session: Session) -> None:
-    """Show the conversation of SESSION, and give its input cell the keyboard."""
+def _show(session: Session) -> View:
+    """Show the conversation of SESSION, and give its input cell the
+    keyboard.  This gives the view that shows the conversation."""
     frame = _frame()
     view = ed.show(session.buffer, ROLE, focus=True)
     cell = _cell(session, frame, view)
@@ -585,6 +586,7 @@ def _show(session: Session) -> None:
         frame.focus_view(cell.view)
     else:
         view.selections.set([(len(session.buffer), len(session.buffer))])
+    return view
 
 
 def _killed(buffer: Buffer) -> None:
@@ -1960,6 +1962,11 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
     terminal, its bell is rung when the program wants an answer, and a
     message says who waits.  The question itself is the program's, and is
     answered in its terminal: Rig answers nothing for the user."""
+    if session.state != before:
+        from rig.std import agent_attention
+
+        # The record of its question, and whether its tab is looked at now.
+        agent_attention.reported(session, before)
     ed.update_frames()  # the item in the status bar, and the plan's limit
     if session.state == before:
         return
@@ -1967,8 +1974,6 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
     if frame is None or frame.id not in ed.frames:
         return
     on_screen = any(view.buffer is session.buffer for view in frame.views_in_order())
-    if session.state == hooks.DONE:
-        session.seen = on_screen
     if on_screen or session.state not in (hooks.ASKING, hooks.DONE):
         return
     project = getattr(session.workspace, "name", "")
@@ -1978,18 +1983,6 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
     if ed.options.agent_notify:
         frame.bell()
     ed.message(f"{session.title} needs you in its terminal ({project})", frame=frame)
-
-
-def _terminal_looked_at(frame: Frame) -> None:
-    """The terminal that has the keyboard has been seen, so its item no
-    longer says that a turn has ended."""
-    session = terminal_session_of(frame.focus.buffer)
-    if session is not None and not session.seen:
-        session.seen = True
-        ed.update_frames()
-
-
-window_changed.add(_terminal_looked_at)
 
 
 def _own_names() -> list[str]:
@@ -2116,7 +2109,12 @@ def agent_show_terminal(terminal: str = "") -> None:
             if terminal
             else "No agent runs in a terminal of this project: agent.terminal starts one"
         )
-    buffer = wanted[-1].buffer
+    _show_terminal(frame, wanted[-1])
+
+
+def _show_terminal(frame: Frame, session: hooks.TerminalSession) -> None:
+    """Show the tab of SESSION's terminal in FRAME, and type in it."""
+    buffer = session.buffer
     view = next((v for v in frame.views.values() if v.buffer is buffer), None)
     if view is None:
         view = ed.show(buffer, terminal_commands.ROLE, focus=True)

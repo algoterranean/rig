@@ -232,8 +232,9 @@ def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, 
     for status in debug_status.statuses(editor):
         # With no modeline to say so, this is where a paused program is told of.
         left.append(_item(f"[{status}]", "debug.show", "Debugger: show what is paused"))
-    # A session with an agent that is not idle (doc/ACP.md 9.1): the item
-    # is a link to its conversation.
+    # The sessions with agents that are not idle: an item for each, which
+    # is a link to its conversation (doc/ACP.md 9.1), or one item that
+    # counts those of all projects (doc/SUPERVISION.md 5).
     left.extend(agent_status.items(editor, workspace))
     del left[LEFT_ITEMS:]
     for info in editor.tasks:

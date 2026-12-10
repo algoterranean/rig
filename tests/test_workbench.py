@@ -193,19 +193,30 @@ def test_the_status_bar_describes_the_frame_and_the_focused_window(
 
 
 def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
-    """One item for each session of the frame's project that is not idle
-    (doc/ACP.md 9.1 and 13), and never more than five items at the left."""
+    """One item for each session that is not idle, while there are at most
+    two of them in all projects and all are in the frame's project
+    (doc/ACP.md 9.1 and 13).  Otherwise one item counts the sessions of all
+    projects (doc/SUPERVISION.md 5)."""
+    # A stand-in for a session: `done` is idle with a turn that nobody has
+    # looked at, and `form` is working while a form is filled in for its agent.
+    stands = {"done": ("idle", "finished"), "form": ("working", "blocked")}
+    ui.eval(
+        "from types import SimpleNamespace as _ns\n"
+        "from rig.agent.attention import Waits as _Waits\n"
+        "_other = _ns(name='elsewhere')"
+    )
 
-    def sessions(*states: str, project: str = "_f.workspace") -> None:
-        made = ", ".join(
-            f"_ns(label='kit<{number}>', title='Kit', state={state!r}, workspace={project}, "
-            f"unguarded={state == 'unguarded'})"
-            for number, state in enumerate(states, 1)
-        )
-        ui.eval(
-            "from types import SimpleNamespace as _ns\n"
-            f"ed.kept['agent sessions'] = [{made}]\ned.update_frames()"
-        )
+    def sessions(*states: str, elsewhere: tuple[str, ...] = ()) -> None:
+        made: list[str] = []
+        for number, name in enumerate((*states, *elsewhere), 1):
+            state, kind = stands.get(name, (name, None))
+            waits = f"_Waits({kind!r}, 1.0)" if kind else "None"
+            project = "_f.workspace" if number <= len(states) else "_other"
+            made.append(
+                f"_ns(label='kit<{number}>', title='Kit', state={state!r}, buffer=None, "
+                f"workspace={project}, unguarded=False, waits=lambda: {waits})"
+            )
+        ui.eval(f"ed.kept['agent sessions'] = [{', '.join(made)}]\ned.update_frames()")
         ui.idle()
 
     def left() -> list[str]:
@@ -213,31 +224,44 @@ def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
 
     name = left()[0]
     # What each state says.  A session that is idle or has ended says nothing.
-    sessions("starting", "signed_out", "idle", "working", "asking", "ended", "failed")
-    assert left() == [
-        name,
-        "◆ kit<1>: starting",
-        "◆ kit<2>: sign in",
-        "◆ kit<4>: working",
-        "◆ kit<5>: needs you",
-    ]
-    # The limit of five holds: the last session has no item, and neither has a task.
-    ui.eval(
-        "async def _long():\n    await asyncio.sleep(30)\n"
-        "_t = ed.start_task(_long(), name='indexing')"
-    )
-    sessions("working", "working", "working", "working", "working", "working")
-    assert left() == [name, *(f"◆ kit<{number}>: working" for number in range(1, 5))]
-    sessions("working")
-    assert left() == [name, "◆ kit<1>: working", "⟳ indexing"]
+    sessions("starting", "idle", "ended", "signed_out")
+    assert left() == [name, "◆ kit<1>: starting", "◆ kit<4>: sign in"]
+    sessions("working", "asking")
+    assert left() == [name, "◆ kit<1>: working", "◆ kit<2>: needs you"]
+    sessions("failed", "done")
+    assert left() == [name, "◆ kit<1>: stopped", "◆ kit<2>: done"]
+    sessions("form")
+    assert left() == [name, "◆ kit<1>: needs you"]
     # An item is a link to its conversation: the engine keeps what a click runs.
     item = ui.model.status[0][1]
     assert (item["command"], item["args"]) == ("agent.show", ["kit<1>"])
     assert "face" not in item
-    # A session of another project has no item here.
-    ui.eval("_other = _ns(name='elsewhere')")
-    sessions("working", project="_other")
-    assert left() == [name, "⟳ indexing"]
+    # A third session that is not idle is one too many for items: one item
+    # counts them, and a count that is zero is left out.
+    sessions("working", "asking", "idle", "working")
+    assert left() == [name, "◆ 1 needs you · 2 working"]
+    sessions("starting", "signed_out", "idle", "working", "asking", "ended", "failed", "done")
+    assert left() == [name, "◆ 3 need you · 1 done · 2 working"]
+    sessions("form", "done", "done")
+    assert left() == [name, "◆ 1 needs you · 2 done"]
+    # A click on it lists the sessions of all projects.
+    item = ui.model.status[0][1]
+    assert item["command"] == "agent.list" and not item.get("args")
+    # So does one session of another project that is not idle, whatever
+    # this project has.  An idle one elsewhere changes nothing.
+    sessions(elsewhere=("working",))
+    assert left() == [name, "◆ 1 working"]
+    sessions("asking", elsewhere=("done",))
+    assert left() == [name, "◆ 1 needs you · 1 done"]
+    sessions("asking", "working", elsewhere=("idle", "ended"))
+    assert left() == [name, "◆ kit<1>: needs you", "◆ kit<2>: working"]
+    # The items at the left share a limit of five, and a task comes after the sessions.
+    ui.eval(
+        "async def _long():\n    await asyncio.sleep(30)\n"
+        "_t = ed.start_task(_long(), name='indexing')"
+    )
+    sessions("working")
+    assert left() == [name, "◆ kit<1>: working", "⟳ indexing"]
     ui.eval("ed.kept['agent sessions'] = []; _t.cancel()")
 
 

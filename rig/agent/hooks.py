@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from rig.agent import hook
+from rig.agent.attention import Attention, Waits, now
 
 HOOK = Path(__file__).with_name("hook.py")
 # What every command of Rig's has in it, whichever Python and whichever copy
@@ -229,10 +230,17 @@ class TerminalSession:
     buffer: Any = None  # of its terminal
     label: str = ""  # what its tab says
     state: str = STARTED
-    # Whether the user has looked at the terminal since the last turn ended.
-    seen: bool = True
+    # When the user last looked at the terminal, since when the program
+    # wants an answer, and when its last turn ended (doc/SUPERVISION.md 4).
+    attention: Attention = field(default_factory=Attention)
     # The share of the plan's limits that is used, as `limits` gives it.
     limits: dict[str, float] = field(default_factory=dict[str, float])
+
+    def waits(self) -> Waits | None:
+        """Whether this session waits for the user, and since when
+        (doc/SUPERVISION.md 3): its program wants an answer, or a turn has
+        ended that the user has not looked at."""
+        return self.attention.waits()
 
     def take(self, report: Mapping[str, Any]) -> dict[str, Any]:
         """Note what REPORT says, and give the answer for the hook's
@@ -242,7 +250,14 @@ class TerminalSession:
         if vendor is None:
             return {}
         if vendor.key in report:
-            self.state = advance(vendor, self.state, report)
+            before = self.state
+            self.state = advance(vendor, before, report)
+            if self.state != before:
+                at = now()
+                self.attention.blocked = at if self.state == ASKING else None
+                self.attention.ended = at if self.state == DONE else None
+                if self.state == ASKING:
+                    self.attention.requests += 1
             return {}
         if not vendor.status_line:
             return {}

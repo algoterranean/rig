@@ -397,4 +397,45 @@ stage 1 is merged by then.
   None. `rig.std.agent.project_and_branch` gives what the board shows in
   its Project column, and `agent.list` shows it already.
 
-The other stages are not built yet.
+- **Stage 2, attention and the queue (ALG-59)** is built as sections 4 and
+  5 describe, with these differences and additions.
+  - `rig/agent/attention.py` has `Attention`, which a session of either
+    kind keeps as `attention`, and the pure functions `queue` and `after`.
+    Both kinds of session have `waits()`, which gives `blocked` or
+    `finished` and since when, or None. The times are readings of
+    `time.monotonic`. `since(entries, serial)` is left to stage 3, which is
+    the first to use it.
+  - `rig/std/agent_attention.py` notes what the user looks at, keeps the
+    record, and has `agent.next_waiting`. A session is looked at after each
+    command, when a request arrives and when a turn ends. After the hook
+    `window_changed` it is looked at once the command that changed the
+    windows has finished. A switch of projects shows the windows as they
+    were left before it shows the session that was asked for, and a
+    conversation that was on screen only within a command was not seen.
+  - A session whose agent has a form filled in is blocked, as section 3
+    says, although its state is `working`. Its item says "needs you".
+  - A conversation that is finished has an item, "◆ claude: done", as a
+    terminal session had already. Without it, a session that the summary
+    counted as done had no item once the summary gave way to items.
+  - With the rule of section 5, at most two sessions have items of their
+    own. Before, as many had items as the limit of five allowed.
+  - `agent.next_waiting` steps through the queue. From a session that
+    waits and has the keyboard, it goes to the session after it, and from
+    the last to the first. From anywhere else it goes to the front. When
+    the only session that waits has the keyboard, a message says so.
+  - A session that is finished, needs a sign-in or has stopped is shown as
+    `agent.show` shows it, with the keyboard in the input cell. Only a
+    permission request gets the cursor.
+  - The record has four kinds of event: `arrived`, `looked`, `answered`
+    and `dropped`. A request is dropped when its turn is cancelled or its
+    agent goes. Each event has the label of its session and the session's
+    own number for the request. The question of a program in a terminal is
+    one request: it arrives when the session becomes `asking`, and it is
+    answered when the program goes on or ends its turn. The label of a
+    terminal session ends in " (terminal)". The interruptions of stage 5
+    are not recorded yet.
+  - `C-c a` is `debug.abort` in a buffer in which the debugger has paused
+    (`rig/debug/ui.py`), so the prefix does nothing there. The commands are
+    in the key menu `agents`, which is at `a` in the main menu.
+
+Stages 3 to 7 are not built yet.

@@ -205,6 +205,12 @@ class Transcript:
         self._tools: dict[str, Entry] = {}
         self._messages: dict[tuple[str, str], Entry] = {}
 
+    @property
+    def serial(self) -> int:
+        """The serial number of the entry that was added last, or 0 if
+        there is none yet."""
+        return self._serial
+
     # -- what Rig writes itself --------------------------------------------------------
 
     def header(self, lines: list[str], *, unguarded: bool = False) -> Entry:

@@ -759,6 +759,10 @@ does. It is off by default.
   project that is not `idle`, as section 9.1 lists. The item is a link to
   the conversation. Section 17 describes the change to the status bar that
   this needs.
+  Since stage 2 of `doc/SUPERVISION.md`, a session has an item of its own
+  only while at most two sessions of all projects are not idle and all of
+  them are in this project. Otherwise one item counts the sessions of all
+  projects (section 5 of that document).
 
 ## 14. Continuing a session
 
@@ -2241,8 +2245,10 @@ EVENT is the JSON that the vendor gave the hook.
 such as `◆ claude: needs you`. The name is the name of the tab.
 
 - A session that is `done` has an item only if its terminal was not on
-  screen when the turn ended. The item goes when the terminal is given the
-  keyboard. A message says that the turn has ended, and no bell is rung.
+  screen when the turn ended. The item goes when the terminal is looked
+  at: its tab is on screen in the frame that has the keyboard
+  (`doc/SUPERVISION.md`, section 3). A message says that the turn has
+  ended, and no bell is rung.
 - The bell is rung when a session becomes `asking` and its terminal is not
   on screen in the frame that has the keyboard. A message says who waits,
   such as "Claude needs you in its terminal (rig)". With `agent_notify` off
