@@ -228,6 +228,13 @@ def test_the_cursor_stays_on_its_session_and_the_key_goes_to_who_waits(ui: Headl
     ui.keys("N")
     assert cursor(ui) == (3, "kit<2>")
     assert ui.message == "Scripted agent is the only session that waits"
+    # The session of the cursor's own line goes.  The line holds another
+    # session now, and the cursor is not left there for the next key.
+    ui.eval(f"ed.buffers.kill({A}.buffer)")
+    until(ui, lambda: lines(ui) == ["Sessions: 1 idle.", "", "kit<3> alpha idle"])
+    assert cursor(ui) == (1, None)
+    ui.keys("a")
+    assert ui.message == "No session is on this line"
 
 
 def test_a_tool_call_that_gains_a_file_is_counted_again(ui: HeadlessUI) -> None:
@@ -412,6 +419,19 @@ def test_a_turn_that_no_agent_ended_is_not_part_of_the_next(ui: HeadlessUI) -> N
     until(ui, lambda: lines(ui)[2] == "kit alpha idle")
     counted = value(ui, f"tuple(_pure.since({A}.transcript.entries, {seen})[:4])")
     assert counted == (2, 2, 1, 0)
+
+
+def test_a_request_that_arrives_on_the_line_of_the_cursor_is_shown_whole(ui: HeadlessUI) -> None:
+    ui.call("agent.list")
+    assert cursor(ui) == (3, "kit") and ui.message != REQUEST
+    # The agent of that line begins to ask, and no key is pressed.  The
+    # echo area has the whole request before a key of the board answers it.
+    send_from(ui, "askdiff", A)
+    until(ui, lambda: ui.message == REQUEST)
+    assert lines(ui)[2].startswith("! kit alpha needs you Edit: notes.txt")
+    ui.keys("r")
+    wait_for(ui, "idle", A)
+    assert "The answer was reject." in kit.text(ui, A)
 
 
 def gaps(ui: HeadlessUI, what: str, seconds: float) -> list[float]:

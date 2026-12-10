@@ -87,12 +87,19 @@ def look() -> None:
     A session that was on screen the last time is looked at once more,
     though it has left the screen since.  It was on screen until the windows
     changed, and what its agent wrote until then was seen as it arrived.
+    That holds only while the frame that has the keyboard is still there.
     Nothing notes a look while entries arrive, so without this the board
     would count what the user watched as new once the conversation is
     hidden, which showing the board in its window does."""
     sessions = every()
-    shown = on_screen() if sessions else set[int]()
     watched = _watched()
+    frame = ed.last_frame
+    if frame is None or frame.id not in ed.frames:
+        # Nobody watches a frame that has gone, and nothing said when it
+        # went: what was on screen in it was seen until an unknown time.
+        watched.clear()
+        return
+    shown = on_screen() if sessions else set[int]()
     if not shown and not watched:
         return
     at = attention.now()

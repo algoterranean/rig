@@ -514,7 +514,9 @@ stage 1 is merged by then.
     next, though it has left the screen since. Nothing notes a look while
     entries arrive, and what the user watched arrive was seen. Without
     this, a conversation that the board took the window of had everything
-    of its running turn counted as new.
+    of its running turn counted as new. A frame that has gone is watched by
+    nobody, so nothing is looked at while the frame that had the keyboard
+    last is not there.
   - **The state** is in the words of the status bar: "needs you", "done",
     "working", "starting", "sign in" and "stopped". A session that neither
     works nor waits is "idle". The time is since when a session waits. For
@@ -535,9 +537,10 @@ stage 1 is merged by then.
     session. So `a`, `A`, `r`, `R`, `d` and `v` are the commands that a
     conversation binds to the same keys. On the line of a terminal session
     they say that it is answered in its terminal.
-  - The echo area shows the whole request once, when the cursor comes to
-    the line or the request arrives there, after a command. It has the keys
-    of the answers, as the question of `agent.answer` has.
+  - The echo area shows the whole request once: after the command that
+    brings the cursor to the line, and when the board is written with a
+    request that has arrived on that line. It has the keys of the answers,
+    as the question of `agent.answer` has.
   - On the board `d` compares the change of the oldest request of the
     line's session, which is the request that `a` answers and that the echo
     area shows. When that request changes no file, `d` says so, and does
@@ -556,6 +559,10 @@ stage 1 is merged by then.
     event loop, never in the middle of what changed. Only the text that
     differs is replaced. A board that no window or panel shows is not
     written. It is written when it is shown again.
+  - The cursor stays on its session. When that session goes, the cursor
+    goes to the first line, which has no session. The line that it was on
+    may hold another session then, and the next key must not answer that
+    one.
   - The times on the lines grow old while nothing else changes. While a
     window or a panel shows the board, it is written again when the text of
     a time would change, which is once a second at most.

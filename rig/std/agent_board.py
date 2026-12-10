@@ -226,7 +226,10 @@ def _line_of(rows: dict[int, AnySession], session: AnySession) -> int | None:
 def write(buffer: Buffer) -> None:
     """Write the board again.  Only what differs is written.  The cursor of
     each window stays on its session, wherever the line of that session now
-    is, and at its place in the line."""
+    is, and at its place in the line.  When its session has gone, the
+    cursor goes to the first line, which has no session: the line that it
+    was on may hold another session now, and a key that was meant for the
+    one that went must not answer that one."""
     pace = _pace()
     if pace.timer is not None:
         pace.timer.cancel()
@@ -255,8 +258,9 @@ def write(buffer: Buffer) -> None:
         for line in found.blocked:
             layer.add(buffer.line_start(line), buffer.line_end(line), face=FACE_ASKING)
         for view, session, line, column in cursors:
-            there = _line_of(found.rows, session) if session is not None else None
-            line = there if there is not None else max(1, min(line, buffer.line_count))
+            if session is not None:
+                line = _line_of(found.rows, session) or 1
+            line = max(1, min(line, buffer.line_count))
             at = min(buffer.line_start(line) + column, buffer.line_end(line))
             if view.cursor.pos != at:
                 view.selections.set([(at, at)])
@@ -265,6 +269,11 @@ def write(buffer: Buffer) -> None:
         # A time that a line gives grows old while nothing else changes.
         wait = min(attention.until_older(age) for age in found.ages)
         _later(max(wait, STATE_EVERY))
+    for frame in list(ed.frames.values()):
+        # A request that arrived on the line of the cursor is shown whole
+        # before a key of the board can answer it.
+        if frame.focus.buffer is buffer:
+            _echo_in(frame)
 
 
 @dataclass
@@ -348,16 +357,25 @@ def _said() -> dict[int, tuple[Any, int]]:
 
 
 def _echo(_command: Any = None) -> None:
-    """Show the whole request of the line that the cursor is on in the echo
-    area, once for each request: the line has room for its start only.  A
-    key of the board then answers it."""
+    """After a command, show the request of the line that the cursor of
+    the board is on, if the board has the keyboard."""
     frame = ed.frame
     if frame is None or base.board_rows(frame.focus.buffer) is None:
         return
-    view = frame.focus
     if _pace().stale:
         # A command showed the board where it was not written meanwhile.
-        write(view.buffer)
+        write(frame.focus.buffer)  # which shows the request too
+    else:
+        _echo_in(frame)
+
+
+def _echo_in(frame: Any) -> None:
+    """Show the whole request of the line that the cursor is on in the echo
+    area of FRAME, in which the board has the keyboard.  It is shown once
+    for each request: the line has room for its start only.  A key of the
+    board then answers it.  This runs after each command there, and each
+    time the board is written, which is when a request arrives."""
+    view = frame.focus
     said = _said()
     live = {key for other in ed.frames.values() for key in other.views}
     for key in [key for key in said if key not in live]:

@@ -222,7 +222,9 @@ def doing(entries: Sequence[Entry], asked: Entry | None = None) -> Entry | None:
     request waits on, or else the newest tool call of the last turn that has
     not ended, or else the newest of that turn.  None if the turn has used
     no tool.  The last turn is what follows the last entry of the turn
-    before it, which is the newest entry but the last at which a turn ended."""
+    before it, which is the newest entry but the last at which a turn ended.
+    A note that was added after a turn ended, such as a notice, is passed
+    over: the last turn is still the one before it."""
     if asked is not None:
         return asked
     newest: Entry | None = None
@@ -232,6 +234,8 @@ def doing(entries: Sequence[Entry], asked: Entry | None = None) -> Entry | None:
             continue
         if entry.ended and not last:
             break
+        if entry.kind == "note" and not entry.ended:
+            continue
         last = False
         if entry.kind != "tool":
             continue

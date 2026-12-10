@@ -192,9 +192,21 @@ def test_the_tool_call_that_says_what_an_agent_does() -> None:
     transcript.apply(acp.AgentMessageChunk(acp.Text("Done.")))
     transcript.end_turn()
     assert attention.doing(entries) is late
+    # A note that is added between two turns leaves it so.
+    transcript.note("Context compacted")
+    assert attention.doing(entries) is late
     # A turn that uses no tool has none, whatever the turn before it used.
     transcript.user("thanks")
     transcript.apply(acp.AgentMessageChunk(acp.Text("Any time.")))
+    assert attention.doing(entries) is None
+    # A turn that was cancelled ends at the note that says so.
+    transcript.end_turn()
+    transcript.user("run them")
+    ran = transcript.apply(tool("t4", "Run the tests", "execute", "cancelled"))
+    transcript.note("stopped: cancelled", "warning")
+    transcript.end_turn()
+    assert attention.doing(entries) is ran
+    transcript.user("never mind")
     assert attention.doing(entries) is None
 
 
@@ -590,6 +602,33 @@ def test_a_frame_that_gains_the_keyboard_looks_at_what_it_shows(
         # The user goes to the window of the second frame, with no key and no click in it.
         second.client.notify("input.focus", True)
         until(ui, lambda: queued(ui) == [])
+
+
+def test_a_turn_that_ends_after_its_frame_went_was_not_seen(
+    engine: Any, ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    with HeadlessUI(engine, rows=24, cols=90, attach=kit.WORKBENCH) as second:
+        # The second frame shows the conversation and has the keyboard, and
+        # the first shows a file.
+        second.call("agent.show", "kit")
+        ui.call("files.find", str(project / "notes.txt"))
+        ui.call("delete_other_windows")
+        second.client.notify("input.focus", True)
+        second.idle()
+        send_from(ui, "ask", A)
+        wait_for(ui, "asking", A)
+        assert value(ui, f"ed.last_frame.id == {second.frame_id}")
+        assert value(ui, f"{A}.attention.serial == {A}.transcript.serial")
+        # That frame goes, and nothing says so to whoever notes the looks.
+        ui.eval(f"ed.frames[{second.frame_id}].delete()")
+        assert value(ui, f"{second.frame_id} not in ed.frames")
+        # The request is answered from the frame that is left, and the turn
+        # ends where nobody sees it.
+        ui.eval(f"{A}.answer({A}.waiting()[0], 'allow')")
+        until(ui, lambda: value(ui, f"{A}.attention.ended is not None"))
+        assert queued(ui) == [("kit", "finished")]
+        assert value(ui, f"{A}.attention.serial < {A}.transcript.serial")
 
 
 def test_a_request_that_goes_with_its_turn_was_dropped(ui: HeadlessUI, project: Path) -> None:
