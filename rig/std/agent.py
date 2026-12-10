@@ -2107,6 +2107,10 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
 
         server.remove(session)
         agent_attention.gone(session)  # the record of a question that it still asked
+        if session.buffer is not None:
+            # The tab stays until a key closes it, and every key is one
+            # again: `C-c` is no prefix where no program is left to send to.
+            session.buffer.keymap = None
         agent_worktree.left(root)
         ed.update_frames()
 

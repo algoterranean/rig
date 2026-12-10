@@ -312,8 +312,11 @@ def test_a_question_is_dropped_when_its_program_exits(
     typed(ui, "PermissionRequest", session="_ts")
     until(ui, lambda: state(ui, "_ts") == "asking")
     # No hook reports that a program has exited: the record has it all the same.
+    assert value(ui, "_ts.buffer.keymap is not None")
     ui.eval("terminal_of(_ts.buffer).write('quit\\n')")
     until(ui, lambda: value(ui, "len(_agent.terminal_sessions())") == 0)
+    # The tab is still there, and C-c is a key like any other in it again.
+    assert value(ui, "_ts.buffer.keymap") is None
     assert value(ui, "[(e.kind, e.request) for e in _attention.record().events()]") == [
         ("arrived", 1),
         ("looked", 1),

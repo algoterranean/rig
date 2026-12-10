@@ -417,10 +417,12 @@ stage 1 is merged by then.
   - `rig/std/agent_attention.py` notes what the user looks at, keeps the
     record, and has `agent.next_waiting`. A session is looked at after each
     command, when a request arrives and when a turn ends. After the hook
-    `window_changed` it is looked at once the command that changed the
-    windows has finished. A switch of projects shows the windows as they
-    were left before it shows the session that was asked for, and a
-    conversation that was on screen only within a command was not seen.
+    `window_changed` it is looked at when whatever changed the windows
+    lets the event loop run again. For a command that waits for nothing,
+    that is when it has finished: a switch of projects shows the windows
+    as they were left before it shows the session that was asked for, and
+    a conversation that was on screen only on the way was not seen. A
+    command that waits for something looks where it first waits.
   - A session whose agent has a form filled in is blocked, as section 3
     says, whatever its state is: an agent may ask for a form while a turn
     runs or while none does. Its item says "needs you". Each form keeps
@@ -454,7 +456,9 @@ stage 1 is merged by then.
     the finished ones. `Waits.asks` tells the first group from the second.
   - The tab of a terminal session has a keymap of its own, which binds
     `C-c C-c` to `terminal.send_key` (S14). That makes `C-c` a prefix
-    there, so the keys of the global map that begin with it work.
+    there, so the keys of the global map that begin with it work. The
+    keymap is taken away when the program exits, so that any one key
+    closes the tab, as in every terminal.
   - The prefix is `C-c i`, as S15 decides, and the key menu `agents` is
     at `i` in the main menu. The design had `C-c a`, which the debugger's
     keymap binds to `debug.abort` (`rig/debug/ui.py`). That keymap is ahead
@@ -467,8 +471,8 @@ stage 1 is merged by then.
     says why: a switch of projects closes the prompt area, and the agent
     would be told that its form was left. A form that is asked in another
     frame cannot be answered from this one. The command passes over its
-    session while another session waits, and otherwise says where the form
-    is.
+    session while another session waits, and says where the form is when
+    there is nowhere else to go.
   - `agent.list` says of each session that waits whether it needs you or
     is done, in a column after its state. The summary item links to that
     list, and the state alone does not show which sessions it counts.

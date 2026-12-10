@@ -89,9 +89,12 @@ def look() -> None:
 
 
 def _window_changed(_frame: Any) -> None:
-    """Look once whatever changed the windows has finished.  A command may
-    show one buffer on its way to showing another, as a switch of projects
-    does, and what was on screen only within a command was not looked at."""
+    """Look once whatever changed the windows lets the loop run again.  A
+    command may show one buffer on its way to showing another, as a switch
+    of projects does, and what was on screen only on the way was not looked
+    at.  For a command that waits for nothing, this is when it has
+    finished.  One that waits looks where it first waits, with what is on
+    screen then."""
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -231,14 +234,14 @@ def agent_next_waiting() -> None:
     this goes to the one after it, so pressing it again steps through all
     that wait."""
     frame = base._frame()
-    order = [session for session, _ in queue()]
-    if not order:
+    waiting = [session for session, _ in queue()]
+    if not waiting:
         raise RigError("No session with an agent waits for you")
     # A form that is asked in another frame cannot be answered from this
     # one.  Its session is passed over while another session waits, so that
     # the key does not stop at it.
-    near = [session for session in order if not _form_elsewhere(session, frame)]
-    order = near or order
+    far = [session for session in waiting if _form_elsewhere(session, frame)]
+    order = [session for session in waiting if session not in far] or waiting
     buffer = frame.focus.buffer
     here = base.session_of(buffer) or base.terminal_session_of(buffer)
     if here is None and any(frame.focus is prompt.view for prompt in frame.prompts):
@@ -248,5 +251,11 @@ def agent_next_waiting() -> None:
     rest = attention.after(order, here)
     target = rest[0] if rest else order[0]
     show(target)
-    if not rest and not (isinstance(target, Session) and base.form_frame(target) is not None):
+    if rest or (isinstance(target, Session) and base.form_frame(target) is not None):
+        return
+    # There was nowhere else to go, and the message says why.
+    others = [session for session in far if session is not target]
+    if others:
+        ed.message(f"{others[0].title} asks for a form, in the prompt area of another frame")
+    else:
         ed.message(f"{target.title} is the only session that waits")

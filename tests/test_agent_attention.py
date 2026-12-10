@@ -357,6 +357,11 @@ def test_a_form_in_another_frame_does_not_stop_the_key(
         ui.call("files.find", str(project / "notes.txt"))
         ui.keys(*NEXT)
         assert here(ui) == ("alpha", "kit<2>") and at_request(ui, B)
+        # From that session there is nowhere else to go, and the message
+        # does not say that it is the only one that waits.
+        ui.keys(*NEXT)
+        assert here(ui) == ("alpha", "kit<2>") and at_request(ui, B)
+        assert ui.message == ("Scripted agent asks for a form, in the prompt area of another frame")
         # The form is open still, in the frame in which it was asked.
         assert "Branch name" in second.prompt_label() and value(ui, f"len({A}._forms)") == 1
         second.keys("C-g")
