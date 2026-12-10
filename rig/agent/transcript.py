@@ -209,6 +209,9 @@ class Transcript:
         self._compactions: dict[str, Entry] = {}
         self._changed: dict[int, Entry] = {}  # by serial number
         self._serial = 0
+        # How many times a tool call was announced or changed.  A change
+        # takes no serial number, and may give the tool call a file.
+        self.tool_changes = 0
         self._tools: dict[str, Entry] = {}
         self._messages: dict[tuple[str, str], Entry] = {}
 
@@ -421,6 +424,7 @@ class Transcript:
         entry.status = call.status
         entry.content = call.content
         entry.locations = call.locations
+        self.tool_changes += 1
         self.touch(entry)
         return entry
 
@@ -441,6 +445,7 @@ class Transcript:
             entry.content = change.content
         if change.locations is not None:
             entry.locations = change.locations
+        self.tool_changes += 1
         self.touch(entry)
         return entry
 

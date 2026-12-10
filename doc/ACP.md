@@ -2277,7 +2277,9 @@ such as `◆ claude: needs you`. The name is the name of the tab.
 - The plan's limit is at the right of the status bar while the session's
   terminal has the keyboard. A run of the status line that has no
   `rate_limits` leaves the numbers as they were.
-- `agent.list` lists terminal sessions too, and marks each "(terminal)".
+- `agent.list` lists terminal sessions too. It marked each "(terminal)"
+  until the list became the board, which says "in the terminal panel" of
+  each (`doc/SUPERVISION.md`, section 6).
 
 **`agent.terminal`** offers the agents whose profile has `needs`.
 

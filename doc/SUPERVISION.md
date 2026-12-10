@@ -499,9 +499,12 @@ stage 1 is merged by then.
     `Entry.asked`). A turn that ended after the user looked is counted even
     when its last entry was on screen already. `since` reads the entries
     from the end, back to the end of a turn that was seen.
-  - The board counts what changed once for each pair of serial numbers, that
-    of the conversation and that of the last look. A conversation that is on
-    screen in the frame that has the keyboard has nothing new.
+  - The board counts what changed once for each state of three numbers: the
+    serial number of the conversation, that of the last look, and how many
+    times a tool call has changed (`Transcript.tool_changes`). A tool call
+    that changes takes no serial number, and may name a file that it did
+    not name before. A conversation that is on screen in the frame that has
+    the keyboard has nothing new.
   - **The state** is in the words of the status bar: "needs you", "done",
     "working", "starting", "sign in" and "stopped". A session that neither
     works nor waits is "idle". The time is since when a session waits. For

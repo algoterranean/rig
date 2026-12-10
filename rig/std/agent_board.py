@@ -79,12 +79,15 @@ for _key, _command in {
 # -- what a line says ------------------------------------------------------------------
 
 
-def _seen() -> dict[int, tuple[tuple[int, int], attention.Since]]:
+def _seen() -> dict[int, tuple[tuple[int, int, int], attention.Since]]:
     """What each conversation gained since the user last looked, by the
-    identity of its session, with the two serial numbers that it was
-    counted at.  The count reads the entries of a turn or more, and nothing
-    that it counts changes while both numbers stay as they are."""
-    return keep("agent board since", dict[int, tuple[tuple[int, int], attention.Since]])
+    identity of its session, with the three numbers that it was counted at:
+    the serial number of the conversation, that of the last look, and how
+    many times a tool call has changed.  The count reads the entries of a
+    turn or more, and nothing that it counts changes while the three stay
+    as they are.  A tool call that changes may name a file that it did not
+    name before, and takes no serial number."""
+    return keep("agent board since", dict[int, tuple[tuple[int, int, int], attention.Since]])
 
 
 def since(session: Session, shown: set[int] | None = None) -> attention.Since:
@@ -94,10 +97,11 @@ def since(session: Session, shown: set[int] | None = None) -> attention.Since:
     `agent_attention.on_screen` gives, for a caller that has it already."""
     if id(session.buffer) in (agent_attention.on_screen() if shown is None else shown):
         return attention.Since()
-    key = (session.transcript.serial, session.attention.serial)
+    transcript = session.transcript
+    key = (transcript.serial, session.attention.serial, transcript.tool_changes)
     found = _seen().get(id(session))
     if found is None or found[0] != key:
-        counted = attention.since(session.transcript.entries, session.attention.serial)
+        counted = attention.since(transcript.entries, session.attention.serial)
         found = _seen()[id(session)] = (key, counted)
     return found[1]
 

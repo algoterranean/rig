@@ -47,7 +47,7 @@ def record() -> attention.Record:
 
 def name(session: AnySession) -> str:
     """What the record calls SESSION.  A terminal session says that it is
-    one, as `agent.list` does, because its label may be a conversation's."""
+    one, because its label may be a conversation's."""
     return session.label if isinstance(session, Session) else f"{session.label} (terminal)"
 
 

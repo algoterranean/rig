@@ -230,6 +230,65 @@ def test_the_cursor_stays_on_its_session_and_the_key_goes_to_who_waits(ui: Headl
     assert ui.message == "Scripted agent is the only session that waits"
 
 
+def test_a_tool_call_that_gains_a_file_is_counted_again(ui: HeadlessUI) -> None:
+    """A tool call is announced, and a later update gives it its file.  The
+    update takes no serial number, and the count must still follow it."""
+
+    def counted() -> tuple[int, int, int, int]:
+        return value(ui, f"tuple(_board.since({A})[:4])")
+
+    ui.call("agent.list")
+    ui.eval(f"{A}.transcript.apply(_acp.ToolCall('t1', 'Edit a.py', 'edit', 'pending'))")
+    assert counted() == (0, 1, 0, 0)
+    serial = value(ui, f"{A}.transcript.serial")
+    ui.eval(
+        f"{A}.transcript.apply(_acp.ToolCallUpdate('t1', locations=(_acp.Location('/p/a.py'),)))"
+    )
+    assert value(ui, f"{A}.transcript.serial") == serial
+    assert counted() == (0, 1, 1, 0)
+    # The change that a later update carries names another file.
+    change = "_acp.Diff('/p/b.py', 'new', 'old')"
+    ui.eval(f"{A}.transcript.apply(_acp.ToolCallUpdate('t1', content=({change},)))")
+    assert counted() == (0, 1, 2, 0)
+    # The board says so the next time that it is written.
+    ui.keys("g")
+    assert lines(ui)[2] == "kit alpha idle Edit a.py 1 tool, 2 files"
+
+
+def test_a_line_says_that_its_session_asks_for_a_form_or_needs_a_sign_in(
+    ui: HeadlessUI,
+) -> None:
+    ui.call("agent.list")
+    assert cursor(ui) == (3, "kit")
+    # The third session needs a sign-in, which blocks it and asks nothing.
+    ui.eval(f"{C}._set_state('signed_out')")
+    until(ui, lambda: lines(ui)[4] == "! kit<3> alpha sign in needs a sign-in: agent.login")
+    # The agent of the first has a form filled in.  It is asked in the
+    # prompt area, which takes the keyboard from the board.
+    send_from(ui, "form", A)
+    until(ui, lambda: "Branch name" in ui.prompt_label())
+    until(ui, lambda: lines(ui)[2].startswith("! kit alpha needs you asks for a form"))
+    assert lines(ui)[0] == "Sessions: 2 need you, 1 idle."
+    assert not on_board(ui)
+    # Back on its line, the echo area says where the form is.  No key of
+    # the board answers a form.
+    ui.eval(f"_f.focus_view({VIEW})")
+    ui.keys("n", "p")
+    assert cursor(ui) == (3, "kit")
+    assert ui.message == "Scripted agent asks for a form, in the prompt area"
+    ui.keys("a")
+    assert ui.message == "Scripted agent waits for no answer"
+    assert value(ui, f"len({A}._forms)") == 1
+    # On the line of the session that needs a sign-in, nothing is asked.
+    ui.keys("n", "n")
+    assert cursor(ui) == (5, "kit<3>")
+    assert ui.message != "Scripted agent asks for a form, in the prompt area"
+    # The line follows the form when it is left.
+    ui.eval("_f.focus_view(_f.prompts[-1].view)")
+    ui.keys("C-g")
+    until(ui, lambda: "asks for a form" not in lines(ui)[2])
+
+
 def gaps(ui: HeadlessUI, what: str, seconds: float) -> list[float]:
     """Say for SECONDS that something of the kind WHAT changed, many times a
     second, and give the times between the writes of the board that
