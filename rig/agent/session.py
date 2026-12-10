@@ -894,6 +894,9 @@ class Session:
             self._turns -= 1
             if self._turns <= 0:
                 self.transcript.end_turn()  # the turn is over, though no agent ended it
+                # The state changed before this, when the process went: a
+                # list of the sessions is told of the turn that it now counts.
+                agent_session_changed.run(self, "state")
             agent_turn_ended.run(self, "")
             return
         except RemoteError as exc:

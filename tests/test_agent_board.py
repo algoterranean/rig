@@ -397,10 +397,21 @@ def test_a_turn_that_no_agent_ended_is_not_part_of_the_next(ui: HeadlessUI) -> N
     seen = value(ui, f"{A}.attention.serial")
     assert seen == value(ui, f"{A}.transcript.serial") and seen > 0
     # The agent's process goes in the middle of the next turn.  That turn
-    # is over, and is counted as one that ended.
+    # is over, and is counted as one that ended.  The board is told after
+    # the turn has its end, and not only when the state changed before it.
+    ui.eval(
+        "from rig.agent.session import agent_session_changed as _hook\n"
+        "_ended = []\n"
+        "def _note(session, what):\n"
+        "    if session is _agent.sessions()[0]:\n"
+        "        _ended.append(session.transcript.entries[-1].ended > 0)\n"
+        "_hook.add(_note)"
+    )
     send_from(ui, "die", A)
     wait_for(ui, "failed", A)
     until(ui, lambda: value(ui, f"{A}._turns") == 0)
+    assert value(ui, "_ended[-1]") is True
+    ui.eval("_hook.remove(_note)")
     ui.call("agent.list")
     assert lines(ui)[2] == "! kit alpha stopped Run: make 1 turn, 1 tool"
     assert doing() == "make"
