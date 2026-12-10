@@ -359,7 +359,8 @@ def _echo(_command: Any = None) -> None:
         # A command showed the board where it was not written meanwhile.
         write(view.buffer)
     said = _said()
-    for key in [key for key in said if key not in frame.views]:
+    live = {key for other in ed.frames.values() for key in other.views}
+    for key in [key for key in said if key not in live]:
         said.pop(key)  # of a view that has gone
     session = base.on_line(view)
     number = 0

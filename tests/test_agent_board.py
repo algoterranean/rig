@@ -374,6 +374,46 @@ def test_a_board_that_nothing_shows_is_written_when_it_is_shown_again(ui: Headle
     assert not value(ui, "_board._pace().stale")
 
 
+def test_a_turn_that_no_agent_ended_is_not_part_of_the_next(ui: HeadlessUI) -> None:
+    ui.eval("from rig.agent import attention as _pure")
+
+    def doing() -> str | None:
+        return value(ui, f"getattr(_pure.doing({A}.transcript.entries), 'title', None)")
+
+    # A turn that the user has seen.
+    send_from(ui, "say one", A)
+    until(ui, lambda: value(ui, f"{A}.attention.ended is not None"))
+    ui.call("project.switch", "alpha")
+    ui.call("project.switch", "beta")
+    seen = value(ui, f"{A}.attention.serial")
+    assert seen == value(ui, f"{A}.transcript.serial") and seen > 0
+    # The agent's process goes in the middle of the next turn.  That turn
+    # is over, and is counted as one that ended.
+    send_from(ui, "die", A)
+    wait_for(ui, "failed", A)
+    until(ui, lambda: value(ui, f"{A}._turns") == 0)
+    ui.call("agent.list")
+    assert lines(ui)[2] == "! kit alpha stopped Run: make 1 turn, 1 tool"
+    assert doing() == "make"
+    # It is started again from its line, and the agent sends the
+    # conversation again.  The entries are numbered after those that the
+    # user saw of the conversation that they replace.
+    ui.call("agent.restart")
+    wait_for(ui, "idle", A)
+    first = value(ui, f"min(e.serial for e in {A}.transcript.entries if e.serial)")
+    assert first > seen
+    assert doing() == "make"  # the tool call that the conversation was sent with
+    # The next turn uses no tool, and names none of what was sent again.
+    send_from(ui, "say hello", A)
+    until(ui, lambda: value(ui, f"{A}.attention.ended is not None"))
+    assert doing() is None
+    # The restart showed the conversation, so its line has nothing new.
+    # Counted from what the user had seen before, all of it is.
+    until(ui, lambda: lines(ui)[2] == "kit alpha idle")
+    counted = value(ui, f"tuple(_pure.since({A}.transcript.entries, {seen})[:4])")
+    assert counted == (2, 2, 1, 0)
+
+
 def gaps(ui: HeadlessUI, what: str, seconds: float) -> list[float]:
     """Say for SECONDS that something of the kind WHAT changed, many times a
     second, and give the times between the writes of the board that

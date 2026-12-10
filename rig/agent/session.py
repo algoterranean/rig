@@ -449,6 +449,8 @@ class Session:
                 self._loading = None
             # A tool call that the earlier process left running will not finish.
             self.transcript.cancel_tools()
+            # What was sent again is not part of the turn that comes next.
+            self.transcript.end_turn()
             self._dirty()
         elif capabilities.resume_session:
             opened = await acp.resume_session(peer, ident, root, mcp_servers=servers)
@@ -523,6 +525,8 @@ class Session:
             self._unlocked(clear)
         old = self.transcript
         self.transcript = Transcript(self.profile.title)
+        # What the user saw of the old entries is not seen of the new ones.
+        self.transcript.follow(old)
         self.transcript.show_thoughts = old.show_thoughts
         self.transcript.output_lines = old.output_lines
         self._write_header()
@@ -888,6 +892,8 @@ class Session:
         except Gone:
             # The process went: `_exited` has said so, and the state is `failed`.
             self._turns -= 1
+            if self._turns <= 0:
+                self.transcript.end_turn()  # the turn is over, though no agent ended it
             agent_turn_ended.run(self, "")
             return
         except RemoteError as exc:

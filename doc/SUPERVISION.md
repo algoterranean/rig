@@ -499,6 +499,11 @@ stage 1 is merged by then.
     `Entry.asked`). A turn that ended after the user looked is counted even
     when its last entry was on screen already. `since` reads the entries
     from the end, back to the end of a turn that was seen.
+  - A turn whose agent went before it ended has an end too, and so has a
+    conversation that an agent sent again: neither is part of the turn that
+    comes next. The entries of a conversation that is sent again are
+    numbered after those that it replaces (`Transcript.follow`), so that
+    what the user saw of the old entries is not taken as seen of the new.
   - The board counts what changed once for each state of three numbers: the
     serial number of the conversation, that of the last look, and how many
     times a tool call has changed (`Transcript.tool_changes`). A tool call

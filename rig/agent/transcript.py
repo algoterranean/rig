@@ -227,6 +227,13 @@ class Transcript:
         """The steps of the agent's plan, or none if it has sent no plan."""
         return self._plan.plan if self._plan is not None else ()
 
+    def follow(self, earlier: Transcript) -> None:
+        """Number what is added from here on after EARLIER, which this
+        takes the place of.  A serial number that was noted of EARLIER, such
+        as that of what the user saw last, is then before every entry here."""
+        self._serial = earlier.serial
+        self.tool_changes = earlier.tool_changes
+
     def _mark(self) -> int:
         """A serial number for something that happened to an entry that is
         there already.  No entry has the number."""
