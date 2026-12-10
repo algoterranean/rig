@@ -201,7 +201,9 @@ def _place(session: AnySession) -> attention.Place:
 def order() -> list[AnySession]:
     """Every session, in the user's order.  A session that has no place yet
     is given the one after the last, here: it is new, and goes to the end.
-    It keeps that place whatever is started after it."""
+    It keeps that place whatever is started after it.  `changed` calls
+    this when a session starts, whether the board is shown or not, so the
+    sessions of both kinds are in the order in which they were started."""
     found = attention.in_order(agent_attention.every(), _place)
     last = max((s.board.rank for s in found if s.board.rank is not None), default=-1)
     for session in found:
@@ -403,7 +405,14 @@ def changed(_session: Any = None, what: str = "state") -> None:
     is written again a quarter of a second after it was last written, or at
     once if that is past.  When only what an agent does has changed, it is
     written a second after it was last written.  A board that no window
-    or panel shows is not written: it is when it is shown again."""
+    or panel shows is not written: it is when it is shown again.
+
+    A session that has just started has no place in the user's order, and
+    gets the last one now.  Its line would otherwise wait for its place
+    until the board is next written, and a conversation would then come
+    before a terminal session that was started before it."""
+    if isinstance(_session, (Session, hooks.TerminalSession)) and _session.board.rank is None:
+        order()
     buffer = board()
     if buffer is None:
         return

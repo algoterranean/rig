@@ -490,7 +490,8 @@ def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
         stop(ui)
     # The file has what continues the session, and none of the conversation's text.
     written = (data / "session.json").read_text()
-    kept = {"agent": "kit", "session": "session-1", "root": str(root), "title": title}
+    # With it goes the place of its line on the board, which is the first.
+    kept = {"agent": "kit", "session": "session-1", "root": str(root), "title": title, "place": 0}
     index = str(saved(data)["frames"][0]["current"])
     windows = saved(data)["frames"][0]["arrangements"][index]["tree"]["children"]
     assert [tab[0] for tab in windows[1]["tabs"] if isinstance(tab[0], dict)] == [

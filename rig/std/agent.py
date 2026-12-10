@@ -555,7 +555,12 @@ def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
     if isinstance(home, str) and isinstance(tree, str):
         session.worktree = Path(tree)
     # Its line on the board is where the user put it (doc/SUPERVISION.md 6).
-    session.board = attention.Place.of(state)
+    # A session that the file has no place for keeps the one that it was
+    # made with, which is the last.
+    kept = attention.Place.of(state)
+    if kept.rank is None:
+        kept.rank = session.board.rank
+    session.board = kept
     title = state.get("title")
     session.rest(RESTING, title=title if isinstance(title, str) else None)
     from rig.std import agent_worktree

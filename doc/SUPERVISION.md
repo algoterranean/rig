@@ -607,11 +607,12 @@ stage 1 is merged by then.
     the lines of the board with the pinned lines first and one group alone
     if one is shown, and `moved` gives the order after a move.
   - **A place is a number**, and a line with a lower number is above. A
-    session has none until the board is first written with it. It then
-    gets the number after the highest, so it goes to the end and stays
-    there whatever is started after it. Before this stage every
-    conversation came before every terminal session. A move numbers all
-    the sessions again, from 0.
+    session gets the number after the highest when it starts, whether the
+    board is shown or not. So it goes to the end and stays there whatever
+    is started after it, and the sessions of both kinds are in the order
+    in which they were started. Before this stage every conversation came
+    before every terminal session. A move numbers all the sessions again,
+    from 0.
   - **A move is by one line of those that the board shows.** The line goes
     to the other side of the line next to it, and passes the lines between
     the two that a group hides. No other line changes its place among the

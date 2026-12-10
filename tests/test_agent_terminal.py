@@ -212,6 +212,26 @@ def test_an_agent_in_the_terminal_panel_reports_its_state(
     until(ui, lambda: value(ui, "ed.buffers.get('*agents*').text") == "No sessions.\n\n")
 
 
+def test_the_board_has_both_kinds_of_session_in_the_order_in_which_they_started(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    # A terminal session, then a conversation, then a terminal session, and
+    # the board is shown for the first time after all three.  A session has
+    # its place from when it starts, and not from when its line is written.
+    define(ui, tmp_path)
+    start(ui)
+    root = value(ui, "str(_f.workspace.root)")
+    ui.eval(f"_agent._brought_back(_f, {{'agent': 'kit', 'session': 's', 'root': {root!r}}})")
+    start(ui)
+    ui.call("agent.list")
+    listed = value(ui, "ed.buffers.get('*agents*').text").splitlines()
+    assert [line.split()[:2] for line in listed[2:]] == [
+        ["claude", "alpha"],
+        ["kit", "alpha"],
+        ["claude", "2"],
+    ]
+
+
 def test_an_agent_that_is_not_on_screen_rings_when_it_wants_an_answer(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:
