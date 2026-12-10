@@ -353,6 +353,9 @@ def test_what_the_session_file_keeps_of_a_place() -> None:
     wrong = {"place": "2", "pin": "yes", "note": 5, "group": 12}
     assert Place.of(wrong) == Place()
     assert Place.of({"place": True, "group": 0, "note": "two\n lines"}) == Place(note="two lines")
+    # True is a whole number to Python, and it is no group and no place.
+    assert Place.of({"place": True, "group": True}) == Place()
+    assert Place.of({"group": True}).group is None
 
 
 def test_the_keys_for_agents_are_not_cut_short_by_the_debuggers() -> None:

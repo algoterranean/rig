@@ -284,12 +284,19 @@ class Place:
     def of(state: Mapping[str, Any]) -> Place:
         """The place that the session file kept in STATE.  The file can be
         written by anything, so a value of the wrong kind is passed over."""
-        rank, pin, note, group = (state.get(key) for key in ("place", "pin", "note", "group"))
+
+        def whole(value: Any) -> int | None:
+            """VALUE if it is a whole number.  True and False are not,
+            though they are of the type `int`."""
+            return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+        rank, group = whole(state.get("place")), whole(state.get("group"))
+        note = state.get("note")
         return Place(
-            rank if isinstance(rank, int) and not isinstance(rank, bool) else None,
-            pin is True,
+            rank,
+            state.get("pin") is True,
             " ".join(note.split()) if isinstance(note, str) else "",
-            group if isinstance(group, int) and group in GROUPS else None,
+            group if group in GROUPS else None,
         )
 
 

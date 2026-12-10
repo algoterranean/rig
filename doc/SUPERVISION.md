@@ -638,7 +638,8 @@ stage 1 is merged by then.
     line, as for a session that has gone.
   - `N` steps through the sessions that wait among the lines that are
     shown. When none of them waits and a session of another group does, it
-    says how many wait and that `0` shows all.
+    says how many wait and that `0` shows all. When only one of them waits,
+    it says so of the group, and how many other sessions wait.
   - **The session file** keeps `place`, `pin`, `note` and `group` in the
     state of a conversation, beside what continues it (`Session.kept`). A
     value that was never set is left out, and a value of the wrong kind is

@@ -315,7 +315,9 @@ def write(buffer: Buffer) -> None:
     for selections in _cursors(buffer):
         line, column = buffer.line_offset(selections.primary.head.pos)
         cursors.append((selections, was.get(line), line, column))
-    live = {id(session) for session in found.rows.values()}
+    # Every session is counted, with a line or without: the first line
+    # needs the state of each, whichever group is shown.
+    live = {id(session) for session in agent_attention.every()}
     for key in [key for key in _seen() if key not in live]:
         del _seen()[key]  # of a session that has gone
     buffer.locals[base.BOARD] = found.rows
@@ -712,13 +714,16 @@ def next_waiting(view: View, waiting: list[AnySession]) -> None:
     line of the session at the front of WAITING, which is the queue.  From
     the line of a session that waits, it goes to the session after it.
     While the board shows one group only, the sessions of the other groups
-    have no line to go to, and are passed over."""
+    have no line to go to, and are passed over.  A message that there is
+    nowhere else to go then says how many of them wait."""
     buffer = view.buffer
     write(buffer)  # a session that has just begun to wait has its line
     show = shown_group(buffer)
+    hidden = 0  # the sessions that wait and have no line
     if show is not None:
         every = len(waiting)
         waiting = [session for session in waiting if session.board.group == show]
+        hidden = every - len(waiting)
         if not waiting:
             others = "1 session waits" if every == 1 else f"{every} sessions wait"
             raise RigError(f"No session of group {show} waits for you. {others}: 0 shows all")
@@ -730,5 +735,12 @@ def next_waiting(view: View, waiting: list[AnySession]) -> None:
     at = buffer.line_start(line)
     view.selections.set([(at, at)])
     view.reveal(at, "nearest")
-    if not rest:
+    if rest:
+        return
+    if hidden:
+        others = "1 other session waits" if hidden == 1 else f"{hidden} other sessions wait"
+        ed.message(
+            f"{target.title} is the only session of group {show} that waits. {others}: 0 shows all"
+        )
+    else:
         ed.message(f"{target.title} is the only session that waits")

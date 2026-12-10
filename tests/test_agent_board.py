@@ -657,6 +657,9 @@ def test_a_note_and_a_group_and_the_lines_of_one_group(ui: HeadlessUI) -> None:
     wait_for(ui, "asking", B)
     until(ui, lambda: lines(ui)[0].startswith("Sessions: 1 needs you, 2 idle. Group 2 only"))
     assert len(lines(ui)) == 4
+    # What it gained since the last look is still counted once, and kept:
+    # the first line needs its state at every write.
+    assert value(ui, f"id({B}) in _board._seen()")
     ui.keys("N")
     assert ui.message == "No session of group 2 waits for you. 1 session waits: 0 shows all"
     # A move is among the lines that are shown.
@@ -677,6 +680,17 @@ def test_a_note_and_a_group_and_the_lines_of_one_group(ui: HeadlessUI) -> None:
     # An empty answer takes the note away.
     ui.call("agent.board_note", "")
     assert lines(ui)[2:] == ["2 kit alpha idle"]
+    # The only session of the group that waits is not the only one that
+    # waits: the session that has no line here still asks.
+    send_from(ui, "ask", A)
+    wait_for(ui, "asking", A)
+    until(ui, lambda: lines(ui)[2].startswith("2 ! kit alpha needs you"))
+    ui.keys("N")
+    assert cursor(ui) == (3, "kit")
+    assert ui.message == (
+        "Scripted agent is the only session of group 2 that waits. "
+        "1 other session waits: 0 shows all"
+    )
 
 
 def gaps(ui: HeadlessUI, what: str, seconds: float) -> list[float]:
