@@ -268,6 +268,10 @@ def focus(conn: Connection, gained: bool) -> None:
         frame = _frame(conn)
         editor = conn.editor
         editor.last_frame = frame
+        from rig.hooks import window_changed
+
+        # The view that has the keyboard is this frame's now.
+        window_changed.run(frame)
         # The user has been somewhere else, and may have copied something
         # there: look, without anything waiting on the answer (KILLRING 5.2).
         editor.start_task(editor.kill_ring.capture(frame), name="clipboard", frame=frame)
@@ -473,8 +477,15 @@ async def tab(conn: Connection, view: int, action: str, index: Any, to: Any = No
     if action == "activate":
         # The keyboard goes to the window: a question left open could not be answered.
         workbench.give_up_questions(frame)
+        had = frame.focus is window
         window.show(tabs[index])
         frame.focus_view(window)
+        if had:
+            from rig.hooks import window_changed
+
+            # The window had the keyboard already, so `focus_view` said
+            # nothing, and what the focused view shows is another buffer.
+            window_changed.run(frame)
     elif action == "close":
         # Closing a tab closes the buffer, which is asked about if it has
         # changes not saved: the command does that, as it does by its key.

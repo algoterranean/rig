@@ -2017,7 +2017,7 @@ macros.define(
         macros.Step("minibuffer.submit"),
         macros.Step("goto_line", {"line": 3}),
     ],
-    key="C-c i",
+    key="C-c x",
 )
 ```
 

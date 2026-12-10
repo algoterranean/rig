@@ -6,6 +6,7 @@ Everything here is written against the public API, as an extension would be.
 from rig.keymap import global_map
 from rig.std import (
     agent,
+    agent_attention,
     agent_review,
     agent_worktree,
     appearance,
@@ -60,6 +61,7 @@ from rig.std import (
 
 __all__ = [
     "agent",
+    "agent_attention",
     "agent_review",
     "agent_worktree",
     "apropos",
@@ -225,6 +227,10 @@ _BINDINGS = {
     "C-c = t": "diff.take", "C-c = g": "diff.give", "C-c = q": "diff.close",
     # a comment for an agent on a line, of a comparison or of any file (std/agent_review.py)
     "C-c = c": "agent.comment",
+    # sessions with agents (std/agent.py and std/agent_attention.py).  The prefix is not
+    # `C-c a`, which is `debug.abort` in every buffer while the debugger has paused.
+    "C-c i a": "agent.next_waiting", "C-c i l": "agent.list", "C-c i n": "agent.new",
+    "C-c i s": "agent.show", "C-c i v": "agent.review", "C-c i y": "agent.answer",
     "M-x": "execute_command", "M-!": "shell_command",
     # builds (std/build.py)
     "C-c b b": "build.run", "s-B": "build.run", "C-c b a": "build.again", "C-c b k": "build.stop",
@@ -320,6 +326,8 @@ MENU = [
     ("Tools/New Terminal", "terminal.new"),
     ("Tools/Agents/New Conversation", "agent.new"),
     ("Tools/Agents/Show Conversation", "agent.show"),
+    ("Tools/Agents/Sessions", "agent.list"),
+    ("Tools/Agents/Next Waiting", "agent.next_waiting"),
     ("Tools/Agents/Cancel", "agent.cancel"),
     ("Tools/Agents/Review Changes", "agent.review"),
     ("Tools/Agents/Worktrees", "agent.worktrees"),

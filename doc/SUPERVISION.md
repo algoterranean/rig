@@ -34,8 +34,10 @@ this design at 3, 10 and 30.
 
 ## 2. Decisions
 
-The owner decided S1 on 2026-12-04, and S2 to S5 on 2026-12-05. The others
-follow from them, from decision A14 of `doc/ACP.md`, or from the research.
+The owner decided S1 on 2026-12-04, S2 to S5 on 2026-12-05, and S13 to
+S15 on 2026-12-10, when the review of stage 2 found the faults that they
+answer. The others follow from them, from decision A14 of `doc/ACP.md`, or
+from the research.
 
 | # | Decision | Reason |
 |---|---|---|
@@ -51,6 +53,9 @@ follow from them, from decision A14 of `doc/ACP.md`, or from the research.
 | S10 | A subagent is not shown as a session. | ACP sends no identifier for one (ACP 23). |
 | S11 | The only sound is the bell. | One small study supports sound for the state of many sessions. That is too little to build on. |
 | S12 | A notice interrupts only when an agent can do nothing until the user answers. Every other notice waits for a moment at which the user finishes something. | Operations practice and the interruption studies agree on delivery at the person's own task boundary. |
+| S13 | In the queue, a session whose agent asks something comes before a session that needs a sign-in or has stopped. | The owner's decision. A session that has stopped stays blocked until it is closed or started again, and it would keep the front of the queue from every request that came after it. |
+| S14 | In the tab of a terminal session, `C-c` begins a key of Rig's, and `C-c C-c` sends the program its `C-c`. | The owner's decision. A terminal sends every key to its program, so the key of `agent.next_waiting` could not go on from a terminal session, and it interrupted the agent there. |
+| S15 | The prefix of the keys for agents is `C-c i`, and not `C-c a` as this document first had it. | The owner's decision. While the debugger has paused, `C-c a` is `debug.abort` in every buffer. `C-c a a` in a conversation then abandoned the paused command, and its last `a` allowed the oldest permission request. |
 
 ## 3. Words
 
@@ -96,14 +101,18 @@ only its state and since when, and what changed since is empty.
 
 The queue holds every session that waits, of every project and of both
 kinds. Blocked sessions come first, the one that has waited longest at the
-front. Finished sessions follow, in the same order.
+front. Among them, a session whose agent asks for a permission or a form
+comes before one that needs a sign-in or has stopped (S13). Finished
+sessions follow, in the same order.
 
 - **`agent.next_waiting`** goes to the session at the front. It switches
   the frame to the session's project and shows the conversation with the
   cursor at the request, or shows the terminal's tab. The request is then
   answered where it is shown, with the keys that a conversation has. The
-  key is `C-c a a` in every buffer, so going to the oldest request and
-  allowing it is four keys from anywhere, however many sessions there are.
+  key is `C-c i a` in every buffer but an ordinary terminal, where `C-c`
+  is the program's. It works in the tab of a terminal session (S14). So
+  going to the oldest request and allowing it is four keys from any of
+  those buffers, however many sessions there are.
 - **`agent.answer`** stays as it is: the oldest request, in the prompt
   area, without leaving the buffer.
 - **The status bar** shows the sessions of the frame's project as items, as
@@ -199,7 +208,7 @@ bell is the loud one, and this section rations it.
   delivered at the next boundary: a save, the end of a build, a commit made
   with `git.commit`, or the sending of a prompt. Notices that were held
   together are delivered as one message, such as "3 sessions finished, 1
-  stopped: C-c a a goes to the oldest", with one bell.
+  stopped: C-c i a goes to the oldest", with one bell.
 - **A held notice is delivered after 5 minutes at the latest**, so that a
   user who reads for an hour without saving still hears of it. The option
   `agent_hold_minutes` sets the time.
@@ -328,14 +337,15 @@ that were accepted without a comparison being opened.
 
 | Command | Key | What it does |
 |---|---|---|
-| `agent.next_waiting` | `C-c a a`; `N` on the board | Goes to the session that has waited longest. |
-| `agent.list` | `C-c a l` | Shows the board. |
+| `agent.next_waiting` | `C-c i a`; `N` on the board | Goes to the session that has waited longest. |
+| `agent.list` | `C-c i l` | Shows the board. |
 | `agent.board_open` and the other commands of section 6 | on the board | |
 | `agent.rehearse`, `agent.rehearse_report` | | Section 11. |
 
-The prefix `C-c a` is free today. It also gains `C-c a n` for `agent.new`,
-`C-c a s` for `agent.show`, `C-c a v` for `agent.review` and `C-c a y` for
-`agent.answer`, and a key menu (`doc/KEYMENUS.md`). The application menu
+The prefix is `C-c i`, which nothing else binds (S15). It also gains
+`C-c i n` for `agent.new`, `C-c i s` for `agent.show`, `C-c i v` for
+`agent.review` and `C-c i y` for `agent.answer`, and a key menu
+(`doc/KEYMENUS.md`). The application menu
 gains **Tools/Agents/Sessions** and **Tools/Agents/Next Waiting**.
 
 ## 13. Stages
@@ -349,7 +359,7 @@ something that runs, and adds its "as built" notes to section 15.
 2. **Attention and the queue** (ALG-59, sections 4 and 5). `rig/agent/attention.py`
    with when the user last looked, since when a session waits, and the
    record of events. `agent.next_waiting`, the summary item in the status
-   bar, and the prefix `C-c a` with its key menu. Terminal sessions are in
+   bar, and the prefix `C-c i` with its key menu. Terminal sessions are in
    the queue.
 3. **The board** (ALG-60, section 6, without the user's order). The mode, the
    lines, what changed since, the plan, `<return>` at the first entry that
@@ -397,4 +407,82 @@ stage 1 is merged by then.
   None. `rig.std.agent.project_and_branch` gives what the board shows in
   its Project column, and `agent.list` shows it already.
 
-The other stages are not built yet.
+- **Stage 2, attention and the queue (ALG-59)** is built as sections 4 and
+  5 describe, with these differences and additions.
+  - `rig/agent/attention.py` has `Attention`, which a session of either
+    kind keeps as `attention`, and the pure functions `queue` and `after`.
+    Both kinds of session have `waits()`, which gives `blocked` or
+    `finished` and since when, or None. The times are readings of
+    `time.monotonic`. `since(entries, serial)` is left to stage 3, which is
+    the first to use it.
+  - `rig/std/agent_attention.py` notes what the user looks at, keeps the
+    record, and has `agent.next_waiting`. A session is looked at after each
+    command, when a request arrives and when a turn ends. After the hook
+    `window_changed` it is looked at when whatever changed the windows
+    lets the event loop run again. No frontend draws anything before
+    that, so a conversation that code showed and took away again in one
+    step was never on a screen, and was not looked at. For a command that
+    waits for nothing, that moment is when it has finished. A command
+    that waits for something looks where it first waits. The hook is now
+    also run when a click on a tab changes what the focused window shows,
+    and when a frame's own window gains the keyboard (`rig/rpc/ui.py`).
+    Neither is a command, and neither moved the keyboard to another view.
+  - A session whose agent has a form filled in is blocked, as section 3
+    says, whatever its state is: an agent may ask for a form while a turn
+    runs or while none does. Its item says "needs you". Each form keeps
+    the time at which it was asked for, as a permission request does.
+  - The item that counts the sessions has the words "no approvals" and
+    the face `agent-unguarded` when any session that it counts will not
+    ask before it acts (`doc/ACP.md`, section 11.3).
+  - A conversation that is finished has an item, "◆ claude: done", as a
+    terminal session had already. Without it, a session that the summary
+    counted as done had no item once the summary gave way to items.
+  - With the rule of section 5, at most two sessions have items of their
+    own. Before, as many had items as the limit of five allowed.
+  - `agent.next_waiting` steps through the queue. From a session that
+    waits and has the keyboard, it goes to the session after it, and from
+    the last to the first. From anywhere else it goes to the front. When
+    the only session that waits has the keyboard, a message says so.
+  - A session that is finished, needs a sign-in or has stopped is shown as
+    `agent.show` shows it, with the keyboard in the input cell. Only a
+    permission request gets the cursor.
+  - The record has four kinds of event: `arrived`, `looked`, `answered`
+    and `dropped`. A request is dropped when its turn is cancelled or its
+    agent goes. Each event has the label of its session and the session's
+    own number for the request. The question of a program in a terminal is
+    one request: it arrives when the session becomes `asking`, and it is
+    answered when the program goes on or ends its turn. It is dropped when
+    the program starts a session anew or exits. The label of a
+    terminal session ends in " (terminal)". The interruptions of stage 5
+    are not recorded yet. A form is not recorded either: it is asked at
+    once in the prompt area of the frame that has the keyboard, so there
+    is no way to it that a time could measure.
+  - The queue has three groups, as S13 decides: the sessions whose agents
+    ask something, then those that need a sign-in or have stopped, then
+    the finished ones. `Waits.asks` tells the first group from the second.
+  - The tab of a terminal session has a keymap of its own, which binds
+    `C-c C-c` to `terminal.send_key` (S14). That makes `C-c` a prefix
+    there, so the keys of the global map that begin with it work. The
+    keymap is taken away when the program exits, so that any one key
+    closes the tab, as in every terminal. An ordinary terminal has no
+    such keymap: `C-c` is its program's, and the keys for agents do not
+    work in it.
+  - The prefix is `C-c i`, as S15 decides, and the key menu `agents` is
+    at `i` in the main menu. The design had `C-c a`, which the debugger's
+    keymap binds to `debug.abort` (`rig/debug/ui.py`). That keymap is ahead
+    of the others in every buffer while the debugger has paused.
+  - A form is answered where it is asked, which is the prompt area of the
+    frame that had the keyboard, in whatever project that frame shows.
+    `agent.next_waiting` therefore gives the keyboard to the form's
+    prompt and switches to no project. While a form is asked in the
+    frame, the command does not go to a session of another project, and
+    says why: a switch of projects closes the prompt area, and the agent
+    would be told that its form was left. A form that is asked in another
+    frame cannot be answered from this one. The command passes over its
+    session while another session waits, and says where the form is when
+    there is nowhere else to go.
+  - `agent.list` says of each session that waits whether it needs you or
+    is done, in a column after its state. The summary item links to that
+    list, and the state alone does not show which sessions it counts.
+
+Stages 3 to 7 are not built yet.

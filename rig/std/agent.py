@@ -576,8 +576,9 @@ def _cell(session: Session, frame: Frame, view: View) -> Minibuffer | None:
     return cast(Minibuffer, session.cell)
 
 
-def _show(session: Session) -> None:
-    """Show the conversation of SESSION, and give its input cell the keyboard."""
+def _show(session: Session) -> View:
+    """Show the conversation of SESSION, and give its input cell the
+    keyboard.  This gives the view that shows the conversation."""
     frame = _frame()
     view = ed.show(session.buffer, ROLE, focus=True)
     cell = _cell(session, frame, view)
@@ -585,6 +586,7 @@ def _show(session: Session) -> None:
         frame.focus_view(cell.view)
     else:
         view.selections.set([(len(session.buffer), len(session.buffer))])
+    return view
 
 
 def _killed(buffer: Buffer) -> None:
@@ -752,6 +754,23 @@ def _answer_link(session: Session, entry: Entry, option_id: str) -> None:
 # -- forms (doc/ACP.md 6.2) ---------------------------------------------------------------
 
 
+def _forms() -> list[tuple[Session, Frame]]:
+    """The forms that are being filled in, oldest first: for each, its
+    session and the frame in whose prompt area it is asked."""
+    return keep("agent forms", list[tuple[Session, Frame]])
+
+
+def form_frame(session: Session) -> Frame | None:
+    """The frame in whose prompt area a form of SESSION is asked, or None."""
+    return next((frame for other, frame in _forms() if other is session), None)
+
+
+def form_in(frame: Frame) -> Session | None:
+    """The session whose form is asked in the prompt area of FRAME, or None.
+    The newest, if there are several: its question is the one on top."""
+    return next((session for session, other in reversed(_forms()) if other is frame), None)
+
+
 async def _elicit(session: Session, form: acp.Elicitation) -> dict[str, Any]:
     """Ask the fields of FORM, one after another, in the prompt area of the
     frame of SESSION.  A form that is left is answered as cancelled."""
@@ -761,6 +780,8 @@ async def _elicit(session: Session, form: acp.Elicitation) -> dict[str, Any]:
     info = ed.start_task(
         _fill(session, form), name=f"agent {session.label} form", frame=frame, owner=__name__
     )
+    asked = (session, frame)
+    _forms().append(asked)
     try:
         answer: Any = await info.task
     except Quit:
@@ -771,6 +792,8 @@ async def _elicit(session: Session, form: acp.Elicitation) -> dict[str, Any]:
             info.task.cancel()
             raise
         answer = None  # the task of the form was stopped by something else
+    finally:
+        _forms().remove(asked)
     # A task that was stopped has no answer: the form was not filled in.
     return cast(dict[str, Any], answer) if isinstance(answer, dict) else acp.declined()
 
@@ -1915,21 +1938,36 @@ def project_and_branch(session: Session) -> str:
 @command(name="agent.list")
 def agent_list() -> None:
     """List every session with an agent, with its project and its state.
-    One that runs in the terminal panel says so."""
-    rows = [(s.label, project_and_branch(s), s.state) for s in sessions()]
-    rows += [(s.label, s.workspace.name, f"{s.state} (terminal)") for s in terminal_sessions()]
+    One that runs in the terminal panel says so, and one that waits for you
+    says whether it needs you or is done."""
+    rows = [(s.label, project_and_branch(s), s.state, s.waits()) for s in sessions()]
+    rows += [
+        (s.label, s.workspace.name, f"{s.state} (terminal)", s.waits()) for s in terminal_sessions()
+    ]
     if not rows:
         raise RigError("There are no sessions with an agent")
     buffer = special_buffer(LIST, SpecialMode)
-    width = max(len(label) for label, _, _ in rows)
-    names = max(len(name) for _, name, _ in rows)
-    for label, name, state in rows:
-        buffer.insert(len(buffer), f"{label:<{width}}  {name:<{names}}  {state}\n")
+    width = max(len(label) for label, _, _, _ in rows)
+    names = max(len(name) for _, name, _, _ in rows)
+    states = max(len(state) for _, _, state, _ in rows)
+    for label, name, state, waits in rows:
+        # A session that waits says how, in the words of the status bar's
+        # count (doc/SUPERVISION.md 5): its state alone does not.
+        mark = "" if waits is None else status.WAITS[waits.kind]
+        line = f"{label:<{width}}  {name:<{names}}  {state:<{states}}  {mark}"
+        buffer.insert(len(buffer), f"{line.rstrip()}\n")
     finish_special(buffer)
     ed.show(buffer, "output", focus=True)
 
 
 # -- agents in the terminal panel (doc/ACP.md 15) -------------------------------------
+
+# The keys of a terminal in which an agent's program runs.  Another terminal
+# sends `C-c` to its program.  Here `C-c` begins a key of Rig's, as it does
+# in every other buffer, so that `C-c i a` goes on from a session that was
+# just shown (doc/SUPERVISION.md 5).  `C-c C-c` sends the program its `C-c`.
+_terminal_keys = Keymap("agent-terminal")
+_terminal_keys.bind("C-c C-c", "terminal.send_key")
 
 
 def hook_server() -> hooks.Server:
@@ -1960,6 +1998,11 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
     terminal, its bell is rung when the program wants an answer, and a
     message says who waits.  The question itself is the program's, and is
     answered in its terminal: Rig answers nothing for the user."""
+    if session.state != before:
+        from rig.std import agent_attention
+
+        # The record of its question, and whether its tab is looked at now.
+        agent_attention.reported(session, before)
     ed.update_frames()  # the item in the status bar, and the plan's limit
     if session.state == before:
         return
@@ -1967,8 +2010,6 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
     if frame is None or frame.id not in ed.frames:
         return
     on_screen = any(view.buffer is session.buffer for view in frame.views_in_order())
-    if session.state == hooks.DONE:
-        session.seen = on_screen
     if on_screen or session.state not in (hooks.ASKING, hooks.DONE):
         return
     project = getattr(session.workspace, "name", "")
@@ -1978,18 +2019,6 @@ def _reported(session: hooks.TerminalSession, before: str) -> None:
     if ed.options.agent_notify:
         frame.bell()
     ed.message(f"{session.title} needs you in its terminal ({project})", frame=frame)
-
-
-def _terminal_looked_at(frame: Frame) -> None:
-    """The terminal that has the keyboard has been seen, so its item no
-    longer says that a turn has ended."""
-    session = terminal_session_of(frame.focus.buffer)
-    if session is not None and not session.seen:
-        session.seen = True
-        ed.update_frames()
-
-
-window_changed.add(_terminal_looked_at)
 
 
 def _own_names() -> list[str]:
@@ -2031,7 +2060,8 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
     is the vendor's whole interface, signed in as you are.  Its hooks tell
     Rig when it works, when it wants an answer and when a turn has ended,
     which the status bar shows.  The variables that hold an API key are not
-    passed on, so that the session is billed to the plan."""
+    passed on, so that the session is billed to the plan.  In its tab C-c
+    begins a key of Rig's, and C-c C-c sends the program its C-c."""
     frame = _frame()
     profile = _profile(agent)
     root = _root(frame)
@@ -2073,7 +2103,14 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
     session = server.add(profile.name, profile.title, vendor, frame.workspace)
 
     def exited(_status: int) -> None:
+        from rig.std import agent_attention
+
         server.remove(session)
+        agent_attention.gone(session)  # the record of a question that it still asked
+        if session.buffer is not None:
+            # The tab stays until a key closes it, and every key is one
+            # again: `C-c` is no prefix where no program is left to send to.
+            session.buffer.keymap = None
         agent_worktree.left(root)
         ed.update_frames()
 
@@ -2095,6 +2132,7 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
         agent_worktree.left(root)
         raise
     session.buffer = terminal.buffer
+    terminal.buffer.keymap = _terminal_keys
     session.label = str(terminal.buffer.locals.get("terminal_label", profile.name))
     # The right of the status bar, while this terminal is the one described.
     terminal.buffer.locals["terminal_status"] = lambda: status.limit_items(session)
@@ -2116,7 +2154,12 @@ def agent_show_terminal(terminal: str = "") -> None:
             if terminal
             else "No agent runs in a terminal of this project: agent.terminal starts one"
         )
-    buffer = wanted[-1].buffer
+    _show_terminal(frame, wanted[-1])
+
+
+def _show_terminal(frame: Frame, session: hooks.TerminalSession) -> None:
+    """Show the tab of SESSION's terminal in FRAME, and type in it."""
+    buffer = session.buffer
     view = next((v for v in frame.views.values() if v.buffer is buffer), None)
     if view is None:
         view = ed.show(buffer, terminal_commands.ROLE, focus=True)

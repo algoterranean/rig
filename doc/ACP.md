@@ -421,11 +421,15 @@ Rig shows what it knows of the billing and does not guess.
 |---|---|---|
 | `starting` | The process is starting, or `initialize` and `session/new` are in flight. | `◆ claude: starting` |
 | `signed_out` | The agent wants a login (section 8). | `◆ claude: sign in` |
-| `idle` | The agent waits for a prompt. | nothing |
+| `idle` | The agent waits for a prompt. | nothing, or `◆ claude: done` while the session is finished: a turn has ended that the user has not looked at (`doc/SUPERVISION.md`, section 3) |
 | `working` | A turn is running. | `◆ claude: working` |
 | `asking` | A turn is running and a permission request waits for the user. | `◆ claude: needs you` |
 | `ended` | The session was closed. | nothing |
 | `failed` | The process exited or the connection broke. | `◆ claude: stopped` |
+
+While a form is filled in for the agent, the item says `◆ claude: needs you`
+in whatever state the session is. An agent may ask for a form while a turn
+runs and while none does.
 
 ### 9.2 Lifetime
 
@@ -591,15 +595,16 @@ verify, and the prompt area is the fallback if it does not hold.
 
 | Command | Key in a conversation | What it does |
 |---|---|---|
-| `agent.new` | | Asks which agent, and starts a session in this project. |
-| `agent.show` | | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
+| `agent.new` | `C-c i n` outside a conversation too | Asks which agent, and starts a session in this project. |
+| `agent.show` | `C-c i s` outside a conversation too | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
+| `agent.next_waiting` | `C-c i a` outside a conversation too | Goes to the session that has waited longest, in whatever project it is (`doc/SUPERVISION.md`, section 5). |
 | `agent.send` | `<return>` in the input cell | Sends the prompt. |
 | `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
 | `agent.cancel` | `C-c C-c` | Cancels the turn. |
 | `agent.unqueue` | `C-c C-u` | Takes the queued prompt back into the input cell. |
 | `agent.allow`, `agent.allow_always` | `a`, `A`; `C-c C-a` in the cell | Answers the oldest permission request. |
 | `agent.reject`, `agent.reject_always` | `r`, `R`; `C-c C-r` in the cell | Answers the oldest permission request. |
-| `agent.answer` | | Asks about the oldest permission request in the prompt area, from any buffer. |
+| `agent.answer` | `C-c i y` outside a conversation too | Asks about the oldest permission request in the prompt area, from any buffer. |
 | `agent.diff` | `d`; `C-c C-d` in the cell | Compares the before and after of the tool call at the cursor, or of the oldest request. |
 | `agent.open` | `<return>` on a tool call | Opens the file of the tool call at its line. |
 | `agent.next`, `agent.previous` | `n`, `p` | Moves to the next or previous tool call. |
@@ -610,8 +615,8 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.restart` | | Starts the process again and continues the session. |
 | `agent.close` | `q` closes the window; `s-w` ends the session | Ends the session and stops its process. |
 | `agent.log` | | Shows the agent's error output. |
-| `agent.list` | | Lists every session, with its project and state. |
-| `agent.review` | `v` | Lists what the last turn changed, to compare, restore or comment on (section 27). |
+| `agent.list` | `C-c i l` outside a conversation too | Lists every session, with its project and state, and whether it needs you or is done. |
+| `agent.review` | `v`; `C-c i v` outside a conversation too | Lists what the last turn changed, to compare, restore or comment on (section 27). |
 | `agent.comment`, `agent.send_comments` | `C-c = c`; `C-c C-c` in the list | Attaches a comment to a line, and sends the comments as a prompt (section 27.6). |
 | `agent.refresh` | | Reads the shell's `PATH` and the programs' versions again. |
 | `agent.terminal` | | Starts an agent's own program in the terminal panel (section 15). |
@@ -619,9 +624,15 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.install_hooks` | | Adds Rig's hooks to an agent's hooks file, after showing the lines and asking (section 15.3). |
 | `agent.remove_hooks` | | Takes Rig's hooks out of that file, after showing the lines and asking. |
 
+The keys that begin with `C-c i` work in every buffer but an ordinary
+terminal, where `C-c` is the program's (`doc/TERMINAL.md`, decision T4).
+They work in the tab of an agent's terminal session (section 15).
+
 The application menu gains **Tools/Agents** with New Conversation, Show
-Conversation, Cancel and Agent in Terminal. The keys outside a conversation
-are chosen in stage 2, against the keys that are bound then. Each command and
+Conversation, Cancel and Agent in Terminal. Stage 2 of
+`doc/SUPERVISION.md` added Sessions and Next Waiting to it, and the keys
+outside a conversation, which begin with `C-c i` (section 12 of that
+document). Each command and
 option needs `python -m rig.tools.manifest --write` (CLAUDE.md).
 
 ### 10.6 The outline
@@ -684,7 +695,9 @@ show the change as they show any change.
 Rig cannot make an agent ask. It can show when an agent will not. A session
 whose mode is in the profile's `unguarded` list has its header and its item
 in the status bar in the face `agent-unguarded`, with the words "no
-approvals". `agent.mode` asks "Claude will not ask before it acts. Use this
+approvals". The one item that counts the sessions of all projects
+(`doc/SUPERVISION.md`, section 5) has the face and the words when any
+session that it counts is in such a mode. `agent.mode` asks "Claude will not ask before it acts. Use this
 mode?" before it selects such a mode. One confirmation each time is enough,
 which the user decided on 2026-12-04.
 
@@ -759,6 +772,10 @@ does. It is off by default.
   project that is not `idle`, as section 9.1 lists. The item is a link to
   the conversation. Section 17 describes the change to the status bar that
   this needs.
+  Since stage 2 of `doc/SUPERVISION.md`, a session has an item of its own
+  only while at most two sessions of all projects are not idle and all of
+  them are in this project. Otherwise one item counts the sessions of all
+  projects (section 5 of that document).
 
 ## 14. Continuing a session
 
@@ -787,6 +804,12 @@ vendor's whole interface, signed in as the user. Rig adds one thing: the
 program reports what it is doing through the vendor's hooks, so that a
 terminal session has a state, an item in the status bar and a notification,
 as an ACP session has.
+
+In the tab of a terminal session, `C-c` begins a key of Rig's, as it does
+in every other buffer, and `C-c C-c` sends the program its `C-c`. Every
+other terminal sends `C-c` to its program. The owner decided this on
+2026-12-10 (decision S14 of `doc/SUPERVISION.md`), so that `C-c i a` goes
+on from a terminal session to the next session that waits.
 
 ### 15.1 The socket (`rig/agent/hooks.py`)
 
@@ -2241,8 +2264,10 @@ EVENT is the JSON that the vendor gave the hook.
 such as `◆ claude: needs you`. The name is the name of the tab.
 
 - A session that is `done` has an item only if its terminal was not on
-  screen when the turn ended. The item goes when the terminal is given the
-  keyboard. A message says that the turn has ended, and no bell is rung.
+  screen when the turn ended. The item goes when the terminal is looked
+  at: its tab is on screen in the frame that has the keyboard
+  (`doc/SUPERVISION.md`, section 3). A message says that the turn has
+  ended, and no bell is rung.
 - The bell is rung when a session becomes `asking` and its terminal is not
   on screen in the frame that has the keyboard. A message says who waits,
   such as "Claude needs you in its terminal (rig)". With `agent_notify` off
@@ -3255,7 +3280,7 @@ The commands are `agent.worktrees`, `agent.worktree_show`,
 `agent.worktree_new`, `agent.worktree_project` and `agent.worktree_remove`,
 with the keys of 29.4 in the list. `agent.new` gains its second argument.
 The application menu gains **Tools/Agents/Worktrees**. No key outside the
-list is bound, because the prefix `C-c a` and its key menu belong to stage 2
+list is bound, because the prefix for agents and its key menu belong to stage 2
 of `doc/SUPERVISION.md`.
 
 ### 29.10 Changes elsewhere

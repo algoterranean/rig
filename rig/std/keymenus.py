@@ -31,6 +31,7 @@ MENUS: dict[str, tuple[str, bool, dict[str, list[Any]]]] = {
                 {"key": "p", "menu": "projects"},
                 {"key": "s", "menu": "search"},
                 {"key": "g", "menu": "git"},
+                {"key": "i", "menu": "agents"},
                 {"key": "c", "menu": "code"},
                 {"key": "t", "menu": "toggle"},
                 {"key": "h", "menu": "help"},
@@ -176,6 +177,25 @@ MENUS: dict[str, tuple[str, bool, dict[str, list[Any]]]] = {
             ],
             "Everything": [
                 ("/", "apropos.search", "search everything"),
+            ],
+        },
+    ),
+    # The keys are those of the prefix `C-c i` (doc/SUPERVISION.md 12).
+    "agents": (
+        "Agents",
+        False,
+        {
+            "Waiting": [
+                ("a", "agent.next_waiting", "next waiting"),
+                ("y", "agent.answer", "answer"),
+            ],
+            "Sessions": [
+                ("l", "agent.list", "list"),
+                ("n", "agent.new", "new"),
+                ("s", "agent.show", "show"),
+            ],
+            "Changes": [
+                ("v", "agent.review", "review"),
             ],
         },
     ),

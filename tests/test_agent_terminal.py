@@ -245,6 +245,126 @@ def test_an_agent_that_is_not_on_screen_rings_when_it_wants_an_answer(
     assert ui.model.bells == bells + 1 and left(ui) == ["◆ claude: needs you"]
 
 
+def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    """doc/SUPERVISION.md 5: a terminal session waits as a conversation
+    does, and `agent.next_waiting` shows its tab from another project."""
+    define(ui, tmp_path)
+    start(ui)
+    ui.eval(f"_ts = {TS}; from rig.std import agent_attention as _attention")
+
+    def queued() -> list[tuple[str, str]]:
+        return value(ui, "[(s.label, w.kind) for s, w in _attention.queue()]")
+
+    def events() -> list[tuple[str, str, int]]:
+        return value(ui, "[(e.kind, e.session, e.request) for e in _attention.record().events()]")
+
+    typed(ui, "UserPromptSubmit", session="_ts")
+    assert queued() == []
+    # Its program asks while another project is on screen.
+    other = (tmp_path / "beta").resolve()
+    other.mkdir()
+    ui.call("project.add", str(other))
+    typed(ui, "PermissionRequest", session="_ts")
+    until(ui, lambda: state(ui, "_ts") == "asking")
+    assert queued() == [("claude", "blocked")]
+    assert value(ui, "_ts.asked is not None and _ts.attention.looked is not None")
+    assert value(ui, "tuple(_ts.waits()) == ('blocked', _ts.asked, True)")
+    # A session of another project has no item of its own: one item counts it.
+    assert left(ui) == ["◆ 1 needs you"]
+    # The key goes to its project and shows its tab, which has the keyboard.
+    ui.keys("C-c", "i", "a")
+    assert value(ui, "_f.workspace.name") == "alpha"
+    assert ui.panels()["terminal"]["visible"] and value(ui, "_f.focus.buffer is _ts.buffer")
+    assert left(ui) == ["◆ claude: needs you"]
+    assert events() == [("arrived", "claude (terminal)", 1), ("looked", "claude (terminal)", 1)]
+    # In its tab, C-c begins a key of Rig's and is not the program's: the
+    # same key is a command there, and the program is sent nothing.
+    before = screen(ui, "_ts")
+    ui.keys("C-c", "i", "a")
+    assert ui.message == "Kit is the only session that waits"
+    assert value(ui, "_f.focus.buffer is _ts.buffer") and state(ui, "_ts") == "asking"
+    assert screen(ui, "_ts") == before
+    # The program goes on when its question is answered, in its terminal.
+    typed(ui, "PostToolUse", session="_ts")
+    assert queued() == [] and events()[-1] == ("answered", "claude (terminal)", 1)
+    # A turn that ends where nobody looks makes it finished, until somebody looks.
+    hide(ui)
+    typed(ui, "Stop", session="_ts")
+    until(ui, lambda: queued() == [("claude", "finished")])
+    ui.keys("C-c", "i", "a")
+    assert value(ui, "_f.focus.buffer is _ts.buffer")
+    assert queued() == [] and left(ui) == []
+    assert value(ui, "_ts.attention.looked >= _ts.attention.ended")
+    # C-c C-c sends the program its C-c, which ends the stand-in.
+    ui.keys("C-c", "C-c")
+    until(ui, lambda: value(ui, "len(_agent.terminal_sessions())") == 0)
+
+
+def test_a_tab_that_a_command_only_passes_is_not_looked_at(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    """A switch of projects brings the panel back with the tab that it
+    showed, and the session that was asked for is then shown in its place.
+    The tab that was replaced was not looked at."""
+    define(ui, tmp_path)
+    start(ui)
+    start(ui)
+    ui.eval(
+        "_t1, _t2 = _agent.terminal_sessions(); from rig.std import agent_attention as _attention"
+    )
+
+    def queued() -> list[tuple[str, str]]:
+        return value(ui, "[(s.label, w.kind) for s, w in _attention.queue()]")
+
+    # The tab of the second session is the one that the panel shows.
+    first, second = value(ui, "(_t1.label, _t2.label)")
+    assert value(ui, "_f.focus.buffer is _t2.buffer")
+    typed(ui, "UserPromptSubmit", session="_t1")
+    typed(ui, "UserPromptSubmit", session="_t2")
+    other = (tmp_path / "beta").resolve()
+    other.mkdir()
+    ui.call("project.add", str(other))
+    # While beta is on screen, the second ends its turn and the first asks.
+    typed(ui, "Stop", session="_t2")
+    typed(ui, "PermissionRequest", session="_t1")
+    until(ui, lambda: queued() == [(first, "blocked"), (second, "finished")])
+    # The key goes to the first, whose tab takes the place of the second's.
+    ui.keys("C-c", "i", "a")
+    assert value(ui, "_f.workspace.name") == "alpha"
+    assert value(ui, "_f.focus.buffer is _t1.buffer")
+    assert value(ui, "all(v.buffer is not _t2.buffer for v in _f.views_in_order())")
+    # Nobody saw the tab of the second, so it is finished still.
+    assert queued() == [(first, "blocked"), (second, "finished")]
+    # The next press shows it, and then it has been looked at.
+    ui.keys("C-c", "i", "a")
+    assert value(ui, "_f.focus.buffer is _t2.buffer")
+    assert queued() == [(first, "blocked")]
+
+
+def test_a_question_is_dropped_when_its_program_exits(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    define(ui, tmp_path)
+    start(ui)
+    ui.eval(f"_ts = {TS}; from rig.std import agent_attention as _attention")
+    typed(ui, "UserPromptSubmit", session="_ts")
+    typed(ui, "PermissionRequest", session="_ts")
+    until(ui, lambda: state(ui, "_ts") == "asking")
+    # No hook reports that a program has exited: the record has it all the same.
+    assert value(ui, "_ts.buffer.keymap is not None")
+    ui.eval("terminal_of(_ts.buffer).write('quit\\n')")
+    until(ui, lambda: value(ui, "len(_agent.terminal_sessions())") == 0)
+    # The tab is still there, and C-c is a key like any other in it again.
+    assert value(ui, "_ts.buffer.keymap") is None
+    assert value(ui, "[(e.kind, e.request) for e in _attention.record().events()]") == [
+        ("arrived", 1),
+        ("looked", 1),
+        ("dropped", 1),
+    ]
+
+
 def test_a_report_with_a_wrong_token_is_dropped(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:

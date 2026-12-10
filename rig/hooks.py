@@ -105,7 +105,12 @@ hooks: dict[str, Hook] = {}
 pre_command = Hook("pre_command", "Run before each command, with (command).")
 post_command = Hook("post_command", "Run after each command, with (command).")
 mode_enabled = Hook("mode_enabled", "Run when a mode is enabled in a buffer, with (buffer, mode).")
-window_changed = Hook("window_changed", "Run when a frame's focused view changes, with (frame).")
+window_changed = Hook(
+    "window_changed",
+    "Run when a frame's focused view changes, with (frame): another view has the keyboard, "
+    "the window that has it shows another buffer at a click on a tab, or the frame's own "
+    "window gains the keyboard.",
+)
 ui_attached = Hook("ui_attached", "Run when a frontend attaches, with (frame).")
 mouse_hover = Hook(
     "mouse_hover",

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, find, lines, login
+from rig.agent import acp, attention, find, lines, login
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
@@ -52,6 +52,9 @@ if TYPE_CHECKING:
 STATES = ("starting", "signed_out", "idle", "working", "asking", "ended", "failed")
 # The states in which the agent's process is running or is being started.
 ALIVE = ("starting", "signed_out", "idle", "working", "asking")
+# The states in which a session can do nothing until the user acts, and no
+# permission request says so (doc/SUPERVISION.md 3).
+BLOCKING = ("signed_out", "failed")
 
 WRITE_EVERY = 0.030  # seconds between two writes to the conversation (10.3)
 MAX_WRITE = 100_000  # characters that one write puts in the buffer
@@ -89,11 +92,15 @@ SEVERITIES = {"info": "info", "warning": "warning", "error": "error"}
 @dataclass(eq=False)
 class Asking:
     """A permission request that waits for the user.  `entry` is the tool
-    call that it is drawn under."""
+    call that it is drawn under.  `arrived` is when the request came, on the
+    clock of `rig.agent.attention`, and `number` is its session's own number
+    for it (doc/SUPERVISION.md 4)."""
 
     request: acp.PermissionRequest
     answer: asyncio.Future[dict[str, Any]]
     entry: Entry | None = None
+    arrived: float = 0.0
+    number: int = 0
 
 
 class _Timed:
@@ -209,8 +216,12 @@ class Session:
         # Whether a sign-in is going on: a terminal runs one, or the agent does.
         self.signing_in = False
         self.requests: list[Asking] = []
-        # The forms that are being filled in for the agent.
-        self._forms: list[asyncio.Future[dict[str, Any]]] = []
+        # The forms that are being filled in for the agent, each with the
+        # time at which it was asked for, oldest first.
+        self._forms: dict[asyncio.Future[dict[str, Any]], float] = {}
+        # When the user last looked at this session, and since when it
+        # waits (doc/SUPERVISION.md 4).
+        self.attention = attention.Attention()
         # What the agent has said of itself since the session was opened.
         self.modes: acp.Modes | None = None
         self.options: tuple[acp.ConfigOption, ...] = ()
@@ -892,6 +903,9 @@ class Session:
         self._look()
         if last and self.busy:
             self._set_state("idle")
+        if last and self.state == "idle":
+            # Since when the session is finished, until the user looks at it.
+            self.attention.ended = attention.now()
         agent_turn_ended.run(self, reason)
         if self.state == "idle" and self.queued:
             # The oldest prompt that waited is sent, and the others wait for its turn.
@@ -1025,7 +1039,10 @@ class Session:
         # The tool call that it is about is shown, if it was not already,
         # with the options under it.
         entry = self.transcript.ask(request.tool_call, request.options)
-        asking = Asking(request, loop.create_future(), entry)
+        self.attention.requests += 1
+        asking = Asking(
+            request, loop.create_future(), entry, attention.now(), self.attention.requests
+        )
         self.requests.append(asking)
         if self.state != "asking":
             self._before_asking = self.state
@@ -1055,6 +1072,15 @@ class Session:
         """The permission requests that wait for the user, oldest first."""
         return [asking for asking in self.requests if not asking.answer.done()]
 
+    def waits(self) -> attention.Waits | None:
+        """Whether this session waits for the user, and since when
+        (doc/SUPERVISION.md 3).  It is blocked while its agent asks for a
+        permission or a form, needs a sign-in or has stopped, and finished
+        when a turn has ended that the user has not looked at."""
+        asked = [asking.arrived for asking in self.waiting()]
+        asked.extend(self._forms.values())
+        return self.attention.waits(min(asked) if asked else None)
+
     async def _elicitation(self, params: Any) -> dict[str, Any]:
         """The agent wants a form filled in (doc/ACP.md 6.2)."""
         try:
@@ -1069,7 +1095,7 @@ class Session:
         # The form is asked in a task of its own, so that it can be taken
         # away when its turn is cancelled or ends, as a request is.
         asked = asyncio.ensure_future(self.elicit(self, form))
-        self._forms.append(asked)
+        self._forms[asked] = attention.now()
         try:
             return await asked
         except asyncio.CancelledError:
@@ -1078,7 +1104,7 @@ class Session:
             asked.cancel()  # the connection has gone
             raise
         finally:
-            self._forms.remove(asked)
+            del self._forms[asked]
 
     def answer(self, asking: Asking, option_id: str) -> None:
         """Answer a permission request with one of its options."""
@@ -1106,6 +1132,15 @@ class Session:
         self._dirty()
 
     def _set_state(self, state: str) -> None:
+        if state != self.state:
+            # A session that needs a sign-in or has stopped is blocked from
+            # now on.  A turn that ended is no longer the last thing that
+            # happened once another starts, or the session stops or starts
+            # again.  A sign-in or a permission request between two turns
+            # leaves it as it is.
+            self.attention.blocked = attention.now() if state in BLOCKING else None
+            if state in ("starting", "working", "ended", "failed"):
+                self.attention.ended = None
         self.state = state
         self.editor.update_frames()
 

@@ -1,5 +1,5 @@
 """What the status bar says of the sessions with agents (doc/ACP.md 9.1, 13
-and 15).
+and 15, and doc/SUPERVISION.md 5).
 
 The display asks often, so nothing here is imported that a frame with no
 agent would not have: the sessions are read from where `rig/std/agent.py`
@@ -8,9 +8,11 @@ keeps them.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from rig.agent import hooks
+from rig.agent.attention import BLOCKED, FINISHED
 from rig.agent.transcript import FACE_UNGUARDED, NO_APPROVALS
 
 if TYPE_CHECKING:
@@ -20,8 +22,8 @@ if TYPE_CHECKING:
 
 KEY = "agent sessions"  # as in `rig.std.agent`
 SIGN = "◆"
-# What is said of a session in each state.  A session that is `idle` or
-# `ended` has no item.
+# What is said of a session in each state.  A session that is `ended` has no
+# item, and one that is `idle` has one only while it is finished: "done".
 WORDS = {
     "starting": "starting",
     "signed_out": "sign in",
@@ -34,54 +36,132 @@ TOOLS = "agent tool server"  # likewise
 # What is said of a terminal session in each state.  One in which no turn
 # has run has no item.
 TERMINAL_WORDS = {hooks.WORKING: "working", hooks.ASKING: "needs you", hooks.DONE: "done"}
+# The counts of the item that stands for the sessions of all projects, in the
+# order in which it gives them (doc/SUPERVISION.md 5).
+NEED = "need you"  # blocked: its agent can do nothing until the user acts
+DONE = "done"  # finished: a turn has ended that the user has not looked at
+WORKING = "working"
+# The count that a session in each state is part of.
+COUNTS = {
+    "starting": WORKING,
+    "signed_out": NEED,
+    "working": WORKING,
+    "asking": NEED,
+    "failed": NEED,
+}
+TERMINAL_COUNTS = {hooks.WORKING: WORKING, hooks.ASKING: NEED, hooks.DONE: DONE}
+# What is said of a session that waits, by how it waits.
+WAITS = {BLOCKED: "needs you", FINISHED: DONE}
+OWN_ITEMS = 2  # the most sessions that are not idle while each has an item of its own
+
+
+def _conversation(session: Any) -> tuple[str, str] | None:
+    """What is said of a session that has a conversation, and the count
+    that it is part of.  None for a session that is idle or has ended."""
+    waits = session.waits()
+    if waits is not None and waits.kind == FINISHED:
+        return "done", DONE
+    words = WORDS.get(session.state)
+    if waits is not None and COUNTS.get(session.state) != NEED:
+        # A form is being filled in for its agent, in whatever state: an
+        # agent may ask for one while no turn runs.
+        return WORDS["asking"], NEED
+    if words is None:
+        return None
+    return words, COUNTS[session.state]
+
+
+def _terminal(session: Any) -> tuple[str, str] | None:
+    """The same for a terminal session.  None for one in which no turn has
+    run, and for one whose last turn the user has looked at."""
+    words = TERMINAL_WORDS.get(session.state)
+    if words is None or (session.state == hooks.DONE and session.waits() is None):
+        return None
+    return words, TERMINAL_COUNTS[session.state]
+
+
+def busy(editor: Editor) -> list[tuple[Any, bool, str, str]]:
+    """Every session of every project that is not idle: the session, whether
+    it is a terminal session, what is said of it, and the count that it is
+    part of.  The conversations come first, and each kind is oldest first."""
+    found: list[tuple[Any, bool, str, str]] = []
+    sessions: Any = editor.kept.get(KEY) or ()
+    for session in sessions:
+        said = _conversation(session)
+        if said is not None:
+            found.append((session, False, *said))
+    server: Any = editor.kept.get(SERVER)
+    sessions = server.sessions.values() if server is not None else ()
+    for session in sessions:
+        said = _terminal(session)
+        if said is not None:
+            found.append((session, True, *said))
+    return found
+
+
+def summary(counts: Mapping[str, int]) -> str:
+    """What the one item says of the sessions of all projects: "◆ 2 need
+    you · 3 done · 5 working".  A count that is zero is left out."""
+    parts: list[str] = []
+    for count in (NEED, DONE, WORKING):
+        number = counts.get(count, 0)
+        if number:
+            parts.append(f"{number} {'needs you' if count == NEED and number == 1 else count}")
+    return f"{SIGN} {' · '.join(parts)}"
 
 
 def items(editor: Editor, workspace: Workspace) -> list[dict[str, Any]]:
-    """An item for each session of WORKSPACE that is not idle.  A click on
-    one shows its conversation."""
-    found: list[dict[str, Any]] = []
-    sessions: Any = editor.kept.get(KEY) or ()
-    for session in sessions:
-        words = WORDS.get(session.state)
-        if session.workspace is not workspace or words is None:
-            continue
+    """What the status bar says of the sessions (doc/SUPERVISION.md 5).
+
+    While at most `OWN_ITEMS` sessions of all projects are not idle, and
+    all of them are in WORKSPACE, each has an item of its own, and a click
+    on it shows its conversation or its terminal.  Otherwise one item counts
+    the sessions of all projects, and a click on it shows the list."""
+    found = busy(editor)
+    if len(found) > OWN_ITEMS or any(row[0].workspace is not workspace for row in found):
+        counts: dict[str, int] = {}
+        for _, _, _, count in found:
+            counts[count] = counts.get(count, 0) + 1
         item: dict[str, Any] = {
-            "text": f"{SIGN} {session.label}: {words}",
-            "command": "agent.show",
-            "args": [session.label],
-            "title": f"{session.title}: show the conversation",
+            "text": summary(counts),
+            "command": "agent.list",
+            "title": "The sessions with agents of all projects: list them",
         }
-        if session.unguarded:
-            # An agent that will not ask before it acts says so here too (11.3).
+        if any(getattr(session, "unguarded", False) for session, _, _, _ in found):
+            # One of them will not ask before it acts: the item that stands
+            # for its own says so, as its own would (11.3).
             item["text"] += f" · {NO_APPROVALS}"
             item["face"] = FACE_UNGUARDED
-        found.append(item)
-    found.extend(terminal_items(editor, workspace))
-    return found
+        return [item]
+    return [
+        _terminal_item(session, words) if terminal else _item(session, words)
+        for session, terminal, words, _ in found
+    ]
 
 
-def terminal_items(editor: Editor, workspace: Workspace) -> list[dict[str, Any]]:
-    """An item for each terminal session of WORKSPACE in which a turn runs,
-    or has ended since the user last looked.  A click on one shows its tab
-    in the terminal panel: a terminal session has no conversation."""
-    found: list[dict[str, Any]] = []
-    server: Any = editor.kept.get(SERVER)
-    sessions: Any = server.sessions.values() if server is not None else ()
-    for session in sessions:
-        words = TERMINAL_WORDS.get(session.state)
-        if session.workspace is not workspace or words is None:
-            continue
-        if session.state == hooks.DONE and session.seen:
-            continue
-        found.append(
-            {
-                "text": f"{SIGN} {session.label}: {words}",
-                "command": "agent.show_terminal",
-                "args": [session.label],
-                "title": f"{session.title}: show its terminal",
-            }
-        )
-    return found
+def _item(session: Any, words: str) -> dict[str, Any]:
+    item: dict[str, Any] = {
+        "text": f"{SIGN} {session.label}: {words}",
+        "command": "agent.show",
+        "args": [session.label],
+        "title": f"{session.title}: show the conversation",
+    }
+    if session.unguarded:
+        # An agent that will not ask before it acts says so here too (11.3).
+        item["text"] += f" · {NO_APPROVALS}"
+        item["face"] = FACE_UNGUARDED
+    return item
+
+
+def _terminal_item(session: Any, words: str) -> dict[str, Any]:
+    """A click shows the session's tab in the terminal panel: a terminal
+    session has no conversation."""
+    return {
+        "text": f"{SIGN} {session.label}: {words}",
+        "command": "agent.show_terminal",
+        "args": [session.label],
+        "title": f"{session.title}: show its terminal",
+    }
 
 
 def limit_items(session: hooks.TerminalSession) -> list[dict[str, Any]]:
