@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 import test_agent as kit
+import test_agent_tools as toolkit
+import test_git as gitkit
 from test_agent import send_from, start, until, value, wait_for
 
 from rig.agent import attention
@@ -169,7 +171,8 @@ def test_an_interruption_is_an_event_of_the_record() -> None:
 
 @pytest.fixture
 def engine(tmp_path: Path) -> Iterator[Any]:
-    env = {"RIG_DATA_DIR": str(tmp_path / "data"), "SHELL": "/bin/sh"}
+    # The engine's git commits as the tests' does.
+    env = {"RIG_DATA_DIR": str(tmp_path / "data"), "SHELL": "/bin/sh", **gitkit.GIT_ENV}
     with running_engine(env=env) as path:
         yield path
 
@@ -188,6 +191,7 @@ def ui(engine: Any, project: Path) -> Iterator[HeadlessUI]:
             "from rig.std import agent_attention as _attention\n"
             "from rig.agent import attention as _pure\n"
             "from rig.agent import session as _session\n"
+            "from rig.agent import tools as _tools\n"
             "from rig import hooks as _hooks\n"
             "from rig.text import buffer as _buffer\n"
             # Several sessions in one directory that is not a repository: nothing is asked.
@@ -402,15 +406,8 @@ def test_an_agent_that_stops_is_held_and_sending_a_prompt_is_a_boundary(
     assert ui.model.bells == bells + 1
 
 
-def test_the_end_of_a_build_and_a_commit_are_boundaries(ui: HeadlessUI, project: Path) -> None:
+def test_the_end_of_a_build_is_a_boundary(ui: HeadlessUI, project: Path) -> None:
     sessions(ui, project, 1)
-    # By their names: an engine that has evaluated the module again keeps
-    # the first function in the module and the newest in the hook.
-    assert value(
-        ui,
-        "[(h.name, f.__name__) for h in (_hooks.build_ended, _hooks.git_committed, "
-        "_buffer.after_save) for f in h.functions() if f.__module__ == 'rig.std.agent_budget']",
-    ) == [("build_ended", "boundary"), ("git_committed", "boundary"), ("after_save", "_saved")]
     # The hook of a build is run when its program has ended, with its status.
     ui.eval("_seen = []\n_hooks.build_ended.add(lambda w, s: _seen.append((w.name, s)))")
     bells = ui.model.bells
@@ -419,3 +416,86 @@ def test_the_end_of_a_build_and_a_commit_are_boundaries(ui: HeadlessUI, project:
     until(ui, lambda: value(ui, "_seen") == [("alpha", 3)])
     until(ui, lambda: ui.model.bells == bells + 1)
     assert ui.message == "Scripted agent has ended its turn (alpha)"
+
+
+@pytest.fixture
+def repo(project: Path) -> Path:
+    """PROJECT as a git repository with one commit."""
+    gitkit.run_git(project, "init", "-q", "-b", "main")
+    gitkit.run_git(project, "add", ".")
+    gitkit.run_git(project, "commit", "-q", "-m", "first")
+    return project
+
+
+def test_a_commit_is_a_boundary(repo: Path, ui: HeadlessUI) -> None:
+    sessions(ui, repo, 1)
+    # The hook of a commit is run when `git.commit` has made one, with the repository.
+    ui.eval("_seen = []\n_hooks.git_committed.add(lambda r: _seen.append(r.top.name))")
+    bells = ui.model.bells
+    finish(ui, A)
+    (repo / "notes.txt").write_text("changed\n")
+    ui.call("git.stage", "notes.txt")
+    gitkit.settled(ui, staged=[("notes.txt", "modified")])
+    # A commit that is not made is no boundary.
+    ui.call("git.commit", " ")
+    assert ui.message == "A commit needs a message"
+    ui.idle()
+    assert value(ui, "_seen") == [] and held(ui) == [("kit", "finished")]
+    assert ui.model.bells == bells
+    ui.call("git.commit", "Change the notes")
+    assert gitkit.run_git(repo, "log", "-1", "--format=%s").strip() == "Change the notes"
+    assert value(ui, "_seen") == ["alpha"]
+    until(ui, lambda: ui.model.bells == bells + 1)
+    # The notice is said after the commit's own message, which is in `*messages*`.
+    assert ui.message == "Scripted agent has ended its turn (alpha)"
+    said = value(ui, "ed.messages[-2:]")
+    assert said == ["Committed: Change the notes", "Scripted agent has ended its turn (alpha)"]
+
+
+def test_a_save_that_the_user_did_not_ask_for_is_no_boundary(ui: HeadlessUI, project: Path) -> None:
+    sessions(ui, project, 2)
+    bells = ui.model.bells
+    finish(ui, B)
+    assert held(ui) == [("kit<2>", "finished")]
+    # The agent of the first session edits the buffer with Rig's tool, which
+    # saves it.  The user finished nothing.
+    error, _ = toolkit.call(ui, "edit_buffer", path="notes.txt", old_text="hello", new_text="bye")
+    assert not error and (project / "notes.txt").read_text() == "bye\n"
+    ui.idle()
+    assert held(ui) == [("kit<2>", "finished")] and ui.model.bells == bells
+    # Nor is a save that code makes, with no command.
+    ui.type("z")
+    ui.eval("_f.focus.buffer.save()")
+    ui.idle()
+    assert held(ui) == [("kit<2>", "finished")] and ui.model.bells == bells
+    # `files.save_as` is the user's, as `files.save` is.
+    ui.call("files.save_as", str(project / "other.txt"))
+    until(ui, lambda: ui.model.bells == bells + 1)
+    assert ui.message == "Scripted agent has ended its turn (alpha)"
+
+
+def test_the_timer_tries_again_while_no_frame_has_the_keyboard(
+    ui: HeadlessUI, project: Path
+) -> None:
+    sessions(ui, project, 1)
+    bells = ui.model.bells
+    finish(ui, A)
+    # The time of the notice comes while no frame has the keyboard: nobody
+    # is told, the notice stays, and the timer is set for a minute later.
+    ui.eval(
+        "_last, ed.last_frame = ed.last_frame, None\n"
+        "_budget._tick()\n"
+        "_wait = _budget._timer().handle.when() - ed.loop.time()\n"
+        "ed.last_frame = _last"
+    )
+    assert 59 < value(ui, "_wait") <= 60
+    assert held(ui) == [("kit", "finished")] and ui.model.bells == bells
+    # With a frame again, that timer delivers what is due.
+    ui.eval(
+        "_n = _budget.budget().held[0]\n"
+        "_n.session.attention.looked -= 300\n"
+        "_budget.budget().held[0] = _pure.Notice(_n.kind, _n.session, _n.at - 300, _n.text)\n"
+        "_budget._tick()"
+    )
+    until(ui, lambda: ui.model.bells == bells + 1)
+    assert ui.message == "Scripted agent has ended its turn (alpha)" and held(ui) == []

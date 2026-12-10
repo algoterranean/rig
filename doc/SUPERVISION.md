@@ -690,9 +690,13 @@ stage 1 is merged by then.
     notices are delivered, and not when the session changes.
   - **A turn that the user cancelled makes no notice.** The session is
     still finished, and the status bar says so.
-  - **The boundaries.** The hook `after_save` is one, but for a save that
-    Rig makes unasked (`auto_save`): the user finished nothing, and with
-    `delay` such a save follows every change. Two hooks are new:
+  - **The boundaries.** A save is one when `files.save` or `files.save_as`
+    has written the buffer. The hook `after_save` is not used: it also runs
+    for a save that Rig makes unasked (`auto_save`), which with `delay`
+    follows every change, and for the save of an agent's own tool
+    (`edit_buffer`). The user finished nothing in either. A save that comes
+    before a build or a prompt is not a boundary, and what it comes before
+    is. Two hooks are new:
     `build_ended` runs when the program of a build has ended, with the
     project and the exit status, and `git_committed` runs when `git.commit`
     has made a commit. A prompt is a boundary when a command sends or
@@ -705,7 +709,8 @@ stage 1 is merged by then.
     `*messages*`.
   - **The longest time** is the option `agent_hold_minutes`, a number from
     0.1 to 1440. One timer is set for the time at which the oldest held
-    notice is due.
+    notice is due. When that time comes and no frame has the keyboard, the
+    notices stay held and the timer tries again a minute later.
   - **With `agent_notify_when` at `at_once`** a request rings each time,
     with no minute between two. A turn that ends and an agent that stops
     make no notice, as before this stage: a terminal session's end of turn

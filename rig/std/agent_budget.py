@@ -4,7 +4,8 @@ An interruption is a bell with a message in the echo area.  A session that
 the user does not look at interrupts at once when its agent asks something,
 because the agent can do nothing until it is answered.  The notice of a
 session that has finished or stopped is held until the user finishes
-something: a save, the end of a build, a commit, or the sending of a prompt.
+something: a save that the user asked for, the end of a build, a commit, or
+the sending of a prompt.
 What was held together is delivered as one message, and a notice whose
 session is looked at first is dropped.
 
@@ -22,7 +23,6 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-from rig import autosave
 from rig.agent import attention, hooks
 from rig.agent.session import Session, agent_session_changed, agent_turn_ended
 from rig.editor import ed
@@ -33,7 +33,6 @@ from rig.options import Option, options
 from rig.std import agent as base
 from rig.std import agent_attention
 from rig.std.agent_attention import AnySession
-from rig.text.buffer import Buffer, after_save
 from rig.window import Frame
 
 AT_ONCE = "at_once"
@@ -144,9 +143,11 @@ def _deliver(frame: Frame, found: attention.Interruption | None) -> None:
     agent_board.changed()  # its first line counts the interruptions
 
 
-def _schedule() -> None:
+def _schedule(*, again: bool = False) -> None:
     """Set the timer for the time at which what is held is delivered though
-    no boundary comes, or take it away if nothing is held."""
+    no boundary comes, or take it away if nothing is held.  With AGAIN that
+    time has come and nobody could be told: the timer is set for the time
+    between two interruptions from now."""
     timer = _timer()
     if timer.handle is not None:
         timer.handle.cancel()
@@ -155,7 +156,7 @@ def _schedule() -> None:
     due = budget().due(_longest())
     if loop is None or due is None:
         return
-    wait = max(0.0, due - attention.now()) + SLACK
+    wait = attention.APART if again else max(0.0, due - attention.now()) + SLACK
     timer.handle = loop.call_later(wait, ed.guard, "telling of the sessions that wait", _tick)
 
 
@@ -164,7 +165,11 @@ def _tick() -> None:
     _timer().handle = None
     frame = _frame()
     if frame is None:
-        return  # nobody is there to be told: the next notice or boundary sets the timer
+        # Nobody is there to be told.  The notices stay held, and the timer
+        # tries again: no frame may have the keyboard before their time is
+        # long past, and nothing else would deliver them then.
+        _schedule(again=True)
+        return
     _prune()
     _deliver(frame, budget().tick(attention.now(), _longest(), key=_key()))
     _schedule()
@@ -211,7 +216,10 @@ def _at_boundary() -> None:
 
 
 def boundary(*_: Any) -> None:
-    """The user has finished something: what was held is delivered.
+    """The user has finished something: what was held is delivered.  The
+    hooks of a build and of a commit run this, and so do the commands that
+    save a buffer for the user and that send a prompt.  The hook `after_save`
+    does not: a buffer is also saved unasked, and by an agent's own tool.
 
     It is delivered once whatever ran this lets the event loop run again.
     A command that saves or commits says so after the hook has run, and its
@@ -271,17 +279,6 @@ def _changed(session: Any = None, what: str = "state") -> None:
     notify(session, attention.STOPPED, f"{_title(session)} has stopped ({_where(session)})")
 
 
-def _saved(buffer: Buffer) -> None:
-    """BUFFER was written to its file.  A save that the user asked for is a
-    boundary.  One that Rig made unasked is not: the user finished nothing,
-    and with `auto_save` at `delay` it comes a moment after every change.
-    Nor is the save of a buffer that no editor has, which nobody watches."""
-    from rig.editor import _current  # pyright: ignore[reportPrivateUsage]
-
-    if _current.get(None) is not None and not buffer.locals.get(autosave.SAVING):
-        boundary()
-
-
 def _hold_changed(_value: Any = None, _buffer: Any = None) -> None:
     """The longest time that a notice is held was set: the timer is set anew."""
     _schedule()
@@ -290,7 +287,6 @@ def _hold_changed(_value: Any = None, _buffer: Any = None) -> None:
 options["agent_hold_minutes"].on_change.add(_hold_changed)
 agent_turn_ended.add(_turn_ended)
 agent_session_changed.add(_changed)
-after_save.add(_saved)
 build_ended.add(boundary)
 git_committed.add(boundary)
 
