@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from rig.agent import hooks
-from rig.agent.attention import FINISHED
+from rig.agent.attention import BLOCKED, FINISHED
 from rig.agent.transcript import FACE_UNGUARDED, NO_APPROVALS
 
 if TYPE_CHECKING:
@@ -50,6 +50,8 @@ COUNTS = {
     "failed": NEED,
 }
 TERMINAL_COUNTS = {hooks.WORKING: WORKING, hooks.ASKING: NEED, hooks.DONE: DONE}
+# What is said of a session that waits, by how it waits.
+WAITS = {BLOCKED: "needs you", FINISHED: DONE}
 OWN_ITEMS = 2  # the most sessions that are not idle while each has an item of its own
 
 

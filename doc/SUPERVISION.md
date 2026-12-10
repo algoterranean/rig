@@ -34,8 +34,10 @@ this design at 3, 10 and 30.
 
 ## 2. Decisions
 
-The owner decided S1 on 2026-12-04, and S2 to S5 on 2026-12-05. The others
-follow from them, from decision A14 of `doc/ACP.md`, or from the research.
+The owner decided S1 on 2026-12-04, S2 to S5 on 2026-12-05, and S13 and
+S14 on 2026-12-10, when the review of stage 2 found the faults that they
+answer. The others follow from them, from decision A14 of `doc/ACP.md`, or
+from the research.
 
 | # | Decision | Reason |
 |---|---|---|
@@ -51,6 +53,8 @@ follow from them, from decision A14 of `doc/ACP.md`, or from the research.
 | S10 | A subagent is not shown as a session. | ACP sends no identifier for one (ACP 23). |
 | S11 | The only sound is the bell. | One small study supports sound for the state of many sessions. That is too little to build on. |
 | S12 | A notice interrupts only when an agent can do nothing until the user answers. Every other notice waits for a moment at which the user finishes something. | Operations practice and the interruption studies agree on delivery at the person's own task boundary. |
+| S13 | In the queue, a session whose agent asks something comes before a session that needs a sign-in or has stopped. | The owner's decision. A session that has stopped stays blocked until it is closed or started again, and it would keep the front of the queue from every request that came after it. |
+| S14 | In the tab of a terminal session, `C-c` begins a key of Rig's, and `C-c C-c` sends the program its `C-c`. | The owner's decision. A terminal sends every key to its program, so `C-c a a` could not go on from a terminal session, and it interrupted the agent there. |
 
 ## 3. Words
 
@@ -96,13 +100,16 @@ only its state and since when, and what changed since is empty.
 
 The queue holds every session that waits, of every project and of both
 kinds. Blocked sessions come first, the one that has waited longest at the
-front. Finished sessions follow, in the same order.
+front. Among them, a session whose agent asks for a permission or a form
+comes before one that needs a sign-in or has stopped (S13). Finished
+sessions follow, in the same order.
 
 - **`agent.next_waiting`** goes to the session at the front. It switches
   the frame to the session's project and shows the conversation with the
   cursor at the request, or shows the terminal's tab. The request is then
   answered where it is shown, with the keys that a conversation has. The
-  key is `C-c a a` in every buffer, so going to the oldest request and
+  key is `C-c a a` in every buffer, the tab of a terminal session among
+  them (S14), so going to the oldest request and
   allowing it is four keys from anywhere, however many sessions there are.
 - **`agent.answer`** stays as it is: the oldest request, in the prompt
   area, without leaving the buffer.
@@ -333,9 +340,11 @@ that were accepted without a comparison being opened.
 | `agent.board_open` and the other commands of section 6 | on the board | |
 | `agent.rehearse`, `agent.rehearse_report` | | Section 11. |
 
-The prefix `C-c a` is free today. It also gains `C-c a n` for `agent.new`,
-`C-c a s` for `agent.show`, `C-c a v` for `agent.review` and `C-c a y` for
-`agent.answer`, and a key menu (`doc/KEYMENUS.md`). The application menu
+The prefix `C-c a` is free today in every buffer but one in which the
+debugger has paused, where `C-c a` is `debug.abort` (section 15). It also
+gains `C-c a n` for `agent.new`, `C-c a s` for `agent.show`, `C-c a v` for
+`agent.review` and `C-c a y` for `agent.answer`, and a key menu
+(`doc/KEYMENUS.md`). The application menu
 gains **Tools/Agents/Sessions** and **Tools/Agents/Next Waiting**.
 
 ## 13. Stages
@@ -431,11 +440,23 @@ stage 1 is merged by then.
     agent goes. Each event has the label of its session and the session's
     own number for the request. The question of a program in a terminal is
     one request: it arrives when the session becomes `asking`, and it is
-    answered when the program goes on or ends its turn. The label of a
+    answered when the program goes on or ends its turn. It is dropped when
+    the program starts a session anew or exits. The label of a
     terminal session ends in " (terminal)". The interruptions of stage 5
     are not recorded yet.
-  - `C-c a` is `debug.abort` in a buffer in which the debugger has paused
-    (`rig/debug/ui.py`), so the prefix does nothing there. The commands are
-    in the key menu `agents`, which is at `a` in the main menu.
+  - The queue has three groups, as S13 decides: the sessions whose agents
+    ask something, then those that need a sign-in or have stopped, then
+    the finished ones. `Waits.asks` tells the first group from the second.
+  - The tab of a terminal session has a keymap of its own, which binds
+    `C-c C-c` to `terminal.send_key` (S14). That makes `C-c` a prefix
+    there, so the keys of the global map that begin with it work.
+  - The six keys are not available in a buffer in which the debugger has
+    paused. There `C-c a` is `debug.abort` (`rig/debug/ui.py`), so typing
+    `C-c a a` abandons the paused command, and the last `a` is then handled
+    as a key of its own. The commands are also in the key menu `agents`,
+    which is at `a` in the main menu and works in those buffers.
+  - `agent.list` says of each session that waits whether it needs you or
+    is done, in a column after its state. The summary item links to that
+    list, and the state alone does not show which sessions it counts.
 
 Stages 3 to 7 are not built yet.

@@ -145,6 +145,13 @@ def reported(session: hooks.TerminalSession, before: str) -> None:
     look()
 
 
+def gone(session: hooks.TerminalSession) -> None:
+    """The program of SESSION has exited.  A question that it still asked
+    was dropped: no hook reports the end of a program."""
+    if session.state == hooks.ASKING:
+        record().add(attention.DROPPED, attention.now(), name(session), session.attention.requests)
+
+
 window_changed.add(_window_changed)
 post_command.add(_after_command)
 agent_turn_ended.add(_turn_ended)

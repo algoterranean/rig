@@ -35,10 +35,13 @@ def now() -> float:
 
 class Waits(NamedTuple):
     """That a session waits: `kind` is BLOCKED or FINISHED, and `since` is
-    when it began to."""
+    when it began to.  `asks` says of a blocked session that its agent asks
+    the user something, which an answer settles.  A session that needs a
+    sign-in or has stopped is blocked and asks nothing."""
 
     kind: str
     since: float
+    asks: bool = False
 
 
 @dataclass
@@ -51,8 +54,8 @@ class Attention:
     # moment.  A terminal session has no conversation, and keeps 0.
     serial: int = 0
     # Since when the session is blocked by something that is not a
-    # permission request: a sign-in, an agent that stopped, or the question
-    # of a program in a terminal.  A permission request keeps its own time.
+    # question of its agent's: a sign-in, or an agent that stopped.  A
+    # question keeps its own time.
     blocked: float | None = None
     # When the last turn ended, or None while one runs and before the first.
     ended: float | None = None
@@ -72,24 +75,31 @@ class Attention:
 
     def waits(self, asked: float | None = None) -> Waits | None:
         """Whether the session waits, and since when.  ASKED is when the
-        oldest of its permission requests that wait arrived, or None if it
-        has none.  A session is blocked since the earliest of what blocks
-        it.  A turn that ended at the moment the user looked was seen."""
+        oldest question of its agent's that waits arrived, or None if it
+        asks nothing.  A session is blocked since the earliest of what
+        blocks it.  A turn that ended at the moment the user looked was seen."""
         since = [at for at in (asked, self.blocked) if at is not None]
         if since:
-            return Waits(BLOCKED, min(since))
+            return Waits(BLOCKED, min(since), asked is not None)
         if self.ended is not None and (self.looked is None or self.looked < self.ended):
             return Waits(FINISHED, self.ended)
         return None
 
 
 def queue[T](found: Iterable[tuple[T, Waits | None]]) -> list[tuple[T, Waits]]:
-    """The sessions of FOUND that wait, in the order of section 5.  Blocked
-    sessions come first, the one that has waited longest at the front, and
-    finished sessions follow in the same order.  Two that began to wait at
-    the same moment stay in the order in which they were given."""
+    """The sessions of FOUND that wait, in the order of section 5.  The
+    sessions whose agents ask something come first, the one that has waited
+    longest at the front.  The other blocked sessions follow, which need a
+    sign-in or have stopped, and then the finished ones, each group in the
+    same order.  Two that began to wait at the same moment stay in the order
+    in which they were given."""
+
+    def place(waits: Waits) -> tuple[int, float]:
+        group = 2 if waits.kind != BLOCKED else 0 if waits.asks else 1
+        return group, waits.since
+
     waiting = [(session, waits) for session, waits in found if waits is not None]
-    return sorted(waiting, key=lambda pair: (pair[1].kind != BLOCKED, pair[1].since))
+    return sorted(waiting, key=lambda pair: place(pair[1]))
 
 
 def after[T](order: Sequence[T], here: T | None) -> list[T]:

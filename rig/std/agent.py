@@ -1917,21 +1917,36 @@ def project_and_branch(session: Session) -> str:
 @command(name="agent.list")
 def agent_list() -> None:
     """List every session with an agent, with its project and its state.
-    One that runs in the terminal panel says so."""
-    rows = [(s.label, project_and_branch(s), s.state) for s in sessions()]
-    rows += [(s.label, s.workspace.name, f"{s.state} (terminal)") for s in terminal_sessions()]
+    One that runs in the terminal panel says so, and one that waits for you
+    says whether it needs you or is done."""
+    rows = [(s.label, project_and_branch(s), s.state, s.waits()) for s in sessions()]
+    rows += [
+        (s.label, s.workspace.name, f"{s.state} (terminal)", s.waits()) for s in terminal_sessions()
+    ]
     if not rows:
         raise RigError("There are no sessions with an agent")
     buffer = special_buffer(LIST, SpecialMode)
-    width = max(len(label) for label, _, _ in rows)
-    names = max(len(name) for _, name, _ in rows)
-    for label, name, state in rows:
-        buffer.insert(len(buffer), f"{label:<{width}}  {name:<{names}}  {state}\n")
+    width = max(len(label) for label, _, _, _ in rows)
+    names = max(len(name) for _, name, _, _ in rows)
+    states = max(len(state) for _, _, state, _ in rows)
+    for label, name, state, waits in rows:
+        # A session that waits says how, in the words of the status bar's
+        # count (doc/SUPERVISION.md 5): its state alone does not.
+        mark = "" if waits is None else status.WAITS[waits.kind]
+        line = f"{label:<{width}}  {name:<{names}}  {state:<{states}}  {mark}"
+        buffer.insert(len(buffer), f"{line.rstrip()}\n")
     finish_special(buffer)
     ed.show(buffer, "output", focus=True)
 
 
 # -- agents in the terminal panel (doc/ACP.md 15) -------------------------------------
+
+# The keys of a terminal in which an agent's program runs.  Another terminal
+# sends `C-c` to its program.  Here `C-c` begins a key of Rig's, as it does
+# in every other buffer, so that `C-c a a` goes on from a session that was
+# just shown (doc/SUPERVISION.md 5).  `C-c C-c` sends the program its `C-c`.
+_terminal_keys = Keymap("agent-terminal")
+_terminal_keys.bind("C-c C-c", "terminal.send_key")
 
 
 def hook_server() -> hooks.Server:
@@ -2024,7 +2039,8 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
     is the vendor's whole interface, signed in as you are.  Its hooks tell
     Rig when it works, when it wants an answer and when a turn has ended,
     which the status bar shows.  The variables that hold an API key are not
-    passed on, so that the session is billed to the plan."""
+    passed on, so that the session is billed to the plan.  In its tab C-c
+    begins a key of Rig's, and C-c C-c sends the program its C-c."""
     frame = _frame()
     profile = _profile(agent)
     root = _root(frame)
@@ -2066,7 +2082,10 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
     session = server.add(profile.name, profile.title, vendor, frame.workspace)
 
     def exited(_status: int) -> None:
+        from rig.std import agent_attention
+
         server.remove(session)
+        agent_attention.gone(session)  # the record of a question that it still asked
         agent_worktree.left(root)
         ed.update_frames()
 
@@ -2088,6 +2107,7 @@ async def agent_terminal(agent: Annotated[str, Ask.choice("Agent: ", _own_names)
         agent_worktree.left(root)
         raise
     session.buffer = terminal.buffer
+    terminal.buffer.keymap = _terminal_keys
     session.label = str(terminal.buffer.locals.get("terminal_label", profile.name))
     # The right of the status bar, while this terminal is the one described.
     terminal.buffer.locals["terminal_status"] = lambda: status.limit_items(session)

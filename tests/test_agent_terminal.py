@@ -269,7 +269,8 @@ def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
     typed(ui, "PermissionRequest", session="_ts")
     until(ui, lambda: state(ui, "_ts") == "asking")
     assert queued() == [("claude", "blocked")]
-    assert value(ui, "_ts.attention.blocked is not None and _ts.attention.looked is not None")
+    assert value(ui, "_ts.asked is not None and _ts.attention.looked is not None")
+    assert value(ui, "tuple(_ts.waits()) == ('blocked', _ts.asked, True)")
     # A session of another project has no item of its own: one item counts it.
     assert left(ui) == ["◆ 1 needs you"]
     # The key goes to its project and shows its tab, which has the keyboard.
@@ -278,6 +279,13 @@ def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
     assert ui.panels()["terminal"]["visible"] and value(ui, "_f.focus.buffer is _ts.buffer")
     assert left(ui) == ["◆ claude: needs you"]
     assert events() == [("arrived", "claude (terminal)", 1), ("looked", "claude (terminal)", 1)]
+    # In its tab, C-c begins a key of Rig's and is not the program's: the
+    # same key is a command there, and the program is sent nothing.
+    before = screen(ui, "_ts")
+    ui.keys("C-c", "a", "a")
+    assert ui.message == "Kit is the only session that waits"
+    assert value(ui, "_f.focus.buffer is _ts.buffer") and state(ui, "_ts") == "asking"
+    assert screen(ui, "_ts") == before
     # The program goes on when its question is answered, in its terminal.
     typed(ui, "PostToolUse", session="_ts")
     assert queued() == [] and events()[-1] == ("answered", "claude (terminal)", 1)
@@ -289,6 +297,28 @@ def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
     assert value(ui, "_f.focus.buffer is _ts.buffer")
     assert queued() == [] and left(ui) == []
     assert value(ui, "_ts.attention.looked >= _ts.attention.ended")
+    # C-c C-c sends the program its C-c, which ends the stand-in.
+    ui.keys("C-c", "C-c")
+    until(ui, lambda: value(ui, "len(_agent.terminal_sessions())") == 0)
+
+
+def test_a_question_is_dropped_when_its_program_exits(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    define(ui, tmp_path)
+    start(ui)
+    ui.eval(f"_ts = {TS}; from rig.std import agent_attention as _attention")
+    typed(ui, "UserPromptSubmit", session="_ts")
+    typed(ui, "PermissionRequest", session="_ts")
+    until(ui, lambda: state(ui, "_ts") == "asking")
+    # No hook reports that a program has exited: the record has it all the same.
+    ui.eval("terminal_of(_ts.buffer).write('quit\\n')")
+    until(ui, lambda: value(ui, "len(_agent.terminal_sessions())") == 0)
+    assert value(ui, "[(e.kind, e.request) for e in _attention.record().events()]") == [
+        ("arrived", 1),
+        ("looked", 1),
+        ("dropped", 1),
+    ]
 
 
 def test_a_report_with_a_wrong_token_is_dropped(

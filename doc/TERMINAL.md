@@ -144,6 +144,9 @@ a screen to a buffer and to a program.
 | `terminal.clear` | `s-k` in a terminal | Removes the lines above the screen. |
 | `terminal.send_key` | every other key | Sends the key to the program. |
 
+- The tab of an agent's terminal session is the one terminal in which
+  `C-c` is not sent at once: it begins a key of Rig's there, and `C-c C-c`
+  sends the program its `C-c` (`doc/ACP.md`, section 15).
 - In a terminal, `C-C` (Control, Shift and C) copies the selection, and
   `C-<tab>` and `<f6>` move to the next window or panel, as elsewhere.
 - The application menu has **View/Terminal** (`terminal.toggle`) and

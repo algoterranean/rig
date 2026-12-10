@@ -792,6 +792,12 @@ program reports what it is doing through the vendor's hooks, so that a
 terminal session has a state, an item in the status bar and a notification,
 as an ACP session has.
 
+In the tab of a terminal session, `C-c` begins a key of Rig's, as it does
+in every other buffer, and `C-c C-c` sends the program its `C-c`. Every
+other terminal sends `C-c` to its program. The owner decided this on
+2026-12-10 (decision S14 of `doc/SUPERVISION.md`), so that `C-c a a` goes
+on from a terminal session to the next session that waits.
+
 ### 15.1 The socket (`rig/agent/hooks.py`)
 
 - The first terminal session makes a Unix socket `agent-PID.sock` in the

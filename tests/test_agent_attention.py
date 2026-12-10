@@ -29,13 +29,14 @@ def test_what_counts_as_waiting() -> None:
     mine = Attention()
     # A session in which nothing has happened does not wait.
     assert mine.waits() is None
-    # A permission request blocks it since the request arrived.
-    assert mine.waits(asked=5.0) == Waits(BLOCKED, 5.0)
-    # So does a sign-in or an agent that stopped, and the earlier of the two counts.
+    # A question of its agent's blocks it since the question arrived.
+    assert mine.waits(asked=5.0) == Waits(BLOCKED, 5.0, asks=True)
+    # So does a sign-in or an agent that stopped, which asks nothing.  The
+    # earlier of the two counts.
     mine.blocked = 3.0
-    assert mine.waits() == Waits(BLOCKED, 3.0)
-    assert mine.waits(asked=5.0) == Waits(BLOCKED, 3.0)
-    assert mine.waits(asked=1.0) == Waits(BLOCKED, 1.0)
+    assert mine.waits() == Waits(BLOCKED, 3.0, asks=False)
+    assert mine.waits(asked=5.0) == Waits(BLOCKED, 3.0, asks=True)
+    assert mine.waits(asked=1.0) == Waits(BLOCKED, 1.0, asks=True)
     # A turn that ended is finished until the user looks, and not before one ends.
     mine.blocked = None
     mine.ended = 10.0
@@ -47,7 +48,7 @@ def test_what_counts_as_waiting() -> None:
     mine.ended = 12.0
     assert mine.waits() == Waits(FINISHED, 12.0)
     # A session that is blocked is not also finished.
-    assert mine.waits(asked=11.0) == Waits(BLOCKED, 11.0)
+    assert mine.waits(asked=11.0) == Waits(BLOCKED, 11.0, asks=True)
 
 
 def test_looking_keeps_the_time_the_entry_and_the_requests_that_were_seen() -> None:
@@ -65,18 +66,23 @@ def test_looking_keeps_the_time_the_entry_and_the_requests_that_were_seen() -> N
 def test_the_order_of_the_queue() -> None:
     found = [
         ("done early", Waits(FINISHED, 1.0)),
+        ("stopped late", Waits(BLOCKED, 7.0)),
         ("idle", None),
-        ("asked late", Waits(BLOCKED, 9.0)),
+        ("asked late", Waits(BLOCKED, 9.0, asks=True)),
         ("done late", Waits(FINISHED, 8.0)),
-        ("asked early", Waits(BLOCKED, 2.0)),
-        ("asked with it", Waits(BLOCKED, 2.0)),
+        ("stopped first of all", Waits(BLOCKED, 0.5)),
+        ("asked early", Waits(BLOCKED, 2.0, asks=True)),
+        ("asked with it", Waits(BLOCKED, 2.0, asks=True)),
     ]
-    # Blocked sessions first, the one that has waited longest at the front.
-    # Finished sessions follow in the same order.  A tie keeps the order given.
+    # The sessions that ask come first, the one that has waited longest at
+    # the front.  The other blocked sessions follow, however long they have
+    # been blocked, and then the finished ones.  A tie keeps the order given.
     assert [name for name, _ in attention.queue(found)] == [
         "asked early",
         "asked with it",
         "asked late",
+        "stopped first of all",
+        "stopped late",
         "done early",
         "done late",
     ]
@@ -198,6 +204,14 @@ def test_one_key_goes_to_the_session_that_has_waited_longest(
     assert queued(ui) == [("kit", "blocked"), ("kit<3>", "blocked"), ("kit<2>", "finished")]
     # Sessions of another project are not idle, so one item counts them all.
     assert left(ui) == ["◆ 2 need you · 1 done"]
+    # The list that the item links to says which sessions it counts.
+    ui.call("agent.list")
+    assert value(ui, "ed.buffers.get('*agents*').text") == (
+        "kit     alpha  asking  needs you\n"
+        "kit<2>  alpha  idle    done\n"
+        "kit<3>  beta   asking  needs you\n"
+    )
+    ui.keys("q")
     index = [item["text"] for item in ui.model.status[0]].index(left(ui)[0])
     assert ui.model.status[0][index]["command"] == "agent.list"
     # From an ordinary buffer of beta, the key shows the oldest request, which
@@ -290,7 +304,7 @@ def test_a_request_that_goes_with_its_turn_was_dropped(ui: HeadlessUI, project: 
     send_from(ui, "ask")
     wait_for(ui, "asking")
     asked = value(ui, f"{A}.waiting()[0].arrived")
-    assert value(ui, f"tuple({A}.waits())") == (BLOCKED, asked)
+    assert value(ui, f"tuple({A}.waits())") == (BLOCKED, asked, True)
     ui.eval(f"{A}.cancel()")
     wait_for(ui, "idle")
     kinds = value(ui, "[(e.kind, e.request) for e in _attention.record().events()]")
@@ -299,4 +313,28 @@ def test_a_request_that_goes_with_its_turn_was_dropped(ui: HeadlessUI, project: 
     send_from(ui, "die")
     wait_for(ui, "failed")
     assert queued(ui) == [("kit", "blocked")] and left(ui) == ["◆ kit: stopped"]
-    assert value(ui, f"{A}.attention.blocked is not None")
+    assert value(ui, f"tuple({A}.waits())[1:] == ({A}.attention.blocked, False)")
+
+
+def test_a_request_comes_before_a_session_that_stopped_earlier(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    send_from(ui, "die")
+    wait_for(ui, "failed")
+    ui.call("agent.new", "kit")
+    wait_for(ui, "idle", B)
+    send_from(ui, "ask", B)
+    wait_for(ui, "asking", B)
+    # The stopped session has been blocked for longer, and the request is at the front.
+    assert value(ui, f"{A}.waits().since < {B}.waits().since")
+    assert queued(ui) == [("kit<2>", "blocked"), ("kit", "blocked")]
+    # So the key goes from an ordinary buffer to the request, and then to
+    # the session that stopped, which is shown as `agent.show` shows it.
+    ui.call("files.find", str(project / "notes.txt"))
+    ui.keys(*NEXT)
+    assert here(ui) == ("alpha", "kit<2>") and at_request(ui, B)
+    ui.keys(*NEXT)
+    assert here(ui) == ("alpha", "kit")
+    # Looking at a stopped session does not take it from the queue.
+    assert queued(ui) == [("kit<2>", "blocked"), ("kit", "blocked")]
