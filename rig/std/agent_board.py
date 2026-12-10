@@ -651,10 +651,11 @@ async def agent_board_note(note: str | None = None) -> None:
     _written()
 
 
-async def _ask_group(session: AnySession) -> str:
-    """The key that answers which group SESSION is to have."""
+async def _ask_group(question: str) -> str:
+    """The key that answers QUESTION, which asks for a group.  Nothing for
+    a key that means no group."""
     frame = base._frame()
-    frame.show_keys(f"Group of {session.label}, 1 to 9, or <return> for none: ")
+    frame.show_keys(question)
     try:
         key = await ed.read_key()
     finally:
@@ -683,17 +684,20 @@ async def agent_board_group(group: str | None = None) -> None:
     of that group only, and `0` shows all."""
     _, session = _line()
     if group is None:
-        group = await _ask_group(session)
+        group = await _ask_group(f"Group of {session.label}, 1 to 9, or <return> for none: ")
     session.board.group = _group(group)
     _written()
 
 
 @command(name="agent.board_show_group")
-def agent_board_show_group(group: Annotated[str, KeyText] = "") -> None:
+async def agent_board_show_group(group: Annotated[str, KeyText] = "") -> None:
     """Show on the board only the lines of the group whose digit was
     pressed, from 1 to 9.  `0` shows the lines of every session again.  The
-    first line of the board says which group is shown."""
+    first line of the board says which group is shown.  Run by its name,
+    the command has no digit, and asks for one."""
     view = _board_view()
+    if not group.strip():
+        group = await _ask_group("Show the group, 1 to 9, or <return> for all: ")
     buffer = view.buffer
     session = base.on_line(view)
     show = _group(group)

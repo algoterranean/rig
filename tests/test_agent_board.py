@@ -670,6 +670,14 @@ def test_a_note_and_a_group_and_the_lines_of_one_group(ui: HeadlessUI) -> None:
     assert lines(ui)[0] == "Sessions: 1 needs you, 2 idle."
     assert [line.split()[1] for line in lines(ui)[2:]] == ["kit<3>", "kit", "kit<2>"]
     assert cursor(ui) == (3, "kit<3>")
+    # Run by its name, the command has no digit, and asks for one.
+    # Until it has one, the board shows what it showed.
+    ui.keys("2", "M-x")
+    ui.type("agent.board_show_group")
+    ui.keys("<return>")
+    assert lines(ui)[0].endswith("Group 2 only, 2 lines: 0 shows all.")
+    ui.keys("0")
+    assert len(lines(ui)) == 5 and cursor(ui) == (3, "kit<3>")
     # The line of the cursor is not of the group that is shown: the cursor
     # goes to the first line that has a session.
     ui.keys("G", "<return>")

@@ -633,7 +633,8 @@ stage 1 is merged by then.
   - **The group that is shown belongs to the board**, and not to a window
     or a session. It is in memory only. The first line still counts every
     session, and then says "Group 2 only, 3 lines: 0 shows all." A digit
-    whose group has no session is refused. A line that leaves the group
+    whose group has no session is refused. Run by its name,
+    `agent.board_show_group` has no digit, and asks for one. A line that leaves the group
     that is shown goes from the board, and its cursor goes to the first
     line, as for a session that has gone.
   - `N` steps through the sessions that wait among the lines that are
