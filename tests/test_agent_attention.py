@@ -395,6 +395,10 @@ def test_a_turn_that_ends_off_screen_is_done_until_it_is_looked_at(
     assert queued(ui) == [("kit", "blocked")] and left(ui) == ["◆ kit: sign in"]
     ui.eval(f"{A}._set_state('idle')")
     assert queued(ui) == [("kit", "finished")] and left(ui) == ["◆ kit: done"]
+    # So it is after a permission request that came while no turn ran.
+    ui.eval(f"{A}._set_state('asking')")
+    ui.eval(f"{A}._set_state('idle')")
+    assert queued(ui) == [("kit", "finished")] and left(ui) == ["◆ kit: done"]
     seen = value(ui, f"{A}.attention.serial")
     assert seen < value(ui, f"{A}.transcript.serial")
     # A click on the item shows the conversation, which is then looked at.

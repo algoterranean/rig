@@ -1136,9 +1136,10 @@ class Session:
             # A session that needs a sign-in or has stopped is blocked from
             # now on.  A turn that ended is no longer the last thing that
             # happened once another starts, or the session stops or starts
-            # again.  A sign-in between two turns leaves it as it is.
+            # again.  A sign-in or a permission request between two turns
+            # leaves it as it is.
             self.attention.blocked = attention.now() if state in BLOCKING else None
-            if state not in ("idle", "signed_out"):
+            if state in ("starting", "working", "ended", "failed"):
                 self.attention.ended = None
         self.state = state
         self.editor.update_frames()
