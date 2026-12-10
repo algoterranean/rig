@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 from rig.agent import hook, hooks
+from rig.agent.attention import BLOCKED, FINISHED, Waits
 from rig.agent.hooks import ASKING, DONE, STARTED, VENDORS, WORKING
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a Unix socket")
@@ -342,6 +343,42 @@ def test_a_report_changes_the_state_and_answers_with_nothing() -> None:
         ("claude", ASKING, DONE),
         ("claude", DONE, STARTED),
     ]
+
+
+def test_a_session_keeps_since_when_it_waits() -> None:
+    """doc/SUPERVISION.md 4: when its program began to ask, and when its
+    last turn ended."""
+    session = hooks.Server().add("claude", "Claude", CLAUDE)
+    mine = session.attention
+
+    def report(event: str, **more: Any) -> None:
+        session.take({"hook_event_name": event, **more})
+
+    report("UserPromptSubmit")
+    assert (session.asked, mine.ended, mine.requests) == (None, None, 0)
+    assert session.waits() is None
+    # A question blocks the session since it was asked, and is one request.
+    report("PermissionRequest")
+    asked = session.asked
+    assert asked is not None and mine.requests == 1
+    assert session.waits() == Waits(BLOCKED, asked, asks=True)
+    # The same question, said again by another event, is the same request.
+    report("Notification", notification_type="permission_prompt")
+    assert (session.asked, mine.requests) == (asked, 1)
+    # The program goes on: it asks nothing.
+    report("PostToolUse")
+    assert session.asked is None and session.waits() is None
+    # A turn that ends is finished until the user looks, and a new prompt
+    # leaves nothing that has ended.
+    report("Stop")
+    ended = mine.ended
+    assert ended is not None and session.waits() == Waits(FINISHED, ended)
+    mine.look(ended)
+    assert session.waits() is None
+    report("UserPromptSubmit")
+    assert mine.ended is None and session.waits() is None
+    report("PermissionRequest")
+    assert mine.requests == 2
 
 
 def test_a_report_with_a_token_that_no_session_has_is_dropped() -> None:

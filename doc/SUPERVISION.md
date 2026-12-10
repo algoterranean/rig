@@ -423,7 +423,10 @@ stage 1 is merged by then.
     that, so a conversation that code showed and took away again in one
     step was never on a screen, and was not looked at. For a command that
     waits for nothing, that moment is when it has finished. A command
-    that waits for something looks where it first waits.
+    that waits for something looks where it first waits. The hook is now
+    also run when a click on a tab changes what the focused window shows,
+    and when a frame's own window gains the keyboard (`rig/rpc/ui.py`).
+    Neither is a command, and neither moved the keyboard to another view.
   - A session whose agent has a form filled in is blocked, as section 3
     says, whatever its state is: an agent may ask for a form while a turn
     runs or while none does. Its item says "needs you". Each form keeps
@@ -451,7 +454,9 @@ stage 1 is merged by then.
     answered when the program goes on or ends its turn. It is dropped when
     the program starts a session anew or exits. The label of a
     terminal session ends in " (terminal)". The interruptions of stage 5
-    are not recorded yet.
+    are not recorded yet. A form is not recorded either: it is asked at
+    once in the prompt area of the frame that has the keyboard, so there
+    is no way to it that a time could measure.
   - The queue has three groups, as S13 decides: the sessions whose agents
     ask something, then those that need a sign-in or have stopped, then
     the finished ones. `Waits.asks` tells the first group from the second.

@@ -224,6 +224,19 @@ def test_a_click_on_a_tab(ui: HeadlessUI, files: list[Path]) -> None:
     ui.idle()
     assert ui.prompt is None and ui.model.minibuffers == {}
     assert tabs(ui, 0) == ["a.txt", "[b.txt]", "c.txt"] and value(ui, "_f.focus.id") == first
+    # The hook `window_changed` is run when the window that has the keyboard
+    # shows another buffer at a click, although the keyboard stays where it is.
+    ui.eval(
+        "from rig.hooks import window_changed as _changed\n_shown = []\n"
+        "def _note(frame):\n    _shown.append(frame.focus.buffer.name)\n"
+        "_changed.add(_note)"
+    )
+    ui.client.notify("ui.tab", first, "activate", 2)
+    ui.idle()
+    assert value(ui, "(_f.focus.id, _shown)") == (first, ["c.txt"])
+    ui.eval("_changed.remove(_note)")
+    ui.client.notify("ui.tab", first, "activate", 1)
+    ui.idle()
     ui.client.notify("ui.tab", first, "move", 0, 2)
     ui.idle()
     assert tabs(ui, 0) == ["[b.txt]", "c.txt", "a.txt"]

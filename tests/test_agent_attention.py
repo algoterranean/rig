@@ -433,6 +433,31 @@ def test_what_code_shows_and_takes_away_in_one_step_is_not_looked_at(
     until(ui, lambda: queued(ui) == [])
 
 
+def test_a_frame_that_gains_the_keyboard_looks_at_what_it_shows(
+    engine: Any, ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    with HeadlessUI(engine, rows=24, cols=90, attach=kit.WORKBENCH) as second:
+        # The second frame shows the conversation, and the first does not.
+        second.call("agent.show", "kit")
+        ui.call("files.find", str(project / "notes.txt"))
+        ui.call("delete_other_windows")
+        shown = (
+            f"[_agent._on_screen({A}, ed.frames[i]) for i in ({ui.frame_id}, {second.frame_id})]"
+        )
+        assert value(ui, shown) == [False, True]
+        # A turn ends while the first frame has the keyboard: nobody looked.
+        ui.client.notify("input.focus", True)
+        ui.idle()
+        send_from(ui, "say done", A)
+        until(ui, lambda: value(ui, f"{A}.attention.ended is not None"))
+        assert value(ui, f"ed.last_frame.id == {ui.frame_id}")
+        assert queued(ui) == [("kit", "finished")]
+        # The user goes to the window of the second frame, with no key and no click in it.
+        second.client.notify("input.focus", True)
+        until(ui, lambda: queued(ui) == [])
+
+
 def test_a_request_that_goes_with_its_turn_was_dropped(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
     send_from(ui, "ask")
