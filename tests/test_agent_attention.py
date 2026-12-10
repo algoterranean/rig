@@ -268,6 +268,44 @@ def test_one_key_goes_to_the_session_that_has_waited_longest(
     assert times == sorted(times)
 
 
+def test_a_form_stays_open_when_the_key_goes_to_its_session(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    other = kit.make_project(tmp_path, "beta")
+    start(ui, project)
+    ui.call("agent.new", "kit")
+    wait_for(ui, "idle", B)
+    ui.call("project.add", str(other))
+    # The first session of alpha has a form filled in.  It is asked in the
+    # prompt area of the frame that has the keyboard, which shows beta.
+    send_from(ui, "form", A)
+    until(ui, lambda: "Branch name" in ui.prompt_label())
+    assert queued(ui) == [("kit", "blocked")] and left(ui) == ["◆ 1 needs you"]
+
+    def open_form() -> bool:
+        return "Branch name" in ui.prompt_label() and value(ui, f"len({A}._forms)") == 1
+
+    # From a window, the key gives the keyboard to the form's prompt.  No
+    # project is switched to, which would close the prompt and leave the form.
+    ui.eval("_f.focus_view(_f.window)")
+    ui.keys(*NEXT)
+    assert value(ui, "(_f.workspace.name, _f.focus is _f.prompts[-1].view)") == ("beta", True)
+    assert open_form() and ui.message == "Scripted agent asks for a form, in the prompt area"
+    # Another session of alpha asks.  Going to it would close the form, so
+    # the key says so and goes nowhere.
+    send_from(ui, "ask", B)
+    wait_for(ui, "asking", B)
+    assert queued(ui) == [("kit", "blocked"), ("kit<2>", "blocked")]
+    ui.keys(*NEXT)
+    assert "asks for a form in the prompt area, which going to alpha would close" in ui.message
+    assert value(ui, "_f.workspace.name") == "beta" and open_form()
+    # Once the form is left, the key goes to the request.
+    ui.keys("C-g")
+    until(ui, lambda: value(ui, f"len({A}._forms)") == 0)
+    ui.keys(*NEXT)
+    assert here(ui) == ("alpha", "kit<2>") and at_request(ui, B)
+
+
 def test_a_turn_that_ends_off_screen_is_done_until_it_is_looked_at(
     ui: HeadlessUI, project: Path
 ) -> None:

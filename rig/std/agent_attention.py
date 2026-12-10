@@ -164,13 +164,31 @@ agent_permission_requested.add(_arrived)
 def show(session: AnySession) -> None:
     """Show SESSION in the frame of the command, in its own project.  A
     conversation whose agent asks for a permission has the cursor at the
-    request, where the keys of a conversation answer it.  Another
-    conversation is shown as `agent.show` shows it, and a terminal session
-    by its tab."""
+    request, where the keys of a conversation answer it.  One whose agent
+    asks for a form has the keyboard in the form's prompt, and no project
+    is switched to.  Another conversation is shown as `agent.show` shows
+    it, and a terminal session by its tab."""
     frame = base._frame()
+    if isinstance(session, Session) and not session.waiting():
+        asked = base.form_frame(session)
+        if asked is not None:
+            # A form is answered where it is asked, which is the prompt area
+            # of the frame that had the keyboard, in whatever project.
+            if asked is frame and frame.prompts:
+                frame.focus_view(frame.prompts[-1].view)
+            ed.message(f"{session.title} asks for a form, in the prompt area")
+            return
     if session.workspace is not frame.workspace:
         if session.workspace not in list(ed.workspaces):
             raise RigError(f"The project of {session.title} is no longer there")
+        held = base.form_in(frame)
+        if held is not None:
+            # A switch of projects closes what is asked in the prompt area,
+            # and the agent would be told that its form was left.
+            raise RigError(
+                f"{held.title} asks for a form in the prompt area, which going to "
+                f"{session.workspace.name} would close: fill it in, or leave it with C-g"
+            )
         frame.switch(session.workspace)
     if isinstance(session, hooks.TerminalSession):
         base._show_terminal(frame, session)
@@ -205,7 +223,12 @@ def agent_next_waiting() -> None:
         raise RigError("No session with an agent waits for you")
     buffer = frame.focus.buffer
     here = base.session_of(buffer) or base.terminal_session_of(buffer)
+    if here is None and any(frame.focus is prompt.view for prompt in frame.prompts):
+        # The keyboard is in the prompt area: a form that is asked there is
+        # where the user is.
+        here = base.form_in(frame)
     rest = attention.after(order, here)
-    show(rest[0] if rest else order[0])
-    if not rest:
-        ed.message(f"{order[0].title} is the only session that waits")
+    target = rest[0] if rest else order[0]
+    show(target)
+    if not rest and not (isinstance(target, Session) and base.form_frame(target) is not None):
+        ed.message(f"{target.title} is the only session that waits")

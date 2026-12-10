@@ -340,8 +340,8 @@ that were accepted without a comparison being opened.
 | `agent.board_open` and the other commands of section 6 | on the board | |
 | `agent.rehearse`, `agent.rehearse_report` | | Section 11. |
 
-The prefix `C-c a` is free today in every buffer but one in which the
-debugger has paused, where `C-c a` is `debug.abort` (section 15). It also
+The prefix `C-c a` is free today, except while the debugger has paused:
+`C-c a` is then `debug.abort` in every buffer (section 15). It also
 gains `C-c a n` for `agent.new`, `C-c a s` for `agent.show`, `C-c a v` for
 `agent.review` and `C-c a y` for `agent.answer`, and a key menu
 (`doc/KEYMENUS.md`). The application menu
@@ -455,11 +455,19 @@ stage 1 is merged by then.
   - The tab of a terminal session has a keymap of its own, which binds
     `C-c C-c` to `terminal.send_key` (S14). That makes `C-c` a prefix
     there, so the keys of the global map that begin with it work.
-  - The six keys are not available in a buffer in which the debugger has
-    paused. There `C-c a` is `debug.abort` (`rig/debug/ui.py`), so typing
-    `C-c a a` abandons the paused command, and the last `a` is then handled
-    as a key of its own. The commands are also in the key menu `agents`,
-    which is at `a` in the main menu and works in those buffers.
+  - The six keys are not available while the debugger has paused. Its
+    keymap is then ahead of the others in every buffer, and it binds
+    `C-c a` to `debug.abort` (`rig/debug/ui.py`). Typing `C-c a a` then
+    abandons the paused command, and the last `a` is handled as a key of
+    its own. The commands are also in the key menu `agents`, which is at
+    `a` in the main menu and works meanwhile.
+  - A form is answered where it is asked, which is the prompt area of the
+    frame that had the keyboard, in whatever project that frame shows.
+    `agent.next_waiting` therefore gives the keyboard to the form's
+    prompt and switches to no project. While a form is asked in the
+    frame, the command does not go to a session of another project, and
+    says why: a switch of projects closes the prompt area, and the agent
+    would be told that its form was left.
   - `agent.list` says of each session that waits whether it needs you or
     is done, in a column after its state. The summary item links to that
     list, and the state alone does not show which sessions it counts.

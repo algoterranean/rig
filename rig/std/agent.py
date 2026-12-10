@@ -754,6 +754,23 @@ def _answer_link(session: Session, entry: Entry, option_id: str) -> None:
 # -- forms (doc/ACP.md 6.2) ---------------------------------------------------------------
 
 
+def _forms() -> list[tuple[Session, Frame]]:
+    """The forms that are being filled in, oldest first: for each, its
+    session and the frame in whose prompt area it is asked."""
+    return keep("agent forms", list[tuple[Session, Frame]])
+
+
+def form_frame(session: Session) -> Frame | None:
+    """The frame in whose prompt area a form of SESSION is asked, or None."""
+    return next((frame for other, frame in _forms() if other is session), None)
+
+
+def form_in(frame: Frame) -> Session | None:
+    """The session whose form is asked in the prompt area of FRAME, or None.
+    The newest, if there are several: its question is the one on top."""
+    return next((session for session, other in reversed(_forms()) if other is frame), None)
+
+
 async def _elicit(session: Session, form: acp.Elicitation) -> dict[str, Any]:
     """Ask the fields of FORM, one after another, in the prompt area of the
     frame of SESSION.  A form that is left is answered as cancelled."""
@@ -763,6 +780,8 @@ async def _elicit(session: Session, form: acp.Elicitation) -> dict[str, Any]:
     info = ed.start_task(
         _fill(session, form), name=f"agent {session.label} form", frame=frame, owner=__name__
     )
+    asked = (session, frame)
+    _forms().append(asked)
     try:
         answer: Any = await info.task
     except Quit:
@@ -773,6 +792,8 @@ async def _elicit(session: Session, form: acp.Elicitation) -> dict[str, Any]:
             info.task.cancel()
             raise
         answer = None  # the task of the form was stopped by something else
+    finally:
+        _forms().remove(asked)
     # A task that was stopped has no answer: the form was not filled in.
     return cast(dict[str, Any], answer) if isinstance(answer, dict) else acp.declined()
 

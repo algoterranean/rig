@@ -422,7 +422,7 @@ Rig shows what it knows of the billing and does not guess.
 | `starting` | The process is starting, or `initialize` and `session/new` are in flight. | `◆ claude: starting` |
 | `signed_out` | The agent wants a login (section 8). | `◆ claude: sign in` |
 | `idle` | The agent waits for a prompt. | nothing, or `◆ claude: done` while the session is finished: a turn has ended that the user has not looked at (`doc/SUPERVISION.md`, section 3) |
-| `working` | A turn is running. | `◆ claude: working` |
+| `working` | A turn is running. | `◆ claude: working`, or `◆ claude: needs you` while a form is filled in for the agent |
 | `asking` | A turn is running and a permission request waits for the user. | `◆ claude: needs you` |
 | `ended` | The session was closed. | nothing |
 | `failed` | The process exited or the connection broke. | `◆ claude: stopped` |
