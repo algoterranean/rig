@@ -555,6 +555,152 @@ def test_a_key_of_the_board_answers_only_the_request_that_was_shown(ui: Headless
     assert "The answers were reject and allow." in kit.text(ui, A)
 
 
+# -- the order, which is the user's (decision S7) --------------------------------------
+
+
+def test_a_line_stays_where_the_user_put_it(ui: HeadlessUI, tmp_path: Path) -> None:
+    ui.call("agent.list")
+    ui.keys("n", "n")
+    assert cursor(ui) == (5, "kit<3>")
+    # `M-<up>` moves the line, and the cursor goes with it.
+    ui.keys("M-<up>")
+    assert lines(ui)[2:] == ["kit alpha idle", "kit<3> alpha idle", "kit<2> alpha idle"]
+    assert cursor(ui) == (4, "kit<3>")
+    ui.keys("M-<up>")
+    assert cursor(ui) == (3, "kit<3>")
+    ui.keys("M-<up>")
+    assert ui.message == "kit<3> has the first line" and cursor(ui) == (3, "kit<3>")
+    # The session of the last line asks, and a turn of the one above it
+    # ends.  No line moves for that: urgency is a mark.
+    send_from(ui, "ask", B)
+    wait_for(ui, "asking", B)
+    send_from(ui, "say done", A)
+    until(ui, lambda: lines(ui)[3].startswith("+ kit alpha done"))
+    until(ui, lambda: lines(ui)[4].startswith("! kit<2> alpha needs you"))
+    assert lines(ui)[2] == "kit<3> alpha idle" and cursor(ui) == (3, "kit<3>")
+    # `*` pins a line, which is then first.
+    ui.keys("n", "*")
+    assert [line.split()[:3] for line in lines(ui)[2:]] == [
+        ["*", "+", "kit"],
+        ["kit<3>", "alpha", "idle"],
+        ["!", "kit<2>", "alpha"],
+    ]
+    assert cursor(ui) == (3, "kit")
+    # It moves among the pinned lines only, and no other line passes it.
+    ui.keys("M-<down>")
+    assert ui.message == "kit has the last of the pinned lines"
+    ui.keys("n", "M-<up>")
+    assert ui.message == "kit<3> has the first of the lines that are not pinned"
+    ui.keys("M-<down>")
+    assert cursor(ui) == (5, "kit<3>")
+    ui.keys("M-<down>")
+    assert ui.message == "kit<3> has the last of the lines that are not pinned"
+    # A new session goes to the end, whatever was moved before it came.
+    kit.trust(ui, tmp_path / "beta")
+    ui.call("agent.new", "kit")
+    wait_for(ui, "idle", "_agent.sessions()[3]")
+    ui.call("agent.list")
+    assert [line.split("alpha")[0].split("beta")[0].split() for line in lines(ui)[2:]] == [
+        ["*", "+", "kit"],
+        ["!", "kit<2>"],
+        ["kit<3>"],
+        ["kit<4>"],
+    ]
+    # A session that is closed takes its line, and the others stay as they are.
+    ui.eval(f"ed.buffers.kill({B}.buffer)")
+    until(ui, lambda: len(lines(ui)) == 5)
+    assert [line.split()[:2] for line in lines(ui)[2:]] == [
+        ["*", "+"],
+        ["kit<3>", "alpha"],
+        ["kit<4>", "beta"],
+    ]
+    # `*` on a pinned line frees it, and it is where the order has it.
+    ui.eval(f"{VIEW}.selections.set([({LIST}.line_start(3), {LIST}.line_start(3))])")
+    assert cursor(ui) == (3, "kit")
+    ui.keys("*")
+    assert [line.split()[:2] for line in lines(ui)[2:4]] == [["+", "kit"], ["kit<3>", "alpha"]]
+
+
+def test_a_note_and_a_group_and_the_lines_of_one_group(ui: HeadlessUI) -> None:
+    ui.call("agent.list")
+    # `;` asks for the note of the line, which the last column shows.
+    ui.keys(";")
+    assert ui.prompt_label() == "Note for kit: "
+    ui.type("after  lunch")
+    ui.keys("<return>")
+    assert lines(ui)[2] == "kit alpha idle after lunch" and on_board(ui)
+    # It is asked again with the note as it is.
+    ui.keys(";")
+    ui.type(", then merge")
+    ui.keys("<return>")
+    assert lines(ui)[2] == "kit alpha idle after lunch, then merge"
+    # `G` gives the line a group, which is shown before it.
+    ui.keys("G", "2")
+    assert lines(ui)[2] == "2 kit alpha idle after lunch, then merge"
+    ui.keys("G", "x")
+    assert ui.message == "x is not a group: a group is a digit from 1 to 9"
+    ui.keys("n", "n", "G", "2")
+    assert lines(ui)[4] == "2 kit<3> alpha idle"
+    # `2` shows the lines of that group only.  The cursor stays on its session.
+    ui.keys("3")
+    assert ui.message == "No session is in group 3: G gives the session of a line a group"
+    ui.keys("2")
+    assert lines(ui) == [
+        "Sessions: 3 idle. Group 2 only, 2 lines: 0 shows all.",
+        "",
+        "2 kit alpha idle after lunch, then merge",
+        "2 kit<3> alpha idle",
+    ]
+    assert cursor(ui) == (4, "kit<3>")
+    # A session of no group that asks gets no line.  The first line counts it.
+    send_from(ui, "ask", B)
+    wait_for(ui, "asking", B)
+    until(ui, lambda: lines(ui)[0].startswith("Sessions: 1 needs you, 2 idle. Group 2 only"))
+    assert len(lines(ui)) == 4
+    # What it gained since the last look is still counted once, and kept:
+    # the first line needs its state at every write.
+    assert value(ui, f"id({B}) in _board._seen()")
+    ui.keys("N")
+    assert ui.message == "No session of group 2 waits for you. 1 session waits: 0 shows all"
+    # A move is among the lines that are shown.
+    ui.keys("M-<up>")
+    assert [line.split()[1] for line in lines(ui)[2:]] == ["kit<3>", "kit"]
+    # `0` shows all.  The line that was moved passed the one that was hidden.
+    ui.keys("0")
+    assert lines(ui)[0] == "Sessions: 1 needs you, 2 idle."
+    assert [line.split()[1] for line in lines(ui)[2:]] == ["kit<3>", "kit", "kit<2>"]
+    assert cursor(ui) == (3, "kit<3>")
+    # Run by its name, the command has no digit, and asks for one.
+    # Until it has one, the board shows what it showed.
+    ui.keys("2", "M-x")
+    ui.type("agent.board_show_group")
+    ui.keys("<return>")
+    assert lines(ui)[0].endswith("Group 2 only, 2 lines: 0 shows all.")
+    ui.keys("0")
+    assert len(lines(ui)) == 5 and cursor(ui) == (3, "kit<3>")
+    # The line of the cursor is not of the group that is shown: the cursor
+    # goes to the first line that has a session.
+    ui.keys("G", "<return>")
+    assert lines(ui)[2] == "kit<3> alpha idle"
+    ui.keys("2")
+    assert lines(ui)[2:] == ["2 kit alpha idle after lunch, then merge"]
+    assert cursor(ui) == (3, "kit")
+    # An empty answer takes the note away.
+    ui.call("agent.board_note", "")
+    assert lines(ui)[2:] == ["2 kit alpha idle"]
+    # The only session of the group that waits is not the only one that
+    # waits: the session that has no line here still asks.
+    send_from(ui, "ask", A)
+    wait_for(ui, "asking", A)
+    until(ui, lambda: lines(ui)[2].startswith("2 ! kit alpha needs you"))
+    ui.keys("N")
+    assert cursor(ui) == (3, "kit")
+    assert ui.message == (
+        "Scripted agent is the only session of group 2 that waits. "
+        "1 other session waits: 0 shows all"
+    )
+
+
 def gaps(ui: HeadlessUI, what: str, seconds: float) -> list[float]:
     """Say for SECONDS that something of the kind WHAT changed, many times a
     second, and give the times between the writes of the board that

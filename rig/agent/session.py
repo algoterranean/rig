@@ -231,6 +231,9 @@ class Session:
         # When the user last looked at this session, and since when it
         # waits (doc/SUPERVISION.md 4).
         self.attention = attention.Attention()
+        # Where the user put the line of this session on the board, with the
+        # pin, the note and the group (doc/SUPERVISION.md 6).
+        self.board = attention.Place()
         # What the agent has said of itself since the session was opened.
         self.modes: acp.Modes | None = None
         self.options: tuple[acp.ConfigOption, ...] = ()
@@ -555,12 +558,14 @@ class Session:
         """What the session file keeps of the conversation: the agent, the
         session of the protocol, the project and the title, and no text
         (decision A10).  A session in a worktree of its own also keeps the
-        project that it was started from (doc/ACP.md 29.8).  None for a
+        project that it was started from (doc/ACP.md 29.8).  With these go
+        the place of its line on the board, and the pin, the note and the
+        group that the user gave it (doc/SUPERVISION.md 6).  None for a
         session that has nothing to continue."""
         ident = self.session_id or self.continues
         if ident is None or self.detached or self._closing is not None:
             return None
-        kept = {
+        kept: dict[str, Any] = {
             "agent": self.profile.name,
             "session": ident,
             "root": str(self.root),
@@ -569,6 +574,7 @@ class Session:
         if self.worktree is not None and self.workspace.root is not None:
             kept["project"] = str(self.workspace.root)
             kept["worktree"] = str(self.worktree)
+        kept.update(self.board.kept())
         return kept
 
     # -- signing in and out (doc/ACP.md 8) ---------------------------------------------

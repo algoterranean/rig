@@ -490,7 +490,8 @@ def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
         stop(ui)
     # The file has what continues the session, and none of the conversation's text.
     written = (data / "session.json").read_text()
-    kept = {"agent": "kit", "session": "session-1", "root": str(root), "title": title}
+    # With it goes the place of its line on the board, which is the first.
+    kept = {"agent": "kit", "session": "session-1", "root": str(root), "title": title, "place": 0}
     index = str(saved(data)["frames"][0]["current"])
     windows = saved(data)["frames"][0]["arrangements"][index]["tree"]["children"]
     assert [tab[0] for tab in windows[1]["tabs"] if isinstance(tab[0], dict)] == [
@@ -536,6 +537,88 @@ def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
         shown = value(ui, f"{last}.buffer.text")
         assert "What is session-1 about?" in shown and "Rig stopped" not in shown
         assert value(ui, f"_f.focus is {last}.cell.view") is True
+
+
+def test_the_users_order_of_the_board_is_kept_with_what_continues_a_session(
+    tmp_path: Path, tree: Path
+) -> None:
+    """The place, the pin, the note and the group of a session's line on
+    the board (doc/SUPERVISION.md 6)."""
+    data = tmp_path / "data"
+    env = agent_settings(tmp_path, tmp_path / "record")
+    root = tree / "alpha"
+    board = "ed.buffers.get('*agents*').text"
+
+    def marks(ui: HeadlessUI) -> list[list[str]]:
+        """Of each line of the board, the pin and the group, and the note."""
+        lines = value(ui, board).splitlines()[2:]
+        return [[*line[:4].split(), line.split()[-1]] for line in lines]
+
+    with engine(data, env=env) as ui:
+        ui.call("project.add", str(root))
+        ui.eval(
+            "from rig.std import agent as _agent; from rig import trust as _trust; "
+            "from pathlib import Path as _Path; ed.options.agent_worktree = 'never'; "
+            f"_trust.agree('trusted-agents.json', 'agents', _Path({str(root)!r}), 'kit', 'yes')"
+        )
+        for count in (1, 2, 3):
+            ui.call("agent.new", "kit")
+            wait_for(
+                lambda count=count: (
+                    value(ui, "[s.state for s in _agent.sessions()]") == ["idle"] * count
+                ),
+                "the agent to start",
+            )
+        # Each line gets a note, which tells the sessions apart afterwards.
+        ui.call("agent.list")
+        for note in ("one", "two", "three"):
+            ui.call("agent.board_note", note)
+            ui.keys("n")
+        # The third is moved to the top, the first gets a group, and the
+        # second is pinned.
+        ui.keys("p", "M-<up>", "M-<up>", "n", "G", "4", "n", "*")
+        ui.idle()
+        assert marks(ui) == [["*", "two"], ["three"], ["4", "one"]]
+        # The board took the place of the third conversation in its window.
+        # `q` shows the conversation again: only one that is a tab is kept.
+        ui.keys("q")
+        stop(ui)
+    index = str(saved(data)["frames"][0]["current"])
+    found: dict[str, dict[str, Any]] = {}
+
+    def walk(node: dict[str, Any]) -> None:
+        for tab in node.get("tabs", []):
+            if isinstance(tab[0], dict) and tab[0]["kind"] == "agent":
+                state = tab[0]["state"]
+                found[state.get("note", "")] = {
+                    key: state[key] for key in ("place", "pin", "group") if key in state
+                }
+        for child in node.get("children", []):
+            walk(child)
+
+    walk(saved(data)["frames"][0]["arrangements"][index]["tree"])
+    assert found == {
+        "one": {"place": 1, "group": 4},
+        "two": {"place": 2, "pin": True},
+        "three": {"place": 0},
+    }
+    with engine(data, env=env) as ui:
+        ui.eval("from rig.std import agent as _agent")
+        # The sessions wait to be continued, and their lines are as they were.
+        assert value(ui, "[s.resting for s in _agent.sessions()]") == [True] * 3
+        ui.call("agent.list")
+        assert marks(ui) == [["*", "two"], ["three"], ["4", "one"]]
+        # A session that is started now goes to the end.
+        ui.call("agent.new", "kit")
+        wait_for(lambda: value(ui, "_agent.sessions()[-1].state") == "idle", "the agent to start")
+        ui.call("agent.list")
+        ui.idle()
+        assert [line.split()[-1] for line in value(ui, board).splitlines()[2:]] == [
+            "two",
+            "three",
+            "one",
+            "idle",
+        ]
 
 
 def test_a_showing_tab_with_no_file_is_kept_when_tabs_are_over_the_limit(

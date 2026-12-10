@@ -1265,6 +1265,7 @@ def test_a_conversation_is_brought_back_into_its_worktree(tmp_path: Path, repo: 
         "title": "",
         "project": str(repo),
         "worktree": str(tree),
+        "place": 0,  # of its line on the board (doc/SUPERVISION.md 6)
     }
     assert json.dumps(state) in json.dumps(kept.saved(data))
     found = f"({last}.resting, str({last}.root), str({last}.worktree), {last}.workspace.name)"

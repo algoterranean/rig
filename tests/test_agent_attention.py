@@ -14,7 +14,7 @@ import test_agent as kit
 from test_agent import send_from, start, state, until, value, wait_for
 
 from rig.agent import acp, attention, status
-from rig.agent.attention import BLOCKED, FINISHED, Attention, Row, Since, Waits
+from rig.agent.attention import BLOCKED, FINISHED, Attention, Place, Row, Since, Waits
 from rig.agent.transcript import Transcript
 from rig.testing import running_engine
 from rig.testing.headless import HeadlessUI
@@ -222,12 +222,13 @@ def test_for_how_long_as_the_board_writes_it() -> None:
 
 def test_the_lines_of_the_board() -> None:
     rows = [
+        # A line that the user pinned, and one with a group.
         Row("claude", "rig", "needs you", BLOCKED, 125, "Run: git push origin main",
-            "14 tools, 5 files", (3, 7)),
+            "14 tools, 5 files", (3, 7), pinned=True),
         Row("codex<2>", "rig·alg-61", "needs you", BLOCKED, 40, "Edit rig/window.py",
-            "2 tools, 1 file"),
+            "2 tools, 1 file", group=2),
         Row("claude<3>", "notes", "done", FINISHED, 370, "Read notes.md", "1 turn, 9 tools",
-            (5, 5), "after lunch"),
+            (5, 5), "after\n  lunch", pinned=True, group=9),
         # A session in a terminal says its state and since when, and no more.
         Row("claude", "site", "working", None, 60, "in the terminal panel"),
         # A session with no plan, and nothing new, that does not wait.
@@ -235,18 +236,19 @@ def test_the_lines_of_the_board() -> None:
     ]  # fmt: skip
     wide = attention.widths(rows)
     assert [attention.line(row, wide) for row in rows] == [
-        "! claude     rig         needs you  2m  Run: git push origin main  14 tools, 5 files  3/7",
-        "! codex<2>   rig·alg-61  needs you 40s  Edit rig/window.py         2 tools, 1 file",
-        "+ claude<3>  notes       done       6m  Read notes.md              1 turn, 9 tools    5/5"
-        "  after lunch",
-        "  claude     site        working    1m  in the terminal panel",
-        "  agy        rig·alg-62  idle",
+        "*   ! claude     rig         needs you  2m  Run: git push origin main  14 tools, 5 files"
+        "  3/7",
+        "  2 ! codex<2>   rig·alg-61  needs you 40s  Edit rig/window.py         2 tools, 1 file",
+        "* 9 + claude<3>  notes       done       6m  Read notes.md              1 turn, 9 tools  "
+        "  5/5  after lunch",
+        "      claude     site        working    1m  in the terminal panel",
+        "      agy        rig·alg-62  idle",
     ]
     # One line is one line, whatever a tool call is called.
     long = Row("kit", "alpha", "working", now="Run: make\n  " + "x" * 80)
     said = attention.line(long, attention.widths([long]))
     assert "\n" not in said and said.endswith("…")
-    assert len(said) == len("  kit  alpha  working   ") + attention.NOW_WIDTH
+    assert len(said) == len("      kit  alpha  working   ") + attention.NOW_WIDTH
 
 
 def test_the_first_line_of_the_board_counts_the_sessions() -> None:
@@ -254,6 +256,106 @@ def test_the_first_line_of_the_board_counts_the_sessions() -> None:
     assert attention.head(counts) == "Sessions: 2 need you, 3 done, 5 working."
     assert attention.head({status.NEED: 1, "idle": 4}) == "Sessions: 1 needs you, 4 idle."
     assert attention.head({status.NEED: 0}) == "No sessions."
+    # A board that shows one group says so, and still counts every session.
+    assert attention.head(counts, (2, 3)) == (
+        "Sessions: 2 need you, 3 done, 5 working.  Group 2 only, 3 lines: 0 shows all."
+    )
+    assert attention.head(counts, (7, 1)).endswith("  Group 7 only, 1 line: 0 shows all.")
+
+
+# The user's order of the board.  A session is a letter here, and `places`
+# has what the user gave each.
+
+
+def board(places: dict[str, Place], show: int | None = None) -> str:
+    return "".join(attention.arranged(places, places.__getitem__, show))
+
+
+def move(places: dict[str, Place], session: str, by: int, show: int | None = None) -> bool:
+    """Move the line of SESSION as the board does: the sessions are numbered
+    as the new order has them.  False if there is nowhere to move it."""
+    found = attention.moved(places, places.__getitem__, session, by, show)
+    for rank, other in enumerate(found or ()):
+        places[other].rank = rank
+    return found is not None
+
+
+def test_a_line_moves_by_one_and_stops_at_either_end() -> None:
+    places = {name: Place(rank) for rank, name in enumerate("abcd")}
+    assert board(places) == "abcd"
+    assert move(places, "c", -1) and board(places) == "acbd"
+    assert move(places, "c", -1) and board(places) == "cabd"
+    # At either end there is nowhere to go, and nothing changes.
+    assert not move(places, "c", -1) and board(places) == "cabd"
+    assert not move(places, "d", 1) and board(places) == "cabd"
+    assert move(places, "c", 1) and board(places) == "acbd"
+    # A session that has no line is not moved.
+    assert attention.moved(places, places.__getitem__, "z", 1) is None
+
+
+def test_the_order_is_the_users_whatever_is_given_first() -> None:
+    # The places decide, and not the order in which the sessions are given:
+    # the conversations are given before the terminal sessions.
+    places = {"a": Place(2), "b": Place(0), "c": Place(1)}
+    assert board(places) == "bca"
+    # A new session has no place yet, and goes to the end.  Two new ones
+    # stay as they were given.
+    places |= {"x": Place(), "y": Place()}
+    assert board(places) == "bcaxy"
+    # A session that is closed leaves the others as they are.
+    del places["c"]
+    assert board(places) == "baxy"
+    # A line can be moved past a new session, which then has a place too.
+    assert move(places, "y", -1) and board(places) == "bayx"
+    assert [places[name].rank for name in "bayx"] == [0, 1, 2, 3]
+
+
+def test_pinned_lines_are_first_in_the_users_order() -> None:
+    places = {name: Place(rank) for rank, name in enumerate("abcd")}
+    places["c"].pinned = True
+    assert board(places) == "cabd"
+    places["b"].pinned = True
+    assert board(places) == "bcad"
+    # A pinned line moves among the pinned ones, and no further.
+    assert move(places, "c", -1) and board(places) == "cbad"
+    assert not move(places, "c", -1) and not move(places, "b", 1)
+    # A line that is not pinned does not pass a pinned one.
+    assert not move(places, "a", -1) and board(places) == "cbad"
+    assert move(places, "a", 1) and board(places) == "cbda"
+    # A line that is freed is where the user's order has it.
+    places["c"].pinned = False
+    assert board(places) == "bcda"
+
+
+def test_a_group_that_is_shown_has_its_lines_only() -> None:
+    places = {name: Place(rank) for rank, name in enumerate("abcde")}
+    for name in "ace":
+        places[name].group = 2
+    places["e"].pinned = True
+    assert board(places, 2) == "eac" and board(places, 3) == "" and board(places) == "eabcd"
+    # A move is by one line of those that are shown.  The line passes the
+    # line between the two that is hidden, and no other line moves.
+    assert move(places, "c", -1, 2) and board(places, 2) == "eca"
+    assert board(places) == "ecabd"
+    assert not move(places, "c", -1, 2)  # the line above it is pinned
+    assert move(places, "c", 1, 2) and board(places) == "eacbd"
+    # A session of another group has no line to move.
+    assert not move(places, "b", 1, 2)
+
+
+def test_what_the_session_file_keeps_of_a_place() -> None:
+    assert Place().kept() == {}
+    mine = Place(3, True, "after lunch", 4)
+    assert mine.kept() == {"place": 3, "pin": True, "note": "after lunch", "group": 4}
+    assert Place.of(mine.kept()) == mine
+    assert Place.of({"agent": "kit", "place": 0}) == Place(0)
+    # The file may hold anything: what is not of the right kind is passed over.
+    wrong = {"place": "2", "pin": "yes", "note": 5, "group": 12}
+    assert Place.of(wrong) == Place()
+    assert Place.of({"place": True, "group": 0, "note": "two\n lines"}) == Place(note="two lines")
+    # True is a whole number to Python, and it is no group and no place.
+    assert Place.of({"place": True, "group": True}) == Place()
+    assert Place.of({"group": True}).group is None
 
 
 def test_the_keys_for_agents_are_not_cut_short_by_the_debuggers() -> None:

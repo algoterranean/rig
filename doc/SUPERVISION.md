@@ -131,16 +131,17 @@ sessions follow, in the same order.
 ```
 Sessions: 2 need you, 3 done, 5 working.  Interruptions in the last hour: 4.
 
-* ! claude      rig         needs you  2m  Run: git push origin main         14 tools, 5 files   3/7
-  ! codex<2>    rig·alg-61  needs you 40s  Edit rig/window.py                 2 tools, 1 file
-  + claude<3>   notes       done       6m  Changed 3 files                    1 turn, 9 tools     5/5  after lunch
-    agy         rig·alg-62  working    1m  Read rig/dispatch.py                                   1/4
-    claude<4>   site        idle
+*   ! claude      rig         needs you  2m  Run: git push origin main         14 tools, 5 files   3/7
+  2 ! codex<2>    rig·alg-61  needs you 40s  Edit rig/window.py                 2 tools, 1 file
+    + claude<3>   notes       done       6m  Changed 3 files                    1 turn, 9 tools     5/5  after lunch
+  2   agy         rig·alg-62  working    1m  Read rig/dispatch.py                                   1/4
+      claude<4>   site        idle
 ```
 
 | Column | What it holds |
 |---|---|
 | Pin | `*` on a line that the user pinned. |
+| Group | The digit of the line's group, if the user gave it one. |
 | Mark | `!` for a session that is blocked and `+` for one that is finished. This is the urgency that Rig computes (S7). |
 | Session | The session's label, as its tab has it. |
 | Project | The project, and the branch after `·` when the session has a worktree. |
@@ -597,4 +598,61 @@ stage 1 is merged by then.
     the command is `python -m rig.tools.bench --keys 2000 --check --agent
     "python tests/acpkit.py plain"`.
 
-Stages 4 to 7 are not built yet.
+- **Stage 4, the user's order on the board (ALG-61)** is built as section 6
+  describes, with these differences and additions.
+  - Each session of either kind has `board`, a `Place` of
+    `rig/agent/attention.py`: the place of its line in the user's order,
+    the pin, the note and the group. The order is three pure functions
+    there. `in_order` gives the sessions by their places, `arranged` gives
+    the lines of the board with the pinned lines first and one group alone
+    if one is shown, and `moved` gives the order after a move.
+  - **A place is a number**, and a line with a lower number is above. A
+    session gets the number after the highest when it starts, whether the
+    board is shown or not. So it goes to the end and stays there whatever
+    is started after it, and the sessions of both kinds are in the order
+    in which they were started. Before this stage every conversation came
+    before every terminal session. A move numbers all the sessions again,
+    from 0.
+  - **A move is by one line of those that the board shows.** The line goes
+    to the other side of the line next to it, and passes the lines between
+    the two that a group hides. No other line changes its place among the
+    others. A pinned line moves among the pinned lines only, and another
+    line among the others. At an end the command says which end, and
+    changes nothing.
+  - **A pin leaves the place as it is.** The pinned lines are first in the
+    order of their places, and a line that is freed is where its place has
+    it among the others.
+  - **A line shows its group**, which section 6 has no column for: without
+    it nothing on the board says which lines `2` will show. The pin, the
+    group and the mark of urgency have a column of one character each, in
+    that order, before the session's label. The three are there on every
+    board, so that no line shifts when the first line is pinned.
+  - `;` asks in the prompt area, with the note as it is to change. An empty
+    answer takes the note away. A note is kept as one line.
+  - `G` asks for one key. A digit from 1 to 9 is the group, and `<return>`,
+    `<backspace>`, `<delete>` or `0` is no group.
+  - **The group that is shown belongs to the board**, and not to a window
+    or a session. It is in memory only. The first line still counts every
+    session, and then says "Group 2 only, 3 lines: 0 shows all." A digit
+    whose group has no session is refused. Run by its name,
+    `agent.board_show_group` has no digit, and asks for one. A line that leaves the group
+    that is shown goes from the board, and its cursor goes to the first
+    line, as for a session that has gone.
+  - `N` steps through the sessions that wait among the lines that are
+    shown. When none of them waits and a session of another group does, it
+    says how many wait and that `0` shows all. When only one of them waits,
+    it says so of the group, and how many other sessions wait.
+  - **The session file** keeps `place`, `pin`, `note` and `group` in the
+    state of a conversation, beside what continues it (`Session.kept`). A
+    value that was never set is left out, and a value of the wrong kind is
+    passed over when the file is read. The conversations of a file come
+    back in the order of their places, and a session that is started
+    afterwards goes to the end.
+  - Only a conversation that is a tab of a window is in the session file
+    (ACP 14). The board takes the place of the buffer in the window that
+    has the keyboard. So a conversation whose place the board has taken is
+    not kept while the board is there, and neither is its line. `q` on the
+    board shows the conversation again. This was so in stage 3 already,
+    for the session itself.
+
+Stages 5 to 7 are not built yet.

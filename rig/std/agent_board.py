@@ -2,11 +2,16 @@
 agent (doc/SUPERVISION.md 6).
 
 `agent.list` shows it.  It has one line for each session, of every project
-and of both kinds, in the order in which the sessions were started.  A line
-says what its agent is doing and what has changed since the user last looked
-at the session, and the keys of the board act on the session of the line
-that the cursor is on: they show it, answer its request, or compare its
-change.
+and of both kinds.  A line says what its agent is doing and what has changed
+since the user last looked at the session, and the keys of the board act on
+the session of the line that the cursor is on: they show it, answer its
+request, or compare its change.
+
+The order of the lines is the user's (decision S7).  A new session goes to
+the end, and a line moves only when the user moves it or pins it.  The user
+can also give a line a note and a group, and have the board show the lines
+of one group only.  What the order is, given the moves, the pins and the
+group that is shown, is in `rig/agent/attention.py`.
 
 The board is written again as the sessions change, at most four times a
 second, and the cursor of a window stays on its session.
@@ -20,15 +25,15 @@ its length, and uses what is private to that file.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
-from typing import Any, cast
+from dataclasses import dataclass, replace
+from typing import Annotated, Any, cast
 
 from rig.agent import attention, hooks, status
 from rig.agent.session import Session, agent_session_changed
 from rig.agent.transcript import FACE_ASKING, KINDS, Entry, difference, one_line
-from rig.commands import command
+from rig.commands import KeyText, command
 from rig.editor import ed
-from rig.errors import RigError
+from rig.errors import Quit, RigError
 from rig.hooks import post_command, window_changed
 from rig.keymap import Keymap
 from rig.live import keep
@@ -48,6 +53,8 @@ IDLE = "idle"  # what is said of a session that neither works nor waits
 IN_TERMINAL = "in the terminal panel"
 FORM = "asks for a form"
 SIGN_IN = "needs a sign-in: agent.login"
+# In the locals of the board: the group whose lines alone are shown.
+SHOWN = "agent_board_group"
 
 
 class AgentBoardMode(SpecialMode):
@@ -69,6 +76,12 @@ for _key, _command in {
     "d": "agent.diff",
     "v": "agent.review",
     "N": "agent.next_waiting",
+    "M-<up>": "agent.board_move_up",
+    "M-<down>": "agent.board_move_down",
+    "*": "agent.board_pin",
+    ";": "agent.board_note",
+    "G": "agent.board_group",
+    **{str(digit): "agent.board_show_group" for digit in range(10)},
     "n": "next_line",
     "p": "previous_line",
     "g": "agent.list",
@@ -154,22 +167,57 @@ def row(session: AnySession, at: float, shown: set[int] | None = None) -> tuple[
         since_when = session.attention.changed
     kind = waits.kind if waits is not None else None
     age = at - since_when if since_when is not None else None
-    if not isinstance(session, Session):
-        # A terminal has no conversation that Rig can read (section 4).
-        return attention.Row(session.label, project, words, kind, age, IN_TERMINAL), count
-    steps = session.transcript.plan
-    done = sum(1 for step in steps if step.status == "completed")
+    mine = session.board
     found = attention.Row(
         session.label,
         project,
         words,
         kind,
         age,
-        now=_now(session),
-        since=since(session, shown).words(),
-        plan=(done, len(steps)) if steps else None,
+        IN_TERMINAL,  # a terminal has no conversation that Rig can read (section 4)
+        note=mine.note,
+        pinned=mine.pinned,
+        group=mine.group,
     )
+    if isinstance(session, Session):
+        steps = session.transcript.plan
+        done = sum(1 for step in steps if step.status == "completed")
+        found = replace(
+            found,
+            now=_now(session),
+            since=since(session, shown).words(),
+            plan=(done, len(steps)) if steps else None,
+        )
     return found, count
+
+
+# -- the order, which is the user's ----------------------------------------------------
+
+
+def _place(session: AnySession) -> attention.Place:
+    return session.board
+
+
+def order() -> list[AnySession]:
+    """Every session, in the user's order.  A session that has no place yet
+    is given the one after the last, here: it is new, and goes to the end.
+    It keeps that place whatever is started after it.  `changed` calls
+    this when a session starts, whether the board is shown or not, so the
+    sessions of both kinds are in the order in which they were started."""
+    found = attention.in_order(agent_attention.every(), _place)
+    last = max((s.board.rank for s in found if s.board.rank is not None), default=-1)
+    for session in found:
+        if session.board.rank is None:
+            last += 1
+            session.board.rank = last
+    return found
+
+
+def shown_group(buffer: Buffer) -> int | None:
+    """The group whose lines alone the board BUFFER shows, or None if it
+    shows every line."""
+    found: Any = buffer.locals.get(SHOWN)
+    return found if isinstance(found, int) else None
 
 
 @dataclass
@@ -185,25 +233,30 @@ class Text:
     ages: list[float]
 
 
-def text(at: float) -> Text:
+def text(at: float, show: int | None = None) -> Text:
     """The board at the time AT: a line that counts the sessions by state,
-    and a line for each session, in the order in which they were started."""
+    and a line for each session, in the user's order with the pinned lines
+    first.  With SHOW, only the sessions of that group have a line.  The
+    first line counts every session all the same."""
     shown = agent_attention.on_screen()
-    found = [(session, *row(session, at, shown)) for session in agent_attention.every()]
+    every = order()
     counts = {status.NEED: 0, status.DONE: 0, status.WORKING: 0, IDLE: 0}
-    for _, _, count in found:
+    said: dict[int, attention.Row] = {}
+    for session in every:
+        said[id(session)], count = row(session, at, shown)
         counts[count] = counts.get(count, 0) + 1
-    wide = attention.widths(said for _, said, _ in found)
-    lines = [attention.head(counts), ""]
+    found = [(session, said[id(session)]) for session in attention.arranged(every, _place, show)]
+    wide = attention.widths(told for _, told in found)
+    lines = [attention.head(counts, None if show is None else (show, len(found))), ""]
     rows: dict[int, AnySession] = {}
     blocked: list[int] = []
-    for session, said, _ in found:
+    for session, told in found:
         number = len(lines) + 1
         rows[number] = session
-        if said.waits == attention.BLOCKED:
+        if told.waits == attention.BLOCKED:
             blocked.append(number)
-        lines.append(attention.line(said, wide))
-    ages = [said.age for _, said, _ in found if said.age is not None]
+        lines.append(attention.line(told, wide))
+    ages = [told.age for _, told in found if told.age is not None]
     return Text("\n".join(lines) + "\n", rows, blocked, ages)
 
 
@@ -258,13 +311,15 @@ def write(buffer: Buffer) -> None:
     loop = ed.loop
     if loop is not None:
         pace.written = loop.time()
-    found = text(attention.now())
+    found = text(attention.now(), shown_group(buffer))
     was = base.board_rows(buffer) or {}
     cursors: list[tuple[SelectionSet, AnySession | None, int, int]] = []
     for selections in _cursors(buffer):
         line, column = buffer.line_offset(selections.primary.head.pos)
         cursors.append((selections, was.get(line), line, column))
-    live = {id(session) for session in found.rows.values()}
+    # Every session is counted, with a line or without: the first line
+    # needs the state of each, whichever group is shown.
+    live = {id(session) for session in agent_attention.every()}
     for key in [key for key in _seen() if key not in live]:
         del _seen()[key]  # of a session that has gone
     buffer.locals[base.BOARD] = found.rows
@@ -350,7 +405,14 @@ def changed(_session: Any = None, what: str = "state") -> None:
     is written again a quarter of a second after it was last written, or at
     once if that is past.  When only what an agent does has changed, it is
     written a second after it was last written.  A board that no window
-    or panel shows is not written: it is when it is shown again."""
+    or panel shows is not written: it is when it is shown again.
+
+    A session that has just started has no place in the user's order, and
+    gets the last one now.  Its line would otherwise wait for its place
+    until the board is next written, and a conversation would then come
+    before a terminal session that was started before it."""
+    if isinstance(_session, (Session, hooks.TerminalSession)) and _session.board.rank is None:
+        order()
     buffer = board()
     if buffer is None:
         return
@@ -462,7 +524,12 @@ def agent_list() -> None:
     have not seen.  `a`, `A`, `r` and `R` answer its request, `d` compares
     the change that it asks about, and `v` lists what its last turn changed.
     `N` goes to the line of the session that has waited longest, and `g`
-    writes the board again."""
+    writes the board again.
+
+    The order of the lines is yours: a new session goes to the end, and no
+    line moves by itself.  `M-<up>` and `M-<down>` move the line, `*` pins
+    it above the others, `;` gives it a note, and `G` a group.  `1` to `9`
+    show the lines of that group only, and `0` shows all."""
     if not agent_attention.every():
         raise RigError("There are no sessions with an agent")
     buffer = ed.buffers.get(base.LIST) or ed.buffers.new(base.LIST)
@@ -516,12 +583,163 @@ def agent_board_open() -> None:
     view.reveal(place, "top")
 
 
+def _line() -> tuple[View, AnySession]:
+    """The board's view that has the keyboard, and the session of the line
+    that its cursor is on."""
+    view = _board_view()
+    session = base.on_line(view)
+    if session is None:
+        raise RigError("No session is on this line")
+    return view, session
+
+
+def _written() -> None:
+    """Write the board at once, after the user changed something of a line.
+    The cursor of each window stays on its session, so the cursor of the
+    line that moved goes with it."""
+    buffer = board()
+    if buffer is not None:
+        write(buffer)
+        frame = ed.frame
+        if frame is not None and frame.focus.buffer is buffer:
+            frame.focus.reveal(frame.focus.cursor.pos, "nearest")
+
+
+def _move(by: int) -> None:
+    view, session = _line()
+    show = shown_group(view.buffer)
+    every = order()
+    found = attention.moved(every, _place, session, by, show)
+    if found is None:
+        end = "first" if by < 0 else "last"
+        pins = {other.board.pinned for other in attention.arranged(every, _place, show)}
+        if len(pins) < 2:
+            raise RigError(f"{session.label} has the {end} line")
+        kind = "pinned lines" if session.board.pinned else "lines that are not pinned"
+        raise RigError(f"{session.label} has the {end} of the {kind}")
+    for rank, other in enumerate(found):
+        other.board.rank = rank
+    _written()
+
+
+@command(name="agent.board_move_up")
+def agent_board_move_up() -> None:
+    """Move this line of the board up by one line.  The order of the lines
+    is yours, and it is kept.  A pinned line moves among the pinned lines,
+    and another line among the others."""
+    _move(-1)
+
+
+@command(name="agent.board_move_down")
+def agent_board_move_down() -> None:
+    """Move this line of the board down by one line.  The order of the
+    lines is yours, and it is kept.  A pinned line moves among the pinned
+    lines, and another line among the others."""
+    _move(1)
+
+
+@command(name="agent.board_pin")
+def agent_board_pin() -> None:
+    """Pin this line of the board, or free it if it is pinned.  Pinned
+    lines are first, in the order that you gave them, and `*` marks them.
+    A line that is freed goes back to its place among the others."""
+    _, session = _line()
+    session.board.pinned = not session.board.pinned
+    _written()
+
+
+@command(name="agent.board_note")
+async def agent_board_note(note: str | None = None) -> None:
+    """Ask for your note about the session of this line of the board, which
+    the last column shows.  An empty answer takes the note away."""
+    _, session = _line()
+    said = note
+    if said is None:
+        said = await ed.minibuffer.read(f"Note for {session.label}: ", initial=session.board.note)
+    session.board.note = one_line(said)
+    _written()
+
+
+async def _ask_group(question: str) -> str:
+    """The key that answers QUESTION, which asks for a group.  Nothing for
+    a key that means no group."""
+    frame = base._frame()
+    frame.show_keys(question)
+    try:
+        key = await ed.read_key()
+    finally:
+        frame.clear_keys()
+    if key in ("C-g", "<escape>"):
+        raise Quit("cancelled")
+    return "" if key in ("<return>", "<backspace>", "<delete>") else key
+
+
+def _group(given: str) -> int | None:
+    """The group that GIVEN names: a digit from 1 to 9, or nothing or 0 for
+    no group."""
+    given = given.strip()
+    if given in ("", "0"):
+        return None
+    if len(given) == 1 and given.isascii() and given.isdigit():
+        return int(given)
+    raise RigError(f"{given} is not a group: a group is a digit from 1 to 9")
+
+
+@command(name="agent.board_group")
+async def agent_board_group(group: str | None = None) -> None:
+    """Give the session of this line of the board a group, which is a digit
+    from 1 to 9, or take its group away with <return>.  The digit is shown
+    before the line.  On the board, the key of a group then shows the lines
+    of that group only, and `0` shows all."""
+    _, session = _line()
+    if group is None:
+        group = await _ask_group(f"Group of {session.label}, 1 to 9, or <return> for none: ")
+    session.board.group = _group(group)
+    _written()
+
+
+@command(name="agent.board_show_group")
+async def agent_board_show_group(group: Annotated[str, KeyText] = "") -> None:
+    """Show on the board only the lines of the group whose digit was
+    pressed, from 1 to 9.  `0` shows the lines of every session again.  The
+    first line of the board says which group is shown.  Run by its name,
+    the command has no digit, and asks for one."""
+    view = _board_view()
+    if not group.strip():
+        group = await _ask_group("Show the group, 1 to 9, or <return> for all: ")
+    buffer = view.buffer
+    session = base.on_line(view)
+    show = _group(group)
+    if show is not None and not any(s.board.group == show for s in agent_attention.every()):
+        raise RigError(f"No session is in group {show}: G gives the session of a line a group")
+    buffer.locals[SHOWN] = show
+    write(buffer)
+    if session is None or _line_of(base.board_rows(buffer) or {}, session) is None:
+        # The line that the cursor was on is not shown now, or had no
+        # session: the cursor goes to the first line that has one.
+        at = buffer.line_start(min(3, buffer.line_count))
+        view.selections.set([(at, at)])
+    view.reveal(view.cursor.pos, "nearest")
+
+
 def next_waiting(view: View, waiting: list[AnySession]) -> None:
     """`agent.next_waiting` on the board: the cursor of VIEW goes to the
     line of the session at the front of WAITING, which is the queue.  From
-    the line of a session that waits, it goes to the session after it."""
+    the line of a session that waits, it goes to the session after it.
+    While the board shows one group only, the sessions of the other groups
+    have no line to go to, and are passed over.  A message that there is
+    nowhere else to go then says how many of them wait."""
     buffer = view.buffer
     write(buffer)  # a session that has just begun to wait has its line
+    show = shown_group(buffer)
+    hidden = 0  # the sessions that wait and have no line
+    if show is not None:
+        every = len(waiting)
+        waiting = [session for session in waiting if session.board.group == show]
+        hidden = every - len(waiting)
+        if not waiting:
+            others = "1 session waits" if every == 1 else f"{every} sessions wait"
+            raise RigError(f"No session of group {show} waits for you. {others}: 0 shows all")
     rest = attention.after(waiting, base.on_line(view))
     target = rest[0] if rest else waiting[0]
     line = _line_of(base.board_rows(buffer) or {}, target)
@@ -530,5 +748,12 @@ def next_waiting(view: View, waiting: list[AnySession]) -> None:
     at = buffer.line_start(line)
     view.selections.set([(at, at)])
     view.reveal(at, "nearest")
-    if not rest:
+    if rest:
+        return
+    if hidden:
+        others = "1 other session waits" if hidden == 1 else f"{hidden} other sessions wait"
+        ed.message(
+            f"{target.title} is the only session of group {show} that waits. {others}: 0 shows all"
+        )
+    else:
         ed.message(f"{target.title} is the only session that waits")
