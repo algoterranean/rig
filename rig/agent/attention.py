@@ -273,6 +273,11 @@ class Budget:
         due = self.due(longest)
         return self._deliver(now, key) if due is not None and due <= now else None
 
+    def flush(self, now: float, *, key: str = "") -> Interruption | None:
+        """What is delivered at the time NOW because nothing is held any
+        longer, whatever the time of the last interruption."""
+        return self._deliver(now, key) if self.held else None
+
     def drop(self, session: Any) -> None:
         """Forget the notice of SESSION: the user has looked at the session,
         or it waits no longer, or it has gone."""

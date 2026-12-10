@@ -283,7 +283,27 @@ def _hold_changed(_value: Any = None, _buffer: Any = None) -> None:
     _schedule()
 
 
+def _when_changed(_value: Any = None, _buffer: Any = None) -> None:
+    """`agent_notify_when` was set.  With `at_once` nothing is held, so what
+    is held now is settled as it would have been had the option been so
+    when it arrived: a session that needs the user is told of at once, and
+    one that has finished or stopped has no notice."""
+    found = budget()
+    if ed.options.agent_notify_when != AT_ONCE or not found.held:
+        return
+    _prune()
+    for notice in list(found.held):
+        if notice.kind != attention.NEEDS:
+            found.drop(notice.session)
+    frame = _frame()
+    told = found.flush(attention.now(), key=_key())
+    if frame is not None:
+        _deliver(frame, told)  # with no frame, nobody is there to be interrupted
+    _schedule()
+
+
 options["agent_hold_minutes"].on_change.add(_hold_changed)
+options["agent_notify_when"].on_change.add(_when_changed)
 agent_turn_ended.add(_turn_ended)
 agent_session_changed.add(_changed)
 build_ended.add(boundary)

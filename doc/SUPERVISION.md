@@ -715,7 +715,9 @@ stage 1 is merged by then.
   - **With `agent_notify_when` at `at_once`** a request rings each time,
     with no minute between two. A turn that ends and an agent that stops
     make no notice, as before this stage: a terminal session's end of turn
-    is a message with no bell, and a conversation says nothing.
+    is a message with no bell, and a conversation says nothing. When the
+    option is set to `at_once` while notices are held, a request among them
+    rings at once and the others are dropped.
   - **The count.** Each interruption is an event of the record, of the
     kind `interrupted`. The event has the label of the session if the
     interruption was of one notice, and how many notices it delivered

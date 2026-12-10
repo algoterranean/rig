@@ -137,6 +137,11 @@ def test_at_once_nothing_is_rationed() -> None:
         found = budget.arrive(notice(NEEDS, "a", at), at, ration=False)
         assert found is not None and found.message == "a needs you"
     assert budget.count(3.0) == 3
+    # What was held before is delivered whatever the time, and then nothing is.
+    assert budget.arrive(notice(NEEDS, "b", 4.0), 4.0) is None
+    found = budget.flush(5.0)
+    assert found is not None and found.message == "b needs you"
+    assert budget.held == [] and budget.flush(6.0) is None and budget.count(6.0) == 4
 
 
 def test_the_interruptions_of_the_last_hour_are_counted() -> None:
@@ -381,6 +386,36 @@ def test_at_once_every_request_rings_and_nothing_is_held(ui: HeadlessUI, project
     assert interruptions(ui) == [("kit", 1), ("kit<2>", 1)]
 
 
+def test_nothing_stays_held_when_the_option_is_set_to_at_once(
+    ui: HeadlessUI, project: Path
+) -> None:
+    sessions(ui, project, 3)
+    bells = ui.model.bells
+    send_from(ui, "ask", A)
+    wait_for(ui, "asking", A)
+    until(ui, lambda: ui.model.bells == bells + 1)
+    # Within the minute of that bell, one session finishes and one asks.
+    finish(ui, B)
+    send_from(ui, "ask", C)
+    wait_for(ui, "asking", C)
+    assert held(ui) == [("kit<2>", "finished"), ("kit<3>", "needs")]
+    assert value(ui, "_budget._timer().handle is not None")
+    # The option is set: the request rings now, as it would have, and the
+    # turn that ended has no notice, as it would have had none.
+    ui.eval("ed.options.agent_notify_when = 'at_once'")
+    until(ui, lambda: ui.model.bells == bells + 2)
+    assert ui.message == "Scripted agent needs you (alpha)"
+    assert held(ui) == [] and value(ui, "_budget._timer().handle") is None
+    assert interruptions(ui) == [("kit", 1), ("kit<3>", 1)]
+    save(ui)
+    ui.idle()
+    assert ui.model.bells == bells + 2
+    # Set back, it holds again, and nothing is told of by the setting.
+    ui.eval("ed.options.agent_notify_when = 'boundary'")
+    finish(ui, B)
+    assert held(ui) == [("kit<2>", "finished")] and ui.model.bells == bells + 2
+
+
 def test_an_agent_that_stops_is_held_and_sending_a_prompt_is_a_boundary(
     ui: HeadlessUI, project: Path
 ) -> None:
@@ -390,7 +425,11 @@ def test_an_agent_that_stops_is_held_and_sending_a_prompt_is_a_boundary(
     # The process of the second goes: one stop is one notice.
     os.kill(value(ui, f"{B}.pid"), 9)
     wait_for(ui, "failed", B)
-    ui.eval(f"_session.agent_session_changed.run({B}, 'state')")
+    assert held(ui) == [("kit", "finished"), ("kit<2>", "stopped")]
+    # A list of the sessions is told of the stop once more: no second notice.
+    ui.eval(f"_budget.budget().drop({B})\n_session.agent_session_changed.run({B}, 'state')")
+    assert held(ui) == [("kit", "finished")]
+    ui.eval(f"{B}.attention.noticed = None\n_session.agent_session_changed.run({B}, 'state')")
     assert held(ui) == [("kit", "finished"), ("kit<2>", "stopped")]
     assert ui.model.bells == bells
     # A prompt that is sent to the third is a boundary.
