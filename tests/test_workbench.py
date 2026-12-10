@@ -199,7 +199,14 @@ def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
     projects (doc/SUPERVISION.md 5)."""
     # A stand-in for a session: `done` is idle with a turn that nobody has
     # looked at, and `form` is working while a form is filled in for its agent.
-    stands = {"done": ("idle", "finished"), "form": ("working", "blocked")}
+    # `asked` is idle while a form is filled in, and `yolo` is working in a
+    # mode in which its agent does not ask before it acts.
+    stands = {
+        "done": ("idle", "finished"),
+        "form": ("working", "blocked"),
+        "asked": ("idle", "blocked"),
+        "yolo": ("working", None),
+    }
     ui.eval(
         "from types import SimpleNamespace as _ns\n"
         "from rig.agent.attention import Waits as _Waits\n"
@@ -214,7 +221,7 @@ def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
             project = "_f.workspace" if number <= len(states) else "_other"
             made.append(
                 f"_ns(label='kit<{number}>', title='Kit', state={state!r}, buffer=None, "
-                f"workspace={project}, unguarded=False, waits=lambda: {waits})"
+                f"workspace={project}, unguarded={name == 'yolo'}, waits=lambda: {waits})"
             )
         ui.eval(f"ed.kept['agent sessions'] = [{', '.join(made)}]\ned.update_frames()")
         ui.idle()
@@ -230,8 +237,9 @@ def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
     assert left() == [name, "◆ kit<1>: working", "◆ kit<2>: needs you"]
     sessions("failed", "done")
     assert left() == [name, "◆ kit<1>: stopped", "◆ kit<2>: done"]
+    sessions("form", "asked")
+    assert left() == [name, "◆ kit<1>: needs you", "◆ kit<2>: needs you"]
     sessions("form")
-    assert left() == [name, "◆ kit<1>: needs you"]
     # An item is a link to its conversation: the engine keeps what a click runs.
     item = ui.model.status[0][1]
     assert (item["command"], item["args"]) == ("agent.show", ["kit<1>"])
@@ -242,11 +250,21 @@ def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
     assert left() == [name, "◆ 1 needs you · 2 working"]
     sessions("starting", "signed_out", "idle", "working", "asking", "ended", "failed", "done")
     assert left() == [name, "◆ 3 need you · 1 done · 2 working"]
-    sessions("form", "done", "done")
-    assert left() == [name, "◆ 1 needs you · 2 done"]
+    sessions("form", "done", "done", "asked")
+    assert left() == [name, "◆ 2 need you · 2 done"]
     # A click on it lists the sessions of all projects.
     item = ui.model.status[0][1]
     assert item["command"] == "agent.list" and not item.get("args")
+    assert "face" not in item
+    # An agent that will not ask before it acts says so on its own item, and
+    # on the item that counts it.
+    sessions("yolo")
+    item = ui.model.status[0][1]
+    assert (item["text"], item["face"]) == ("◆ kit<1>: working · no approvals", "agent-unguarded")
+    sessions("working", "asking", elsewhere=("yolo",))
+    item = ui.model.status[0][1]
+    assert item["text"] == "◆ 1 needs you · 2 working · no approvals"
+    assert item["face"] == "agent-unguarded"
     # So does one session of another project that is not idle, whatever
     # this project has.  An idle one elsewhere changes nothing.
     sessions(elsewhere=("working",))

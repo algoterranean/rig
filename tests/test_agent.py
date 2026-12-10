@@ -1654,11 +1654,14 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     # A form goes with its turn: cancelling the turn takes the question away.
     send(ui, "form")
     until(ui, lambda: "Branch name" in ui.prompt_label())
+    # A session whose agent has a form filled in is blocked, since the form
+    # came (doc/SUPERVISION.md 3).
+    assert value(ui, f"tuple({S}.waits()) == ('blocked', min({S}._forms.values()), True)")
     ui.eval(f"{S}.cancel()")
     until(ui, lambda: ui.prompt_label() == "")
     wait_for(ui, "idle")
     assert answers(record)[-1] == {"action": "cancel"}
-    assert value(ui, f"({S}._forms, [i.name for i in ed.tasks if 'form' in i.name])") == ([], [])
+    assert value(ui, f"({S}._forms, [i.name for i in ed.tasks if 'form' in i.name])") == ({}, [])
     # A mode that was not offered is refused with the error of the protocol.
     send(ui, "form url")
     wait_for(ui, "idle")

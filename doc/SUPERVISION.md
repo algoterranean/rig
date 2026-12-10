@@ -422,7 +422,12 @@ stage 1 is merged by then.
     were left before it shows the session that was asked for, and a
     conversation that was on screen only within a command was not seen.
   - A session whose agent has a form filled in is blocked, as section 3
-    says, although its state is `working`. Its item says "needs you".
+    says, whatever its state is: an agent may ask for a form while a turn
+    runs or while none does. Its item says "needs you". Each form keeps
+    the time at which it was asked for, as a permission request does.
+  - The item that counts the sessions has the words "no approvals" and
+    the face `agent-unguarded` when any session that it counts will not
+    ask before it acts (`doc/ACP.md`, section 11.3).
   - A conversation that is finished has an item, "◆ claude: done", as a
     terminal session had already. Without it, a session that the summary
     counted as done had no item once the summary gave way to items.

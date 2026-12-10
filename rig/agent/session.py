@@ -216,10 +216,9 @@ class Session:
         # Whether a sign-in is going on: a terminal runs one, or the agent does.
         self.signing_in = False
         self.requests: list[Asking] = []
-        # The forms that are being filled in for the agent, and when the
-        # oldest of them was asked for.
-        self._forms: list[asyncio.Future[dict[str, Any]]] = []
-        self._form_asked = 0.0
+        # The forms that are being filled in for the agent, each with the
+        # time at which it was asked for, oldest first.
+        self._forms: dict[asyncio.Future[dict[str, Any]], float] = {}
         # When the user last looked at this session, and since when it
         # waits (doc/SUPERVISION.md 4).
         self.attention = attention.Attention()
@@ -1079,8 +1078,7 @@ class Session:
         permission or a form, needs a sign-in or has stopped, and finished
         when a turn has ended that the user has not looked at."""
         asked = [asking.arrived for asking in self.waiting()]
-        if self._forms:
-            asked.append(self._form_asked)
+        asked.extend(self._forms.values())
         return self.attention.waits(min(asked) if asked else None)
 
     async def _elicitation(self, params: Any) -> dict[str, Any]:
@@ -1097,9 +1095,7 @@ class Session:
         # The form is asked in a task of its own, so that it can be taken
         # away when its turn is cancelled or ends, as a request is.
         asked = asyncio.ensure_future(self.elicit(self, form))
-        if not self._forms:
-            self._form_asked = attention.now()
-        self._forms.append(asked)
+        self._forms[asked] = attention.now()
         try:
             return await asked
         except asyncio.CancelledError:
@@ -1108,7 +1104,7 @@ class Session:
             asked.cancel()  # the connection has gone
             raise
         finally:
-            self._forms.remove(asked)
+            del self._forms[asked]
 
     def answer(self, asking: Asking, option_id: str) -> None:
         """Answer a permission request with one of its options."""

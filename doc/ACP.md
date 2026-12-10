@@ -421,7 +421,7 @@ Rig shows what it knows of the billing and does not guess.
 |---|---|---|
 | `starting` | The process is starting, or `initialize` and `session/new` are in flight. | `◆ claude: starting` |
 | `signed_out` | The agent wants a login (section 8). | `◆ claude: sign in` |
-| `idle` | The agent waits for a prompt. | nothing |
+| `idle` | The agent waits for a prompt. | nothing, or `◆ claude: done` while the session is finished: a turn has ended that the user has not looked at (`doc/SUPERVISION.md`, section 3) |
 | `working` | A turn is running. | `◆ claude: working` |
 | `asking` | A turn is running and a permission request waits for the user. | `◆ claude: needs you` |
 | `ended` | The session was closed. | nothing |
@@ -591,15 +591,16 @@ verify, and the prompt area is the fallback if it does not hold.
 
 | Command | Key in a conversation | What it does |
 |---|---|---|
-| `agent.new` | | Asks which agent, and starts a session in this project. |
-| `agent.show` | | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
+| `agent.new` | `C-c a n` in every buffer | Asks which agent, and starts a session in this project. |
+| `agent.show` | `C-c a s` in every buffer | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
+| `agent.next_waiting` | `C-c a a` in every buffer | Goes to the session that has waited longest, in whatever project it is (`doc/SUPERVISION.md`, section 5). |
 | `agent.send` | `<return>` in the input cell | Sends the prompt. |
 | `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
 | `agent.cancel` | `C-c C-c` | Cancels the turn. |
 | `agent.unqueue` | `C-c C-u` | Takes the queued prompt back into the input cell. |
 | `agent.allow`, `agent.allow_always` | `a`, `A`; `C-c C-a` in the cell | Answers the oldest permission request. |
 | `agent.reject`, `agent.reject_always` | `r`, `R`; `C-c C-r` in the cell | Answers the oldest permission request. |
-| `agent.answer` | | Asks about the oldest permission request in the prompt area, from any buffer. |
+| `agent.answer` | `C-c a y` in every buffer | Asks about the oldest permission request in the prompt area, from any buffer. |
 | `agent.diff` | `d`; `C-c C-d` in the cell | Compares the before and after of the tool call at the cursor, or of the oldest request. |
 | `agent.open` | `<return>` on a tool call | Opens the file of the tool call at its line. |
 | `agent.next`, `agent.previous` | `n`, `p` | Moves to the next or previous tool call. |
@@ -610,8 +611,8 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.restart` | | Starts the process again and continues the session. |
 | `agent.close` | `q` closes the window; `s-w` ends the session | Ends the session and stops its process. |
 | `agent.log` | | Shows the agent's error output. |
-| `agent.list` | | Lists every session, with its project and state. |
-| `agent.review` | `v` | Lists what the last turn changed, to compare, restore or comment on (section 27). |
+| `agent.list` | `C-c a l` in every buffer | Lists every session, with its project and state, and whether it needs you or is done. |
+| `agent.review` | `v`; `C-c a v` in every buffer | Lists what the last turn changed, to compare, restore or comment on (section 27). |
 | `agent.comment`, `agent.send_comments` | `C-c = c`; `C-c C-c` in the list | Attaches a comment to a line, and sends the comments as a prompt (section 27.6). |
 | `agent.refresh` | | Reads the shell's `PATH` and the programs' versions again. |
 | `agent.terminal` | | Starts an agent's own program in the terminal panel (section 15). |
@@ -620,8 +621,10 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.remove_hooks` | | Takes Rig's hooks out of that file, after showing the lines and asking. |
 
 The application menu gains **Tools/Agents** with New Conversation, Show
-Conversation, Cancel and Agent in Terminal. The keys outside a conversation
-are chosen in stage 2, against the keys that are bound then. Each command and
+Conversation, Cancel and Agent in Terminal. Stage 2 of
+`doc/SUPERVISION.md` added Sessions and Next Waiting to it, and the keys
+outside a conversation, which begin with `C-c a` (section 12 of that
+document). Each command and
 option needs `python -m rig.tools.manifest --write` (CLAUDE.md).
 
 ### 10.6 The outline
@@ -684,7 +687,9 @@ show the change as they show any change.
 Rig cannot make an agent ask. It can show when an agent will not. A session
 whose mode is in the profile's `unguarded` list has its header and its item
 in the status bar in the face `agent-unguarded`, with the words "no
-approvals". `agent.mode` asks "Claude will not ask before it acts. Use this
+approvals". The one item that counts the sessions of all projects
+(`doc/SUPERVISION.md`, section 5) has the face and the words when any
+session that it counts is in such a mode. `agent.mode` asks "Claude will not ask before it acts. Use this
 mode?" before it selects such a mode. One confirmation each time is enough,
 which the user decided on 2026-12-04.
 

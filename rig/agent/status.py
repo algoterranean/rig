@@ -62,10 +62,12 @@ def _conversation(session: Any) -> tuple[str, str] | None:
     if waits is not None and waits.kind == FINISHED:
         return "done", DONE
     words = WORDS.get(session.state)
+    if waits is not None and COUNTS.get(session.state) != NEED:
+        # A form is being filled in for its agent, in whatever state: an
+        # agent may ask for one while no turn runs.
+        return WORDS["asking"], NEED
     if words is None:
         return None
-    if waits is not None and COUNTS[session.state] == WORKING:
-        return WORDS["asking"], NEED  # a form is being filled in for its agent
     return words, COUNTS[session.state]
 
 
@@ -120,13 +122,17 @@ def items(editor: Editor, workspace: Workspace) -> list[dict[str, Any]]:
         counts: dict[str, int] = {}
         for _, _, _, count in found:
             counts[count] = counts.get(count, 0) + 1
-        return [
-            {
-                "text": summary(counts),
-                "command": "agent.list",
-                "title": "The sessions with agents of all projects: list them",
-            }
-        ]
+        item: dict[str, Any] = {
+            "text": summary(counts),
+            "command": "agent.list",
+            "title": "The sessions with agents of all projects: list them",
+        }
+        if any(getattr(session, "unguarded", False) for session, _, _, _ in found):
+            # One of them will not ask before it acts: the item that stands
+            # for its own says so, as its own would (11.3).
+            item["text"] += f" · {NO_APPROVALS}"
+            item["face"] = FACE_UNGUARDED
+        return [item]
     return [
         _terminal_item(session, words) if terminal else _item(session, words)
         for session, terminal, words, _ in found
