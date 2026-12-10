@@ -209,6 +209,9 @@ class Transcript:
         self._compactions: dict[str, Entry] = {}
         self._changed: dict[int, Entry] = {}  # by serial number
         self._serial = 0
+        # The serial number that every entry here comes after: that of the
+        # conversation that this one took the place of (`follow`), or 0.
+        self.base = 0
         # How many times a tool call was announced or changed.  A change
         # takes no serial number, and may give the tool call a file.
         self.tool_changes = 0
@@ -231,7 +234,7 @@ class Transcript:
         """Number what is added from here on after EARLIER, which this
         takes the place of.  A serial number that was noted of EARLIER, such
         as that of what the user saw last, is then before every entry here."""
-        self._serial = earlier.serial
+        self._serial = self.base = earlier.serial
         self.tool_changes = earlier.tool_changes
 
     def _mark(self) -> int:

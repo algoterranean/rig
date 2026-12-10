@@ -504,6 +504,10 @@ stage 1 is merged by then.
     comes next. The entries of a conversation that is sent again are
     numbered after those that it replaces (`Transcript.follow`), so that
     what the user saw of the old entries is not taken as seen of the new.
+    A turn with no snapshot is listed by `agent.review` from its tool
+    calls, which it finds by their serial numbers. For a turn of a
+    conversation that was sent again since, the list says that its tool
+    calls are not known.
   - The board counts what changed once for each state of three numbers: the
     serial number of the conversation, that of the last look, and how many
     times a tool call has changed (`Transcript.tool_changes`). A tool call
@@ -573,7 +577,7 @@ stage 1 is merged by then.
     one.
   - The times on the lines grow old while nothing else changes. While a
     window or a panel shows the board, it is written again when the text of
-    a time would change, which is once a second at most.
+    a time would change, which is at most four times a second.
   - The board has a role of its own, `agent-board`, which the option
     `placement` puts in the main area. The owner decided this on
     2026-12-10, "for now". The list was shown with the role `output`, which

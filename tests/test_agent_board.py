@@ -135,7 +135,8 @@ def test_a_line_says_what_its_session_does_and_a_request_is_answered_from_it(
     # `v` lists what the last turn of the line's session changed.
     ui.keys("v")
     until(ui, lambda: value(ui, "_f.focus.buffer.name") == "*agent review: kit<2>*")
-    # A session in a terminal has no request that a key of the board answers.
+    # `agent.list` goes back to the board, and to the line.  A key that
+    # answers says so on the line of a session that asks nothing.
     ui.call("agent.list")
     assert cursor(ui) == (4, "kit<2>")
     ui.keys("p", "r")

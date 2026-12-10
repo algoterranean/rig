@@ -492,8 +492,9 @@ def test_a_transcript_that_takes_the_place_of_another_is_numbered_after_it() -> 
     earlier.end_turn()
     assert (earlier.serial, earlier.tool_changes) == (3, 1)
     later = Transcript("Scripted agent")
+    assert later.base == 0
     later.follow(earlier)
-    assert (later.serial, later.tool_changes) == (3, 1)
+    assert (later.serial, later.base, later.tool_changes) == (3, 3, 1)
     # Every entry of the later one is after what was seen of the earlier.
     assert later.user("again").serial == 4
     assert later.end_turn() is later.entries[-1] and later.entries[-1].ended == 5
