@@ -18,6 +18,7 @@ from rig import filetree, git, modes, trash
 from rig.commands import command
 from rig.editor import current, ed
 from rig.errors import RigError
+from rig.hooks import git_committed
 from rig.options import Option
 from rig.std.diff import close_last, open_diff, temporary
 from rig.text.buffer import Buffer, decode
@@ -412,6 +413,7 @@ async def commit(message: str = "") -> None:
     await run_git(repository, "commit", "-q", "-F", "-", input=message.strip() + "\n")
     changed()
     ed.message(f"Committed: {message.strip().splitlines()[0]}")
+    git_committed.run(repository)
 
 
 @command(name="git.refresh")

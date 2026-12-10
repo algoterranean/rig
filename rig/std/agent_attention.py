@@ -170,6 +170,10 @@ def _arrived(session: Session, asking: Asking) -> None:
 
     asking.answer.add_done_callback(went)
     look()
+    from rig.std import agent_budget
+
+    # After the record has the arrival, so that its events are in their order.
+    agent_budget.asked(session)
 
 
 def reported(session: hooks.TerminalSession, before: str) -> None:

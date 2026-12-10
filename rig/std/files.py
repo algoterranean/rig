@@ -42,6 +42,17 @@ def find_file(path: Annotated[Path, Ask.file("Find file: ")]) -> None:
     ed.show(ed.buffers.visit(path), focus=True)
 
 
+def _saved_for_the_user() -> None:
+    """A command has saved a buffer because the user asked.  The user has
+    finished something, so the sessions with agents whose notices were held
+    are told of now (doc/SUPERVISION.md 7).  The hook `after_save` cannot
+    say this: it also runs for a save that nobody asked for, and for one
+    that an agent's tool makes."""
+    from rig.std import agent_budget
+
+    agent_budget.boundary()
+
+
 @command(name="files.save")
 async def save_file() -> None:
     """Write the buffer to its file, asking for one if it has none."""
@@ -67,6 +78,7 @@ async def save_file() -> None:
     await about_to_save.arun(buffer, buffer=buffer)
     buffer.save()
     ed.message(f"Wrote {buffer.file}")
+    _saved_for_the_user()
 
 
 @command(name="files.save_as")
@@ -74,6 +86,7 @@ def save_file_as(path: Annotated[Path, Ask.file("Write file: ")]) -> None:
     """Write the buffer to PATH, which becomes its file."""
     ed.buffer.save(Path(path).expanduser().resolve())
     ed.message(f"Wrote {ed.buffer.file}")
+    _saved_for_the_user()
 
 
 @command(name="files.revert")

@@ -1007,7 +1007,7 @@ status bar's items are items, and the bell is the bell.
 | `agent_follow` | off | Shows each file that the agent touches. |
 | `agent_show_thoughts` | off | Shows the agent's reasoning unfolded. |
 | `agent_tool_output_lines` | 8 | How many lines of a tool's output are shown. |
-| `agent_notify` | on | Rings the bell when a session that is not on screen needs the user or ends a turn. |
+| `agent_notify` | on | Rings the bell when the user is told of a session that is not on screen. When that is, is in `doc/SUPERVISION.md`, section 7. |
 | `agent_claude_status_line` | on | Section 15.4. |
 | `agent_snapshot` | on | Records the working tree in git when a turn starts (section 27.1). Not a project option. |
 | `agent_buffer_tools` | on | Gives the agent of an ACP session the tools that read and edit buffers (section 28). Not a project option. |
@@ -1695,6 +1695,8 @@ Every test uses the scripted agent. No vendor's agent was run in this stage.
   what the agent asks. When it does not, the message is "TITLE needs you
   (PROJECT)" and the bell is rung, unless `agent_notify` is off. TITLE is the
   session's title if the agent gave one, and otherwise the agent's name.
+  Since `doc/SUPERVISION.md`, section 7, the bell is rung once a minute at
+  the most, unless `agent_notify_when` is `at_once`.
 - The hook `agent_permission_requested` runs with the session and the
   request. What a function of the hook returns is not used.
 - Nothing in the session answers a request. The answer is set by a command,
@@ -2273,7 +2275,10 @@ such as `◆ claude: needs you`. The name is the name of the tab.
 - The bell is rung when a session becomes `asking` and its terminal is not
   on screen in the frame that has the keyboard. A message says who waits,
   such as "Claude needs you in its terminal (rig)". With `agent_notify` off
-  the message is shown and the bell is not rung.
+  the message is shown and the bell is not rung. Since `doc/SUPERVISION.md`,
+  section 7, the bell is rung once a minute at the most, and a turn that
+  ends is said, with a bell, when the user next finishes something. With
+  `agent_notify_when` at `at_once` both are as this section has them.
 - A click on the item runs `agent.show_terminal`, which shows the tab and
   gives it the keyboard.
 - The plan's limit is at the right of the status bar while the session's

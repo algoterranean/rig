@@ -40,7 +40,7 @@ from rig.live import keep
 from rig.live.run import SpecialMode, finish_special
 from rig.selection import SelectionSet
 from rig.std import agent as base
-from rig.std import agent_attention
+from rig.std import agent_attention, agent_budget
 from rig.std.agent_attention import AnySession
 from rig.text.buffer import Buffer
 from rig.window import View
@@ -247,7 +247,8 @@ def text(at: float, show: int | None = None) -> Text:
         counts[count] = counts.get(count, 0) + 1
     found = [(session, said[id(session)]) for session in attention.arranged(every, _place, show)]
     wide = attention.widths(told for _, told in found)
-    lines = [attention.head(counts, None if show is None else (show, len(found))), ""]
+    group = None if show is None else (show, len(found))
+    lines = [attention.head(counts, group, agent_budget.budget().count(at)), ""]
     rows: dict[int, AnySession] = {}
     blocked: list[int] = []
     for session, told in found:

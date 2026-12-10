@@ -478,7 +478,8 @@ def test_one_key_goes_to_the_session_that_has_waited_longest(
     # The board that the item links to says which sessions it counts.
     ui.call("agent.list")
     listed = value(ui, "ed.buffers.get('*agents*').text").splitlines()
-    assert listed[0] == "Sessions: 2 need you, 1 done."
+    # The request of the first rang the bell: it was not on screen.
+    assert listed[0] == "Sessions: 2 need you, 1 done.  Interruptions in the last hour: 1."
     assert [line.split()[:3] for line in listed[2:]] == [
         ["!", "kit", "alpha"],
         ["+", "kit<2>", "alpha"],
@@ -531,6 +532,7 @@ def test_one_key_goes_to_the_session_that_has_waited_longest(
     events = value(ui, "[(e.kind, e.session, e.request) for e in _attention.record().events()]")
     assert events == [
         ("arrived", "kit", 1),
+        ("interrupted", "kit", 0),  # it arrived off screen, and the bell is of no one request
         ("arrived", "kit<3>", 1),
         ("looked", "kit<3>", 1),  # it arrived on screen
         ("looked", "kit", 1),

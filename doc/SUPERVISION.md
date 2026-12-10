@@ -333,7 +333,7 @@ that were accepted without a comparison being opened.
 | Option | Default | What it does |
 |---|---|---|
 | `agent_notify_when` | `boundary` | `boundary` holds a notice that can wait until the user finishes something. `at_once` holds nothing. |
-| `agent_hold_minutes` | 5 | The longest that a notice is held. |
+| `agent_hold_minutes` | 5 | The longest that a notice is held, in minutes. |
 | `agent_worktree` | `ask` | When a session gets a worktree of its own: `ask`, `always` or `never` (ACP 29.2). |
 
 | Command | Key | What it does |
@@ -454,10 +454,10 @@ stage 1 is merged by then.
     one request: it arrives when the session becomes `asking`, and it is
     answered when the program goes on or ends its turn. It is dropped when
     the program starts a session anew or exits. The label of a
-    terminal session ends in " (terminal)". The interruptions of stage 5
-    are not recorded yet. A form is not recorded either: it is asked at
-    once in the prompt area of the frame that has the keyboard, so there
-    is no way to it that a time could measure.
+    terminal session ends in " (terminal)". An interruption is recorded
+    since stage 5, as an event of a fifth kind. A form is not recorded: it
+    is asked at once in the prompt area of the frame that has the
+    keyboard, so there is no way to it that a time could measure.
   - The queue has three groups, as S13 decides: the sessions whose agents
     ask something, then those that need a sign-in or have stopped, then
     the finished ones. `Waits.asks` tells the first group from the second.
@@ -492,8 +492,9 @@ stage 1 is merged by then.
     `agent.board_open`. What a line says is in `rig/agent/attention.py`:
     `since`, `doing`, `Row`, `line`, `head` and `age` are pure functions.
   - A line has no column for a pin yet, and its note is always empty: both
-    are stage 4. The first line counts the sessions by state, and the count
-    of interruptions is stage 5. It also counts the sessions that are idle.
+    are stage 4. The first line counts the sessions by state, and since
+    stage 5 the interruptions of the last hour. It also counts the sessions
+    that are idle.
   - **What changed since** needs to know what happened to an entry after the
     user saw it. So the end of a turn and each permission request take a
     serial number of their own, which the entry keeps (`Entry.ended` and
@@ -655,4 +656,75 @@ stage 1 is merged by then.
     board shows the conversation again. This was so in stage 3 already,
     for the session itself.
 
-Stages 5 to 7 are not built yet.
+- **Stage 5, the budget for interruptions (ALG-62)** is built as section 7
+  describes, with these differences and additions.
+  - `Budget` in `rig/agent/attention.py` decides which notices are held,
+    joined and dropped. It is given each notice, each boundary and each
+    reading of the clock, and it reads no clock and rings no bell.
+    `rig/std/agent_budget.py` gives it the sessions and does what it says.
+  - **A notice is of one of three kinds**: `needs`, `finished` and
+    `stopped`. A session needs the user when its agent asks for a
+    permission, or when the program of a terminal session wants an answer.
+    Only that kind interrupts at once. The three kinds are the three groups
+    of the queue (S13).
+  - **A sign-in makes no notice.** A session comes to need one when it
+    starts, when a login fails, or when the user signs out. Each follows an
+    act of the user's, and the status bar and the queue show the session.
+    A form makes none either: it is asked at once in the prompt area.
+  - **Every interruption is a minute after the last, at the least**, and
+    not only the one of a request. A request that arrives within the minute
+    is held until the minute is up, and is then delivered without a
+    boundary. Nothing is said when it arrives. A boundary within the minute
+    delivers nothing: what is held waits for the next boundary, or for its
+    longest time.
+  - **An interruption delivers everything that is held**, whatever caused
+    it. The user is interrupted already, so a request that rings takes the
+    held notices with it, as in "1 session needs you, 2 finished: C-c i a
+    goes to the oldest". A notice that is alone has a message of its own,
+    such as "Claude has ended its turn (rig)".
+  - **A session has one notice**, which says how it waits now. A second
+    request of a session whose notice is held changes nothing.
+  - **A notice is dropped** when its session is looked at before it is
+    delivered. It is also dropped when the session has gone or no longer
+    waits as the notice says: its request was answered with `agent.answer`,
+    or a prompt that was queued started its next turn. This is checked when
+    notices are delivered, and not when the session changes.
+  - **A turn that the user cancelled makes no notice.** The session is
+    still finished, and the status bar says so.
+  - **The boundaries.** A save is one when `files.save` or `files.save_as`
+    has written the buffer. The hook `after_save` is not used: it also runs
+    for a save that Rig makes unasked (`auto_save`), which with `delay`
+    follows every change, and for the save of an agent's own tool
+    (`edit_buffer`). The user finished nothing in either. A save that comes
+    before a build or a prompt is not a boundary, and what it comes before
+    is. Two hooks are new:
+    `build_ended` runs when the program of a build has ended, with the
+    project and the exit status, and `git_committed` runs when `git.commit`
+    has made a commit. A prompt is a boundary when a command sends or
+    queues it, and when the program of a terminal session reports that the
+    user submitted one.
+  - **The notice is said after the boundary's own message.** A save says
+    "Wrote FILE" after its hook has run, which would take the place of the
+    notice. So the notice is delivered when the command lets the event loop
+    run again, and it takes the place of the command's message, which is in
+    `*messages*`.
+  - **The longest time** is the option `agent_hold_minutes`, a number from
+    0.1 to 1440. One timer is set for the time at which the oldest held
+    notice is due. When that time comes and no frame has the keyboard, the
+    notices stay held and the timer tries again a minute later.
+  - **With `agent_notify_when` at `at_once`** a request rings each time,
+    with no minute between two. A turn that ends and an agent that stops
+    make no notice, as before this stage: a terminal session's end of turn
+    is a message with no bell, and a conversation says nothing. When the
+    option is set to `at_once` while notices are held, a request among them
+    rings at once and the others are dropped.
+  - **The count.** Each interruption is an event of the record, of the
+    kind `interrupted`. The event has the label of the session if the
+    interruption was of one notice, and how many notices it delivered
+    (`Event.notices`). It follows the `arrived` of the request that caused
+    it. An interruption is counted when `agent_notify` is off and no bell
+    rang: the message was shown. The first line of the board says
+    "Interruptions in the last hour: 4." after the counts of the sessions,
+    and says nothing of them when there were none.
+
+Stages 6 and 7 are not built yet.

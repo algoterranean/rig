@@ -125,3 +125,13 @@ system_appearance_changed = Hook(
     "system_appearance_changed",
     'Run when a frontend says the system is set to dark or to light, with ("dark" or "light").',
 )
+build_ended = Hook(
+    "build_ended",
+    "Run when the program of a build has ended, with (workspace, status). The status is "
+    "the program's exit status: 0 if the build succeeded, a negative number if a signal "
+    "stopped it, and None if the program could not be run.",
+)
+git_committed = Hook(
+    "git_committed",
+    "Run when `git.commit` has made a commit, with (repository).",
+)
