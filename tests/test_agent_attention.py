@@ -19,7 +19,7 @@ from rig.testing import running_engine
 from rig.testing.headless import HeadlessUI
 
 A, B, C = (f"_agent.sessions()[{index}]" for index in range(3))
-NEXT = ("C-c", "a", "a")
+NEXT = ("C-c", "i", "a")
 
 
 # -- the pure parts --------------------------------------------------------------------
@@ -110,6 +110,31 @@ def test_the_record_is_a_ring() -> None:
     assert [event.request for event in record.events()] == [2, 3, 4]
     assert record.events()[0] == attention.Event(attention.ARRIVED, 2.0, "kit", 2)
     assert attention.Record()._events.maxlen == 1000  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_keys_for_agents_are_not_cut_short_by_the_debuggers() -> None:
+    import rig.std  # which binds the keys  # noqa: F401
+    from rig.debug.ui import DebugBufferMode, DebugMode
+    from rig.keymap import Keymap, global_map
+
+    names = {
+        "a": "agent.next_waiting",
+        "l": "agent.list",
+        "n": "agent.new",
+        "s": "agent.show",
+        "v": "agent.review",
+        "y": "agent.answer",
+    }
+    assert {key: global_map.lookup(["C-c", "i", key]) for key in names} == names
+    # While the debugger has paused, its keymap is asked before every
+    # other.  A key of its own that began one of these would end the
+    # sequence early, and the last key would then be a command of its own:
+    # in a conversation `a` allows a request.
+    for mode in (DebugMode, DebugBufferMode):
+        keys = mode.keymap
+        assert isinstance(keys, Keymap)
+        assert keys.lookup(["C-c"]) is not None  # it has keys that begin so
+        assert keys.lookup(["C-c", "i"]) is None
 
 
 def test_the_summary_leaves_out_a_count_that_is_zero() -> None:

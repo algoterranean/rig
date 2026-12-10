@@ -1964,7 +1964,7 @@ def agent_list() -> None:
 
 # The keys of a terminal in which an agent's program runs.  Another terminal
 # sends `C-c` to its program.  Here `C-c` begins a key of Rig's, as it does
-# in every other buffer, so that `C-c a a` goes on from a session that was
+# in every other buffer, so that `C-c i a` goes on from a session that was
 # just shown (doc/SUPERVISION.md 5).  `C-c C-c` sends the program its `C-c`.
 _terminal_keys = Keymap("agent-terminal")
 _terminal_keys.bind("C-c C-c", "terminal.send_key")

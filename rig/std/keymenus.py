@@ -31,7 +31,7 @@ MENUS: dict[str, tuple[str, bool, dict[str, list[Any]]]] = {
                 {"key": "p", "menu": "projects"},
                 {"key": "s", "menu": "search"},
                 {"key": "g", "menu": "git"},
-                {"key": "a", "menu": "agents"},
+                {"key": "i", "menu": "agents"},
                 {"key": "c", "menu": "code"},
                 {"key": "t", "menu": "toggle"},
                 {"key": "h", "menu": "help"},
@@ -180,7 +180,7 @@ MENUS: dict[str, tuple[str, bool, dict[str, list[Any]]]] = {
             ],
         },
     ),
-    # The keys are those of the prefix `C-c a` (doc/SUPERVISION.md 12).
+    # The keys are those of the prefix `C-c i` (doc/SUPERVISION.md 12).
     "agents": (
         "Agents",
         False,

@@ -34,8 +34,8 @@ this design at 3, 10 and 30.
 
 ## 2. Decisions
 
-The owner decided S1 on 2026-12-04, S2 to S5 on 2026-12-05, and S13 and
-S14 on 2026-12-10, when the review of stage 2 found the faults that they
+The owner decided S1 on 2026-12-04, S2 to S5 on 2026-12-05, and S13 to
+S15 on 2026-12-10, when the review of stage 2 found the faults that they
 answer. The others follow from them, from decision A14 of `doc/ACP.md`, or
 from the research.
 
@@ -54,7 +54,8 @@ from the research.
 | S11 | The only sound is the bell. | One small study supports sound for the state of many sessions. That is too little to build on. |
 | S12 | A notice interrupts only when an agent can do nothing until the user answers. Every other notice waits for a moment at which the user finishes something. | Operations practice and the interruption studies agree on delivery at the person's own task boundary. |
 | S13 | In the queue, a session whose agent asks something comes before a session that needs a sign-in or has stopped. | The owner's decision. A session that has stopped stays blocked until it is closed or started again, and it would keep the front of the queue from every request that came after it. |
-| S14 | In the tab of a terminal session, `C-c` begins a key of Rig's, and `C-c C-c` sends the program its `C-c`. | The owner's decision. A terminal sends every key to its program, so `C-c a a` could not go on from a terminal session, and it interrupted the agent there. |
+| S14 | In the tab of a terminal session, `C-c` begins a key of Rig's, and `C-c C-c` sends the program its `C-c`. | The owner's decision. A terminal sends every key to its program, so the key of `agent.next_waiting` could not go on from a terminal session, and it interrupted the agent there. |
+| S15 | The prefix of the keys for agents is `C-c i`, and not `C-c a` as this document first had it. | The owner's decision. While the debugger has paused, `C-c a` is `debug.abort` in every buffer. `C-c a a` in a conversation then abandoned the paused command, and its last `a` allowed the oldest permission request. |
 
 ## 3. Words
 
@@ -108,9 +109,9 @@ sessions follow, in the same order.
   the frame to the session's project and shows the conversation with the
   cursor at the request, or shows the terminal's tab. The request is then
   answered where it is shown, with the keys that a conversation has. The
-  key is `C-c a a` in every buffer, the tab of a terminal session among
-  them (S14), so going to the oldest request and
-  allowing it is four keys from anywhere, however many sessions there are.
+  key is `C-c i a` in every buffer, the tab of a terminal session among
+  them (S14), so going to the oldest request and allowing it is four keys
+  from anywhere, however many sessions there are.
 - **`agent.answer`** stays as it is: the oldest request, in the prompt
   area, without leaving the buffer.
 - **The status bar** shows the sessions of the frame's project as items, as
@@ -206,7 +207,7 @@ bell is the loud one, and this section rations it.
   delivered at the next boundary: a save, the end of a build, a commit made
   with `git.commit`, or the sending of a prompt. Notices that were held
   together are delivered as one message, such as "3 sessions finished, 1
-  stopped: C-c a a goes to the oldest", with one bell.
+  stopped: C-c i a goes to the oldest", with one bell.
 - **A held notice is delivered after 5 minutes at the latest**, so that a
   user who reads for an hour without saving still hears of it. The option
   `agent_hold_minutes` sets the time.
@@ -335,15 +336,14 @@ that were accepted without a comparison being opened.
 
 | Command | Key | What it does |
 |---|---|---|
-| `agent.next_waiting` | `C-c a a`; `N` on the board | Goes to the session that has waited longest. |
-| `agent.list` | `C-c a l` | Shows the board. |
+| `agent.next_waiting` | `C-c i a`; `N` on the board | Goes to the session that has waited longest. |
+| `agent.list` | `C-c i l` | Shows the board. |
 | `agent.board_open` and the other commands of section 6 | on the board | |
 | `agent.rehearse`, `agent.rehearse_report` | | Section 11. |
 
-The prefix `C-c a` is free today, except while the debugger has paused:
-`C-c a` is then `debug.abort` in every buffer (section 15). It also
-gains `C-c a n` for `agent.new`, `C-c a s` for `agent.show`, `C-c a v` for
-`agent.review` and `C-c a y` for `agent.answer`, and a key menu
+The prefix is `C-c i`, which nothing else binds (S15). It also gains
+`C-c i n` for `agent.new`, `C-c i s` for `agent.show`, `C-c i v` for
+`agent.review` and `C-c i y` for `agent.answer`, and a key menu
 (`doc/KEYMENUS.md`). The application menu
 gains **Tools/Agents/Sessions** and **Tools/Agents/Next Waiting**.
 
@@ -358,7 +358,7 @@ something that runs, and adds its "as built" notes to section 15.
 2. **Attention and the queue** (ALG-59, sections 4 and 5). `rig/agent/attention.py`
    with when the user last looked, since when a session waits, and the
    record of events. `agent.next_waiting`, the summary item in the status
-   bar, and the prefix `C-c a` with its key menu. Terminal sessions are in
+   bar, and the prefix `C-c i` with its key menu. Terminal sessions are in
    the queue.
 3. **The board** (ALG-60, section 6, without the user's order). The mode, the
    lines, what changed since, the plan, `<return>` at the first entry that
@@ -455,12 +455,10 @@ stage 1 is merged by then.
   - The tab of a terminal session has a keymap of its own, which binds
     `C-c C-c` to `terminal.send_key` (S14). That makes `C-c` a prefix
     there, so the keys of the global map that begin with it work.
-  - The six keys are not available while the debugger has paused. Its
-    keymap is then ahead of the others in every buffer, and it binds
-    `C-c a` to `debug.abort` (`rig/debug/ui.py`). Typing `C-c a a` then
-    abandons the paused command, and the last `a` is handled as a key of
-    its own. The commands are also in the key menu `agents`, which is at
-    `a` in the main menu and works meanwhile.
+  - The prefix is `C-c i`, as S15 decides, and the key menu `agents` is
+    at `i` in the main menu. The design had `C-c a`, which the debugger's
+    keymap binds to `debug.abort` (`rig/debug/ui.py`). That keymap is ahead
+    of the others in every buffer while the debugger has paused.
   - A form is answered where it is asked, which is the prompt area of the
     frame that had the keyboard, in whatever project that frame shows.
     `agent.next_waiting` therefore gives the keyboard to the form's

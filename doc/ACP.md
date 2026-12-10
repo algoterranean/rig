@@ -591,16 +591,16 @@ verify, and the prompt area is the fallback if it does not hold.
 
 | Command | Key in a conversation | What it does |
 |---|---|---|
-| `agent.new` | `C-c a n` in every buffer | Asks which agent, and starts a session in this project. |
-| `agent.show` | `C-c a s` in every buffer | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
-| `agent.next_waiting` | `C-c a a` in every buffer | Goes to the session that has waited longest, in whatever project it is (`doc/SUPERVISION.md`, section 5). |
+| `agent.new` | `C-c i n` in every buffer | Asks which agent, and starts a session in this project. |
+| `agent.show` | `C-c i s` in every buffer | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
+| `agent.next_waiting` | `C-c i a` in every buffer | Goes to the session that has waited longest, in whatever project it is (`doc/SUPERVISION.md`, section 5). |
 | `agent.send` | `<return>` in the input cell | Sends the prompt. |
 | `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
 | `agent.cancel` | `C-c C-c` | Cancels the turn. |
 | `agent.unqueue` | `C-c C-u` | Takes the queued prompt back into the input cell. |
 | `agent.allow`, `agent.allow_always` | `a`, `A`; `C-c C-a` in the cell | Answers the oldest permission request. |
 | `agent.reject`, `agent.reject_always` | `r`, `R`; `C-c C-r` in the cell | Answers the oldest permission request. |
-| `agent.answer` | `C-c a y` in every buffer | Asks about the oldest permission request in the prompt area, from any buffer. |
+| `agent.answer` | `C-c i y` in every buffer | Asks about the oldest permission request in the prompt area, from any buffer. |
 | `agent.diff` | `d`; `C-c C-d` in the cell | Compares the before and after of the tool call at the cursor, or of the oldest request. |
 | `agent.open` | `<return>` on a tool call | Opens the file of the tool call at its line. |
 | `agent.next`, `agent.previous` | `n`, `p` | Moves to the next or previous tool call. |
@@ -611,8 +611,8 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.restart` | | Starts the process again and continues the session. |
 | `agent.close` | `q` closes the window; `s-w` ends the session | Ends the session and stops its process. |
 | `agent.log` | | Shows the agent's error output. |
-| `agent.list` | `C-c a l` in every buffer | Lists every session, with its project and state, and whether it needs you or is done. |
-| `agent.review` | `v`; `C-c a v` in every buffer | Lists what the last turn changed, to compare, restore or comment on (section 27). |
+| `agent.list` | `C-c i l` in every buffer | Lists every session, with its project and state, and whether it needs you or is done. |
+| `agent.review` | `v`; `C-c i v` in every buffer | Lists what the last turn changed, to compare, restore or comment on (section 27). |
 | `agent.comment`, `agent.send_comments` | `C-c = c`; `C-c C-c` in the list | Attaches a comment to a line, and sends the comments as a prompt (section 27.6). |
 | `agent.refresh` | | Reads the shell's `PATH` and the programs' versions again. |
 | `agent.terminal` | | Starts an agent's own program in the terminal panel (section 15). |
@@ -623,7 +623,7 @@ verify, and the prompt area is the fallback if it does not hold.
 The application menu gains **Tools/Agents** with New Conversation, Show
 Conversation, Cancel and Agent in Terminal. Stage 2 of
 `doc/SUPERVISION.md` added Sessions and Next Waiting to it, and the keys
-outside a conversation, which begin with `C-c a` (section 12 of that
+outside a conversation, which begin with `C-c i` (section 12 of that
 document). Each command and
 option needs `python -m rig.tools.manifest --write` (CLAUDE.md).
 
@@ -800,7 +800,7 @@ as an ACP session has.
 In the tab of a terminal session, `C-c` begins a key of Rig's, as it does
 in every other buffer, and `C-c C-c` sends the program its `C-c`. Every
 other terminal sends `C-c` to its program. The owner decided this on
-2026-12-10 (decision S14 of `doc/SUPERVISION.md`), so that `C-c a a` goes
+2026-12-10 (decision S14 of `doc/SUPERVISION.md`), so that `C-c i a` goes
 on from a terminal session to the next session that waits.
 
 ### 15.1 The socket (`rig/agent/hooks.py`)
@@ -3272,7 +3272,7 @@ The commands are `agent.worktrees`, `agent.worktree_show`,
 `agent.worktree_new`, `agent.worktree_project` and `agent.worktree_remove`,
 with the keys of 29.4 in the list. `agent.new` gains its second argument.
 The application menu gains **Tools/Agents/Worktrees**. No key outside the
-list is bound, because the prefix `C-c a` and its key menu belong to stage 2
+list is bound, because the prefix for agents and its key menu belong to stage 2
 of `doc/SUPERVISION.md`.
 
 ### 29.10 Changes elsewhere

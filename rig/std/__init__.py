@@ -227,9 +227,10 @@ _BINDINGS = {
     "C-c = t": "diff.take", "C-c = g": "diff.give", "C-c = q": "diff.close",
     # a comment for an agent on a line, of a comparison or of any file (std/agent_review.py)
     "C-c = c": "agent.comment",
-    # sessions with agents (std/agent.py and std/agent_attention.py)
-    "C-c a a": "agent.next_waiting", "C-c a l": "agent.list", "C-c a n": "agent.new",
-    "C-c a s": "agent.show", "C-c a v": "agent.review", "C-c a y": "agent.answer",
+    # sessions with agents (std/agent.py and std/agent_attention.py).  The prefix is not
+    # `C-c a`, which is `debug.abort` in every buffer while the debugger has paused.
+    "C-c i a": "agent.next_waiting", "C-c i l": "agent.list", "C-c i n": "agent.new",
+    "C-c i s": "agent.show", "C-c i v": "agent.review", "C-c i y": "agent.answer",
     "M-x": "execute_command", "M-!": "shell_command",
     # builds (std/build.py)
     "C-c b b": "build.run", "s-B": "build.run", "C-c b a": "build.again", "C-c b k": "build.stop",

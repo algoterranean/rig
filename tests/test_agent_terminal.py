@@ -274,7 +274,7 @@ def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
     # A session of another project has no item of its own: one item counts it.
     assert left(ui) == ["◆ 1 needs you"]
     # The key goes to its project and shows its tab, which has the keyboard.
-    ui.keys("C-c", "a", "a")
+    ui.keys("C-c", "i", "a")
     assert value(ui, "_f.workspace.name") == "alpha"
     assert ui.panels()["terminal"]["visible"] and value(ui, "_f.focus.buffer is _ts.buffer")
     assert left(ui) == ["◆ claude: needs you"]
@@ -282,7 +282,7 @@ def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
     # In its tab, C-c begins a key of Rig's and is not the program's: the
     # same key is a command there, and the program is sent nothing.
     before = screen(ui, "_ts")
-    ui.keys("C-c", "a", "a")
+    ui.keys("C-c", "i", "a")
     assert ui.message == "Kit is the only session that waits"
     assert value(ui, "_f.focus.buffer is _ts.buffer") and state(ui, "_ts") == "asking"
     assert screen(ui, "_ts") == before
@@ -293,7 +293,7 @@ def test_a_terminal_session_is_in_the_queue_of_sessions_that_wait(
     hide(ui)
     typed(ui, "Stop", session="_ts")
     until(ui, lambda: queued() == [("claude", "finished")])
-    ui.keys("C-c", "a", "a")
+    ui.keys("C-c", "i", "a")
     assert value(ui, "_f.focus.buffer is _ts.buffer")
     assert queued() == [] and left(ui) == []
     assert value(ui, "_ts.attention.looked >= _ts.attention.ended")

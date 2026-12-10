@@ -47,7 +47,7 @@ key, so a user finds a command by reading.
 | K11 | Opening a menu is not recorded in a keyboard macro and is not replayed. The command that a key of the menu ran is recorded. | A replay runs commands and presses no keys, so a menu that a replay opened would be left open at the end. |
 | K12 | A count typed before `keymenu.main` goes to the command that a key of the menu runs. A menu that is dismissed with nothing run (`q`, `C-g`, `<escape>`, the timeout) ends the count. | A hydra passes the prefix argument on too. `C-u 3 C-; ...` then means what `C-u 3` means before the command's own key. A count that outlived a dismissed menu would apply to an unrelated command later. |
 | K13 | A mode's menu is the menu called `NAME-mode`, for example `python-mode`. `keymenu.mode` opens the menu of the buffer's mode, or of the nearest mode that it is made from. | A name is the whole convention. A settings file can define a mode's menu with nothing more than the right name. |
-| K14 | The standard menus are a start and not a catalogue: main, files, buffers, windows, projects, search, git, code, toggle, help and `python-mode`. | The ticket asks for the skeleton. A test checks that every item names a command that exists. |
+| K14 | The standard menus are a start and not a catalogue: main, files, buffers, windows, projects, search, git, agents, code, toggle, help and `python-mode`. | The ticket asks for the skeleton. A test checks that every item names a command that exists. |
 
 ## 3. A menu
 
@@ -270,7 +270,7 @@ them in an editor's registry when the editor is made.
 | `projects` | Switch, next and previous, add, rename, remove, the file tree, search, build. |
 | `search` | Search and replace in the buffer, search in the project, results, search everything. |
 | `git` | Stage, commit, stash, status, diff, log, blame, branches, fetch, pull, push. |
-| `agents` | The session that has waited longest, answering a request, the list of sessions, a new conversation, showing one, and the review of a turn. The keys are those of the prefix `C-c a`. |
+| `agents` | The session that has waited longest, answering a request, the list of sessions, a new conversation, showing one, and the review of a turn. The keys are those of the prefix `C-c i`. |
 | `code` | The language server's commands, comments, and starting the debugger. |
 | `toggle` | Options and parts of the interface, each with its value where it has one. It stays open. |
 | `help` | Describe a key, a command or an option; find commands and source; messages. |
