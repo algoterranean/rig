@@ -33,6 +33,7 @@ from rig.hooks import post_command, window_changed
 from rig.keymap import Keymap
 from rig.live import keep
 from rig.live.run import SpecialMode, finish_special
+from rig.selection import SelectionSet
 from rig.std import agent as base
 from rig.std import agent_attention
 from rig.std.agent_attention import AnySession
@@ -216,7 +217,25 @@ def board() -> Buffer | None:
 
 
 def _views(buffer: Buffer) -> list[View]:
+    """The views that show BUFFER on a screen."""
     return [v for frame in ed.frames.values() for v in frame.views.values() if v.buffer is buffer]
+
+
+def _cursors(buffer: Buffer) -> list[SelectionSet]:
+    """Every cursor that there is in BUFFER: that of each view that shows
+    it, on a screen or put away with a project that is not showing, and the
+    one that a view keeps there while it shows another buffer.  Each of
+    them is a place that a key may act at when its view shows the board
+    again, so each is kept on its session."""
+    found = [view.selections for view in _views(buffer)]
+    for workspace in ed.workspaces:
+        for arrangement in workspace.arrangements.values():
+            found += [v.selections for v in arrangement.views.values() if v.buffer is buffer]
+    remembered: Any = buffer.locals.get("_view_selections")
+    if isinstance(remembered, dict):
+        kept = cast(dict[int, SelectionSet], remembered)
+        found += [selections for selections in kept.values() if selections not in found]
+    return found
 
 
 def _line_of(rows: dict[int, AnySession], session: AnySession) -> int | None:
@@ -226,7 +245,8 @@ def _line_of(rows: dict[int, AnySession], session: AnySession) -> int | None:
 def write(buffer: Buffer) -> None:
     """Write the board again.  Only what differs is written.  The cursor of
     each window stays on its session, wherever the line of that session now
-    is, and at its place in the line.  When its session has gone, the
+    is, and at its place in the line.  That holds for a window that does
+    not show the board now, too (`_cursors`).  When its session has gone, the
     cursor goes to the first line, which has no session: the line that it
     was on may hold another session now, and a key that was meant for the
     one that went must not answer that one."""
@@ -240,10 +260,10 @@ def write(buffer: Buffer) -> None:
         pace.written = loop.time()
     found = text(attention.now())
     was = base.board_rows(buffer) or {}
-    cursors: list[tuple[View, AnySession | None, int, int]] = []
-    for view in _views(buffer):
-        line, column = buffer.line_offset(view.cursor.pos)
-        cursors.append((view, was.get(line), line, column))
+    cursors: list[tuple[SelectionSet, AnySession | None, int, int]] = []
+    for selections in _cursors(buffer):
+        line, column = buffer.line_offset(selections.primary.head.pos)
+        cursors.append((selections, was.get(line), line, column))
     live = {id(session) for session in found.rows.values()}
     for key in [key for key in _seen() if key not in live]:
         del _seen()[key]  # of a session that has gone
@@ -257,13 +277,13 @@ def write(buffer: Buffer) -> None:
         layer.clear()
         for line in found.blocked:
             layer.add(buffer.line_start(line), buffer.line_end(line), face=FACE_ASKING)
-        for view, session, line, column in cursors:
+        for selections, session, line, column in cursors:
             if session is not None:
                 line = _line_of(found.rows, session) or 1
             line = max(1, min(line, buffer.line_count))
             at = min(buffer.line_start(line) + column, buffer.line_end(line))
-            if view.cursor.pos != at:
-                view.selections.set([(at, at)])
+            if selections.primary.head.pos != at:
+                selections.set([(at, at)])
         ed.update_frames()
     if loop is not None and found.ages and _views(buffer):
         # A time that a line gives grows old while nothing else changes.

@@ -475,6 +475,49 @@ def test_a_board_that_comes_back_has_times_that_grow_old_and_its_cursor(ui: Head
     assert lines(ui)[0] == "Sessions: 1 needs you." and cursor(ui) == (3, "kit<2>")
 
 
+def test_the_cursor_of_a_window_that_does_not_show_the_board_stays_on_its_session(
+    ui: HeadlessUI,
+) -> None:
+    # The board is shown in the project beta, with the cursor on the second session.
+    ui.call("agent.list")
+    ui.keys("n")
+    assert cursor(ui) == (4, "kit<2>")
+    # It is shown in the project alpha too, which puts the window of beta away.
+    ui.call("project.switch", "alpha")
+    ui.call("agent.list")
+    ui.keys("n", "n")
+    assert cursor(ui) == (5, "kit<3>")
+    # The first session goes and the third begins to work, and one write
+    # in alpha has both: the lines from the first to the last are replaced.
+    ui.eval("_later = _board._later; _board._later = lambda wait: None")
+    try:
+        ui.eval(f"ed.buffers.kill({A}.buffer)")
+        send_from(ui, "wait", "_agent.sessions()[-1]")
+        wait_for(ui, "working", "_agent.sessions()[-1]")
+        until(ui, lambda: value(ui, "len(_agent.sessions()[-1].transcript.entries) > 3"))
+    finally:
+        ui.eval("_board._later = _later")
+    ui.keys("g")
+    assert lines(ui)[3] == "kit<3> alpha working Run: sleep 600 1 tool"
+    assert cursor(ui) == (4, "kit<3>")
+    # Back in beta, the cursor is on the session that it was on, which is a
+    # line higher, and a key acts on that session.
+    ui.call("project.switch", "beta")
+    assert on_board(ui) and cursor(ui) == (3, "kit<2>")
+    ui.keys("n")
+    # The window shows another buffer, and keeps its cursor in the board
+    # meanwhile.  A second window goes on showing the board.
+    ui.call("split_window_right")
+    ui.call("buffers.switch", "notes.txt")
+    assert not on_board(ui) and value(ui, f"len(_board._views({LIST}))") == 1
+    ui.eval("ed.buffers.kill(_agent.sessions()[0].buffer)")  # the second session
+    until(ui, lambda: len(lines(ui)) == 3)
+    ui.call("buffers.switch", "*agents*")
+    assert on_board(ui) and value(
+        ui, f"({LIST}.line_of(_f.focus.cursor.pos), _agent.on_line(_f.focus).label)"
+    ) == (3, "kit<3>")
+
+
 def test_a_key_of_the_board_answers_only_the_request_that_was_shown(ui: HeadlessUI) -> None:
     send_from(ui, "asktwo", A)
     wait_for(ui, "asking", A)

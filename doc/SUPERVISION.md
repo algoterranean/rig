@@ -571,7 +571,10 @@ stage 1 is merged by then.
     written when it is shown again, and `agent.list` shows it before it
     writes it. So the cursor that a window comes back with is on the text
     that the window last showed, and stays on its session.
-  - The cursor stays on its session. When that session goes, the cursor
+  - The cursor stays on its session. That holds for every cursor in the
+    board: that of a window that shows it, that of a window that was put
+    away with a project that is not showing, and the one that a window
+    keeps while it shows another buffer. When that session goes, the cursor
     goes to the first line, which has no session. The line that it was on
     may hold another session then, and the next key must not answer that
     one.
