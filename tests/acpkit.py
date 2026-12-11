@@ -49,6 +49,14 @@ conversation again, which names the session, and `session/resume` sends
 nothing.  The script `resumes` is an agent that cannot send a conversation
 again, and `forgets` is one that can neither list nor continue.
 
+The measurement of many sessions (doc/SUPERVISION.md 11): the script `busy`
+is an agent at work.  Whatever its prompt says, it uses tools, edits files
+in its working directory, and now and then asks for a permission or ends
+its turn, until it is cancelled.  The next prompt goes on from there.
+`--seed NUMBER` fixes what it does and for how long, so that a run can be
+repeated, and `--pace NUMBER` multiplies every time: `busy --seed 7 --pace
+0.1` does in a second what `busy --seed 7` does in ten.
+
 The login of stage 4: the script `signin` is signed in while the file that
 `ACPKIT_STATE` names is there.  `acpkit signin --login` makes the file and
 exits, as a vendor's sign-in in a terminal does, `authenticate` makes it
@@ -59,12 +67,15 @@ from __future__ import annotations
 
 import json
 import os
+import queue
+import random
 import subprocess
 import sys
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 VERSION = "1.2.3"
 SESSION = "session-1"
@@ -93,6 +104,15 @@ class Agent:
         self.changes = 1  # the turns of `change` that were played, and this one
         self.servers: list[Any] = []  # the MCP servers that were started, as processes
         self._requests = 0  # the MCP requests that were sent
+        # The lines that a thread has read, once a turn has waited for a
+        # limited time.  An empty line says that the input has closed.
+        self._lines: queue.Queue[str] | None = None
+        # The script `busy`: what it does next, the times of that are
+        # multiplied by `pace`, and how many steps it has taken.
+        self.seed = 0
+        self.pace = 1.0
+        self.steps: Iterator[Step] | None = None
+        self.taken = 0
 
     def write(self, text: str) -> None:
         sys.stdout.write(text)
@@ -101,9 +121,34 @@ class Agent:
     def send(self, message: dict[str, Any]) -> None:
         self.write(json.dumps({"jsonrpc": "2.0", **message}, separators=(",", ":")) + "\n")
 
-    def _line(self) -> dict[str, Any] | None:
+    def _fill(self, lines: queue.Queue[str]) -> None:
+        for line in sys.stdin:
+            lines.put(line)
+        lines.put("")
+
+    def _raw(self, seconds: float | None) -> str | None:
+        """The next line of the input, which is empty when the input has
+        closed.  None if SECONDS are given and pass with no line.  A read
+        cannot be given up, so from the first wait of a limited time a
+        thread does all the reading."""
+        if self._lines is None:
+            if seconds is None:
+                return sys.stdin.readline()
+            self._lines = queue.Queue()
+            threading.Thread(target=self._fill, args=(self._lines,), daemon=True).start()
+        try:
+            return self._lines.get(timeout=None if seconds is None else max(seconds, 0.0))
+        except queue.Empty:
+            return None
+
+    def _line(self, seconds: float | None = None) -> dict[str, Any] | None:
+        """The next message.  None when the input has closed, and `{}` when
+        SECONDS are given and pass with no message."""
+        end = None if seconds is None else time.monotonic() + seconds
         while True:
-            line = sys.stdin.readline()
+            line = self._raw(None if end is None else end - time.monotonic())
+            if line is None:
+                return {}
             if not line:
                 return None
             if not line.strip():
@@ -178,6 +223,24 @@ class Agent:
                 raise SystemExit(0)
             if message.get("method") == method:
                 return message
+            self._kept.append(message)
+
+    def cancelled(self, seconds: float) -> bool:
+        """Work for SECONDS.  True if the client cancels the turn before
+        they have passed.  What else arrives is kept."""
+        for index, message in enumerate(self._kept):
+            if message.get("method") == "session/cancel":
+                del self._kept[index]
+                return True
+        end = time.monotonic() + seconds
+        while True:
+            message = self._line(max(end - time.monotonic(), 0.0))
+            if message is None:
+                raise SystemExit(0)
+            if not message:
+                return False
+            if message.get("method") == "session/cancel":
+                return True
             self._kept.append(message)
 
 
@@ -760,6 +823,161 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
 }
 
 
+# -- the script `busy` (doc/SUPERVISION.md 11) -----------------------------------------
+
+# The seconds that a step takes at the pace 1, at the least and at the most.
+BUSY_SHORTEST, BUSY_LONGEST = 2.0, 12.0
+# What a step is, and how many of a hundred steps are of that kind.
+BUSY_KINDS = (("read", 30), ("run", 22), ("edit", 28), ("say", 16), ("end", 4))
+BUSY_ASKS = 8  # of a hundred commands and edits, those that ask first
+BUSY_FIRST = 3  # the steps of a turn before it can end
+BUSY_FILES = 4  # the files that one busy agent edits
+BUSY_COMMANDS = ("pytest -q", "ruff check .", "git status", "npm test", "make build", "git push")
+BUSY_WORDS = (
+    "I will look at the next part.",
+    "That went as expected.",
+    "One more file needs the same change.",
+    "The tests of this part pass.",
+)
+
+
+class Step(NamedTuple):
+    """One thing that a busy agent does."""
+
+    seconds: float  # that it works at this step, at the pace 1
+    kind: str  # `read`, `run`, `edit`, `say` or `end`
+    name: str  # the file, the command line or the words
+    asks: bool = False  # whether it asks for a permission first
+
+
+def busy_steps(seed: int) -> Iterator[Step]:
+    """What the busy agent of SEED does, without end.  Only
+    `random.Random.random` is used, whose numbers for a seed are the same
+    in every version of Python."""
+    rng = random.Random(seed)
+
+    def below(limit: int) -> int:
+        return min(int(rng.random() * limit), limit - 1)
+
+    since = 0  # the steps of this turn so far
+    while True:
+        seconds = round(BUSY_SHORTEST + rng.random() * (BUSY_LONGEST - BUSY_SHORTEST), 2)
+        drawn, kind, upto = below(100), BUSY_KINDS[-1][0], 0
+        for name, share in BUSY_KINDS:
+            upto += share
+            if drawn < upto:
+                kind = name
+                break
+        asks, which = below(100) < BUSY_ASKS, below(100)
+        if kind == "end" and since < BUSY_FIRST:
+            kind = "say"
+        since = 0 if kind == "end" else since + 1
+        if kind in ("read", "edit"):
+            yield Step(
+                seconds, kind, f"busy-{seed}-{which % BUSY_FILES + 1}.txt", asks and kind == "edit"
+            )
+        elif kind == "run":
+            yield Step(seconds, kind, BUSY_COMMANDS[which % len(BUSY_COMMANDS)], asks)
+        elif kind == "say":
+            yield Step(seconds, kind, BUSY_WORDS[which % len(BUSY_WORDS)])
+        else:
+            yield Step(seconds, kind, "That is this part done.")
+
+
+def busy_waits(seed: int, count: int) -> list[tuple[float, str, str]]:
+    """The first COUNT times that the busy agent of SEED waits for the
+    user, if each wait is ended at once: after how many seconds of work at
+    the pace 1, whether it is a request (`ask`) or the end of a turn
+    (`end`), and the title of the request.  A step that asks does so before
+    it works."""
+    found: list[tuple[float, str, str]] = []
+    worked = 0.0
+    for step in busy_steps(seed):
+        if len(found) >= count:
+            break
+        if step.asks:
+            found.append((round(worked, 2), "ask", busy_title(step)))
+        worked += step.seconds
+        if step.kind == "end":
+            found.append((round(worked, 2), "end", ""))
+    return found[:count]
+
+
+def busy_title(step: Step) -> str:
+    """What the tool call of STEP is called."""
+    return f"Edit {step.name}" if step.kind == "edit" and step.asks else step.name
+
+
+def _busy_allowed(agent: Agent, ident: str, step: Step, call: dict[str, Any]) -> bool | None:
+    """Ask for a permission for the tool call of STEP.  None if the turn
+    was cancelled while the request waited."""
+    answer = agent.ask(
+        "session/request_permission",
+        {"sessionId": SESSION, "toolCall": call, "options": PERMISSION_OPTIONS[:3]},
+    )
+    outcome = (answer.get("result") or {}).get("outcome") or {}
+    if outcome.get("outcome") != "selected":
+        return None
+    if outcome.get("optionId") == "reject":
+        tool(agent, ident, status="failed")
+        return False
+    return True
+
+
+def _busy_step(agent: Agent, step: Step) -> str | None:
+    """Take STEP.  The reason for which the turn ends with it, or None if
+    the turn goes on."""
+    agent.taken += 1
+    ident = f"busy-{agent.taken}"
+    seconds = step.seconds * agent.pace
+    if step.kind in ("say", "end"):
+        if agent.cancelled(seconds):
+            return "cancelled"
+        say(agent, step.name + "\n")
+        return "end_turn" if step.kind == "end" else None
+    kind = {"read": "read", "run": "execute", "edit": "edit"}[step.kind]
+    title = busy_title(step)
+    path = Path(step.name)
+    old = new = None
+    call: dict[str, Any] = {"toolCallId": ident, "title": title, "kind": kind}
+    if step.kind == "edit":
+        old = path.read_text(encoding="utf-8") if path.is_file() else None
+        new = (old or "") + f"line {agent.taken} of the work of busy agent {agent.seed}\n"
+        change = {"type": "diff", "path": step.name, "oldText": old, "newText": new}
+        call.update(content=[change], locations=[{"path": step.name, "line": 1}])
+    if step.asks:
+        tool(agent, ident, title=title, kind=kind, status="pending")
+        allowed = _busy_allowed(agent, ident, step, call)
+        if allowed is None:
+            return "cancelled"
+        if not allowed:
+            return None
+        tool(agent, ident, status="in_progress")
+    else:
+        tool(agent, ident, title=title, kind=kind, status="in_progress")
+    if agent.cancelled(seconds):
+        return "cancelled"  # the client says of the tool call that it was cancelled
+    if new is not None:
+        _write(path, new)
+        tool(agent, ident, status="completed", content=call["content"])
+    elif step.kind == "read":
+        tool(agent, ident, status="completed", locations=[{"path": step.name, "line": 1}])
+    else:
+        tool(agent, ident, status="completed")
+    return None
+
+
+def _busy_prompt(agent: Agent, message: dict[str, Any]) -> None:
+    """Go on with the work, whatever the prompt says, until a step ends the
+    turn or the client cancels it."""
+    if agent.steps is None:
+        agent.steps = busy_steps(agent.seed)
+    reason = None
+    while reason is None:
+        reason = _busy_step(agent, next(agent.steps))
+    agent.result(message, {"stopReason": reason})
+
+
 def prompt(agent: Agent, message: dict[str, Any]) -> None:
     """Play the turn that the first word of the prompt names."""
     blocks = message["params"].get("prompt") or []
@@ -991,6 +1209,8 @@ SCRIPTS: dict[str, dict[str, Handler]] = {
     "asks": {"session/new": _asks},
     # An agent that starts the MCP servers that it is told of.
     "tools": {"session/new": _tools_session, "session/load": _tools_session},
+    # An agent at work, which now and then waits for the user.
+    "busy": {"session/prompt": _busy_prompt},
 }
 
 
@@ -1020,7 +1240,12 @@ def main(argv: list[str]) -> int:
     # ACP is UTF-8 whatever the locale is.
     for stream in (sys.stdin, sys.stdout):
         stream.reconfigure(encoding="utf-8")  # pyright: ignore[reportAttributeAccessIssue]
-    serve(Agent(record), {**BASE, **SCRIPTS[argv[0]]})
+    agent = Agent(record)
+    if "--seed" in argv:
+        agent.seed = int(argv[argv.index("--seed") + 1])
+    if "--pace" in argv:
+        agent.pace = float(argv[argv.index("--pace") + 1])
+    serve(agent, {**BASE, **SCRIPTS[argv[0]]})
     return 0
 
 

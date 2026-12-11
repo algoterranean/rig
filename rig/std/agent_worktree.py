@@ -377,16 +377,42 @@ async def open_new(
             worktree=plan.place.path(plan.name),
             start=False,
         )
-        waiting = Preparing()
-        _preparing()[session] = waiting
-        waiting.task = ed.start_task(
-            _prepare(session, plan, waiting),
-            name=f"agent worktree {plan.name}",
-            frame=frame,
-            owner=__name__,
-        ).task
+        _start_preparing(session, plan, frame)
     # The worktrees that sessions left behind are looked at now (29.7).
     ed.start_task(_sweep(root, frame), name="agent worktrees", frame=frame, owner=__name__)
+
+
+def _start_preparing(session: Session, plan: Plan, frame: Frame) -> None:
+    """Start the task that makes the worktree of PLAN for SESSION and then
+    starts the agent."""
+    waiting = Preparing()
+    _preparing()[session] = waiting
+    waiting.task = ed.start_task(
+        _prepare(session, plan, waiting),
+        name=f"agent worktree {plan.name}",
+        frame=frame,
+        owner=__name__,
+    ).task
+
+
+async def make_in_new(
+    frame: Frame, workspace: Workspace, profile: Profile, root: Path, name: str
+) -> Session:
+    """Make a session of PROFILE's agent for the project WORKSPACE, whose
+    root is ROOT, in a new worktree of the branch NAME, and start the agent
+    there once the worktree is made.  This is for a session that code
+    starts (`rig/std/agent_rehearse.py`): the conversation is not shown,
+    nothing is asked, and the project's setup line is not run.  The
+    worktree goes beside the repository, whatever the option
+    `agent_worktree_directory` says."""
+    try:
+        where = await worktree.place(root)
+    except worktree.Failed as exc:
+        raise RigError(f"No worktree can be made: {exc}") from None
+    session = base.make_session(frame, profile, where.root(name), workspace=workspace)
+    session.worktree = where.path(name)
+    _start_preparing(session, Plan(where, name), frame)
+    return session
 
 
 # -- preparing (doc/ACP.md 29.3) ---------------------------------------------------------------
