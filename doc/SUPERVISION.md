@@ -341,7 +341,7 @@ that were accepted without a comparison being opened.
 | `agent.next_waiting` | `C-c i a`; `N` on the board | Goes to the session that has waited longest. |
 | `agent.list` | `C-c i l` | Shows the board. |
 | `agent.board_open` and the other commands of section 6 | on the board | |
-| `agent.rehearse`, `agent.rehearse_report` | | Section 11. |
+| `agent.rehearse`, `agent.rehearse_report` | | Section 11. They exist only in a checkout. |
 
 The prefix is `C-c i`, which nothing else binds (S15). It also gains
 `C-c i n` for `agent.new`, `C-c i s` for `agent.show`, `C-c i v` for
@@ -756,4 +756,142 @@ stage 1 is merged by then.
     as functions that need no page, with unit tests. The smoke test has
     one check, `agent.project_row_counts_the_sessions_that_wait`.
 
-Stage 7 is not built yet.
+- **Stage 7, the measurement (ALG-64)** is built as section 11 describes,
+  with these differences and additions. The counts of a test are below. The
+  runs by hand are the owner's to make, and their table is still empty.
+  - **The script `busy`** of `tests/acpkit.py` is an agent at work. Whatever
+    its prompt says, it takes one step after another until it is cancelled.
+    A step is a file that it reads, a command that it runs, a file of its
+    own that it edits, some words, or the end of its turn. The next prompt
+    goes on from where the turn ended.
+  - **A step takes from 2 to 12 seconds.** Of a hundred steps, 30 read, 22
+    run a command, 28 edit, 16 say something and 4 end the turn. Of a
+    hundred commands and edits, 8 ask for a permission first. So an agent
+    asks after about 3 minutes of work and ends a turn after about 3
+    minutes, and it waits for the user about every 90 seconds of work.
+  - **`--seed NUMBER` fixes the steps and their times**, and `--pace NUMBER`
+    multiplies every time. Only `random.Random.random` is used, whose
+    numbers for a seed are the same in every version of Python.
+    `acpkit.busy_steps` gives the steps of a seed without running anything.
+    So each agent makes the same requests in the same order in every run.
+    The order in which two agents ask depends on when each process starts
+    and on how long each request waits, and no test compares it.
+  - **`rig/agent/measure.py` makes the numbers** from the record of events
+    and the records of ACP 27.8. It imports nothing of the editor's. A
+    request is followed from its arrival to the first look at its session
+    and to its answer. The median and the ninth decile are taken between
+    two values in proportion when they fall between two.
+  - **`agent.rehearse` asks for the sessions and the minutes.** It makes a
+    temporary directory with three projects, or one for every five sessions
+    if that is more. A run never has more projects than sessions, so one
+    of 2 sessions has 2. Each project is a git repository with one commit. The
+    projects join the list of projects, and the frame stays where it is.
+    Called from code, the command also takes a seed and a pace.
+  - **A run uses worktrees.** The first session of each project works in
+    the project's own tree, and every other session has a worktree of its
+    own, which `agent_worktree.make_in_new` makes without a question. No
+    conversation is shown, and nobody is asked whether the agent is
+    trusted: it is a file of the checkout.
+  - **Each session gets its first prompt when it is ready.** After the end
+    of a turn the session waits, as any session does, and a prompt of any
+    words starts its next turn. The share of ACP 27.8 counts the turns that
+    a later turn followed, so it needs those prompts.
+  - **When the minutes are up, every turn is cancelled**, and a message
+    says that the rehearsal is over. The sessions stay to be looked at. A
+    request that still waited then counts as not answered, and not as
+    dropped.
+  - **`agent.rehearse_report` can be run at any time.** While the rehearsal
+    runs, its numbers are of the run so far. The buffer is `*rehearsal*`.
+    It also says how many requests arrived in a conversation that was on
+    screen, because their time to a look is zero. It says so when the
+    record, which keeps 1,000 events, has lost the first of the run.
+  - **An interruption counts whichever session caused it.** A session that
+    is not of the rehearsal still rings, so a run is made with no other
+    session at work.
+  - **`agent.rehearse` with 0 sessions takes the rehearsal away.** Its
+    sessions are closed and its projects leave the list. Starting another
+    rehearsal does the same, once the repositories of the new one are made:
+    if git fails there, the new directory is removed and the last
+    rehearsal stays. If a session cannot be made after that, the sessions
+    that were made are closed, and the message names the directory. The files stay in the temporary
+    directory, which the report names. The worktrees of its sessions stay
+    there too, and nothing is said of each: `agent_worktree.leave_tree`
+    keeps a session's worktree out of what section 29.7 of `doc/ACP.md`
+    does when a session ends. A session of a rehearsal that the user
+    closes by hand is treated as any other.
+  - **The run begins before its first session is started.** A session that
+    is ready is prompted while later sessions still wait for git, and its
+    agent may ask at its first step. That request is of the run.
+  - **A rehearsal does not outlast the engine, and its projects do.** The
+    session file keeps every project of the list, and the rehearsal is in
+    memory only. After a restart the projects are in the list again, with
+    no sessions. `agent.rehearse` with 0 sessions then takes them out of
+    the list, and so does a new rehearsal. They are known by where they
+    are: `rehearsal-N` in a directory `rig-rehearsal-*` of the temporary
+    directory. Once the system has cleared that directory, the session
+    file reports them as missing, as it does any project whose directory
+    has gone.
+  - **The minutes are counted from before the first session is started**,
+    which is also when the timer that ends the run is set.
+  - **Both commands exist only in a checkout.** `rig/std/agent_rehearse.py`
+    defines them when `tests/acpkit.py` is beside the package.
+  - **`python -m rig.tools.supervise --count` prints the table below.** A
+    third of the sessions ask for a permission, a third have ended a turn
+    that nobody saw, and a third work. The keyboard is in a file of a
+    project that has no session. A key is counted only when it did what
+    the design says: the tool fails if a key goes anywhere but to the
+    request that has waited longest.
+
+  **The counts of a test**, on macOS on 2026-12-11. The four columns of
+  keys are the keys from the ordinary buffer to the answer of a request by
+  the queue (`C-c i a`, `a`), in the prompt area (`C-c i y`, `a`) and on
+  the board (`C-c i l`, `N`, `a`), and the keys to a session that is done
+  (`C-c i a`). The last two columns are the interruptions that were
+  delivered and the notices that were held once every session was as the
+  table says.
+
+  | `agent_notify_when` | Sessions | Projects | Ask | Done | Work | Queue | Prompt area | Board | To done | Delivered | Held |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | `boundary` | 3 | 3 | 1 | 1 | 1 | 4 | 4 | 4 | 3 | 1 | 1 |
+  | `at_once` | 3 | 3 | 1 | 1 | 1 | 4 | 4 | 4 | 3 | 1 | 0 |
+  | `boundary` | 10 | 3 | 4 | 3 | 3 | 4 | 4 | 4 to 5 | 3 | 1 | 6 |
+  | `at_once` | 10 | 3 | 4 | 3 | 3 | 4 | 4 | 4 to 5 | 3 | 4 | 0 |
+  | `boundary` | 30 | 6 | 10 | 10 | 10 | 4 | 4 | 4 to 5 | 3 | 1 | 19 |
+  | `at_once` | 30 | 6 | 10 | 10 | 10 | 4 | 4 | 4 to 5 | 3 | 10 | 0 |
+
+  - **The keys of the queue and of the prompt area do not grow.** Each
+    request took four keys at 3, 10 and 30 sessions, which is the claim of
+    section 5. A session that is done took three.
+  - **The keys of the board depend on where its cursor is.** A request took
+    four keys when the cursor was on its line already, and five when `N`
+    had to go there. `N` steps from the line of the cursor if the session
+    of that line waits, and goes to the front of the queue only from
+    another line. In these runs the cursor was on the session that was
+    answered last, which was then the last of the queue, so one `N` went
+    to the front. From the line of a session in the middle of the queue,
+    `N` goes to the session after it, and the front is one more press
+    away than sessions wait after that line. The count did not measure
+    that case.
+  - **The budget cut the bells from one for each request to one.** With
+    `at_once`, 10 requests of 30 sessions rang 10 times within some
+    seconds. With `boundary` the first rang and 19 notices were held: the
+    9 other requests, which ring when the minute is up, and the 10 turns
+    that ended.
+
+  **The runs by hand** are not made yet. For each row, set
+  `agent_notify_when`, open the project of an ordinary task, run
+  `agent.rehearse` with the sessions and 10 minutes, and work on the task.
+  When the message says that the rehearsal is over, run
+  `agent.rehearse_report` and copy its numbers here.
+
+  | `agent_notify_when` | Sessions | Minutes | Requests | To a look: median | ninth decile | To the answer: median | ninth decile | Interruptions in an hour | Accepted without a comparison |
+  |---|---|---|---|---|---|---|---|---|---|
+  | `boundary` | 3 | | | | | | | | |
+  | `at_once` | 3 | | | | | | | | |
+  | `boundary` | 10 | | | | | | | | |
+  | `at_once` | 10 | | | | | | | | |
+  | `boundary` | 30 | | | | | | | | |
+  | `at_once` | 30 | | | | | | | | |
+
+  The moments at which the board or the queue did not show what was needed
+  go in a list here, one line for each.

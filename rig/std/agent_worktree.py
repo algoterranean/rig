@@ -158,6 +158,20 @@ def _removing() -> set[str]:
     return keep("agent worktrees removing", set[str])
 
 
+def _left_alone() -> set[Session]:
+    """The sessions whose worktree is left as it is when they end."""
+    return keep("agent worktrees left alone", set[Session])
+
+
+def leave_tree(session: Session) -> None:
+    """Leave the worktree of SESSION as it is when its conversation is
+    killed: it is not removed if it holds no work, and nothing is said if
+    it does.  This is for a session whose directory code looks after
+    (`rig/std/agent_rehearse.py`).  This engine lets go of the worktree's
+    lock all the same."""
+    _left_alone().add(session)
+
+
 def _claim(record: Record) -> bool:
     """Take the lock of the worktree of RECORD for this engine, if it has
     it not already.  False when another engine holds it.  An engine that
@@ -377,16 +391,42 @@ async def open_new(
             worktree=plan.place.path(plan.name),
             start=False,
         )
-        waiting = Preparing()
-        _preparing()[session] = waiting
-        waiting.task = ed.start_task(
-            _prepare(session, plan, waiting),
-            name=f"agent worktree {plan.name}",
-            frame=frame,
-            owner=__name__,
-        ).task
+        _start_preparing(session, plan, frame)
     # The worktrees that sessions left behind are looked at now (29.7).
     ed.start_task(_sweep(root, frame), name="agent worktrees", frame=frame, owner=__name__)
+
+
+def _start_preparing(session: Session, plan: Plan, frame: Frame) -> None:
+    """Start the task that makes the worktree of PLAN for SESSION and then
+    starts the agent."""
+    waiting = Preparing()
+    _preparing()[session] = waiting
+    waiting.task = ed.start_task(
+        _prepare(session, plan, waiting),
+        name=f"agent worktree {plan.name}",
+        frame=frame,
+        owner=__name__,
+    ).task
+
+
+async def make_in_new(
+    frame: Frame, workspace: Workspace, profile: Profile, root: Path, name: str
+) -> Session:
+    """Make a session of PROFILE's agent for the project WORKSPACE, whose
+    root is ROOT, in a new worktree of the branch NAME, and start the agent
+    there once the worktree is made.  This is for a session that code
+    starts (`rig/std/agent_rehearse.py`): the conversation is not shown,
+    nothing is asked, and the project's setup line is not run.  The
+    worktree goes beside the repository, whatever the option
+    `agent_worktree_directory` says."""
+    try:
+        where = await worktree.place(root)
+    except worktree.Failed as exc:
+        raise RigError(f"No worktree can be made: {exc}") from None
+    session = base.make_session(frame, profile, where.root(name), workspace=workspace)
+    session.worktree = where.path(name)
+    _start_preparing(session, Plan(where, name), frame)
+    return session
 
 
 # -- preparing (doc/ACP.md 29.3) ---------------------------------------------------------------
@@ -567,6 +607,7 @@ def ended(session: Session) -> None:
     is kept and named otherwise."""
     if session.worktree is None and session not in _preparing():
         if session.unmade or worktree.containing(session.root) is None:
+            _left_alone().discard(session)  # it has no worktree to leave
             return  # most sessions: the project's own tree
     ed.start_task(
         _ended(session),
@@ -586,6 +627,8 @@ async def _ended(session: Session) -> None:
             if waiting.setup is not None:
                 waiting.setup.cancel()
             await asyncio.wait({waiting.task}, timeout=0.05)
+    alone = session in _left_alone()
+    _left_alone().discard(session)
     path = session.worktree
     record = _record_of(session)
     if record is None:
@@ -595,7 +638,8 @@ async def _ended(session: Session) -> None:
     if not _occupied(record):
         # This engine's own lock, and no other's: it has no session there now.
         _release(record.path)
-    await _tidy([record], session.frame, closed=True)
+    if not alone:
+        await _tidy([record], session.frame, closed=True)
     _refresh_lists()
 
 
