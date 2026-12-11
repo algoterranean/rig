@@ -140,6 +140,33 @@ def _take_away(run: Run) -> None:
             ed.workspaces.remove(workspace)
 
 
+def _take_left(but: Path | None = None) -> Path | None:
+    """Take out of the list the projects that a rehearsal of an earlier run
+    of Rig left there, and return the directory of the last of them, or
+    None if there was none.  The session file keeps every project, and a
+    rehearsal is kept in memory only, so after a restart its projects are
+    in the list with no rehearsal to take away.  They are known by where
+    they are: `rehearsal-N` in a directory `rig-rehearsal-*` of the
+    temporary directory.  Those of the directory BUT are left."""
+    temporary = Path(tempfile.gettempdir()).resolve()
+    found: Path | None = None
+    for workspace in list(ed.workspaces):
+        root = workspace.root
+        if root is None or not workspace.removable or root.parent == but:
+            continue
+        home = root.parent
+        if (
+            home.parent == temporary
+            and home.name.startswith("rig-rehearsal-")
+            and root.name.startswith("rehearsal-")
+        ):
+            # Not one that the user put an unsaved file in.
+            with contextlib.suppress(RigError):
+                ed.workspaces.remove(workspace)
+                found = home
+    return found
+
+
 def _over() -> None:
     """The time of the rehearsal is up: its sessions stop, and stay to be
     looked at."""
@@ -197,7 +224,16 @@ async def agent_rehearse(
     kept = _kept()
     if count == 0:
         if kept.run is None:
-            raise RigError("There is no rehearsal to take away")
+            # One of an earlier run of Rig has no sessions, and its projects
+            # came back with the session file.
+            left = _take_left()
+            if left is None:
+                raise RigError("There is no rehearsal to take away")
+            ed.message(
+                f"The projects of an earlier rehearsal are taken out of the list. "
+                f"Their files are in {left}"
+            )
+            return
         where = kept.run.directory
         _take_away(kept.run)
         kept.run = None
@@ -222,12 +258,16 @@ async def agent_rehearse(
     if kept.run is not None:
         _take_away(kept.run)
         kept.run = None
+    _take_left(but=directory)
     run = Run(directory, length * 60, int(seed), float(pace), str(ed.options.agent_notify_when))
     run.workspaces = [ed.workspaces.add(root) for root in roots]
     kept.run = run
     # From before the first session is started: one that is ready is
     # prompted while the later ones are still being made, and may ask at once.
     run.start = attention.now()
+    # The minutes are counted from then too, however long git takes to
+    # place the worktrees of the later sessions.
+    run.timer = ed.after(run.seconds, _over)
     try:
         for index in range(count):
             which = index % len(roots)
@@ -254,7 +294,6 @@ async def agent_rehearse(
                 f"The rehearsal could not be started: {exc}. Its files are in {directory}"
             ) from exc
         raise
-    run.timer = ed.after(run.seconds, _over)
     ed.message(
         f"{measure.count(count, 'session')} in {measure.count(len(roots), 'project')} for "
         f"{length:g} minutes: agent.rehearse_report shows the numbers"

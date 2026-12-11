@@ -822,6 +822,17 @@ stage 1 is merged by then.
   - **The run begins before its first session is started.** A session that
     is ready is prompted while later sessions still wait for git, and its
     agent may ask at its first step. That request is of the run.
+  - **A rehearsal does not outlast the engine, and its projects do.** The
+    session file keeps every project of the list, and the rehearsal is in
+    memory only. After a restart the projects are in the list again, with
+    no sessions. `agent.rehearse` with 0 sessions then takes them out of
+    the list, and so does a new rehearsal. They are known by where they
+    are: `rehearsal-N` in a directory `rig-rehearsal-*` of the temporary
+    directory. Once the system has cleared that directory, the session
+    file reports them as missing, as it does any project whose directory
+    has gone.
+  - **The minutes are counted from before the first session is started**,
+    which is also when the timer that ends the run is set.
   - **Both commands exist only in a checkout.** `rig/std/agent_rehearse.py`
     defines them when `tests/acpkit.py` is beside the package.
   - **`python -m rig.tools.supervise --count` prints the table below.** A

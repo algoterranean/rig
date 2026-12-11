@@ -589,6 +589,40 @@ def test_a_rehearsal_whose_sessions_cannot_be_made_names_its_files(ui: HeadlessU
     ui.eval("_worktree.make_in_new = _made")
 
 
+def test_the_projects_that_a_rehearsal_left_at_a_restart_are_taken_away(ui: HeadlessUI) -> None:
+    ui.call("agent.rehearse", 3, 5)
+    directory = value(ui, "str(_rehearse._kept().run.directory)")
+    # What a restart leaves: the session file brings the projects back,
+    # and the sessions and the rehearsal, which were in memory, have gone.
+    ui.eval(
+        "[ed.buffers.kill(s.buffer) for s in list(_agent.sessions())]; "
+        "_rehearse._kept().run.timer.cancel(); _rehearse._kept().run = None"
+    )
+    names = value(ui, "[w.name for w in ed.workspaces if w.removable]")
+    assert names == ["own", "rehearsal-1", "rehearsal-2", "rehearsal-3"]
+    ui.call("agent.rehearse", 0)
+    assert ui.message == (
+        f"The projects of an earlier rehearsal are taken out of the list. "
+        f"Their files are in {directory}"
+    )
+    assert value(ui, "[w.name for w in ed.workspaces if w.removable]") == ["own"]
+    assert (Path(directory) / "rehearsal-1" / "README.txt").is_file()
+    ui.call("agent.rehearse", 0)
+    assert ui.message == "There is no rehearsal to take away"
+    # A new rehearsal takes them away too, and its projects have their names.
+    ui.call("agent.rehearse", 3, 5)
+    ui.eval(
+        "[ed.buffers.kill(s.buffer) for s in list(_agent.sessions())]; "
+        "_rehearse._kept().run.timer.cancel(); _rehearse._kept().run = None"
+    )
+    ui.call("agent.rehearse", 3, 5)
+    names = value(ui, "[(w.name, w.root.parent.name) for w in ed.workspaces if w.removable]")
+    new = value(ui, "_rehearse._kept().run.directory.name")
+    assert names == [("own", names[0][1]), *((f"rehearsal-{n}", new) for n in (1, 2, 3))]
+    ui.call("agent.rehearse", 0)
+    assert value(ui, "[w.name for w in ed.workspaces if w.removable]") == ["own"]
+
+
 def test_what_a_rehearsal_refuses(ui: HeadlessUI) -> None:
     for sessions, minutes in ((61, 1), (-1, 1), (2.5, 1)):
         ui.call("agent.rehearse", sessions, minutes)
