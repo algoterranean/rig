@@ -1788,6 +1788,15 @@ export async function runSmoke(
       }
       const withCount = counted.find((row) => row.name === sessionProject);
       const itsColour = await js<string>("getComputedStyle(document.documentElement).getPropertyValue('--rig-agent-asking')");
+      // The colour that the number is to have: that of the face `agent-asking`, or on the
+      // current row that of the row's text, where the theme gives one.
+      const colourOf = (property: string) =>
+        js<string>(
+          `(() => { const probe = document.createElement('span'); probe.style.color = 'var(${property})'; document.body.append(probe); ` +
+            `const colour = getComputedStyle(probe).color; probe.remove(); return colour; })()`,
+        );
+      const rowHasItsOwn = withCount?.current === true && (await js<boolean>("document.documentElement.classList.contains('rig-list-selected-has-fg')"));
+      const wantedColour = await colourOf(rowHasItsOwn ? "--rig-list-selected-fg" : "--rig-agent-asking");
       await shot("6-agent-waits-in-the-project-sidebar");
       await control.eval("_as.answer(_as.waiting()[0], 'allow')");
       const answeredAgain = await agentState("idle");
@@ -1805,8 +1814,9 @@ export async function runSmoke(
           number !== null && number.text === "1" && counted.filter((row) => row.waiting !== null).length === 1 &&
           number.rect[2] > 0 && number.rect[0] > rowRect[0] + rowRect[2] / 2 && number.rect[0] + number.rect[2] <= rowRect[0] + rowRect[2] &&
           number.rect[1] >= rowRect[1] && number.rect[1] + number.rect[3] <= rowRect[1] + rowRect[3] + 1 &&
-          itsColour.trim() !== "" && answeredAgain === "'idle'" && afterCount !== undefined && afterCount.waiting === null,
-        { sessionProject, noneWait, askingAgain, counted, itsColour, answeredAgain, afterCount },
+          itsColour.trim() !== "" && number.colour === wantedColour &&
+          answeredAgain === "'idle'" && afterCount !== undefined && afterCount.waiting === null,
+        { sessionProject, noneWait, askingAgain, counted, itsColour, wantedColour, rowHasItsOwn, answeredAgain, afterCount },
       );
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();

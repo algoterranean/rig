@@ -427,10 +427,15 @@ export class Workbench {
       row.title = workspace.root ?? "";
       const name = el("span", "rig-project-name");
       name.textContent = workspace.name;
-      const mark = el("span", "rig-project-unsaved");
-      mark.textContent = workspace.unsaved > 0 ? "●" : "";
-      if (workspace.unsaved > 0) mark.title = `${workspace.unsaved} unsaved`;
-      row.append(name, mark);
+      row.append(name);
+      // The dot of unsaved buffers.  A row without one has no empty element
+      // in its place, which would put a second gap before the number.
+      if (workspace.unsaved > 0) {
+        const mark = el("span", "rig-project-unsaved");
+        mark.textContent = "●";
+        mark.title = `${workspace.unsaved} unsaved`;
+        row.append(mark);
+      }
       // How many of its sessions with agents wait for the user, at the right
       // of the row (doc/SUPERVISION.md 8).  A project with none has no number.
       const count = waitingText(workspace.waiting);
