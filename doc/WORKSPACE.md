@@ -235,6 +235,12 @@ Decided by the user, 2026-11-28.
 
 - One row for each project: its name, and a dot when it has unsaved
   buffers. The current one is marked. The default project, `~/.rig`, is first.
+- At the right of a row is the number of the project's sessions with agents
+  that wait for the user (`doc/SUPERVISION.md`, section 8). A session waits
+  when it is blocked or finished, so the number is how many of the
+  project's sessions are in the queue. A project with none shows nothing.
+  The number is bold and in the face `agent-asking`. A number above 99 is
+  drawn as "99+", and its tooltip gives the exact number.
 - Click switches. A "+" at the bottom opens the system's directory dialog
   and runs `project.add`. A row's context menu has Rename, Remove, and
   Reveal in the file manager.
@@ -551,7 +557,7 @@ Engine to frontend, in `redraw`:
 | Event | Meaning |
 |---|---|
 | `["regions", {name: {"shown": bool, "width": ems}}]` | Which regions are shown: `meta`, `project`, `details`, `options`, `status`, and `bottom` for the bottom panel. The sidebars have a width. |
-| `["workspaces", [{"id", "name", "root", "current", "unsaved", "folders", "git_folded"}]]` | The project list, in order. `folders` is the directories open in the project's file tree, as a frontend last reported them: a frontend that has not shown the project yet opens those. `git_folded` is the sections folded in its git panel, kept in the same way. |
+| `["workspaces", [{"id", "name", "root", "current", "unsaved", "waiting", "folders", "git_folded"}]]` | The project list, in order. `waiting` is how many of the project's sessions with agents wait for the user (5.3). It was added without a new protocol version (STABILITY 5.2), so a frontend takes a project that has no `waiting` as one with none. `folders` is the directories open in the project's file tree, as a frontend last reported them: a frontend that has not shown the project yet opens those. `git_folded` is the sections folded in its git panel, kept in the same way. |
 | `["status", left, right]` | The status bar's items at each end: `{"text", "command", "title"}`, the last two optional. Clicking an item with a `command` runs it. An item may also have `icon`, the name of a picture to draw in place of the text (`tree-sitter` is the only one), and with it `on`: in colour if true, greyed if not. A frontend that draws no pictures shows the text. An item may have `face`, the name of a face for its text where that is not the status bar's own (`agent-unguarded`, doc/ACP.md 11.3). The engine may keep `args` in an item, which it passes to the item's command. The middle of the bar is the `message` events there have always been. |
 | `["git", {"top", "branch", "head", "upstream", "ahead", "behind", "staged", "changes", "untracked", "conflicted", "head_subject", "upstream_subject", "recent", "stashes", "unpulled", "unpushed"} or null]` | The repository the current project is in; `null` when it is in none, or git has not answered yet. Each of the first four lists is of `{"path", "state"}`, the path from the repository's `top`; a state is `modified`, `added`, `deleted`, `renamed`, `copied`, `untracked` or `conflicted`. `recent`, `unpulled` and `unpushed` are lists of commits, newest first: `{"hash", "subject", "refs"}`, where `hash` is abbreviated and each of `refs` is `{"name", "kind"}` with a kind of `current`, `local`, `remote`, `remote-head` or `tag`. `stashes` is a list of `{"ref", "subject"}`. |
 | `["files_changed", workspace]` | Listings the frontend holds for this project may be out of date: ask again. |

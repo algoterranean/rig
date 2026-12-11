@@ -1768,6 +1768,48 @@ export async function runSmoke(
         quiet.length === 0 && waitingItems.length === 1 && waitingItems[0] === "◆ kit: needs you" && goneItems.length === 0,
         { quiet, waitingItems, goneItems },
       );
+      // The project sidebar says how many of a project's sessions wait, at
+      // the right of the project's row (doc/SUPERVISION.md 8).  The number
+      // comes when the session asks, and goes when the request is answered.
+      type Box = [x: number, y: number, width: number, height: number];
+      interface ProjectRow { name: string; current: boolean; rect: Box; waiting: { text: string; colour: string; rect: Box } | null }
+      const projectRows = async () => (await js<{ workbench: { projects: ProjectRow[] } }>("window.rigDebug.snapshot()")).workbench.projects;
+      const sessionProject = (await pyText("_as.workspace.name")).slice(1, -1);
+      const sessionRow = async () => (await projectRows()).find((row) => row.name === sessionProject);
+      await control.call("engine.call", "view.toggle_workbench", []);
+      await settle();
+      const noneWait = (await projectRows()).map((row) => row.waiting);
+      await control.eval("_as.send('ask')");
+      const askingAgain = await agentState("asking");
+      let counted = await projectRows();
+      for (let i = 0; i < 50 && !counted.some((row) => row.waiting !== null); i++) {
+        await frames(3);
+        counted = await projectRows();
+      }
+      const withCount = counted.find((row) => row.name === sessionProject);
+      const itsColour = await js<string>("getComputedStyle(document.documentElement).getPropertyValue('--rig-agent-asking')");
+      await shot("6-agent-waits-in-the-project-sidebar");
+      await control.eval("_as.answer(_as.waiting()[0], 'allow')");
+      const answeredAgain = await agentState("idle");
+      let afterCount = await sessionRow();
+      for (let i = 0; i < 50 && afterCount?.waiting; i++) {
+        await frames(3);
+        afterCount = await sessionRow();
+      }
+      const number = withCount?.waiting ?? null;
+      const rowRect = withCount?.rect ?? ([0, 0, 0, 0] as Box);
+      check(
+        "agent.project_row_counts_the_sessions_that_wait",
+        noneWait.length > 0 && noneWait.every((waiting) => waiting === null) && askingAgain === "'asking'" &&
+          // The number is on the row of the session's project alone, in the right half of it and inside it.
+          number !== null && number.text === "1" && counted.filter((row) => row.waiting !== null).length === 1 &&
+          number.rect[2] > 0 && number.rect[0] > rowRect[0] + rowRect[2] / 2 && number.rect[0] + number.rect[2] <= rowRect[0] + rowRect[2] &&
+          number.rect[1] >= rowRect[1] && number.rect[1] + number.rect[3] <= rowRect[1] + rowRect[3] + 1 &&
+          itsColour.trim() !== "" && answeredAgain === "'idle'" && afterCount !== undefined && afterCount.waiting === null,
+        { sessionProject, noneWait, askingAgain, counted, itsColour, answeredAgain, afterCount },
+      );
+      await control.call("engine.call", "view.toggle_workbench", []);
+      await settle();
       await control.eval(
         `_aw = [w for w in ${fr}.windows() if w.buffer is _as.buffer]\ned.buffers.kill(_as.buffer)\n` +
           `[${fr}.delete_window(w) for w in _aw if len(${fr}.windows()) > 1]\n${fr}.focus_view(_w0)`,

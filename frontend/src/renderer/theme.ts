@@ -52,6 +52,7 @@ const SOURCES: [string, string, "fg" | "bg"][] = [
   ["--rig-status", "statusbar", "bg"],
   ["--rig-status-fg", "statusbar", "fg"],
   ["--rig-agent-unguarded", "agent-unguarded", "fg"],
+  ["--rig-agent-asking", "agent-asking", "fg"],
   ["--rig-tabbar", "tabbar", "bg"],
   ["--rig-tabbar-fg", "tabbar", "fg"],
   ["--rig-tab", "tab", "bg"],

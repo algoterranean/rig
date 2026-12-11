@@ -727,4 +727,32 @@ stage 1 is merged by then.
     "Interruptions in the last hour: 4." after the counts of the sessions,
     and says nothing of them when there were none.
 
-Stages 6 and 7 are not built yet.
+- **Stage 6, the count on each project (ALG-63)** is built as section 8
+  describes, with these decisions and additions.
+  - **The field needs no new protocol version.** `waiting` is a new
+    optional key in the map of a project in the `workspaces` event, which
+    `doc/STABILITY.md` 5.2 allows. `protocol` stays at 1, and Electron
+    takes a project without the key as one with no session that waits.
+  - **The number counts the queue of section 5**: the sessions of both
+    kinds that are blocked or finished. `rig.agent.status.waiting` counts
+    them for each project. A terminal session that was started in no
+    project counts for none. So the number goes down when a request is
+    answered and the turn ends on screen, and it stays when the turn ends
+    where nobody looks.
+  - **Nothing new is sent.** The engine sends the `workspaces` event
+    whenever its description of the projects differs from the one that it
+    sent last, and the number is part of that description.
+  - **The number is bold and in the face `agent-asking`**, which "needs
+    you" has in a conversation. It is the last thing on the row, after the
+    dot of unsaved buffers. On the current row of a theme whose
+    `list-selected` gives a colour for text, the number is in that colour,
+    as a buffer's name is.
+  - **A number up to 99 is written out, and a larger one is "99+".** The
+    design is for 10 to 30 sessions (S1), and all of them can be in one
+    project, so a count of two digits is exact. The tooltip gives the exact
+    number in every case, as in "3 sessions with agents wait for you".
+  - `frontend/src/renderer/projectrows.ts` holds the text and the tooltip
+    as functions that need no page, with unit tests. The smoke test has
+    one check, `agent.project_row_counts_the_sessions_that_wait`.
+
+Stage 7 is not built yet.

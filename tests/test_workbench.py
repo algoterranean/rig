@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import test_agent as kit
 
 from rig.testing import running_engine
 from rig.testing.headless import HeadlessUI
@@ -210,7 +211,7 @@ def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
     ui.eval(
         "from types import SimpleNamespace as _ns\n"
         "from rig.agent.attention import Waits as _Waits\n"
-        "_other = _ns(name='elsewhere')"
+        "_other = _ns(name='elsewhere', id=-1)"
     )
 
     def sessions(*states: str, elsewhere: tuple[str, ...] = ()) -> None:
@@ -281,6 +282,92 @@ def test_the_status_bar_has_the_sessions_with_agents(ui: HeadlessUI) -> None:
     sessions("working")
     assert left() == [name, "◆ kit<1>: working", "⟳ indexing"]
     ui.eval("ed.kept['agent sessions'] = []; _t.cancel()")
+
+
+def waiting(ui: HeadlessUI) -> dict[str, int]:
+    """How many sessions of each project wait, as the frontend was told."""
+    ui.idle()
+    return {pn(workspace): workspace["waiting"] for workspace in ui.model.workspaces}
+
+
+def test_each_project_says_how_many_of_its_sessions_wait(ui: HeadlessUI, tmp_path: Path) -> None:
+    """The count of the project sidebar (doc/SUPERVISION.md 8): the sessions
+    of the project that are in the queue, of both kinds."""
+    for name in ("alpha", "beta"):
+        (tmp_path / name).mkdir()
+        ui.call("project.add", str(tmp_path / name))
+    # The field is there for every project, with no session anywhere.
+    assert waiting(ui) == {"meta": 0, "alpha": 0, "beta": 0}
+    ui.eval(
+        "from types import SimpleNamespace as _ns\n"
+        "from rig.agent.attention import Waits as _Waits\n"
+        "_p = {w.name: w for w in ed.workspaces}\n"
+        "def _s(project, kind, state='idle'):\n"
+        "    waits = _Waits(kind, 1.0) if kind else None\n"
+        "    return _ns(label='kit', title='Kit', state=state, buffer=None, unguarded=False,\n"
+        "               workspace=_p.get(project), waits=lambda: waits)"
+    )
+
+    def sessions(conversations: list[tuple[str, str | None]], terminals: str = "") -> None:
+        made = ", ".join(f"_s({project!r}, {kind!r})" for project, kind in conversations)
+        ui.eval(
+            f"ed.kept['agent sessions'] = [{made}]\n"
+            f"ed.kept['agent hook server'] = _ns(sessions=dict(enumerate([{terminals}])))\n"
+            "ed.update_frames()"
+        )
+
+    # A session that is blocked and one that is finished both wait, and one
+    # that works or is idle does not.  Each counts for its own project, the
+    # one on screen or not.
+    sessions([("alpha", "blocked"), ("alpha", "finished"), ("alpha", None), ("beta", "blocked")])
+    assert waiting(ui) == {"meta": 0, "alpha": 2, "beta": 1}
+    assert [pn(w) for w in ui.model.workspaces if w["current"]] == ["beta"]
+    # A terminal session is in the queue too.  One that was started in no
+    # project counts for none.
+    sessions(
+        [("alpha", "finished")],
+        "_s('beta', 'blocked', 'asking'), _s('beta', 'finished', 'done'), "
+        "_s('beta', None, 'working'), _s(None, 'blocked', 'asking')",
+    )
+    assert waiting(ui) == {"meta": 0, "alpha": 1, "beta": 2}
+    # The frontend is told when a number changes, and when the last goes.
+    sessions([("alpha", None)])
+    assert waiting(ui) == {"meta": 0, "alpha": 0, "beta": 0}
+    ui.eval("del ed.kept['agent hook server']; ed.kept['agent sessions'] = []")
+
+
+def test_the_count_of_a_project_follows_its_sessions(tmp_path: Path) -> None:
+    """A scripted session asks, is answered, and ends a turn that nobody
+    sees: the count of its project changes each time (doc/SUPERVISION.md 8)."""
+    env = {"RIG_DATA_DIR": str(tmp_path / "data"), "SHELL": "/bin/sh"}
+    alpha, beta = kit.make_project(tmp_path, "alpha"), kit.make_project(tmp_path, "beta")
+    with (
+        running_engine(env=env) as path,
+        HeadlessUI(path, rows=24, cols=90, attach=WORKBENCH) as ui,
+    ):
+        kit.prepare(ui)
+        ui.eval("ed.options.agent_worktree = 'never'")
+        ui.call("project.add", str(alpha))
+        kit.start(ui, alpha)
+        assert waiting(ui) == {"meta": 0, "alpha": 0}
+        # Its agent asks for a permission: the session is blocked.
+        kit.send(ui, "ask")
+        kit.wait_for(ui, "asking")
+        assert waiting(ui) == {"meta": 0, "alpha": 1}
+        # The request is answered and the turn ends on screen: it waits no longer.
+        kit.in_conversation(ui)
+        ui.keys("a")
+        kit.wait_for(ui, "idle")
+        assert waiting(ui) == {"meta": 0, "alpha": 0}
+        # A turn that ends while another project is on screen was not seen.
+        ui.call("project.add", str(beta))
+        assert waiting(ui) == {"meta": 0, "alpha": 0, "beta": 0}
+        kit.send_from(ui, "say done")
+        kit.until(ui, lambda: waiting(ui) == {"meta": 0, "alpha": 1, "beta": 0})
+        assert [pn(w) for w in ui.model.workspaces if w["current"]] == ["beta"]
+        # Going to the project shows the conversation, which is looking at it.
+        ui.call("project.switch", "alpha")
+        kit.until(ui, lambda: waiting(ui) == {"meta": 0, "alpha": 0, "beta": 0})
 
 
 def test_a_new_window_starts_plain_when_the_option_says_so(ui: HeadlessUI) -> None:

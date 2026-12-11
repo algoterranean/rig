@@ -86,6 +86,9 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
             owner = workspaces.of(buffer)
             if owner is not None:
                 unsaved[owner.id] = unsaved.get(owner.id, 0) + 1
+    # How many of each project's sessions with agents wait for the user
+    # (doc/SUPERVISION.md 8).
+    waiting = agent_status.waiting(editor)
     showing = frame.window.buffer
     described: list[dict[str, Any]] = []
     for workspace in workspaces:
@@ -113,6 +116,7 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
                 "meta": workspace.meta,
                 "current": workspace is frame.workspace,
                 "unsaved": unsaved.get(workspace.id, 0),
+                "waiting": waiting.get(workspace.id, 0),
                 "folders": sorted(workspace.folders),
                 "git_folded": sorted(workspace.git_folded),
                 "buffers": rows,

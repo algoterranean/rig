@@ -13,6 +13,7 @@ import { type FileEntry, FileTree } from "./filetree.ts";
 import { GitPanel } from "./gitpanel.ts";
 import { Outline } from "./outline.ts";
 import type { FrameModel, RegionState, StatusItem, WorkspaceInfo } from "./model.ts";
+import { waitingText, waitingTitle } from "./projectrows.ts";
 
 export interface WorkbenchHost {
   /** Run a command in the engine, as a key would. */
@@ -430,6 +431,15 @@ export class Workbench {
       mark.textContent = workspace.unsaved > 0 ? "●" : "";
       if (workspace.unsaved > 0) mark.title = `${workspace.unsaved} unsaved`;
       row.append(name, mark);
+      // How many of its sessions with agents wait for the user, at the right
+      // of the row (doc/SUPERVISION.md 8).  A project with none has no number.
+      const count = waitingText(workspace.waiting);
+      if (count !== "") {
+        const waiting = el("span", "rig-project-waiting");
+        waiting.textContent = count;
+        waiting.title = waitingTitle(workspace.waiting);
+        row.append(waiting);
+      }
       row.addEventListener("click", () => this.host.command("project.switch", [workspace.id]));
       if (workspace.meta) row.classList.add("rig-project-meta");
       if (workspace.root !== null && !workspace.meta) {
@@ -557,6 +567,10 @@ export class Workbench {
         weight: Number(getComputedStyle(row.querySelector(".rig-project-name") as Element).fontWeight),
         current: row.classList.contains("rig-current"),
         unsaved: (row.querySelector(".rig-project-unsaved")?.textContent ?? "") !== "",
+        // The number of its sessions that wait, as it is drawn, and where: null for a row with none.
+        waiting: ((count: Element | null) => (count ? { text: count.textContent ?? "", colour: getComputedStyle(count).color, rect: rect(count) } : null))(
+          row.querySelector(".rig-project-waiting"),
+        ),
         rect: rect(row),
         buffers: [...(row.parentElement?.querySelectorAll(".rig-project-buffer") ?? [])].map((item) => ({
           name: item.querySelector(".rig-project-buffer-name")?.textContent ?? "",

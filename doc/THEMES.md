@@ -330,7 +330,7 @@ shows its own colours.
 | `agent-agent` | The heading of the agent's answer, and of the plan. | the same as `heading` |
 | `agent-thought` | The agent's reasoning. | the same as `comment` |
 | `agent-tool` | A tool call and its output. | the same as `dim` |
-| `agent-asking` | The status of a tool call that a permission request waits on. | the same as `warning` |
+| `agent-asking` | The status of a tool call that a permission request waits on, and the number of sessions that wait on a project's row of the project sidebar. | the same as `warning` |
 | `agent-notice` | A notice, and a line that is neither side's words. | the same as `warning` |
 | `agent-unguarded` | The header and the status bar's item of an agent that does not ask before it acts. | the same as `error` |
 
