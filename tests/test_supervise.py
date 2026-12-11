@@ -521,6 +521,36 @@ def test_a_request_of_the_first_moment_is_of_the_rehearsal(ui: HeadlessUI) -> No
     assert 1 <= counted <= len(arrived(ui))
 
 
+FAILING = """
+async def _failing(root):
+    root.mkdir(parents=True)
+    raise RigError(f"git init failed in {root}: no git")
+"""
+
+
+def test_a_rehearsal_that_cannot_be_made_leaves_nothing(ui: HeadlessUI, tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    ui.eval(f"import tempfile; from rig.errors import RigError; tempfile.tempdir = {str(runs)!r}")
+    ui.call("agent.rehearse", 3, 5)
+    first = [path.name for path in runs.iterdir()]
+    assert len(first) == 1 and value(ui, "len(_agent.sessions())") == 3
+    # Git fails when the second project of another rehearsal is made.
+    ui.eval(FAILING)
+    ui.eval("_made = _rehearse._repository; _rehearse._repository = _failing")
+    ui.call("agent.rehearse", 3, 5)
+    assert re.fullmatch(r"git init failed in .*/rehearsal-1: no git", ui.message)
+    # Its directory has gone, and the rehearsal before it is as it was.
+    assert [path.name for path in runs.iterdir()] == first
+    assert value(ui, "_rehearse._kept().run.directory.name") == first[0]
+    assert value(ui, "len(_agent.sessions())") == 3
+    names = value(ui, "[w.name for w in ed.workspaces if w.removable]")
+    assert names == ["own", "rehearsal-1", "rehearsal-2", "rehearsal-3"]
+    ui.eval("_rehearse._repository = _made")
+    ui.call("agent.rehearse", 0)
+    assert value(ui, "len(_agent.sessions())") == 0
+
+
 def test_what_a_rehearsal_refuses(ui: HeadlessUI) -> None:
     for sessions, minutes in ((61, 1), (-1, 1), (2.5, 1)):
         ui.call("agent.rehearse", sessions, minutes)

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import shutil
 import sys
 import tempfile
 from dataclasses import dataclass, field
@@ -208,13 +209,19 @@ async def agent_rehearse(
     frame = ed.frame
     if frame is None:
         raise RigError("There is no window to rehearse in")
+    directory = Path(tempfile.mkdtemp(prefix="rig-rehearsal-")).resolve()
+    roots = [directory / f"rehearsal-{number + 1}" for number in range(measure.projects(count))]
+    try:
+        for root in roots:
+            await _repository(root)
+    except BaseException:
+        # Nothing but what was just made is in it, and no run would name it.
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    # The last rehearsal goes only now that this one can be made.
     if kept.run is not None:
         _take_away(kept.run)
         kept.run = None
-    directory = Path(tempfile.mkdtemp(prefix="rig-rehearsal-")).resolve()
-    roots = [directory / f"rehearsal-{number + 1}" for number in range(measure.projects(count))]
-    for root in roots:
-        await _repository(root)
     run = Run(directory, length * 60, int(seed), float(pace), str(ed.options.agent_notify_when))
     run.workspaces = [ed.workspaces.add(root) for root in roots]
     kept.run = run
