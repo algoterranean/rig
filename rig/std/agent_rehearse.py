@@ -18,6 +18,7 @@ exist only where Rig runs from a checkout.
 from __future__ import annotations
 
 import contextlib
+import math
 import sys
 import tempfile
 from dataclasses import dataclass, field
@@ -122,12 +123,15 @@ def _alive(session: Session) -> bool:
 
 def _take_away(run: Run) -> None:
     """Close the sessions of RUN and take its projects out of the list.
-    Its files stay: they are in a temporary directory."""
+    Its files stay, and so do the worktrees of its sessions: they are in a
+    temporary directory, and nothing is said of each."""
     if run.timer is not None:
         run.timer.cancel()
     run.end = run.end if run.end is not None else attention.now()
     for session in run.sessions:
         if _alive(session):
+            # Its worktree stays as it is, with the other files of the run.
+            agent_worktree.leave_tree(session)
             ed.buffers.kill(session.buffer)
     for workspace in run.workspaces:
         # A project that the user took out already, or put an unsaved file in.
@@ -164,9 +168,12 @@ agent_session_started.add(_ready)
 async def _number(prompt: str, given: float | str) -> float:
     text = str(given).strip() or (await ed.minibuffer.read(prompt)).strip()
     try:
-        return float(text)
+        found = float(text)
     except ValueError:
         raise RigError(f"{text!r} is not a number") from None
+    if not math.isfinite(found):
+        raise RigError(f"{text!r} is not a number")
+    return found
 
 
 async def agent_rehearse(
@@ -178,7 +185,8 @@ async def agent_rehearse(
     them while you do something else, and then run `agent.rehearse_report`.
     SEED fixes what the agents do, and PACE multiplies the time of each
     step.  With 0 sessions the last rehearsal is taken away: its sessions
-    are closed and its projects leave the list."""
+    are closed and its projects leave the list.  Its files and its
+    worktrees stay where they are."""
     if KIT is None:
         raise RigError("A rehearsal needs the scripted agent, which only a checkout of Rig has")
     count = await _number("Sessions to rehearse with (0 takes the last rehearsal away): ", sessions)
@@ -210,6 +218,9 @@ async def agent_rehearse(
     run = Run(directory, length * 60, int(seed), float(pace), str(ed.options.agent_notify_when))
     run.workspaces = [ed.workspaces.add(root) for root in roots]
     kept.run = run
+    # From before the first session is started: one that is ready is
+    # prompted while the later ones are still being made, and may ask at once.
+    run.start = attention.now()
     try:
         for index in range(count):
             which = index % len(roots)
@@ -231,7 +242,6 @@ async def agent_rehearse(
         _take_away(run)
         kept.run = None
         raise
-    run.start = attention.now()
     run.timer = ed.after(run.seconds, _over)
     ed.message(
         f"{measure.count(count, 'session')} in {measure.count(len(roots), 'project')} for "

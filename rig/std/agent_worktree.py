@@ -158,6 +158,20 @@ def _removing() -> set[str]:
     return keep("agent worktrees removing", set[str])
 
 
+def _left_alone() -> set[Session]:
+    """The sessions whose worktree is left as it is when they end."""
+    return keep("agent worktrees left alone", set[Session])
+
+
+def leave_tree(session: Session) -> None:
+    """Leave the worktree of SESSION as it is when its conversation is
+    killed: it is not removed if it holds no work, and nothing is said if
+    it does.  This is for a session whose directory code looks after
+    (`rig/std/agent_rehearse.py`).  This engine lets go of the worktree's
+    lock all the same."""
+    _left_alone().add(session)
+
+
 def _claim(record: Record) -> bool:
     """Take the lock of the worktree of RECORD for this engine, if it has
     it not already.  False when another engine holds it.  An engine that
@@ -612,6 +626,8 @@ async def _ended(session: Session) -> None:
             if waiting.setup is not None:
                 waiting.setup.cancel()
             await asyncio.wait({waiting.task}, timeout=0.05)
+    alone = session in _left_alone()
+    _left_alone().discard(session)
     path = session.worktree
     record = _record_of(session)
     if record is None:
@@ -621,7 +637,8 @@ async def _ended(session: Session) -> None:
     if not _occupied(record):
         # This engine's own lock, and no other's: it has no session there now.
         _release(record.path)
-    await _tidy([record], session.frame, closed=True)
+    if not alone:
+        await _tidy([record], session.frame, closed=True)
     _refresh_lists()
 
 

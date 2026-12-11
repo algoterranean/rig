@@ -807,7 +807,14 @@ stage 1 is merged by then.
   - **`agent.rehearse` with 0 sessions takes the rehearsal away.** Its
     sessions are closed and its projects leave the list. Starting another
     rehearsal does the same first. The files stay in the temporary
-    directory, which the report names.
+    directory, which the report names. The worktrees of its sessions stay
+    there too, and nothing is said of each: `agent_worktree.leave_tree`
+    keeps a session's worktree out of what section 29.7 of `doc/ACP.md`
+    does when a session ends. A session of a rehearsal that the user
+    closes by hand is treated as any other.
+  - **The run begins before its first session is started.** A session that
+    is ready is prompted while later sessions still wait for git, and its
+    agent may ask at its first step. That request is of the run.
   - **Both commands exist only in a checkout.** `rig/std/agent_rehearse.py`
     defines them when `tests/acpkit.py` is beside the package.
   - **`python -m rig.tools.supervise --count` prints the table below.** A

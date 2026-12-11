@@ -241,7 +241,8 @@ def test_a_rehearsal_has_several_projects_and_a_seed_for_each_session() -> None:
 
 
 @pytest.mark.parametrize(
-    ("sessions", "when"), [(3, "boundary"), (10, "boundary"), (10, "at_once"), (30, "boundary")]
+    ("sessions", "when"),
+    [(sessions, when) for sessions in supervise.SESSIONS for when in supervise.WHEN],
 )
 def test_the_keys_to_a_request_do_not_grow_with_the_sessions(sessions: int, when: str) -> None:
     kit_file = measure.scripted_agent()
@@ -433,8 +434,35 @@ def test_a_rehearsal_and_its_report(ui: HeadlessUI) -> None:
     assert value(ui, "len(_agent.sessions())") == 0
     assert value(ui, "[w.name for w in ed.workspaces if w.removable]") == ["own"]
     assert (directory / "rehearsal-1" / "README.txt").is_file()
+    # The worktrees stay too, whether they hold work or not, and nothing
+    # is said of them once their sessions have gone.
+    until(ui, lambda: value(ui, "not any(t.name.startswith('agent worktree') for t in ed.tasks)"))
+    listed = git(directory / "rehearsal-1", "worktree", "list")
+    assert "rehearsal-4" in listed
+    assert "rehearsal-5" in git(directory / "rehearsal-2", "worktree", "list")
+    for number in (4, 5):
+        home = directory / f"rehearsal-{1 + (number - 1) % 3}.worktrees" / f"rehearsal-{number}"
+        assert (home / "README.txt").is_file()
+    ui.idle()
+    assert ui.message == f"The rehearsal is taken away. Its files are in {directory}"
     ui.call("agent.rehearse", 0)
     assert ui.message == "There is no rehearsal to take away"
+
+
+def test_a_request_of_the_first_moment_is_of_the_rehearsal(ui: HeadlessUI) -> None:
+    seed = 9
+    # The agent of the first session asks before it does anything else.
+    assert acpkit.busy_waits(agent_rehearse.seed_of(seed, 0), 1) == [
+        (0.0, "ask", "Edit busy-9000-3.txt")
+    ]
+    # The sessions after the third each wait for git, which places their
+    # worktrees, and the first session asks meanwhile.
+    ui.call("agent.rehearse", 12, 5, seed, 0.02)
+    until(ui, lambda: value(ui, "bool(_agent.sessions()[0].waiting())"))
+    assert ("busy", 1) in arrived(ui)
+    ui.call("agent.rehearse_report")
+    report = value(ui, "ed.buffers.get('*rehearsal*').text").splitlines()
+    assert int(report[4].split()[1]) == len(arrived(ui)) >= 1
 
 
 def test_what_a_rehearsal_refuses(ui: HeadlessUI) -> None:
@@ -444,8 +472,11 @@ def test_what_a_rehearsal_refuses(ui: HeadlessUI) -> None:
     for minutes, pace in ((0, 1.0), (601, 1.0), (1, 0.0)):
         ui.call("agent.rehearse", 3, minutes, 1, pace)
         assert ui.message == "A rehearsal runs for up to 600 minutes, at a pace above 0"
-    ui.call("agent.rehearse", "many", 1)
-    assert ui.message == "'many' is not a number"
+    for text in ("many", "inf", "nan"):
+        ui.call("agent.rehearse", text, 1)
+        assert ui.message == f"'{text}' is not a number"
+        ui.call("agent.rehearse", 3, text)
+        assert ui.message == f"'{text}' is not a number"
     # Run by its name, the command asks for the sessions and then the minutes.
     ui.keys("M-x")
     ui.type("agent.rehearse")
