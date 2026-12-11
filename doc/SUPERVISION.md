@@ -743,8 +743,9 @@ stage 1 is merged by then.
     whenever its description of the projects differs from the one that it
     sent last, and the number is part of that description.
   - **The number is bold and in the face `agent-asking`**, which "needs
-    you" has in a conversation. It is the last thing on the row, after the
-    dot of unsaved buffers. On the current row of a theme whose
+    you" has in a conversation. The face is now among `ui_faces`, so that
+    the page has its colour. The number is the last thing on the row, after
+    the dot of unsaved buffers. On the current row of a theme whose
     `list-selected` gives a colour for text, the number is in that colour,
     as a buffer's name is.
   - **A number up to 99 is written out, and a larger one is "99+".** The
