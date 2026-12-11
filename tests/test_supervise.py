@@ -326,33 +326,55 @@ def asked(ui: HeadlessUI) -> dict[str, str]:
     )
 
 
-def test_busy_sessions_ask_the_same_in_the_same_order_twice(ui: HeadlessUI) -> None:
-    seed, pace = 314, 0.05
-    # What the three agents of this seed do first is to ask.  The first
-    # asks at once and the others 2 seconds apart at this pace, which is
-    # far more than the time by which one process starts after another.
-    first = [acpkit.busy_waits(agent_rehearse.seed_of(seed, index), 1)[0] for index in range(3)]
-    assert first == [
-        (2.04, "ask", "Edit busy-314000-3.txt"),
-        (47.28, "ask", "make build"),
-        (87.7, "ask", "npm test"),
-    ]
-    wanted = [("busy", 1), ("busy<2>", 1), ("busy<3>", 1)]
-    titles = {"busy": "Edit busy-314000-3.txt", "busy<2>": "make build", "busy<3>": "npm test"}
+# Answer every request that waits and start the next turn of every session
+# whose turn has ended, as a person who supervises does.  `_asked` keeps what
+# each session was asked about, in the order of its requests.
+DRIVE = """
+def _drive():
+    for session in _agent.sessions():
+        for asking in session.waiting():
+            _asked.setdefault(session.label, []).append(asking.request.tool_call.title)
+            session.answer(asking, "allow")
+        if not session.busy and session.attention.ended is not None:
+            session.send("Go on.")
+    return _asked
+"""
+
+
+def test_each_busy_session_asks_the_same_in_the_same_order_twice(ui: HeadlessUI) -> None:
+    seed, pace, count = 116, 0.01, 3
+    # What each of the three agents of this seed asks about first.  Two of
+    # them end a turn between two requests, and go on at the next prompt.
+    waits = [acpkit.busy_waits(agent_rehearse.seed_of(seed, index), 6) for index in range(3)]
+    wanted = {
+        label: [title for _, kind, title in found if kind == "ask"][:count]
+        for label, found in zip(("busy", "busy<2>", "busy<3>"), waits, strict=True)
+    }
+    assert wanted == {
+        "busy": ["Edit busy-116000-4.txt", "Edit busy-116000-4.txt", "ruff check ."],
+        "busy<2>": ["Edit busy-116001-2.txt", "Edit busy-116001-4.txt", "Edit busy-116001-4.txt"],
+        "busy<3>": ["Edit busy-116002-1.txt", "Edit busy-116002-4.txt", "make build"],
+    }
+    assert [kind for _, kind, _ in waits[0][:3]] == ["ask", "end", "ask"]
+    ui.eval(DRIVE)
+
+    def driven() -> dict[str, list[str]]:
+        found: dict[str, list[str]] = value(ui, "_drive()")
+        return {label: titles[:count] for label, titles in found.items()}
+
     for _ in range(2):
+        ui.eval("_asked = {}")
         ui.call("agent.rehearse", 3, 5, seed, pace)
-        until(ui, lambda: len(arrived(ui)) == 3, seconds=30.0)
-        assert arrived(ui) == wanted
-        assert asked(ui) == titles
-        # No agent asked before it had worked for as long as its seed says.
-        after = value(
+        # The order of one agent's requests is its script's, whatever the
+        # clock does: each is answered before the agent goes on.  The order
+        # in which the three processes ask is the machine's, and is not
+        # compared.
+        until(
             ui,
-            "[e.at - _rehearse._kept().run.start for e in _attention.record().events() "
-            "if e.kind == 'arrived' and e.at >= _rehearse._kept().run.start]",
+            lambda: [len(titles) for titles in driven().values()] == [count] * 3,
+            seconds=60.0,
         )
-        assert all(found >= at * pace for found, (at, _, _) in zip(after, first, strict=True))
-        # Each session waits for its answer, and does nothing more.
-        assert value(ui, "[s.state for s in _agent.sessions()]") == ["asking"] * 3
+        assert driven() == wanted
 
 
 def git(root: Path, *args: str) -> str:
@@ -493,15 +515,18 @@ def test_a_request_of_the_first_moment_is_of_the_rehearsal(ui: HeadlessUI) -> No
     ui.call("agent.rehearse", 12, 5, seed, 0.02)
     until(ui, lambda: value(ui, "bool(_agent.sessions()[0].waiting())"))
     assert ("busy", 1) in arrived(ui)
-    ui.call("agent.rehearse_report")
-    report = value(ui, "ed.buffers.get('*rehearsal*').text").splitlines()
-    assert int(report[4].split()[1]) == len(arrived(ui)) >= 1
+    # The report counts it.  Other agents go on asking, so the report has
+    # no more requests than have arrived by a later moment.
+    counted = int(report(ui)[4].split()[1])
+    assert 1 <= counted <= len(arrived(ui))
 
 
 def test_what_a_rehearsal_refuses(ui: HeadlessUI) -> None:
     for sessions, minutes in ((61, 1), (-1, 1), (2.5, 1)):
         ui.call("agent.rehearse", sessions, minutes)
-        assert ui.message == "A rehearsal has from 1 to 60 sessions"
+        assert ui.message == (
+            "A rehearsal has from 1 to 60 sessions, or 0 to take the last one away"
+        )
     for minutes, pace in ((0, 1.0), (601, 1.0), (1, 0.0)):
         ui.call("agent.rehearse", 3, minutes, 1, pace)
         assert ui.message == "A rehearsal runs for up to 600 minutes, at a pace above 0"

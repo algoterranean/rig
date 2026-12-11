@@ -773,6 +773,9 @@ stage 1 is merged by then.
     multiplies every time. Only `random.Random.random` is used, whose
     numbers for a seed are the same in every version of Python.
     `acpkit.busy_steps` gives the steps of a seed without running anything.
+    So each agent makes the same requests in the same order in every run.
+    The order in which two agents ask depends on when each process starts
+    and on how long each request waits, and no test compares it.
   - **`rig/agent/measure.py` makes the numbers** from the record of events
     and the records of ACP 27.8. It imports nothing of the editor's. A
     request is followed from its arrival to the first look at its session
@@ -780,7 +783,8 @@ stage 1 is merged by then.
     two values in proportion when they fall between two.
   - **`agent.rehearse` asks for the sessions and the minutes.** It makes a
     temporary directory with three projects, or one for every five sessions
-    if that is more. Each project is a git repository with one commit. The
+    if that is more. A run never has more projects than sessions, so one
+    of 2 sessions has 2. Each project is a git repository with one commit. The
     projects join the list of projects, and the frame stays where it is.
     Called from code, the command also takes a seed and a pace.
   - **A run uses worktrees.** The first session of each project works in

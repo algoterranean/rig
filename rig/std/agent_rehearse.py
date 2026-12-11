@@ -191,7 +191,7 @@ async def agent_rehearse(
         raise RigError("A rehearsal needs the scripted agent, which only a checkout of Rig has")
     count = await _number("Sessions to rehearse with (0 takes the last rehearsal away): ", sessions)
     if count != int(count) or not 0 <= count <= MOST:
-        raise RigError(f"A rehearsal has from 1 to {MOST} sessions")
+        raise RigError(f"A rehearsal has from 1 to {MOST} sessions, or 0 to take the last one away")
     count = int(count)
     kept = _kept()
     if count == 0:
