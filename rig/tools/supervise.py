@@ -127,16 +127,18 @@ def _count_answered(ui: HeadlessUI) -> int:
     return _value(ui, "sum(1 for e in _attention.record().events() if e.kind == 'answered')")
 
 
-def _answer(ui: HeadlessUI, way: str) -> int:
+def _answer(ui: HeadlessUI, way: str) -> tuple[int, int, int]:
     """Answer the request that has waited longest by WAY, from the ordinary
-    buffer.  Returns the keys that it took."""
+    buffer.  Returns the keys that it took, and how many of them were
+    presses of `N` on the board and how many an answer that was pressed
+    again."""
     reach, allow = WAYS[way]
     wanted, kind = _front(ui)
     if kind != "blocked":
         raise Wrong(f"no request waits: the front of the queue is {wanted}, which is {kind}")
     before = _answered(ui)
     ui.keys(*reach)
-    pressed = len(reach)
+    pressed, steps, again = len(reach), 0, 0
     found = _reached(ui, way)
     if way == "board":
         # `N` steps from the line that the cursor is on, if the session of
@@ -147,6 +149,7 @@ def _answer(ui: HeadlessUI, way: str) -> int:
         while found != wanted and pressed < len(reach) + waiting:
             ui.keys(STEP)
             pressed += 1
+            steps += 1
             found = _reached(ui, way)
     if found != wanted:
         raise Wrong(f"{' '.join(reach)} reached {found}, and {wanted} has waited longest")
@@ -157,13 +160,14 @@ def _answer(ui: HeadlessUI, way: str) -> int:
         # answered nothing: the next one answers it.
         ui.keys(allow)
         pressed += 1
+        again += 1
     _until(
         ui, f"{len(before)} < sum(1 for e in _attention.record().events() if e.kind == 'answered')"
     )
     if _answered(ui)[len(before) :] != [wanted]:
         raise Wrong(f"{allow} after {' '.join(reach)} did not answer the request of {wanted}")
     _home(ui)
-    return pressed
+    return pressed, steps, again
 
 
 def _ask(ui: HeadlessUI, asking: list[int]) -> None:
@@ -224,11 +228,17 @@ def count(sessions: int, when: str, kit: Path) -> dict[str, Any]:
             )
             held = _value(ui, "len(_budget.budget().held)")
             keys: dict[str, list[int]] = {}
+            board_steps: list[int] = []
+            board_again: list[int] = []
             to_done: list[int] = []
             for way in WAYS:
                 if way != "queue":
                     _ask(ui, asking)
-                keys[way] = [_answer(ui, way) for _ in asking]
+                answers = [_answer(ui, way) for _ in asking]
+                keys[way] = [pressed for pressed, _, _ in answers]
+                if way == "board":
+                    board_steps = [steps for _, steps, _ in answers]
+                    board_again = [again for _, _, again in answers]
                 if way != "queue":
                     continue
                 # With no request left, the same key goes to each session
@@ -252,6 +262,11 @@ def count(sessions: int, when: str, kit: Path) -> dict[str, Any]:
         "done": len(done),
         "working": len(working),
         "keys": keys,
+        # Of the keys on the board: the presses of `N` for each request, and
+        # the answers that were pressed again because the first showed a
+        # request that the echo area had not shown.
+        "board_steps": board_steps,
+        "board_again": board_again,
         "keys_to_done": to_done,
         "delivered": delivered,
         "held": held,

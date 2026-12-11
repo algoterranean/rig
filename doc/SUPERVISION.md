@@ -812,7 +812,8 @@ stage 1 is merged by then.
     sessions are closed and its projects leave the list. Starting another
     rehearsal does the same, once the repositories of the new one are made:
     if git fails there, the new directory is removed and the last
-    rehearsal stays. The files stay in the temporary
+    rehearsal stays. If a session cannot be made after that, the sessions
+    that were made are closed, and the message names the directory. The files stay in the temporary
     directory, which the report names. The worktrees of its sessions stay
     there too, and nothing is said of each: `agent_worktree.leave_tree`
     keeps a session's worktree out of what section 29.7 of `doc/ACP.md`

@@ -65,6 +65,17 @@ def test_a_busy_agent_does_everything_that_an_agent_at_work_does() -> None:
         since = 0 if step.kind == "end" else since + 1
 
 
+def test_a_busy_agent_does_not_ask_after_a_cancel(capsys: pytest.CaptureFixture[str]) -> None:
+    # The cancel arrived while the step before this one ended.  The client
+    # answers only the requests that wait when it cancels, so a request
+    # that is sent after it would wait for a person.
+    agent = acpkit.Agent()
+    agent._kept.append({"jsonrpc": "2.0", "method": "session/cancel", "params": {}})
+    step = acpkit.Step(5.0, "run", "git push", asks=True)
+    assert acpkit._busy_step(agent, step) == "cancelled"
+    assert capsys.readouterr().out == "" and agent._kept == []
+
+
 def test_when_a_busy_agent_waits_for_the_user() -> None:
     waits = acpkit.busy_waits(1, 4)
     assert waits == [
@@ -256,8 +267,10 @@ def test_the_keys_to_a_request_do_not_grow_with_the_sessions(sessions: int, when
     assert found["keys"]["queue"] == [4] * asking
     assert found["keys"]["prompt"] == [4] * asking
     # On the board it is four when the cursor is on the line already, and
-    # one more for `N` when it is not.
+    # one more for `N` when it is not.  No answer had to be pressed twice.
     assert found["keys"]["board"] == [4] + [5] * (asking - 1)
+    assert found["board_steps"] == [0] + [1] * (asking - 1)
+    assert found["board_again"] == [0] * asking
     assert found["keys_to_done"] == [3] * done
     if when == "boundary":
         # One request rang, and every other notice was held (section 7).
@@ -549,6 +562,31 @@ def test_a_rehearsal_that_cannot_be_made_leaves_nothing(ui: HeadlessUI, tmp_path
     ui.eval("_rehearse._repository = _made")
     ui.call("agent.rehearse", 0)
     assert value(ui, "len(_agent.sessions())") == 0
+
+
+NO_WORKTREE = """
+async def _no_worktree(frame, workspace, profile, root, name):
+    raise RigError("No worktree can be made: no git")
+"""
+
+
+def test_a_rehearsal_whose_sessions_cannot_be_made_names_its_files(ui: HeadlessUI) -> None:
+    ui.eval("from rig.errors import RigError; from rig.std import agent_worktree as _worktree")
+    ui.eval(NO_WORKTREE)
+    ui.eval("_made = _worktree.make_in_new; _worktree.make_in_new = _no_worktree")
+    # The fourth session is the first that needs a worktree.
+    ui.call("agent.rehearse", 4, 5)
+    found = re.fullmatch(
+        r"The rehearsal could not be started: No worktree can be made: no git\. "
+        r"Its files are in (.*/rig-rehearsal-\w+)",
+        ui.message,
+    )
+    assert found is not None and (Path(found[1]) / "rehearsal-1" / "README.txt").is_file()
+    # The three sessions that were made are closed, and no run is left.
+    assert value(ui, "len(_agent.sessions())") == 0
+    assert value(ui, "[w.name for w in ed.workspaces if w.removable]") == ["own"]
+    assert value(ui, "_rehearse._kept().run") is None
+    ui.eval("_worktree.make_in_new = _made")
 
 
 def test_what_a_rehearsal_refuses(ui: HeadlessUI) -> None:

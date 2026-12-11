@@ -946,6 +946,11 @@ def _busy_step(agent: Agent, step: Step) -> str | None:
         change = {"type": "diff", "path": step.name, "oldText": old, "newText": new}
         call.update(content=[change], locations=[{"path": step.name, "line": 1}])
     if step.asks:
+        # A cancel that has arrived since the last step ends the turn here.
+        # The client answers only the requests that wait when it cancels,
+        # so one that is sent after that would wait for a person.
+        if agent.cancelled(0):
+            return "cancelled"
         tool(agent, ident, title=title, kind=kind, status="pending")
         allowed = _busy_allowed(agent, ident, step, call)
         if allowed is None:

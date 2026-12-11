@@ -245,9 +245,14 @@ async def agent_rehearse(
                     frame, run.workspaces[which], busy, roots[which], f"rehearsal-{index + 1}"
                 )
                 run.sessions.append(session)
-    except BaseException:
+    except BaseException as exc:
         _take_away(run)
         kept.run = None
+        if isinstance(exc, Exception):
+            # No run names the directory any more, so the message does.
+            raise RigError(
+                f"The rehearsal could not be started: {exc}. Its files are in {directory}"
+            ) from exc
         raise
     run.timer = ed.after(run.seconds, _over)
     ed.message(
