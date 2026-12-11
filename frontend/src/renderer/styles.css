@@ -415,9 +415,28 @@ body {
 }
 
 .rig-project-name {
+  /* It takes the room that is left, so that what follows it is at the right
+     of the row: the dot, and the number of sessions that wait. */
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 700;
+}
+
+/* How many of the project's sessions with agents wait for the user
+   (doc/SUPERVISION.md 8), in the face that "needs you" has in a conversation. */
+.rig-project-waiting {
+  flex: none;
+  color: var(--rig-agent-asking);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* As a buffer's name is: where the theme says what colour the text of the
+   current row is, the number is in that colour. */
+.rig-list-selected-has-fg .rig-project.rig-current > .rig-project-waiting {
+  color: var(--rig-list-selected-fg);
 }
 
 /* A buffer's name, wherever it is listed: under its project in the project

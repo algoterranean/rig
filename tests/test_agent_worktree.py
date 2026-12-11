@@ -1074,6 +1074,20 @@ def test_the_setup_line_of_a_project_is_asked_about_and_run(ui: HeadlessUI, repo
     until(ui, lambda: not (home(repo) / "kit-3").exists())
 
 
+def test_a_session_in_a_worktree_counts_for_the_project_that_it_was_started_from(
+    ui: HeadlessUI, repo: Path
+) -> None:
+    """The count of the project sidebar (doc/SUPERVISION.md 8)."""
+    new_in_worktree(ui, "one")
+    assert value(ui, f"str({S}.worktree)") == str(home(repo) / "one")
+    send(ui, "ask")
+    wait_for(ui, "asking")
+    ui.idle()
+    # The worktree is no project: its session waits in the one that it came from.
+    counts = [(w["name"], w["waiting"]) for w in ui.model.workspaces if not w["meta"]]
+    assert counts == [("alpha", 1)]
+
+
 def test_a_setup_line_that_fails_does_not_stop_the_session(ui: HeadlessUI, repo: Path) -> None:
     (repo / "a.txt").write_text("not committed\n")
     ui.eval("ed.options.agent_worktree_setup = 'echo one; echo two >&2; exit 3'")

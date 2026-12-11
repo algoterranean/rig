@@ -181,6 +181,8 @@ export interface WorkspaceInfo {
   root: string | null;
   current: boolean;
   unsaved: number;
+  /** How many of its sessions with agents wait for the user (doc/SUPERVISION.md 8).  An engine from before the field sends none. */
+  waiting?: number;
   /** The one project that is always there, first: it cannot be renamed, moved or removed. */
   meta?: boolean;
   /** The directories open in its file tree, from its root, as the engine has them kept. */

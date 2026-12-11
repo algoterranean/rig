@@ -99,6 +99,24 @@ def busy(editor: Editor) -> list[tuple[Any, bool, str, str]]:
     return found
 
 
+def waiting(editor: Editor) -> dict[int, int]:
+    """How many sessions of each project wait for the user, by the project's
+    id (doc/SUPERVISION.md 8): the sessions that the queue holds, blocked
+    and finished, of both kinds.  A project with none is left out.  A session
+    in a worktree of its own counts for the project that it was started
+    from, which is the one that it keeps."""
+    counts: dict[int, int] = {}
+    conversations: Any = editor.kept.get(KEY) or ()
+    server: Any = editor.kept.get(SERVER)
+    terminals: Any = server.sessions.values() if server is not None else ()
+    for sessions in (conversations, terminals):
+        for session in sessions:
+            # A terminal session that was started in no project has none.
+            if session.workspace is not None and session.waits() is not None:
+                counts[session.workspace.id] = counts.get(session.workspace.id, 0) + 1
+    return counts
+
+
 def summary(counts: Mapping[str, int]) -> str:
     """What the one item says of the sessions of all projects: "◆ 2 need
     you · 3 done · 5 working".  A count that is zero is left out."""

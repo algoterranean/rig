@@ -171,6 +171,12 @@ dumping its registries.
 - A new notification from frontend to engine, if the engine tolerates its
   absence.
 
+The key `waiting` of a project in the `workspaces` event is a field of the
+second kind (`doc/SUPERVISION.md`, section 8). It was added with `protocol`
+at 1. A frontend that does not use it draws the project sidebar as before.
+A frontend that uses it takes a project without the key as one with no
+session that waits, because an engine from before the key sends none.
+
 Everything else is a new protocol version: changing the arguments of an
 event, changing what a splice means, changing units or indexing, removing
 anything from the base protocol.
