@@ -855,9 +855,9 @@ stage 1 is merged by then.
     another line. In these runs the cursor was on the session that was
     answered last, which was then the last of the queue, so one `N` went
     to the front. From the line of a session in the middle of the queue,
-    `N` goes to the session after it, and the front is as many presses
-    away as sessions wait after that line. The count did not measure that
-    case.
+    `N` goes to the session after it, and the front is one more press
+    away than sessions wait after that line. The count did not measure
+    that case.
   - **The budget cut the bells from one for each request to one.** With
     `at_once`, 10 requests of 30 sessions rang 10 times within some
     seconds. With `boundary` the first rang and 19 notices were held: the
