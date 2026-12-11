@@ -607,6 +607,7 @@ def ended(session: Session) -> None:
     is kept and named otherwise."""
     if session.worktree is None and session not in _preparing():
         if session.unmade or worktree.containing(session.root) is None:
+            _left_alone().discard(session)  # it has no worktree to leave
             return  # most sessions: the project's own tree
     ed.start_task(
         _ended(session),

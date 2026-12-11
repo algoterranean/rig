@@ -327,22 +327,30 @@ def asked(ui: HeadlessUI) -> dict[str, str]:
 
 
 def test_busy_sessions_ask_the_same_in_the_same_order_twice(ui: HeadlessUI) -> None:
-    seed, pace = 4, 0.02
-    # What the three agents of this seed do first is to ask, far enough
-    # apart that the order is theirs and not the machine's.
+    seed, pace = 314, 0.05
+    # What the three agents of this seed do first is to ask.  The first
+    # asks at once and the others 2 seconds apart at this pace, which is
+    # far more than the time by which one process starts after another.
     first = [acpkit.busy_waits(agent_rehearse.seed_of(seed, index), 1)[0] for index in range(3)]
     assert first == [
-        (121.09, "ask", "Edit busy-4000-3.txt"),
-        (45.96, "ask", "pytest -q"),
-        (13.36, "ask", "npm test"),
+        (2.04, "ask", "Edit busy-314000-3.txt"),
+        (47.28, "ask", "make build"),
+        (87.7, "ask", "npm test"),
     ]
-    wanted = [("busy<3>", 1), ("busy<2>", 1), ("busy", 1)]
-    titles = {"busy": "Edit busy-4000-3.txt", "busy<2>": "pytest -q", "busy<3>": "npm test"}
+    wanted = [("busy", 1), ("busy<2>", 1), ("busy<3>", 1)]
+    titles = {"busy": "Edit busy-314000-3.txt", "busy<2>": "make build", "busy<3>": "npm test"}
     for _ in range(2):
         ui.call("agent.rehearse", 3, 5, seed, pace)
-        until(ui, lambda: len(arrived(ui)) == 3, seconds=20.0)
+        until(ui, lambda: len(arrived(ui)) == 3, seconds=30.0)
         assert arrived(ui) == wanted
         assert asked(ui) == titles
+        # No agent asked before it had worked for as long as its seed says.
+        after = value(
+            ui,
+            "[e.at - _rehearse._kept().run.start for e in _attention.record().events() "
+            "if e.kind == 'arrived' and e.at >= _rehearse._kept().run.start]",
+        )
+        assert all(found >= at * pace for found, (at, _, _) in zip(after, first, strict=True))
         # Each session waits for its answer, and does nothing more.
         assert value(ui, "[s.state for s in _agent.sessions()]") == ["asking"] * 3
 
@@ -353,20 +361,30 @@ def git(root: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+def answered(ui: HeadlessUI) -> list[str]:
+    return value(ui, "[e.session for e in _attention.record().events() if e.kind == 'answered']")
+
+
+def report(ui: HeadlessUI) -> list[str]:
+    ui.call("agent.rehearse_report")
+    return value(ui, "ed.buffers.get('*rehearsal*').text").splitlines()
+
+
+REQUESTS = r"Requests: (\d+) arrived, 1 answered, 0 dropped, (\d+) not answered at the end\."
+OVER = "The rehearsal is over: agent.rehearse_report shows its numbers"
+
+
 def test_a_rehearsal_and_its_report(ui: HeadlessUI) -> None:
     seed, pace = 1, 0.04
-    # The agent of the fourth session asks first, and that of the first next.
+    # Three of the five agents ask before they end a turn, so requests
+    # arrive whatever the order is in which the machine starts them.
     first = [acpkit.busy_waits(agent_rehearse.seed_of(seed, index), 1)[0] for index in range(5)]
-    assert [(at, kind) for at, kind, _ in first if at < 100] == [
-        (62.16, "ask"),
-        (31.03, "ask"),
-        (50.27, "end"),
-    ]
+    assert [kind for _, kind, _ in first] == ["ask", "end", "ask", "ask", "end"]
     ui.call("agent.rehearse_report")
     assert ui.message == "No rehearsal has run: agent.rehearse starts one"
-    ui.call("agent.rehearse", 5, 0.1, seed, pace)
+    ui.call("agent.rehearse", 5, 5, seed, pace)
     assert ui.message == (
-        "5 sessions in 3 projects for 0.1 minutes: agent.rehearse_report shows the numbers"
+        "5 sessions in 3 projects for 5 minutes: agent.rehearse_report shows the numbers"
     )
     # The projects are in the list, and the frame stays in its own.
     names = value(ui, "[w.name for w in ed.workspaces if w.removable]")
@@ -388,46 +406,46 @@ def test_a_rehearsal_and_its_report(ui: HeadlessUI) -> None:
     ]
     directory = Path(value(ui, "str(_rehearse._kept().run.directory)"))
     assert git(directory / "rehearsal-1", "log", "--format=%s") == "The start of a rehearsal"
-    until(ui, lambda: len(arrived(ui)) == 2)
-    assert arrived(ui) == [("busy<4>", 1), ("busy", 1)]
-    assert "rehearsal-4" in git(directory / "rehearsal-1", "worktree", "list")
-    # The first request rang, as a request does that is not on screen.
+    # A request arrives, of whichever session, and rings: it is not on screen.
+    until(ui, lambda: len(arrived(ui)) >= 1, seconds=30.0)
     assert ui.model.bells == 1
-    # The key of the queue goes to it, and it is answered where it is shown.
+    assert "rehearsal-4" in git(directory / "rehearsal-1", "worktree", "list")
+    # The key of the queue goes to the request that has waited longest,
+    # and it is answered where it is shown.
+    front = value(ui, "_attention.queue()[0][0].label")
+    assert front == arrived(ui)[0][0]
     ui.keys(*NEXT)
-    assert value(ui, "_agent.session_of(_f.focus.buffer).label") == "busy<4>"
+    assert value(ui, "_agent.session_of(_f.focus.buffer).label") == front
     ui.keys("a")
-    until(ui, lambda: value(ui, "_agent.sessions()[3].state") == "working")
+    until(ui, lambda: answered(ui) == [front])
     # While the rehearsal runs, the report is of the run so far.
-    ui.call("agent.rehearse_report")
-    report = value(ui, "ed.buffers.get('*rehearsal*').text").splitlines()
-    assert report[0] == "Rehearsal: 5 sessions in 3 projects, with agent_notify_when at boundary."
-    assert report[1].startswith("It has run for ") and report[1].endswith(", and goes on.")
-    assert report[2] == f"The seed is 1 and the pace 0.04. Its files are in {directory}"
-    assert report[4] == "Requests: 2 arrived, 1 answered, 0 dropped, 1 not answered at the end."
-    # One request was looked at and answered, so one time is the median of each.
-    assert re.fullmatch(
-        r"From a request to a look at its session +1 +\d+\.\d s +\d+\.\d s", report[7]
-    )
-    assert re.fullmatch(r"From a request to its answer +1 +\d+\.\d s +\d+\.\d s", report[8])
-    assert report[10].startswith("Interruptions: 1, which is ")
-    # When its time is up, the agents stop, and the sessions stay.
-    until(ui, lambda: value(ui, "_rehearse._kept().run.end is not None"), seconds=20.0)
+    lines = report(ui)
+    assert lines[0] == "Rehearsal: 5 sessions in 3 projects, with agent_notify_when at boundary."
+    assert lines[1].startswith("It has run for ") and lines[1].endswith(", and goes on.")
+    assert lines[2] == f"The seed is 1 and the pace 0.04. Its files are in {directory}"
+    found = re.fullmatch(REQUESTS, lines[4])
+    assert found is not None and int(found[1]) - 1 == int(found[2])
+    # One request was answered, so one time is the median of the answers.
+    # The lines after it are one further down if the request was looked at
+    # so soon that it counts as one that arrived on screen.
+    rest = "\n".join(lines[5:])
+    time = r"\d+\.\d s"
+    assert re.search(rf"^From a request to a look at its session +\d+ +{time} +{time}$", rest, re.M)
+    assert re.search(rf"^From a request to its answer +1 +{time} +{time}$", rest, re.M)
+    assert re.search(r"^Interruptions: 1, which is \d+ in an hour\. They delivered", rest, re.M)
+    # An agent of the rehearsal edits a file of its own in its directory.
+    until(ui, lambda: any(directory.glob("**/busy-*.txt")), seconds=30.0)
+    # Another request waits when the time of the rehearsal is up.  The
+    # agents then stop, and the sessions stay.
+    until(ui, lambda: len(arrived(ui)) >= 2, seconds=30.0)
+    ui.eval("_rehearse._over()")
+    assert ui.message == OVER
     until(ui, lambda: value(ui, "all(s.state == 'idle' for s in _agent.sessions())"))
-    assert "The rehearsal is over: agent.rehearse_report shows its numbers" in value(
-        ui, "ed.buffers.get('*messages*').text"
-    )
-    ui.call("agent.rehearse_report")
-    report = value(ui, "ed.buffers.get('*rehearsal*').text").splitlines()
-    assert re.fullmatch(r"It ran for \d+\.\d s\.", report[1])
+    lines = report(ui)
+    assert re.fullmatch(r"It ran for \d+\.\d s\.", lines[1])
     # The requests that still waited were not answered: the end dropped none.
-    found = re.fullmatch(
-        r"Requests: (\d+) arrived, 1 answered, 0 dropped, (\d+) not answered at the end\.",
-        report[4],
-    )
+    found = re.fullmatch(REQUESTS, lines[4])
     assert found is not None and int(found[1]) - 1 == int(found[2]) >= 1
-    # An agent of the rehearsal edited a file of its own in its directory.
-    until(ui, lambda: any(directory.glob("**/busy-*.txt")))
     # With 0 sessions the rehearsal is taken away, and its files stay.
     ui.call("agent.rehearse", 0)
     assert ui.message == f"The rehearsal is taken away. Its files are in {directory}"
@@ -437,16 +455,31 @@ def test_a_rehearsal_and_its_report(ui: HeadlessUI) -> None:
     # The worktrees stay too, whether they hold work or not, and nothing
     # is said of them once their sessions have gone.
     until(ui, lambda: value(ui, "not any(t.name.startswith('agent worktree') for t in ed.tasks)"))
-    listed = git(directory / "rehearsal-1", "worktree", "list")
-    assert "rehearsal-4" in listed
+    assert "rehearsal-4" in git(directory / "rehearsal-1", "worktree", "list")
     assert "rehearsal-5" in git(directory / "rehearsal-2", "worktree", "list")
     for number in (4, 5):
         home = directory / f"rehearsal-{1 + (number - 1) % 3}.worktrees" / f"rehearsal-{number}"
         assert (home / "README.txt").is_file()
     ui.idle()
     assert ui.message == f"The rehearsal is taken away. Its files are in {directory}"
+    # No session is kept for the sake of a worktree that it never had.
+    ui.eval("from rig.std import agent_worktree as _worktree")
+    assert value(ui, "len(_worktree._left_alone())") == 0
     ui.call("agent.rehearse", 0)
     assert ui.message == "There is no rehearsal to take away"
+
+
+def test_a_rehearsal_ends_when_its_minutes_are_up(ui: HeadlessUI) -> None:
+    # A rehearsal of a second and a half, whatever its agents do in it.
+    ui.call("agent.rehearse", 3, 0.025, 1, 0.04)
+    assert value(ui, "_rehearse._kept().run.end") is None
+    until(ui, lambda: value(ui, "_rehearse._kept().run.end is not None"), seconds=30.0)
+    assert OVER in value(ui, "ed.buffers.get('*messages*').text")
+    ran = value(ui, "_rehearse._kept().run.end - _rehearse._kept().run.start")
+    assert ran >= 1.5
+    # No agent works on, and one that was not ready by then gets no prompt.
+    until(ui, lambda: value(ui, "all(s.state == 'idle' for s in _agent.sessions())"), seconds=30.0)
+    assert re.fullmatch(r"It ran for \d+\.\d s\.", report(ui)[1])
 
 
 def test_a_request_of_the_first_moment_is_of_the_rehearsal(ui: HeadlessUI) -> None:
