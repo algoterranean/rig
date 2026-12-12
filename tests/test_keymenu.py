@@ -194,6 +194,16 @@ def test_the_standard_menus_name_commands_and_menus_that_exist() -> None:
                 assert item.command in commands, (name, item)
 
 
+def test_the_main_menu_has_the_agents_at_a() -> None:
+    menus = KeyMenus()
+    install(menus)
+    main = menus.resolved("main")
+    assert main is not None
+    opens = {item.keys: item.menu for item in main.items() if item.menu is not None}
+    assert opens[("a",)] == "agents"
+    assert ("i",) not in opens
+
+
 # -- as rows of text ---------------------------------------------------------------
 
 
