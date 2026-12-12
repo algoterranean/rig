@@ -64,6 +64,25 @@ What each region holds is in `doc/WORKSPACE.md` (section 5). In short:
 `Workspace`, because `rig/project.py` already means a directory's
 `.rig/settings.toml`.
 
+## Designing the interface: follow doc/INTERFACE.md
+
+Every change to the user interface follows `doc/INTERFACE.md`. This
+includes a new component, a change to how something looks, reads or
+behaves, a new face, icon, key, message or label, and a change to the words
+that the engine sends to a frontend.
+
+- Read its sections 4 and 5 (the principles and the tokens) before you
+  design anything, and the parts of sections 6 to 11 that your change
+  touches.
+- Answer the questions of its section 12 before you open a pull request.
+  Cite a rule by its number ("C3", "F6") in reviews, commits and pull
+  requests.
+- Do not copy a pattern from the code because it is there. Section 13 lists
+  the known departures from the rules.
+- If a design needs to break a rule, change the rule in `doc/INTERFACE.md`
+  in the same pull request, and say why. A decision that the owner recorded
+  in a feature's document wins over a rule.
+
 ## Testing: run what the change touches
 
 Run only the tests that are related to the code that you changed. The full
