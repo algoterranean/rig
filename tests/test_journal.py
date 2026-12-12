@@ -38,6 +38,28 @@ def engine(data: Path, *, quick: bool = True) -> Iterator[HeadlessUI]:
             yield ui
 
 
+def test_a_frontend_that_draws_the_workbench_is_offered_a_button(tmp_path: Path) -> None:
+    """The offer is a notice with a button that recovers, and does not ask
+    the user to remember a command (doc/CONSISTENCY.md stage 3)."""
+    data = tmp_path / "data"
+    with engine(data) as ui:
+        ui.eval("_s = ed.buffers.get('*scratch*'); _s.insert(len(_s), 'scratch work')")
+        wait_for(lambda: "scratch work" in texts(data).get("*scratch*", ""))
+        os.kill(value(ui.client, "__import__('os').getpid()"), signal.SIGKILL)
+        time.sleep(0.2)
+    with (
+        running_engine(env={"RIG_DATA_DIR": str(data)}) as path,
+        HeadlessUI(path, rows=12, cols=100, attach={"capabilities": ["panels", "workbench"]}) as ui,
+    ):
+        ui.idle()
+        said = "Unsaved text from a buffer was kept when the editor last stopped."
+        assert ui.message == said and ui.model.message == (said, "warning")
+        assert ui.model.buttons == [["Recover…", "recover"]]
+        # The button runs the command that it names.
+        ui.call("recover")
+        assert "*scratch*  (no file)  " in value(ui.client, "ed.buffers.get('*recover*').text")
+
+
 def entries(data: Path) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
     for path in sorted((data / "journal").glob("*/*.json")):

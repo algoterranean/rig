@@ -15,9 +15,11 @@ from rig import conflict, vcs
 from rig.agent import status as agent_status
 from rig.debug import status as debug_status
 from rig.options import Option
+from rig.window import tab_title
 
 if TYPE_CHECKING:
     from rig.editor import Editor
+    from rig.text.buffer import Buffer
     from rig.window import Frame
 
 # Every region that can be shown and hidden, and the width in ems of those
@@ -75,6 +77,27 @@ def describe_regions(frame: Frame) -> dict[str, dict[str, Any]]:
     return described
 
 
+# A buffer with one of these locals is listed whatever it holds: a
+# conversation, a terminal, and one that names itself for its tab.
+_ALWAYS_LISTED = ("agent_session", "terminal", "tab_title")
+
+
+def _empty_and_internal(buffer: Buffer) -> bool:
+    """Whether BUFFER is one of the editor's own, such as `*scratch*` and
+    `*messages*`, and holds nothing: it is not listed in the project sidebar
+    until it does (doc/CONSISTENCY.md stage 3, Q3).  The rows are worked
+    out again at each sync, so one that fills or empties comes or goes."""
+    name = buffer.name
+    return (
+        len(name) > 1
+        and name.startswith("*")
+        and name.endswith("*")
+        and buffer.file is None
+        and len(buffer) == 0
+        and not any(key in buffer.locals for key in _ALWAYS_LISTED)
+    )
+
+
 def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
     from rig import filetree
 
@@ -97,8 +120,12 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
         # (scratch, messages, help) are under the default project.
         rows: list[dict[str, Any]] = []
         for buffer in workspaces.listed(workspace):
+            if buffer is not showing and _empty_and_internal(buffer):
+                continue
             row: dict[str, Any] = {
                 "name": buffer.name,
+                # What its tab says, which the row shows (doc/CONSISTENCY.md stage 3).
+                "title": tab_title(buffer),
                 "modified": bool(buffer.modified),
                 "active": buffer is showing and (workspace is frame.workspace or workspace.meta),
             }

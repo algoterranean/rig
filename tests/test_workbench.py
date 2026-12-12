@@ -649,12 +649,24 @@ def test_each_project_lists_its_open_buffers_and_meta_the_editors_own(
     # and the editor's own buffers are always under it, whatever the frame shows.
     ui.eval("ed.buffers.kill(ed.buffers.get('stray.txt'))")
     assert list(rows()) == ["meta", "alpha", "beta"] and rows()["meta"] == []
-    own = [(b["name"], b["active"]) for b in ui.model.workspaces[0]["buffers"]]
-    assert own == [("*scratch*", False), ("*messages*", False)]
+    # Of those, one that holds nothing is not listed, unless it is on show
+    # (doc/CONSISTENCY.md stage 3, Q3): `*scratch*` is empty, `*messages*` is not.
+
+    def own() -> list[tuple[str, bool]]:
+        ui.idle()
+        return [(b["name"], b["active"]) for b in ui.model.workspaces[0]["buffers"]]
+
+    assert value(ui, "len(ed.buffers.get('*scratch*'))") == 0
+    assert own() == [("*messages*", False)]
     ui.call("buffers.switch", "*scratch*")  # shown where the frame is: no project is switched to
     assert value(ui, "(_f.workspace.name, _f.window.buffer.name)") == ("alpha", "*scratch*")
-    own = [(b["name"], b["active"]) for b in ui.model.workspaces[0]["buffers"]]
-    assert own == [("*scratch*", True), ("*messages*", False)]
+    assert own() == [("*scratch*", True), ("*messages*", False)]
+    # It stays listed once it holds something, and goes again when it is emptied.
+    ui.type("note")
+    ui.call("buffers.switch", "b.txt")
+    assert own() == [("*scratch*", False), ("*messages*", False)]
+    ui.eval("_sb = ed.buffers.get('*scratch*'); _sb.delete(0, len(_sb))")
+    assert own() == [("*messages*", False)]
 
 
 # -- the outline in the options sidebar (WORKSPACE 5.6, ALG-38) -----------------------------------

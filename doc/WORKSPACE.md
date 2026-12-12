@@ -53,7 +53,7 @@ All by the user, 2026-11-27, unless a reason says otherwise.
 | W12 | Each frame has its own current project. Two Electron windows can show two projects. | |
 | W13 | A project with unsaved buffers cannot be removed until they are saved or killed. | |
 | W14 | A panel docked at the bottom sits under the main area only; the sidebars run the full height beside it. | As VS Code has it by default. |
-| W15 | The centre of the meta bar shows the project's name, as the button that opens the search (`apropos.search`; `M-x` before ALG-19). | |
+| W15 | The centre of the meta bar is the button that opens the search (`apropos.search`; `M-x` before ALG-19). It looks like a field: a magnifier and "Search everything". The project's name is in the window's title. | doc/CONSISTENCY.md stage 3: it showed the project's name, and looked like a title. |
 | W16 | Every comparison uses the one diff view: git's, two files, two buffers, a buffer and its file. A side that is a real buffer can be edited. | Proposed in ALG-40. One view to learn, and one set of commands that work in it. |
 | W17 | A conflict is resolved in the one buffer that has git's markers, with a minor mode. There is no merge view of three panes. | Proposed in ALG-40. It needs no new layout, and the file on the disk is what the buffer shows. |
 | W18 | `diff.take` works in `git.diff`, where it reverts one block to git's version. `diff.give` is refused there. | Proposed in ALG-40. It is an ordinary edit that `undo` reverses. Staging by block is ALG-37. |
@@ -166,7 +166,8 @@ Decided by the user, 2026-11-28.
 - **What is in it:** a file opened while it is the project showing, and
   not under another project's directory; any file under `~/.rig`; and,
   in the project sidebar, the editor's own buffers (`*scratch*`,
-  `*messages*`, help), which are always listed under it. Those still
+  `*messages*`, help), which are listed under it while they hold
+  something or are on show (doc/CONSISTENCY.md stage 3). Those still
   belong to no project in the sense that matters when one is shown: it is
   shown in whatever project the frame is in, with no switch. The
   conversation of a session with an agent has a name in stars too, but it
@@ -229,7 +230,7 @@ Decided by the user, 2026-11-28.
 - On macOS it is the window's title bar: the native bar is hidden, the
   traffic lights sit inset at its left, and the bar drags the window. On
   other platforms it is a strip under the native frame.
-- Centre: a field showing the project's name. Clicking it, or `s-p`, opens
+- Centre: a field with a magnifier and "Search everything". Clicking it, or `s-p`, opens
   the search of everything (`apropos.search`, `doc/SEARCH.md`). `s-P` and
   `M-x` open the command palette (`execute_command`), which the field
   opened before ALG-19.
@@ -610,7 +611,9 @@ was clicked". A window keeps the tabs that were closed in it alone
   project sidebar, but for those whose tabs were closed in that window
   alone. A window shows one of its tabs.
 - The default project's list has the editor's own buffers too (scratch,
-  messages, help). In another project's window, one of those is a tab only
+  messages, help), each while it holds something or is on show. A row and
+  a tab say a buffer's `tab_title` where it has one (a conversation's
+  session title), and its name is the tooltip. In another project's window, one of those is a tab only
   while that window shows it, and comes last.
 - The order is the order the buffers were opened in, until a tab is moved:
   `tabs.move_left`, `tabs.move_right`, or dragging it. A move is of the

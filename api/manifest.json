@@ -3196,7 +3196,7 @@
   {
    "name": "rig.window.Frame.show_message",
    "kind": "method",
-   "signature": "(self, text: 'str', kind: 'str' = 'info') -> 'None'",
+   "signature": "(self, text: 'str', kind: 'str' = 'info', buttons: 'list[tuple[str, str]] | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

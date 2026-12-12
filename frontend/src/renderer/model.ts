@@ -44,7 +44,10 @@ export interface ViewInfo {
 }
 
 export interface TabInfo {
+  /** What the tab says: the buffer's `tab_title`, or its name. */
   title: string;
+  /** The buffer's own name, for the tooltip where it has no file. */
+  name?: string;
   modified: boolean;
   active: boolean;
   path?: string;
@@ -194,7 +197,7 @@ export interface WorkspaceInfo {
   git_folded?: string[];
   /** Its open buffers, by name: `active` is the one the focused window shows. */
   /** Its open buffers.  `kind` is `agent` for the conversation of a session with an agent. */
-  buffers?: { name: string; modified: boolean; active: boolean; path?: string; git?: string; kind?: string }[];
+  buffers?: { name: string; title?: string; modified: boolean; active: boolean; path?: string; git?: string; kind?: string }[];
 }
 
 /** An item of the status bar.  One with a `command` runs it when clicked. */
@@ -247,7 +250,8 @@ export class FrameModel {
   minibuffers = new Map<number, { host: Record<string, unknown>; options: Record<string, unknown> }>();
   /** `doc` is text shown beside the list, or alone when there are no items (doc/LSP.md 7). */
   popup: { items: [string, string][]; selected: number; view: number; line: number; offset: number; doc: string } | null = null;
-  message: { text: string; kind: string } | null = null;
+  /** The latest message.  A notice has buttons, each [its label, the command it runs]. */
+  message: { text: string; kind: string; buttons: [string, string][] } | null = null;
   keys = "";
   menu: unknown[] = [];
 
@@ -407,7 +411,7 @@ export class FrameModel {
         case "message": {
           const text = (a[0] as Run[]).map((run) => run[1]).join("");
           if (a[1] === "keys") this.keys = text;
-          else this.message = { text, kind: a[1] as string };
+          else this.message = { text, kind: a[1] as string, buttons: Array.isArray(a[2]) ? (a[2] as [string, string][]) : [] };
           break;
         }
         case "menu":

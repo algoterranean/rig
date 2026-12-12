@@ -371,7 +371,7 @@ function render(): void {
   }
   if (frame.message && frame.message !== shownMessage) {
     shownMessage = frame.message;
-    chrome.setMessage(frame.message.text, frame.message.kind);
+    chrome.setMessage(frame.message.text, frame.message.kind, frame.message.buttons);
   }
   chrome.setKeys(frame.keys);
   workbench.update(frame);

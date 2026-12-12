@@ -2973,7 +2973,11 @@ journal keeps the text of every buffer with unsaved changes on disk.
 - **At start.** Entries in directories whose lock no running engine holds
   are what earlier engines left. If there are any, the first frame to attach
   is told: "Unsaved text from 2 buffers was kept when the editor last
-  stopped: M-x recover".
+  stopped." A frontend that draws the workbench shows it as a notice with a
+  button, "Recover…", that runs `recover`, and one that dismisses it; it
+  stays until one is pressed (`Frame.show_message` with buttons,
+  doc/CONSISTENCY.md stage 3). Another frontend is told the message with
+  ": M-x recover" after it.
 - **`recover`** lists them: name, file, time, length, and whether the file
   has changed on disk since. Return on a line (`recover.take`) puts the text
   in the buffer visiting that file, or one of that name, leaves it unsaved

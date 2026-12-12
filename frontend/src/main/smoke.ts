@@ -2132,6 +2132,13 @@ export async function runSmoke(
           return { icons: document.querySelectorAll('.rig-agent-buffer svg.rig-agent-icon').length, before: icon.nextElementSibling === name,
             middle: Math.abs((i.top + i.bottom) / 2 - (n.top + n.bottom) / 2), nameLeft: n.left, iconRight: i.right }; })()`,
       );
+      // Its row says what its tab says, the session's title, and its buffer's name is the tooltip
+      // (doc/CONSISTENCY.md stage 3).
+      const named = await js<{ text: string; tooltip: string } | null>(
+        `(() => { const row = document.querySelector('.rig-project-buffer.rig-agent-buffer'); if (!row) return null;
+          return { text: row.querySelector('.rig-buffer-name')?.textContent ?? '', tooltip: row.title }; })()`,
+      );
+      check("consistency.a_conversations_row_says_its_title", named !== null && named.text === "Scripted agent" && named.tooltip === "*agent: kit*", { named });
       check(
         "consistency.a_conversation_in_the_project_sidebar_has_its_sign",
         signed !== null && signed.icons >= 1 && signed.before && signed.middle <= 2 && signed.nameLeft >= signed.iconRight && signed.nameLeft - signed.iconRight <= 10,
@@ -2462,7 +2469,7 @@ export async function runSmoke(
         JSON.stringify(open.projects.slice(1).map((p) => [p.name, p.current])) === '[["alpha",false],["beta",true]]' &&
           // The default project is first, called by its directory, which is the test's own.
           open.projects[0]?.current === false && open.projects[0]?.name === (await pyText("ed.workspaces.meta.name")).slice(1, -1) &&
-          open.centre === "beta" && open.statusLeft[0] === "beta" && open.statusRight[0] === "Ln 1, Col 1" &&
+          open.centre === "Search everything" && open.statusLeft[0] === "beta" && open.statusRight[0] === "Ln 1, Col 1" &&
           open.statusRight.includes("UTF-8") && open.statusRight.includes("LF") &&
           JSON.stringify(open.toggles) === '{"project":true,"details":true,"bottom":false,"options":false}',
         open,
@@ -2498,6 +2505,30 @@ export async function runSmoke(
       const below = my + mh - ((commandField[1] as number) + (commandField[3] as number));
       check("workbench.the_command_field_has_room_around_it", above >= 5 && below >= 5 && Math.abs(above - below) <= 1.5, { commandField, meta: [mx, my, mw, mh], above, below });
 
+      // The field that searches everything looks like one: a magnifier and a placeholder in `dim`
+      // (doc/CONSISTENCY.md stage 3).
+      const searchField = await js<{ text: string; magnifier: boolean; colour: string; dim: string }>(
+        `(() => { const f = document.querySelector('.rig-meta-centre'); const p = f.querySelector('.rig-meta-placeholder');
+          const probe = document.createElement('span'); probe.style.color = 'var(--rig-dim)'; document.body.append(probe);
+          const dim = getComputedStyle(probe).color; probe.remove();
+          return { text: f.textContent, magnifier: f.querySelector('svg.rig-meta-magnifier') !== null, colour: p ? getComputedStyle(p).color : '', dim }; })()`,
+      );
+      check("consistency.the_search_field_has_its_placeholder", searchField.text === "Search everything" && searchField.magnifier && searchField.colour === searchField.dim, searchField);
+      // A message with buttons is a notice, which a click reaches and which stays until it is dismissed.
+      await control.eval(`${fr}.show_message('Some text was kept.', 'warning', [('Recover…', 'recover')])`);
+      await settle();
+      const notice = await js<{ buttons: string[]; reachable: boolean } | null>(
+        `(() => { const n = document.querySelector('.rig-notice'); if (!n) return null;
+          return { buttons: [...n.querySelectorAll('button')].map((b) => b.textContent), reachable: getComputedStyle(n).pointerEvents !== 'none' }; })()`,
+      );
+      await js(`document.querySelector('.rig-notice .rig-notice-dismiss')?.click()`);
+      await settle();
+      const dismissed = await js<boolean>("document.querySelector('.rig-notice') === null");
+      check(
+        "consistency.a_notice_has_its_buttons_and_is_dismissed",
+        notice !== null && notice.buttons.join("|") === "Recover…|Dismiss" && notice.reachable && dismissed,
+        { notice, dismissed },
+      );
       // The accent's colour is on the keyboard's focus, the selection and the current place only,
       // and on a conversation in the project sidebar, which also has its sign (doc/CONSISTENCY.md stage 2).
       const accented = await js<{ accent: string; found: string[]; agentIcons: number }>(
@@ -2542,7 +2573,7 @@ export async function runSmoke(
       const shownText = await js<string>("document.querySelector('.rig-window .rig-content')?.textContent ?? ''");
       check(
         "workbench.a_click_on_a_project_switches_to_it",
-        switched.projects[1]?.current === true && switched.centre === "alpha" && shownText === "in alpha" &&
+        switched.projects[1]?.current === true && switched.centre === "Search everything" && shownText === "in alpha" &&
           (await pyText("_wf.workspace.name")) === "'alpha'" && (await js<string>("document.title")) === "alpha - Rig",
         { projects: switched.projects, shownText, title: await js<string>("document.title") },
       );
@@ -5344,11 +5375,14 @@ export async function runSmoke(
     // The new engine found what the dead one left, and said so unasked.
     const offer = (await ui()).chrome.message;
     const left = (await fresh?.eval("[e.text for e in ed.journal.left_behind() if e.name == 'keys']")) as string;
+    // It is a notice with a button that recovers (doc/CONSISTENCY.md stage 3).
+    const offerButtons = await js<string[]>("[...document.querySelectorAll('.rig-notice button')].map((b) => b.textContent)");
+    await js(`document.querySelector('.rig-notice .rig-notice-dismiss')?.click()`);
     check(
       "step11.unsaved_text_is_offered_after_the_engine_dies",
-      journaled !== "0" && offer.startsWith("Unsaved text from") && offer.endsWith("M-x recover") &&
-        left === "['typed in the first, back shared text']",
-      { journaled, offer, left },
+      journaled !== "0" && offer.startsWith("Unsaved text from") && offer.endsWith("was kept when the editor last stopped.") &&
+        offerButtons.join("|") === "Recover…|Dismiss" && left === "['typed in the first, back shared text']",
+      { journaled, offer, offerButtons, left },
     );
     type("alive");
     for (let i = 0; i < 60; i++) {

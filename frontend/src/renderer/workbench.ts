@@ -129,6 +129,20 @@ function gearIcon(): SVGSVGElement {
   return svg;
 }
 
+/** A magnifier: the sign of the field that searches everything. */
+function magnifierIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  for (const [name, value] of Object.entries({ viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", class: "rig-meta-magnifier" })) {
+    svg.setAttribute(name, String(value));
+  }
+  const lens = document.createElementNS(SVG, "circle");
+  for (const [name, value] of Object.entries({ cx: 6.8, cy: 6.8, r: 4.3 })) lens.setAttribute(name, String(value));
+  const handle = document.createElementNS(SVG, "path");
+  handle.setAttribute("d", "M10 10l3.8 3.8");
+  svg.append(lens, handle);
+  return svg;
+}
+
 /** A speech bubble: the sign of a conversation with an agent, before its name in
  * the project sidebar (doc/CONSISTENCY.md stage 2, Q2). */
 function agentIcon(): SVGSVGElement {
@@ -186,6 +200,11 @@ export class Workbench {
     this.centre.title = "Search everything: projects, files, buffers, commands, settings, help and keys";
     this.centre.setAttribute("aria-label", "Search everything");
     this.centre.addEventListener("click", () => host.command("apropos.search"));
+    // It looks like a field: a magnifier and a placeholder.  The project's name
+    // is in the window's title (doc/CONSISTENCY.md stage 3).
+    const placeholder = el("span", "rig-meta-placeholder");
+    placeholder.textContent = "Search everything";
+    this.centre.append(magnifierIcon(), placeholder);
     const toggles = el("div", "rig-meta-toggles");
     for (const [region, icon, title, command] of TOGGLES) {
       const button = el("button", "rig-meta-toggle", title);
@@ -433,8 +452,6 @@ export class Workbench {
     const key = JSON.stringify(workspaces);
     if (key === this.drawn.workspaces) return;
     this.drawn.workspaces = key;
-    const current = workspaces.find((w) => w.current);
-    this.centre.textContent = current ? current.name : "Rig"; // text, never markup
     // A project's place among those that can be moved: meta, at the top, is not one of them.
     const movable = workspaces.filter((w) => !w.meta);
     const rows = workspaces.map((workspace) => {
@@ -505,7 +522,8 @@ export class Workbench {
         item.dataset["buffer"] = buffer.name;
         item.title = buffer.path ?? buffer.name;
         const label = el("span", "rig-project-buffer-name rig-buffer-name");
-        label.textContent = buffer.name; // text, never markup
+        // What its tab says (a conversation's title); its own name is the tooltip.
+        label.textContent = buffer.title ?? buffer.name; // text, never markup
         const dot = el("span", "rig-project-unsaved");
         dot.textContent = buffer.modified ? "●" : "";
         if (buffer.modified) dot.title = "Not saved";

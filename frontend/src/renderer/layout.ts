@@ -186,7 +186,8 @@ export class MainArea {
     button.dataset["index"] = String(index);
     button.setAttribute("role", "tab");
     button.setAttribute("aria-selected", tab.active ? "true" : "false");
-    button.title = tab.path ?? tab.title;
+    // It says what the buffer says of itself; its file, or its own name, is the tooltip.
+    button.title = tab.path ?? tab.name ?? tab.title;
     const title = document.createElement("span");
     title.className = "rig-tab-title rig-buffer-name";
     title.textContent = tab.title; // text, never markup

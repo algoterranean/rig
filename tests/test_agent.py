@@ -246,7 +246,14 @@ def test_a_conversation_is_its_projects_and_a_new_project_shows_none(
     # Its row in the project sidebar says that it is a conversation, which is coloured.
     ui.idle()
     rows = {b["name"]: b.get("kind") for w in ui.model.workspaces for b in w["buffers"]}
-    assert rows["*agent: kit*"] == "agent" and rows["*scratch*"] is None
+    assert rows["*agent: kit*"] == "agent" and rows["*messages*"] is None
+    # Its row and its tab say what the conversation says of itself, as the
+    # terminal panel's tabs do, and not the buffer's name, which is the
+    # tooltip's (doc/CONSISTENCY.md stage 3).
+    titles = {b["name"]: b["title"] for w in ui.model.workspaces for b in w["buffers"]}
+    assert titles["*agent: kit*"] == "Scripted agent" and titles["*messages*"] == "*messages*"
+    tabs = value(ui, "[(t['title'], t['name']) for t in _f.window.info()['tabs']]")
+    assert tabs == [("Scripted agent", "*agent: kit*")]
     # A project that is added has nothing of alpha's on show: one window, on
     # the scratch buffer.
     ui.call("project.add", str(make_project(tmp_path, "beta")))

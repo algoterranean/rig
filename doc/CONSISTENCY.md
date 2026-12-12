@@ -1,6 +1,6 @@
 # The consistency of the interface
 
-Status: being built. Stages 1, 6 and 2 are built (section 9). It was written on 2026-12-12 from a review of
+Status: being built. Stages 1, 6, 2 and 3 are built (section 9). It was written on 2026-12-12 from a review of
 a screenshot of the Electron frontend: two conversations side by side, with
 all three sidebars shown, in a light theme. Section 3 lists what the review
 found. Section 5 is the plan, in six stages, each of which ends in
@@ -461,6 +461,44 @@ one of them uses the word as it is here.
   smoke checks `consistency.the_accent_is_on_focus_and_selection_only`
   and `consistency.a_conversation_in_the_project_sidebar_has_its_sign`
   are new, and `agent.a_group_of_tool_calls_opens` clicks on the sign.
+
+### Stage 3
+
+- **Names.** `tab_title(buffer)` in `rig/window.py` is what a tab and a
+  row of the project sidebar say: the buffer's local `tab_title`, a text
+  or a function of the buffer, or its name. The terminal panel's tabs, the
+  main area's tabs and the project sidebar use it; `_tab_title` of
+  `rig/panels.py` is gone. A tab is sent `name` as well as `title`, and a
+  row `title` as well as `name`, which stays what `buffers.switch` is
+  given. The name is the tooltip, where the buffer has no file.
+- **Internal buffers.** A buffer whose name begins and ends with a star,
+  that visits no file, holds nothing, and is not a conversation, a
+  terminal or one that names itself (`_empty_and_internal` in
+  `rig/workbench.py`) is not listed, unless the focused window shows it.
+  The rows are worked out at each sync and sent when they change, so one
+  that fills or empties comes or goes with no other signal.
+- **The recovery.** `Frame.show_message` takes buttons, each a label and a
+  command, sent as a fourth element of `message`. The Electron frontend
+  draws such a message as a notice: a toast that a click reaches, with a
+  button for each and "Dismiss", which stays until one is pressed. The
+  journal's offer is "Unsaved text from 2 buffers was kept when the
+  editor last stopped." with "Recover…", to a frontend that draws the
+  workbench, and the old message with ": M-x recover" to another.
+- **The search field** has a magnifier and "Search everything" in `dim`,
+  which stage 6 holds to 4.5:1 (the `placeholder` face is not). The
+  window's title had the project's name already ("alpha - Rig").
+- Not done: the modeline still says the buffer's name; the plan did not
+  ask for it.
+- Tests: `tests/test_agent.py` (a conversation's row and tab say
+  "Scripted agent"), `tests/test_workbench.py` (`*scratch*` comes and
+  goes), `tests/test_tabs.py` (a tab's `name`), `tests/test_journal.py`
+  (`test_a_frontend_that_draws_the_workbench_is_offered_a_button`); the
+  smoke checks `consistency.a_conversations_row_says_its_title`,
+  `consistency.the_search_field_has_its_placeholder` and
+  `consistency.a_notice_has_its_buttons_and_is_dismissed`, and
+  `step11.unsaved_text_is_offered_after_the_engine_dies` now expects the
+  notice. No smoke check found a view by its tab's text, so none needed
+  changing.
 
 ### Stage 6
 

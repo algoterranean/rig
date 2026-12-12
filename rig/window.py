@@ -844,7 +844,10 @@ class Window(View):
             tabs: list[dict[str, Any]] = []
             for buffer in self.tabs:
                 tab: dict[str, Any] = {
-                    "title": buffer.name,
+                    # What it says of itself, and its own name for the tooltip
+                    # (doc/CONSISTENCY.md stage 3).
+                    "title": tab_title(buffer),
+                    "name": buffer.name,
                     "modified": bool(buffer.modified),
                     "active": buffer is self.buffer,
                 }
@@ -1009,7 +1012,8 @@ class Frame:
         self.places: list[str] = []
         self.last_clipboard: str | None = None
         self._sent_minibuffers: dict[int, Any] = {}
-        self._messages: list[tuple[str, str]] = []
+        # (text, kind, buttons): a button is [its label, the command it runs].
+        self._messages: list[tuple[str, str, list[list[str]]]] = []
         self._bell = False  # whether the frontend is to be told to ring
         self._keys_text: str | None = None
         self._sent_keys: str | None = None
@@ -1338,9 +1342,14 @@ class Frame:
         self.schedule_update()
 
     @provisional("0.1")
-    def show_message(self, text: str, kind: str = "info") -> None:
-        """Send a transient message to this frame's frontend."""
-        self._messages.append((text, kind))
+    def show_message(
+        self, text: str, kind: str = "info", buttons: list[tuple[str, str]] | None = None
+    ) -> None:
+        """Send a transient message to this frame's frontend.  With BUTTONS,
+        each a label and the name of a command, a frontend that draws the
+        workbench shows it as a notice that stays until it is dismissed or a
+        button is pressed (doc/CONSISTENCY.md stage 3)."""
+        self._messages.append((text, kind, [[label, name] for label, name in buttons or ()]))
         del self._messages[:-20]
         self.schedule_update()
 
@@ -1477,8 +1486,11 @@ class Frame:
             elif self._popup_shown:
                 body.append(["popup_hide"])
                 self._popup_shown = False
-        for text, kind in self._messages:
-            body.append(["message", [[None, text, 0]], kind])
+        for text, kind, buttons in self._messages:
+            message: list[Any] = ["message", [[None, text, 0]], kind]
+            if buttons:
+                message.append(buttons)
+            body.append(message)
         self._messages = []
         if self._bell:
             self._bell = False
@@ -1708,3 +1720,14 @@ class Frame:
     def __repr__(self) -> str:
         state = "attached" if self.attached else "detached"
         return f"<Frame {self.id} {state}>"
+
+
+def tab_title(buffer: Buffer) -> str:
+    """What a tab of BUFFER, and its row in the project sidebar, say: the
+    buffer's name, unless it has something better to say of itself in its
+    local `tab_title`, a text or a function of the buffer (a conversation
+    says its session's title, a terminal its command)."""
+    title: Any = buffer.locals.get("tab_title")
+    if callable(title):
+        return str(title(buffer))
+    return str(title) if title else buffer.name

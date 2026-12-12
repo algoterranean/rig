@@ -257,6 +257,30 @@ body {
   background: var(--rig-input) !important;
 }
 
+/* The field's magnifier and placeholder, in `dim`, which is held to 4.5:1. */
+.rig-meta-centre {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+}
+
+.rig-meta-magnifier {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: var(--rig-dim);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.rig-meta-placeholder {
+  color: var(--rig-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .rig-meta-centre:hover,
 .rig-meta-toggle:hover {
   background: var(--rig-hover) !important;
@@ -1129,6 +1153,35 @@ body {
 
 .rig-toast-error {
   border-left-color: var(--rig-error);
+}
+
+/* A notice: a toast with buttons, which a click reaches. */
+.rig-notice {
+  pointer-events: auto;
+}
+
+.rig-notice-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5em;
+  margin-top: 0.4em;
+}
+
+.rig-notice-button {
+  font: inherit;
+  color: var(--rig-button-fg);
+  background: var(--rig-button);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0.15em 0.8em;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.rig-notice-dismiss {
+  color: inherit;
+  background: transparent;
+  border-color: var(--rig-border);
 }
 
 /* -- selections and cursors ----------------------------------------------- */

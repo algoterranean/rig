@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from rig.options import Option
 from rig.stability import provisional
-from rig.window import View
+from rig.window import View, tab_title
 
 if TYPE_CHECKING:
     from rig.text.buffer import Buffer
@@ -186,7 +186,7 @@ class Panel:
             "visible": self.visible and bool(self.tabs),
             "mode": self.mode,
             "size": self.size,
-            "tabs": [{"view": tab.id, "title": _tab_title(tab)} for tab in self.tabs],
+            "tabs": [{"view": tab.id, "title": tab_title(tab.buffer)} for tab in self.tabs],
             "active": self.active.id if self.active is not None else None,
         }
         if self.new_tab is not None:
@@ -206,15 +206,6 @@ class Panel:
 
     def __repr__(self) -> str:
         return f"<Panel {self.name} {self.mode} {len(self.tabs)} tabs>"
-
-
-def _tab_title(tab: View) -> str:
-    """What the tab of a view says: the buffer's name, unless the buffer has
-    something better to say of itself."""
-    title: Any = tab.buffer.locals.get("tab_title")
-    if callable(title):
-        return str(title(tab.buffer))
-    return str(title) if title else tab.buffer.name
 
 
 def place(frame: Frame, buffer: Buffer, role: str, *, focus: bool) -> View:

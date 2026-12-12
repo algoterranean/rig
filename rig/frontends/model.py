@@ -121,6 +121,7 @@ class FrameModel:
         self.minibuffers: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
         self.popup: dict[str, Any] | None = None
         self.message: tuple[str, str] | None = None  # (text, kind) of the latest message
+        self.buttons: list[list[str]] = []  # the buttons of the latest message, if a notice
         self.keys = ""  # a pending key sequence or prefix argument
         # The key menu that is open, as the engine describes it (doc/KEYMENUS.md 5).
         self.keymenu: dict[str, Any] | None = None
@@ -287,6 +288,8 @@ class FrameModel:
                 else:
                     self.message = (text, args[1])
                     self.messages.append((text, args[1]))
+                    # The buttons of a notice: [label, command] each.
+                    self.buttons = [list(b) for b in args[2]] if len(args) > 2 else []
             elif name == "menu":
                 self.menu = args[0]
             else:
