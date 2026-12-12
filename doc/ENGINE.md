@@ -363,7 +363,13 @@ marks (`gutter`, below). Each run is one of:
   colour: `unknown` (grey, with no arc), `warning` or `error`. A field may
   also have `"below"`, a side of items as `info` has, which the frontend
   draws under the field's border at its right: the ring of a plan's limits
-  is there (`doc/ACP.md` 30.4).
+  is there (`doc/ACP.md` 30.4). Sent only to a frontend that claims the
+  capability `typeset` are `{"math": tex}`, maths in TeX, with `"block":
+  true` for maths that is a block of its own, and `{"table": {"align",
+  "rows"}}`, a table whose first row is its header (`doc/ACP.md` M12 and
+  M13). A cell of a table is a list of pieces: `[text, face_id]`, with a
+  third item `{"command", "title"}` that a click runs, as in a block below
+  a line, or `{"math": tex}`.
 
 The engine keeps every selection end on a grapheme cluster boundary (5.8),
 so a cursor is never placed inside a cluster.
@@ -375,6 +381,21 @@ in `layout.move` and `layout.scroll` (4.4). Line numbers are the buffer's
 throughout, so a `numbers` column shows a gap across a closed fold, as it
 should, and `selections`, `reveal` and `view.viewport` mean what they meant.
 The engine never puts a cursor on a hidden line.
+
+A line is hidden too, for a frontend that claims `typeset`, where an object
+on a line above stands for it: the lines of a typeset table under its
+first, and the lines of a block of maths. Such a line comes from a span
+whose `line` property has `hidden`, and it is sent with its runs, which the
+frontend does not draw. Such lines are in a conversation, whose text the
+user does not edit. A search can still find text in one, and the cursor is
+then on a line that is not shown.
+
+**What a frontend that typesets is sent.** A span whose property `typeset`
+is `true` is used only in the lines that are sent to a frontend that claims
+`typeset`, and one whose `typeset` is `false` only in the lines that are
+sent to the others (`rig/display/view.py`, `build_line`). The Markdown of an
+agent's answer has both: a table as an object and as lines of a font of
+fixed widths.
 
 **Scopes, for sticky scroll.** A frontend pins the first line of each scope
 that encloses the top of the view (`doc/FRONTEND.md` 5.7). The engine does

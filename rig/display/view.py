@@ -109,6 +109,35 @@ def below_uses(blocks: Iterable[dict[str, Any]]) -> tuple[set[int], set[int]]:
     return used_faces, resources
 
 
+def typeset_object(shown: dict[str, Any], faces: FaceTable) -> dict[str, Any]:
+    """An inline object as it is sent: the faces of the pieces of a table's
+    cells, which a span names by name, are here ids (ENGINE 4.3)."""
+    found = shown.get("table")
+    if not isinstance(found, dict):
+        return dict(shown)
+    table = cast("dict[str, Any]", found)
+
+    def piece(made: Any) -> Any:
+        if not isinstance(made, list):
+            return made  # maths
+        names = cast("list[str]", made[1])
+        return [made[0], faces.id_for(tuple(names)), *made[2:]]
+
+    rows = cast("list[list[list[Any]]]", table.get("rows", []))
+    sent = {**table, "rows": [[[piece(p) for p in cell] for cell in row] for row in rows]}
+    return {**shown, "table": sent}
+
+
+def object_faces(shown: dict[str, Any]) -> set[int]:
+    """The faces that an inline object, as it is sent, is drawn with."""
+    found = shown.get("table")
+    if not isinstance(found, dict):
+        return set()
+    table = cast("dict[str, Any]", found)
+    rows = cast("list[list[list[Any]]]", table.get("rows", []))
+    return {p[1] for row in rows for cell in row for p in cell if isinstance(p, list)}
+
+
 def build_line(
     buffer: Buffer,
     line: int,
@@ -117,6 +146,7 @@ def build_line(
     *,
     part: tuple[int, int] | None = None,
     limit: int = 0,
+    typeset: bool = False,
 ) -> Line:
     """Build 1-based LINE of BUFFER: ``[attrs, runs]``.
 
@@ -127,6 +157,10 @@ def build_line(
     build, as positions in the buffer: a note of how much is not shown goes
     at each cut end.  Of such a line only the first LIMIT characters are
     highlighted.
+
+    TYPESET is whether the frontend typesets tables and maths (the
+    capability `typeset`): a span whose `typeset` is set is used only
+    where it is the same.
     """
     line_start = buffer.line_start(line)
     line_end = buffer.line_end(line)
@@ -152,6 +186,9 @@ def build_line(
     for layer in buffer.layers:
         for span in layer.overlapping(line_start, line_end):
             props = span.props
+            wanted = props.get("typeset")
+            if wanted is not None and bool(wanted) != typeset:
+                continue
             line_props = props.get("line")
             if line_props and span.start >= line_start:
                 attrs.update(line_props)
@@ -236,9 +273,8 @@ def build_line(
                 emit(None, props[key], faces.id_for(props["face"]) if props.get("face") else 0)
         for props in virtual_at.get((seg_start, "display"), ()):
             # An inline object stands in place of the text its span covers.
-            runs.append(
-                [seg_start - line_start, {**props["display"], "covers": props["_end"] - seg_start}]
-            )
+            shown = typeset_object(props["display"], faces)
+            runs.append([seg_start - line_start, {**shown, "covers": props["_end"] - seg_start}])
         if i + 1 == len(ordered):
             break
         for piece in starting.get(seg_start, ()):

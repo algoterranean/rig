@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from rig import folding, sticky, vcs
 from rig.debug import status as debug_status
 from rig.display.faces import UI_FACES
-from rig.display.view import below_uses, build_line, piece_of, piece_start
+from rig.display.view import below_uses, build_line, object_faces, piece_of, piece_start
 from rig.errors import FrontendGone, NoFrame, RigError, RpcError
 from rig.selection import JumpList, SelectionSet
 from rig.stability import provisional
@@ -565,13 +565,16 @@ class View:
         providers = self.buffer.providers
         folds = folding.existing(self.buffer)
         limit = int(self.buffer.options.get("long_line_limit", 0))
+        typeset = "typeset" in self.frame.capabilities
         built: list[Any] = []
         for number in range(first, last + 1):
             if folds is not None and folds.hidden(number):
                 built.append(folding.hidden_line())  # it has its number, and nothing to show
                 continue
             piece = self._piece(number, limit) if limit > 0 else None
-            line = build_line(self.buffer, number, faces, providers, part=piece, limit=limit)
+            line = build_line(
+                self.buffer, number, faces, providers, part=piece, limit=limit, typeset=typeset
+            )
             if folds is not None:
                 folds.decorate(number, line, faces)
             self._use(line)
@@ -586,6 +589,9 @@ class View:
                 self.frame.use_face(run[2])
             elif "image" in run[1]:
                 self.frame.use_resource(run[1]["image"])
+            else:
+                for face in object_faces(run[1]):
+                    self.frame.use_face(face)
         for mark in line[0].get("gutter", {}).values():
             self.frame.use_face(mark[1])
         if "face" in line[0]:
@@ -607,7 +613,13 @@ class View:
             limit = int(buf.options.get("long_line_limit", 0))
             piece = piece_of(buf, number, limit, 0) if limit > 0 else None
             built = build_line(
-                buf, number, self.frame.editor.faces, buf.providers, part=piece, limit=limit
+                buf,
+                number,
+                self.frame.editor.faces,
+                buf.providers,
+                part=piece,
+                limit=limit,
+                typeset="typeset" in self.frame.capabilities,
             )
             built[0].pop("below", None)
             folds = folding.existing(buf)

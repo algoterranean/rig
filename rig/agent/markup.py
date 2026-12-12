@@ -5,12 +5,20 @@ is copied, searched and saved as Markdown.  What this module gives is what is
 laid over that text: the marks that say how it is drawn.  The markup is
 hidden, a list's mark is drawn as a bullet and a quote's as a bar, and what
 the markup marked is drawn in a face: bold, italic, struck out, code, a
-heading or a link.  A table, HTML and anything else that this does not know
-are left as they were written.
+heading or a link.  HTML and anything else that this does not know are left
+as they were written.
+
+A table and maths in TeX are typeset by a frontend that claims `typeset`
+(doc/ACP.md 10.7, M12 and M13): their marks stand an object in the place of
+their text, which the frontend draws whole, and hide the lines that the
+object stands for.  Such a mark has `typeset` true.  A mark with `typeset`
+false is for the other frontends alone, which are shown the source: the
+table in a font of fixed widths and the TeX as it was written.
 
 `marks(text)` is a pure function of the text.  Its marks are
 `(start, end, properties)` in that text, with the properties of a span
-(ENGINE 5.4): `face`, `invisible`, `before_text` and `line`.
+(ENGINE 5.4): `face`, `invisible`, `before_text`, `display`, `line` and
+`typeset`.
 
 A message arrives in pieces, and is drawn again each time that a piece
 arrives (doc/ACP.md 10.3).  Two things follow.
@@ -28,9 +36,10 @@ arrives (doc/ACP.md 10.3).  Two things follow.
 
 from __future__ import annotations
 
+import bisect
 import re
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, NamedTuple, cast
 
 from rig.markdown import parse
 
@@ -47,8 +56,12 @@ FACE_CLICKABLE = "clickable"  # a face of every theme: the pointer is a hand
 FACE_QUOTE = "agent-quote"
 FACE_MARK = "agent-mark"  # a bullet, the bar of a quote, a rule, a code block's language
 # A table and HTML, which are left as written, in a font of fixed widths so
-# that a table's columns line up (doc/ACP.md 10.8).
+# that a table's columns line up (doc/ACP.md 10.8).  A frontend that
+# typesets a table draws it whole instead (M12).
 FACE_LITERAL = "agent-literal"
+
+# The faces of what marks text in a line, by the parser's name for it.
+_INLINE_FACES = {"code": FACE_CODE, "strong": FACE_STRONG, "em": FACE_EM, "del": FACE_DEL}
 
 BULLET = "•"
 QUOTE_BAR = "▎"
@@ -69,6 +82,12 @@ _TASK_MARK = re.compile(r"\[([ xX])\](?=[ \t])")
 # What is open at the end of a message that is still arriving: the start of
 # a link whose address has not ended.
 _OPEN_LINK = re.compile(r"\[[^\[\]\n]*\]\([^()\s]*$")
+
+# What opens maths in TeX (M13), the longest first: `$$` and `\[` open a
+# block, `\(` and `$` maths in a line.
+_MATH_OPEN = re.compile(r"\$\$|\\\[|\\\(|\$")
+_MATH_CLOSE = {"$$": "$$", "\\[": "\\]", "\\(": "\\)", "$": "$"}
+_TICKS = re.compile(r"`+")
 
 # A chunk longer than this is drawn as it was written.  Parsing it takes
 # about 10 ms, and a chunk at the end of a message is parsed again each time
@@ -198,29 +217,151 @@ def _closed(text: str) -> str:
     return text + added
 
 
+class Math(NamedTuple):
+    """Maths in TeX in a text: where it is, with what opens and closes it,
+    the TeX between those, and whether it is a block, as `$$` and `\\[`
+    make it, and not in a line."""
+
+    start: int
+    end: int
+    tex: str
+    block: bool
+
+
+def find_math(text: str) -> list[Math]:
+    """The maths in TEXT, the Markdown of a message (M13).  `$$` and `\\[`
+    open a block, which may go on over lines, and `\\(` and `$` maths in a
+    line.  As in Pandoc, a `$` that opens is not before a space, and one
+    that closes is not after a space nor before a digit.  Maths in a line
+    has no `$` in it, so that "$5 and $10" is not maths.  Nothing in code
+    is maths, and neither is an opener after a backslash, such as `\\$`."""
+    found: list[Math] = []
+    code = _code_ranges(text)
+    at = 0
+    while (opened := _MATH_OPEN.search(text, at)) is not None:
+        start = opened.start()
+        inside = next((end for a, end in code if a <= start < end), None)
+        if inside is not None:
+            at = inside
+            continue
+        opener = opened.group()
+        if _escaped(text, start):
+            at = start + 1
+            continue
+        closer = _MATH_CLOSE[opener]
+        body = opened.end()
+        close = _inline_close(text, body) if opener == "$" else text.find(closer, body)
+        if close < 0:
+            at = body
+            continue
+        tex = text[body:close].strip()
+        if tex:
+            found.append(Math(start, close + len(closer), tex, opener in ("$$", "\\[")))
+        at = close + len(closer)
+    return found
+
+
+def _inline_close(text: str, body: int) -> int:
+    """Where the `$` is that closes maths whose TeX starts at BODY, or -1.
+    It is the next `$` that is not escaped, on the same line.  If that one
+    cannot close, nothing does: maths in a line has no `$` in it."""
+    if body >= len(text) or text[body].isspace():
+        return -1
+    at = body
+    while (close := text.find("$", at)) >= 0 and _escaped(text, close):
+        at = close + 1
+    if close < 0 or "\n" in text[body:close] or text[close - 1].isspace():
+        return -1
+    if close + 1 < len(text) and text[close + 1].isdigit():
+        return -1
+    return close
+
+
+def _escaped(text: str, at: int) -> bool:
+    """Whether the character at AT is after an odd number of backslashes."""
+    count = 0
+    while at - count - 1 >= 0 and text[at - count - 1] == "\\":
+        count += 1
+    return count % 2 == 1
+
+
+def _code_ranges(text: str) -> list[tuple[int, int]]:
+    """Where TEXT has code, as (start, end): the lines of a fenced code
+    block, and code in a line between runs of backticks of one length."""
+    ranges: list[tuple[int, int]] = []
+    fence: str | None = None
+    at = 0
+    for line in text.split("\n"):
+        end = at + len(line) + 1
+        opened = _FENCE.match(line)
+        if fence is not None:
+            ranges.append((at, end))
+            if opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence):
+                if not line[opened.end() :].strip():
+                    fence = None
+        elif opened:
+            fence = opened.group(1)
+            ranges.append((at, end))
+        else:
+            open_run: re.Match[str] | None = None
+            for run in _TICKS.finditer(line):
+                if open_run is None:
+                    open_run = run
+                elif len(run.group()) == len(open_run.group()):
+                    ranges.append((at + open_run.start(), at + run.end()))
+                    open_run = None
+        at = end
+    return ranges
+
+
+def _masked(text: str, maths: list[Math]) -> str:
+    """TEXT with each character of its maths that is not space made an `x`,
+    so that the parser takes the maths for plain text: `_` and `*` in TeX
+    are not emphasis, nor `|` the edge of a cell, and `\\[` is not an
+    escaped bracket.  Every place in the text stays where it was."""
+    if not maths:
+        return text
+    pieces: list[str] = []
+    at = 0
+    for math in maths:
+        pieces.append(text[at : math.start])
+        pieces.append(re.sub(r"\S", "x", text[math.start : math.end]))
+        at = math.end
+    pieces.append(text[at:])
+    return "".join(pieces)
+
+
 def _chunk_marks(text: str, open_end: bool) -> Iterator[Mark]:
     """The marks of one chunk of a message."""
-    source = _closed(text) if open_end else text
+    closed = _closed(text) if open_end else text
+    maths = [m for m in find_math(closed) if m.end <= len(text)]
+    source = _masked(closed, maths)
     try:
         blocks = parse(source)
     except Exception:  # noqa: BLE001 - a text that the parser fails on is drawn as it is
         return
-    lines = text.split("\n")
+    lines = source[: len(text)].split("\n")
     starts = [0]
     for line in lines:
         starts.append(starts[-1] + len(line) + 1)
-    drawn = _Drawn(lines, starts)
+    drawn = _Drawn(lines, starts, text, maths)
     for block in blocks:
         drawn.block(block, ())
+    drawn.math()
     yield from drawn.finish()
 
 
 class _Drawn:
-    """The marks of one chunk, as its blocks are walked."""
+    """The marks of one chunk, as its blocks are walked.  LINES are those of
+    the text that was parsed, in which maths is masked; TEXT is the chunk as
+    it was written."""
 
-    def __init__(self, lines: list[str], starts: list[int]) -> None:
+    def __init__(self, lines: list[str], starts: list[int], text: str, maths: list[Math]) -> None:
         self.lines = lines
         self.starts = starts
+        self.source = text
+        self.maths = maths
+        self.tables: list[tuple[int, int]] = []  # where the tables are, as (start, end)
         self.marks: list[Mark] = []
         # For each line that has text in a paragraph or a heading: where
         # that text is, as (start, end) in the line, and what replaces a
@@ -267,20 +408,129 @@ class _Drawn:
                     )
                 )
         elif kind == "table":
-            rows: list[dict[str, Any]] = block.get("rows") or []
-            last: int = rows[-1]["line"] if rows else block["line"] + 1
-            self.literal(range(block["line"], last + 1))
+            self.table(block)
         elif kind == "html":
             count = len(block["text"].split("\n")) if block["text"] else 1
             self.literal(range(block["line"], block["line"] + count))
-        # A table, HTML and front matter are left as they were written.
+        # HTML and front matter are left as they were written.
 
-    def literal(self, lines: range) -> None:
-        """LINES are left as they were written, in a font of fixed widths."""
+    def literal(self, lines: range, typeset: bool | None = None) -> None:
+        """LINES are left as they were written, in a font of fixed widths:
+        for the frontends that do not typeset if TYPESET is false."""
         for line in lines:
             if line <= len(self.lines):
                 start = self.pos(line, 0)
-                self.marks.append((start, start, {"line": {"face": FACE_LITERAL}}))
+                props: dict[str, Any] = {"line": {"face": FACE_LITERAL}}
+                if typeset is not None:
+                    props["typeset"] = typeset
+                self.marks.append((start, start, props))
+
+    def hide_line(self, line: int) -> None:
+        """LINE is not shown by a frontend that typesets: an object on a
+        line above stands for it."""
+        start = self.pos(line, 0)
+        self.marks.append((start, start, {"line": {"hidden": True}, "typeset": True}))
+
+    def table(self, block: dict[str, Any]) -> None:
+        """A table (M12).  A frontend that typesets it is given the table,
+        cell by cell, as an object in the place of its first line, and its
+        other lines are hidden.  The others are shown its lines as they
+        were written, in a font of fixed widths, so that its columns line
+        up."""
+        rows: list[dict[str, Any]] = block.get("rows") or []
+        first: int = block["line"]
+        last: int = rows[-1]["line"] if rows else first + 1
+        last = min(last, len(self.lines))
+        self.literal(range(first, last + 1), typeset=False)
+        head = cast("list[Any]", block.get("head") or [])
+        cells = [[self.cell(c) for c in head]]
+        cells += [[self.cell(c) for c in cast("list[Any]", row["c"])] for row in rows]
+        table = {"align": list(block.get("align") or []), "rows": cells}
+        start = self.pos(first, 0)
+        end = start + len(self.text_of(first))
+        self.tables.append((start, self.pos(last, len(self.text_of(last)))))
+        self.marks.append((start, end, {"display": {"table": table}, "typeset": True}))
+        for line in range(first + 1, last + 1):
+            self.hide_line(line)
+
+    def cell(self, nodes: list[Any]) -> list[Any]:
+        """The pieces of a cell of a table: `[text, faces]`, with a third
+        item `{"command", "title"}` for a link, or `{"math": tex}`."""
+        pieces: list[Any] = []
+        self.cell_pieces(nodes, (), None, pieces)
+        return pieces
+
+    def cell_pieces(
+        self, nodes: list[Any], faces: tuple[str, ...], link: str | None, out: list[Any]
+    ) -> None:
+        for node in nodes:
+            kind = node[0]
+            if kind == "t":
+                self.cell_text(node, faces, link, out)
+            elif kind in _INLINE_FACES:
+                self.cell_pieces(node[1], (*faces, _INLINE_FACES[kind]), link, out)
+            elif kind == "a":
+                self.cell_pieces(node[3], (*faces, FACE_LINK), str(node[1]), out)
+            elif kind == "img":
+                out.append([f"[{node[2] or 'picture'}]", [*faces, FACE_LINK]])
+
+    def cell_text(
+        self, node: list[Any], faces: tuple[str, ...], link: str | None, out: list[Any]
+    ) -> None:
+        """A piece of text in a cell.  What of it is maths, masked when the
+        cell was parsed, is the maths."""
+        text, line, offset = node[1], node[2], node[3]
+        action = {"command": ["browse_url", link], "title": link} if link else None
+
+        def add(shown: str) -> None:
+            if shown:
+                piece: list[Any] = [shown, [*faces, FACE_CLICKABLE] if link else list(faces)]
+                if action:
+                    piece.append(action)
+                out.append(piece)
+
+        if not 0 < line <= len(self.lines):
+            add(text)
+            return
+        start = self.pos(line, offset)
+        end = start + len(text)
+        inside = [m for m in self.maths if m.start < end and m.end > start]
+        if not inside or not self.text_of(line).startswith(text, offset):
+            add(text)
+            return
+        at = start
+        for math in inside:
+            add(self.source[at : max(at, math.start)])
+            if math.start >= start:
+                out.append({"math": math.tex})
+            at = max(at, math.end)
+        add(self.source[at:end])
+
+    def math(self) -> None:
+        """Maths in TeX (M13).  A frontend that typesets it is given an
+        object in its place.  Maths over several lines is an object on its
+        first line, and its other lines are hidden, but for a line that has
+        text after the maths."""
+        for math in self.maths:
+            if any(start <= math.start < end for start, end in self.tables):
+                continue  # in a cell of a table, which has it
+            first = bisect.bisect_right(self.starts, math.start)
+            last = bisect.bisect_right(self.starts, math.end - 1)
+            shown: dict[str, Any] = {"math": math.tex}
+            if math.block:
+                shown["block"] = True
+            if first == last:
+                self.marks.append((math.start, math.end, {"display": shown, "typeset": True}))
+                continue
+            line_end = self.pos(first, len(self.text_of(first)))
+            self.marks.append((math.start, line_end, {"display": shown, "typeset": True}))
+            for line in range(first + 1, last):
+                self.hide_line(line)
+            start = self.pos(last, 0)
+            if self.text_of(last)[math.end - start :].strip():
+                self.marks.append((start, math.end, {"invisible": True, "typeset": True}))
+            else:
+                self.hide_line(last)
 
     def underline(self, block: dict[str, Any]) -> None:
         """Hide the line under a heading that is made by underlining it."""

@@ -591,7 +591,7 @@ async function attach(state: ConnectState): Promise<void> {
   }
   // "panels": this frontend draws window splits and panels (ENGINE 8.5).
   // "places": the parts of the window a minibuffer can be shown in besides the prompt (ENGINE 7.5).
-  const options: { [key: string]: Json } = { protocol: PROTOCOL, capabilities: ["panels", "workbench", "scale", "preview", "context_menu"], places: [SEARCH_PLACE, CHOOSER_PLACE] };
+  const options: { [key: string]: Json } = { protocol: PROTOCOL, capabilities: ["panels", "workbench", "scale", "preview", "context_menu", "typeset"], places: [SEARCH_PLACE, CHOOSER_PLACE] };
   let reply: Json;
   try {
     if (state.frame !== null && state.token !== null) {

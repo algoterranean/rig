@@ -2194,6 +2194,37 @@ export async function runSmoke(
           underCode.font !== underCode.codeFont,
         underCode,
       );
+      // A table and maths in TeX are typeset (doc/ACP.md M12, M13): the table is an HTML table
+      // in the place of its lines, and the maths is MathML, in a line and in a block of its own.
+      await control.eval(
+        `from rig.agent import acp as _a\n_as.transcript.apply(_a.AgentMessageChunk(_a.Text(` +
+          `'| Result | Verdict |\\n|---|---|\\n| Sketch 1 | Valid on paper |\\n| General | $x_1 \\\\vdash y$ |\\n\\n` +
+          `So \\\\(g\\\\) holds:\\n\\n\\\\[\\n\\\\mathrm{PV}_1\\\\vdash\\\\neg\\\\lambda_f\\n\\\\]\\n\\nDone.'), 'md2'))\n_as.flush()`,
+      );
+      await settle();
+      const typeset = await js<{ rows: number; head: string; cells: string[]; mathInCell: boolean; inline: number; block: number; source: string[]; wide: number; line: number } | null>(
+        `(() => { const table = document.querySelector('.rig-table'); if (!table) return null;
+          const shown = [...document.querySelectorAll('.rig-line .rig-content')].map((l) => {
+            const copy = l.cloneNode(true); copy.querySelectorAll('.rig-object').forEach((o) => o.remove()); return copy.textContent; });
+          const cells = [...table.querySelectorAll('td')];
+          return { rows: table.rows.length, head: table.tHead ? table.tHead.textContent : '',
+            cells: cells.map((c) => c.querySelector('.rig-math') ? '<math>' : c.textContent),
+            mathInCell: cells.some((c) => c.querySelector('.rig-math math') !== null),
+            inline: document.querySelectorAll('.rig-math:not(.rig-math-block) math').length,
+            block: document.querySelectorAll('.rig-math-block math[display="block"]').length,
+            source: shown.filter((t) => t.includes('|---|') || t.includes('Sketch') || t.includes('\\\\mathrm') || t.includes('\\\\[')),
+            wide: Math.round(table.getBoundingClientRect().width),
+            line: Math.round(table.closest('.rig-content').getBoundingClientRect().width) }; })()`,
+      );
+      await shot("6-agent-typeset");
+      check(
+        "agent.a_table_and_maths_are_typeset",
+        typeset !== null && typeset.rows === 3 && typeset.head === "ResultVerdict" &&
+          typeset.cells.join("|") === "Sketch 1|Valid on paper|General|<math>" && typeset.mathInCell &&
+          typeset.inline >= 2 && typeset.block === 1 && typeset.source.length === 0 &&
+          typeset.wide > 0 && typeset.wide <= typeset.line,
+        typeset,
+      );
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();
       await control.eval(

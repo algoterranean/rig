@@ -308,3 +308,25 @@ def test_no_limit(ui: HeadlessUI, tmp_path: Path) -> None:
     file.write_text(f"{LONG}\n")
     ui.open(file)
     assert shown(ui) == [(0, LONG)]
+
+
+# -- what only a frontend that typesets is sent (ENGINE 4.3) --------------------------
+
+
+def test_a_span_for_a_frontend_that_typesets_is_used_only_where_it_does() -> None:
+    b = Buffer("t", "| a |\n|---|\n")
+    faces = FaceTable()
+    layer = b.layer("agent")
+    table = {"align": [None], "rows": [[[["a", ["bold"]]]], [[{"math": "x"}]]]}
+    layer.add(0, 5, display={"table": table}, typeset=True)
+    layer.add(6, 6, line={"hidden": True}, typeset=True)
+    layer.add(6, 6, line={"face": "agent-literal"}, typeset=False)
+    # One that typesets: the table, with the faces of its cells as ids, and a hidden line.
+    first = build_line(b, 1, faces, [], typeset=True)
+    sent = first[1][0][1]
+    assert sent["covers"] == 5
+    assert sent["table"]["rows"] == [[[["a", faces.id_for(("bold",))]]], [[{"math": "x"}]]]
+    assert build_line(b, 2, faces, [], typeset=True)[0] == {"hidden": True}
+    # One that does not: the text as it was written, in a font of fixed widths.
+    assert texts(build_line(b, 1, faces, [])) == [(0, "| a |")]
+    assert build_line(b, 2, faces, [])[0] == {"face": faces.id_for("agent-literal")}

@@ -1,3 +1,12 @@
+/* The scale of space (doc/INTERFACE.md S1).  In em, so each is relative to
+   the element that uses it. */
+:root {
+  --rig-space-1: 0.25em;
+  --rig-space-2: 0.5em;
+  --rig-space-3: 1em;
+  --rig-space-4: 2em;
+}
+
 html,
 body {
   margin: 0;
@@ -1902,6 +1911,51 @@ body {
 .rig-image {
   display: block;
   max-width: 100%;
+}
+
+/* Maths and tables in an agent's answer, typeset (doc/ACP.md M12, M13).
+   Maths in a line sits on the line's baseline; a block of maths and a table
+   take the width of the line, so that the table's cells can wrap in it. */
+.rig-object.rig-typeset {
+  vertical-align: baseline;
+}
+
+.rig-object.rig-typeset-table,
+.rig-object:has(> .rig-math-block) {
+  display: block;
+}
+
+.rig-math-block {
+  display: block;
+  margin: var(--rig-space-2) 0;
+}
+
+.rig-math math {
+  /* The system's maths font, at the size of the text around it. */
+  font-size: 1em;
+}
+
+.rig-table {
+  border-collapse: collapse;
+  max-width: 100%;
+  margin: var(--rig-space-1) 0;
+}
+
+.rig-table th,
+.rig-table td {
+  padding: var(--rig-space-1) var(--rig-space-2);
+  border: 1px solid var(--rig-divider);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.rig-table th {
+  font-weight: bold;
+}
+
+.rig-table [role="link"] {
+  cursor: pointer;
 }
 
 .rig-gutter-image {

@@ -18,5 +18,8 @@
     "electron": "45.5.0",
     "esbuild": "0.28.2",
     "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "katex": "0.19.1"
   }
 }

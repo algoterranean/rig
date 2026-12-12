@@ -14,6 +14,7 @@ import { cpLength } from "./positions.ts";
 import { MediaView } from "./media.ts";
 import { PreviewView } from "./previewview.ts";
 import { type PinnedRow, type Places, pinnedHeight, pinnedRows, rowLimit, topBelowPinned } from "./sticky.ts";
+import { mathElement, type Table, tableElement } from "./typeset.ts";
 
 export type Viewport = [first: number, last: number, pageLines: number];
 
@@ -116,10 +117,23 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
       span.classList.add("rig-inline-has-below");
       span.append(under);
     }
+  } else if (typeof object["math"] === "string") {
+    // Maths in TeX, typeset (doc/ACP.md M13): in a line, or a block of its own.
+    span.classList.add("rig-typeset");
+    span.append(mathElement(object["math"], object["block"] === true));
+  } else if (isTable(object["table"])) {
+    // A table, typeset (doc/ACP.md M12), in the place of its first line.
+    span.classList.add("rig-typeset", "rig-typeset-table");
+    span.append(tableElement(object["table"], host));
   } else {
     span.textContent = "\u25af";
   }
   return span;
+}
+
+function isTable(value: unknown): value is Table {
+  const table = value as Table | null;
+  return typeof table === "object" && table !== null && Array.isArray(table.rows) && Array.isArray(table.align);
 }
 
 /**
