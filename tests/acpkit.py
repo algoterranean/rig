@@ -739,6 +739,22 @@ def _turn_ratelimit(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+# What Claude's adapter answers to `/usage` (doc/ACP.md 30.12), in part.
+USAGE = (
+    "## Usage\n\n### Limits\n\n"
+    "**5-hour limit** — **4%** · Resets Dec 12, 3:00 PM CST\n\n"
+    "**Weekly · all models** — **11%** · Resets Dec 17, 8:00 AM CST\n\n"
+    "**Weekly · Fable** — **17%** · Resets Dec 17, 8:00 AM CST\n\n"
+    "---\n\n### This session\n"
+)
+
+
+def _turn_usage_command(agent: Agent, rest: str) -> str:
+    """Claude's command `/usage`: its answer, which ran no model."""
+    say(agent, USAGE)
+    return "end_turn"
+
+
 def _quota_initialize(agent: Agent, message: dict[str, Any]) -> None:
     """An agent that says what is left of its plan."""
     agent.client = message.get("params") or {}
@@ -896,6 +912,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "usage": _turn_usage,
     "quota": _turn_quota,
     "ratelimit": _turn_ratelimit,
+    "/usage": _turn_usage_command,
     "title": _turn_title,
     "form": _turn_form,
     "die": _turn_die,

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, attention, find, lines, login, quota, status
+from rig.agent import acp, attention, find, lines, login, quota, status, usage
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
@@ -385,12 +385,17 @@ class Session:
                 )
                 return
             await self._ask_auth(peer)
-            if found.capabilities.quota:
+            if found.capabilities.quota or usage.runs(self.profile):
+                known = quota.plan(self.profile.name)
+                # Claude's `/usage` is run for the first of its conversations,
+                # and again only when asked (doc/ACP.md 30.12).
+                first = known is None or not (known.pools or known.asking)
                 quota.offers(self.profile.name)
-                # Not waited for: the session opens while the agent finds its figures.
-                self.editor.start_task(
-                    self.ask_quota(), name=f"agent {self.label} quota", owner="rig.agent"
-                )
+                if found.capabilities.quota or first:
+                    # Not waited for: the session opens while the agent finds its figures.
+                    self.editor.start_task(
+                        self.ask_quota(), name=f"agent {self.label} quota", owner="rig.agent"
+                    )
             await self._open(peer)
             # The connection is read until it closes.  `_exited` says why it did.
             await transport.wait()
@@ -612,14 +617,32 @@ class Session:
 
     async def ask_quota(self) -> None:
         """Ask the agent for the limits of its account's plan (doc/ACP.md
-        30.4), if it is one that says.  An agent that does not answer, or
-        answers with an error, stops nothing: what was known is kept."""
+        30.4), if it is one that says: by `quota/status`, or for Claude by
+        its `/usage` in a process of its own (30.12).  An agent that does not
+        answer, or answers with an error, stops nothing: what was known is
+        kept."""
         peer, found = self._peer, self.initialized
-        if peer is None or peer.closed or found is None or not found.capabilities.quota:
+        if found is not None and found.capabilities.quota:
+            if peer is None or peer.closed:
+                return
+            with contextlib.suppress(RemoteError, acp.Malformed, TimeoutError, Gone):
+                async with asyncio.timeout(QUOTA_LIMIT):
+                    quota.take(self.profile.name, await acp.get_quota(peer))
             return
-        with contextlib.suppress(RemoteError, acp.Malformed, TimeoutError, Gone):
-            async with asyncio.timeout(QUOTA_LIMIT):
-                quota.take(self.profile.name, await acp.get_quota(peer))
+        launch, name = self.launch, self.profile.name
+        known = quota.plan(name)
+        if not usage.runs(self.profile) or launch is None or launch.missing or known is None:
+            return
+        if known.asking:
+            return  # another conversation of the profile is asking
+        known.asking = True
+        try:
+            windows = await usage.ask(self.editor, launch, self.label)
+        finally:
+            known.asking = False
+        if windows:
+            # A full report of Claude's windows: it replaces what was kept.
+            quota.take(name, acp.Quota((acp.Pool(quota.CLAUDE, meters=windows),)))
 
     def _quota_update(self, params: Any) -> None:
         quota.take(self.profile.name, acp.quota(params))

@@ -937,7 +937,10 @@ does. It is off by default.
 - When the engine starts again, such a window shows a conversation with one
   line: "This session stopped when Rig stopped. Press `<return>` to continue
   it." Once the windows are back, Rig continues it with no `<return>`, as
-  `agent.restart` would. The owner decided this on 2026-12-12: "when
+  `agent.restart` would, and gives it its input cell. The cell has the
+  keyboard only if the window that has it shows the conversation. A
+  conversation in a tab that is not on show is given its cell when its tab
+  is shown. The owner decided this on 2026-12-12: "when
   resuming a session (e.g. when we restart the application), auto-resume
   the conversation. don't require the user to hit enter." Starting Rig is
   the person's action that R6 asks for. A conversation is not continued
@@ -3899,3 +3902,42 @@ The owner answered three questions on 2026-12-12.
 - Tests: `frontend/test/contextpanel.test.ts`, the test of the event in
   `tests/test_agent.py`, and a smoke check that the panel is shown above
   the outline while a conversation is on show.
+
+### 30.12 Claude's `/usage`
+
+Claude's adapter does not answer `quota/status`, and it sends its
+rate-limit event only during a turn, with one or two windows in it (F24).
+Until a conversation's first answer, its plan ring was grey. The owner
+asked on 2026-12-12: "run /usage at startup to fill the plan ring".
+
+- `/usage` is a command of Claude's that runs no model and costs nothing.
+  Its answer lists every window of the plan, the models' own among them,
+  as Markdown: `**Weekly · all models** — **11%** · Resets Dec 17, 8:00
+  AM CST`.
+- `rig/agent/usage.py` starts the adapter on its own, out of sight, in
+  the directory `usage` of Rig's cache, and not in a project, so that the
+  session is not among the project's sessions to continue. It sends
+  `/usage` in a new session, closes the session, and stops the process. It
+  gives up after 30 seconds. `meters` reads each line of that shape into a
+  meter: "5-hour limit" is `five_hour`, "Weekly · all models" is
+  `seven_day`, and "Weekly · Fable" is `seven_day_fable`, labelled
+  "Weekly, Fable". The time that a window resets is in this machine's
+  zone, in which the adapter writes it. A line of another shape is passed
+  over.
+- It is run for a profile whose command is `claude-agent-acp`, when the
+  first of its conversations starts in an engine. That is at startup for
+  the conversations that Rig continues (section 14). It runs again on
+  "Ask again" in the menu of the plan ring, and not for the profile's
+  other conversations. One run at a time is made for a profile.
+- Its answer is a full report of Claude's windows: it replaces those that
+  were kept. A rate-limit event during a turn then replaces the window
+  that it names, as before.
+- This starts an agent without a turn of the user's. It sends no prompt to
+  a model, reads no project, and is the owner's decision (R6).
+- Verified on 2026-12-12 with `claude-agent-acp` 0.114.0: the windows
+  "Weekly, all models" at 11% and "Weekly, Fable" at 17%, as Claude's own
+  `/usage` said.
+- Tests: `tests/test_agent_usage.py` keeps that answer and reads it, and a
+  test in `tests/test_agent.py` runs the scripted agent under the
+  adapter's name.
+

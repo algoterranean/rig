@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import time
 from collections.abc import Callable, Iterator
 from datetime import datetime
@@ -1729,6 +1730,81 @@ def test_the_plan_ring_is_grey_until_the_agent_says_and_claude_says_one_window(
     assert ring()["title"] == "Plan: Weekly, Opus: 30% used"
     ui.call("agent.quota")  # a frontend that shows no menu is told in a message
     assert ui.message == "Weekly, Opus: 30% used"
+
+
+def test_claudes_usage_fills_the_plan_ring_when_its_first_conversation_starts(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    """Claude's `/usage` is run in a process of its own (doc/ACP.md 30.12)."""
+    # The scripted agent, under the name of Claude's adapter.
+    adapter = tmp_path / "bin" / "claude-agent-acp"
+    adapter.parent.mkdir()
+    kit = shlex.join(acpkit.command("plain")[:2])
+    adapter.write_text(f'#!/bin/sh\nexec {kit} "$@"\n')
+    adapter.chmod(0o755)
+    record = tmp_path / "record"
+    define(ui, record=record, command=[str(adapter), "plain", "--record", str(record)])
+    trust(ui, project)
+    ui.call("agent.new", "kit")
+    wait_for(ui, "idle")
+
+    def ring() -> dict[str, Any]:
+        ui.idle()
+        view = ui.view_showing("*agent: kit*")
+        assert view is not None
+        return view.lines[-1][1][-1][1]["below"][0]
+
+    def asked() -> list[str]:
+        """Each time that `/usage` was sent."""
+        return [
+            m["params"]["sessionId"]
+            for m in recorded(record)
+            if m.get("method") == "session/prompt"
+            and m["params"]["prompt"][0].get("text") == "/usage"
+        ]
+
+    def opened() -> list[Path]:
+        """The directory of each session that was opened."""
+        return [
+            Path(m["params"]["cwd"]) for m in recorded(record) if m.get("method") == "session/new"
+        ]
+
+    # The window closest to being used up, of the three that it lists.
+    until(ui, lambda: ring().get("meter") == 0.17)
+    assert ring()["title"].startswith("Plan: Weekly, Fable: 17% used")
+    # In a directory of its own, and not in the project.
+    assert len(asked()) == 1
+    assert [where.name for where in opened()].count("usage") == 1 and project in opened()
+    # It is not shown in the conversation.
+    assert "Usage" not in value(ui, f"{S}.buffer.text")
+    # A second conversation of the profile does not run it again...
+    ui.call("agent.new", "kit")
+    until(ui, lambda: value(ui, "[s.state for s in _agent.sessions()]") == ["idle", "idle"])
+    time.sleep(0.3)
+    ui.idle()
+    assert len(asked()) == 1
+    # ...and "Ask again" does.
+    ui.call("agent.quota")
+    until(ui, lambda: len(asked()) == 2)
+    assert "Weekly, Fable: 17% used" in ui.message
+
+
+def test_a_conversation_that_continued_in_a_tab_not_on_show_has_its_cell_when_shown(
+    ui: HeadlessUI, project: Path
+) -> None:
+    """As one that Rig continued at startup in a tab behind another
+    (doc/ACP.md 14): it has no input cell until its tab is shown."""
+    start(ui, project)
+    ui.eval(f"{S}.cell.close(); {S}.cell = None; _agent._hidden()[id({S})] = {S}")
+    ui.eval("_f.window.show(ed.buffers.new('other.txt', 'x'))")
+    ui.idle()
+    assert value(ui, f"{S}.cell") is None
+    # Its tab is clicked: the window shows it, and has the keyboard.
+    ui.eval(f"from rig.hooks import window_changed as _wc; _f.window.show({S}.buffer); _wc.run(_f)")
+    ui.idle()
+    assert value(ui, f"{S}.cell is not None and not {S}.cell.closed") is True
+    # The keyboard stays where the click put it.
+    assert value(ui, f"_f.focus.buffer is {S}.buffer") is True
 
 
 def test_the_options_sidebar_says_how_full_the_conversations_context_is(

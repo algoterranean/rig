@@ -549,6 +549,9 @@ def test_a_conversation_with_an_agent_is_kept_and_continues_when_rig_starts_agai
     with engine(data, env=env) as ui:
         ui.eval("from rig.std import agent as _agent")
         wait_for(lambda: value(ui, f"{last}.state") == "idle", "the session to continue by itself")
+        # It has its input cell, which has the keyboard, as after <return>.
+        assert value(ui, f"{last}.cell is not None and not {last}.cell.closed") is True
+        assert value(ui, f"_f.focus is {last}.cell.view") is True
         assert len(sent(record, "initialize")) == 3
         assert [m["params"]["sessionId"] for m in sent(record, "session/load")] == ["session-1"] * 2
         ui.eval(f"{last}.flush()")

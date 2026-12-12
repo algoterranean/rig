@@ -48,7 +48,8 @@ class Plan:
 
     pools: list[Pool] = field(default_factory=list[Pool])
     when: float = 0.0  # seconds since the epoch of the last report
-    asks: bool = False  # whether its agent answers `quota/status`
+    asks: bool = False  # whether its agent can be asked: `quota/status`, or Claude's `/usage`
+    asking: bool = False  # whether Claude's `/usage` is being run for it now
 
 
 _plans: dict[str, Plan] = {}
@@ -74,7 +75,8 @@ def _changed(profile: str) -> None:
 
 
 def offers(profile: str) -> None:
-    """PROFILE's agent answers `quota/status`, so "Ask again" can ask it."""
+    """PROFILE's agent can be asked for its figures, by `quota/status` or by
+    Claude's `/usage`, so "Ask again" can ask it."""
     found = _plans.setdefault(profile, Plan())
     if not found.asks:
         found.asks = True

@@ -411,9 +411,21 @@ def _used() -> dict[int, int]:
     return keep("agent last windows", dict[int, int])
 
 
+def _hidden() -> dict[int, Session]:
+    """The conversations that Rig continued at startup in a tab that was
+    not on show, by the id of their session: their input cells are made
+    when their tabs are shown (doc/ACP.md 14)."""
+    return keep("agent woken out of sight", dict[int, Session])
+
+
 def _window_changed(frame: Frame) -> None:
-    if session_of(frame.window.buffer) is None:
-        _used()[frame.id] = frame.window.id
+    window = frame.window
+    session = session_of(window.buffer)
+    if session is None:
+        _used()[frame.id] = window.id
+    elif session.buffer is window.buffer and _hidden().pop(id(session), None) is not None:
+        if session.alive and not session.detached and session.cell is None:
+            _cell(session, frame, window, focus=False)
 
 
 window_changed.add(_window_changed)
@@ -641,13 +653,26 @@ def _wake(session: Session) -> None:
     except RigError:
         return
     session.restart(continues=session.session_id)
+    # Its input cell, as <return> would have made it, in a window that shows
+    # it.  The keyboard goes to the cell only from the conversation itself.
+    frame = session.frame
+    if frame is None:
+        return
+    view = next((v for v in frame.windows() if v.buffer is session.buffer), None)
+    if view is None:
+        _hidden()[id(session)] = session  # its cell is made when its tab is shown
+        return
+    _cell(session, frame, view, focus=frame.focus.buffer is session.buffer)
 
 
 session_file.register(KIND, _brought_back)
 
 
-def _add_cell(session: Session, frame: Frame, view: View, initial: str = "") -> None:
-    """Embed the input cell at the end of the conversation, and give it the keyboard."""
+def _add_cell(
+    session: Session, frame: Frame, view: View, initial: str = "", *, focus: bool = True
+) -> None:
+    """Embed the input cell at the end of the conversation, and give it the
+    keyboard unless FOCUS is false."""
     # Named before anything is put in the list, so that no prompt is written
     # to the file of histories.
     history.in_memory(ed).add(HISTORY)
@@ -668,13 +693,15 @@ def _add_cell(session: Session, frame: Frame, view: View, initial: str = "") -> 
     cell.buffer.locals["agent_session"] = session
     view.embed(cell, len(session.buffer))
     session.cell = cell
-    frame.focus_view(cell.view)
+    if focus:
+        frame.focus_view(cell.view)
 
 
-def _cell(session: Session, frame: Frame, view: View) -> Minibuffer | None:
+def _cell(session: Session, frame: Frame, view: View, *, focus: bool = True) -> Minibuffer | None:
     """The input cell of SESSION, if it is in FRAME.  A cell goes with its
     frame, so a conversation whose frame has gone is given a new cell here,
-    with what the old one held."""
+    with what the old one held.  A new cell has the keyboard unless FOCUS
+    is false."""
     cell = session.cell
     if not session.tail:
         return None  # the prompt is asked in the prompt area
@@ -682,7 +709,7 @@ def _cell(session: Session, frame: Frame, view: View) -> Minibuffer | None:
         return cell if cell.frame is frame else None
     draft = cell.text if isinstance(cell, Minibuffer) else ""
     session.frame = frame
-    _add_cell(session, frame, view, draft)
+    _add_cell(session, frame, view, draft, focus=focus)
     return cast(Minibuffer, session.cell)
 
 
