@@ -31,7 +31,23 @@ interface Row {
   depth: number;
 }
 
-const GIT_MARKS: Record<string, string> = { conflicted: "!", modified: "M", staged: "S", untracked: "U" };
+// What git says of a file, as a letter and as the word that the git panel has
+// for it: the state is never told by colour alone (doc/CONSISTENCY.md stage 2).
+const GIT_MARKS: Record<string, [string, string]> = {
+  conflicted: ["C", "Conflicted"],
+  modified: ["M", "Modified"],
+  staged: ["S", "Staged"],
+  untracked: ["U", "Untracked"],
+};
+
+/** The mark at the right of a row of the tree, and its tooltip: a file's
+ * letter, or a directory's dot before the letter of what it holds. */
+export function gitMark(state: string | null, directory: boolean): { text: string; title: string } {
+  if (!state) return { text: "", title: "" };
+  const [letter, word] = GIT_MARKS[state] ?? ["", state];
+  if (directory) return { text: letter ? `● ${letter}` : "●", title: `Holds files that are ${word.toLowerCase()}` };
+  return { text: letter, title: word };
+}
 const TYPE_AHEAD_MS = 700;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
@@ -198,8 +214,9 @@ export class FileTree {
       const name = el("span", "rig-file-name");
       name.textContent = entry.name; // text, never markup
       const mark = el("span", "rig-file-mark");
-      mark.textContent = entry.git ? (directory ? "●" : (GIT_MARKS[entry.git] ?? "")) : "";
-      if (entry.git) mark.title = entry.git;
+      const said = gitMark(entry.git, directory);
+      mark.textContent = said.text;
+      if (said.title) mark.title = said.title;
       item.append(twist, icon, name, mark);
       item.addEventListener("click", () => {
         this.select(path, false);

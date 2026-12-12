@@ -1607,7 +1607,7 @@ def test_below_a_turn_is_how_long_it_took_and_when_it_ended(ui: HeadlessUI, proj
     assert ui.message == "Copied the answer"
 
 
-def test_a_click_on_the_sign_after_a_group_opens_it(ui: HeadlessUI, project: Path) -> None:
+def test_a_click_on_the_sign_before_a_group_opens_it(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
     ui.eval(
         f"_t = {S}.transcript\n"
@@ -1617,23 +1617,22 @@ def test_a_click_on_the_sign_after_a_group_opens_it(ui: HeadlessUI, project: Pat
     )
     in_conversation(ui)
 
-    def press_after(words: str) -> None:
-        """Press the mouse just after the text of the line that WORDS
-        begins, where the sign that it opens is drawn."""
+    def press_sign(words: str) -> None:
+        """Press the mouse on the sign before the line that WORDS begins,
+        which is drawn at the line's start (doc/CONSISTENCY.md stage 2)."""
         shown = text(ui)
         at = shown.index(words)
         line = shown.count("\n", 0, at) + 1
-        length = len(shown[at : shown.index("\n", at)])
         view = value(ui, f"next(w.id for w in _f.windows() if w.buffer is {S}.buffer)")
-        ui.client.notify("input.mouse", 1, "press", 1, "", view, "text", line, length)
+        ui.client.notify("input.mouse", 1, "press", 1, "", view, "text", line, 0)
         ui.idle()
         ui.eval(f"{S}.flush()")
 
-    press_after("Ran 2 commands")
+    press_sign("Ran 2 commands")
     assert "\nRan date\nRan uname -m\n" in text(ui)
-    press_after("Ran date")  # a tool call's sign opens its details
+    press_sign("Ran date")  # a tool call's sign opens its details
     assert value(ui, f"{S}.transcript.entries[-2].open") is True
-    press_after("Ran 2 commands")
+    press_sign("Ran 2 commands")
     assert "Ran date" not in text(ui)
 
 

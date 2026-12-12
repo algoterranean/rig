@@ -94,8 +94,9 @@ DONE = {
 }
 # What a group of tool calls says of its files, and what it counts.
 FILE_KINDS = ("read", "edit", "delete", "move")
-# The sign after a line that opens and closes, closed and open.
-CLOSED, OPENED = " ›", " ⌄"
+# The sign before a line that opens and folds, closed and open, as the file
+# tree has it (doc/CONSISTENCY.md stage 2).
+CLOSED, OPENED = "▸ ", "▾ "
 # The most lines of a change that a tool call's details show.
 DIFF_LINES = 40
 # The row attributes of the box of a group: a ground, with the text inside it.
@@ -940,7 +941,7 @@ class _Rows:
     ) -> int:
         """A line of PIECES, each a text and its face or faces.  LINE is the
         row's attributes, LINK what a click on it does, and SIGN is drawn
-        after it.  Where it starts is returned."""
+        before it.  Where it starts is returned."""
         start = self.at
         for piece, faces in pieces:
             if piece and faces:
@@ -948,14 +949,12 @@ class _Rows:
                     self.spans.append((self.at, self.at + len(piece), face))
             self.add(piece)
         if link is not None and self.at > start:
-            # The link goes to the end of the line, where the sign is drawn:
-            # a click on the sign is at that place.
+            # The link is the whole line, and the sign before it, which a
+            # click on is at the line's start.
             self.links.append((start, self.at + 1, link))
         if sign:
-            # A click on the sign opens what it is after, so the pointer is a hand.
-            self.marks.append(
-                (self.at, self.at, {"after_text": sign, "face": (FACE_TOOL, FACE_CLICKABLE)})
-            )
+            # A click on the sign opens what it is before, so the pointer is a hand.
+            self.marks.append((start, start, {"before_text": sign, "face": FACE_CLICKABLE}))
         if line is not None:
             self.marks.append((start, start, {"line": dict(line)}))
         self.add("\n")
@@ -1022,7 +1021,8 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
         else:
             totals = [member.counts for member in members if member.counts is not None]
             found = (sum(a for a, _ in totals), sum(b for _, b in totals)) if totals else None
-            pieces = [(summary(members), FACE_TOOL), *_counts(found)]
+            # What a click opens is in the text's colour (doc/CONSISTENCY.md stage 2).
+            pieces = [(summary(members), None), *_counts(found)]
             status = _worst(members)
             if status:
                 face = FACE_ASKING if status == ASKING else FACE_TOOL
@@ -1084,7 +1084,8 @@ def _details(entry: Entry, rows: _Rows, output_lines: int) -> None:
         where = entry.locations[0]
         place = where.path + (f":{where.line}" if where.line else "")
     if place:
-        start = rows.row([(indent, None), (place, (FACE_TOOL, FACE_LITERAL))], line=line)
+        # A click opens the file, so it is in the text's colour (doc/CONSISTENCY.md stage 2).
+        start = rows.row([(indent, None), (place, FACE_LITERAL)], line=line)
         rows.links.append(
             (start + len(indent), start + len(indent) + len(place), {LINK: ("open",)})
         )
@@ -1172,6 +1173,7 @@ def _output(entry: Entry, rows: _Rows, indent: str, output_lines: int) -> None:
     # A click on a line of a folded output opens it; an open one is text,
     # which a press does not change, so that its lines can be selected.
     expand = {LINK: ("expand",)}
+    signed: int | None = None  # where the first line that is not blank starts
     for row in shown:
         if len(row) > width:
             row, cut = row[: width - 1] + "…", True
@@ -1180,8 +1182,24 @@ def _output(entry: Entry, rows: _Rows, indent: str, output_lines: int) -> None:
             rows.row([], line=line)  # a blank line is blank
             continue
         start = rows.row([(indent, None), (row, (FACE_TOOL, FACE_LITERAL))], line=line)
+        if signed is None:
+            signed = start
         if not entry.expanded:
             rows.links.append((start + len(indent), start + len(indent) + len(row), expand))
+    if signed is not None and (entry.expanded or more or cut):
+        # Output that opens and folds has the sign of a line that does, over
+        # the end of its first line's indent, and a click on it opens or folds.
+        at = signed + len(indent) - len(CLOSED)
+        sign = OPENED if entry.expanded else CLOSED
+        what = {LINK: ("collapse",) if entry.expanded else ("expand",)}
+        rows.marks.append(
+            (
+                at,
+                signed + len(indent),
+                {"invisible": True, "before_text": sign, "face": FACE_CLICKABLE},
+            )
+        )
+        rows.links.append((at, signed + len(indent), what))
     labels: list[tuple[str, tuple[str, ...]]] = []
     word = "line" if more == 1 else "lines"
     if entry.expanded:

@@ -1,6 +1,6 @@
 # The consistency of the interface
 
-Status: being built. Stages 1 and 6 are built (section 9). It was written on 2026-12-12 from a review of
+Status: being built. Stages 1, 6 and 2 are built (section 9). It was written on 2026-12-12 from a review of
 a screenshot of the Electron frontend: two conversations side by side, with
 all three sidebars shown, in a light theme. Section 3 lists what the review
 found. Section 5 is the plan, in six stages, each of which ends in
@@ -420,6 +420,47 @@ one of them uses the word as it is here.
   `tests/test_agent_login.py` has the header without the plan;
   `frontend/test/contextpanel.test.ts` has the engine's words and the
   tooltips.
+
+### Stage 2
+
+- **The accent.** A conversation in the project sidebar has a speech
+  bubble before its name (`agentIcon` in `workbench.ts`), and both are in
+  the accent's colour, as the owner chose (Q2). The headings of the git
+  panel are in `sidebar-heading`, and the branch of its `Head:` line is
+  "⎇ main" in the text's colour, as the status bar has it. A smoke check
+  finds no text of the chrome (the meta bar, the sidebars, the status bar
+  and the strips of tabs) in the accent's colour, other than the
+  conversation's name, the outline's current row, the key menu, the
+  search box's switches and the settings view.
+- **The tabs that are not active were not in the accent.** The review took
+  them to be, from the screenshot. A smoke run in doom-nord-light shows
+  them in the theme's `tab` colour, and a tab's name is in a git colour only
+  where git says something of its file, as its row in the file tree is.
+  They are left as they are.
+- **Folding.** The signs of a conversation are ▸ and ▾, drawn before the
+  line as `before_text` (`CLOSED, OPENED` in `rig/agent/transcript.py`):
+  the group's line, each tool call's row, and an output that opens and
+  folds, whose sign is drawn over the end of its first line's indent. The
+  text of the buffer is as it was. A click on the sign is a click at the
+  line's start, which the line's link covers. The input cell's ⌄ is still
+  the sign of a choice that opens a menu.
+- **What can be clicked.** The group's line and the file of a tool call,
+  which a click opens, are in the text's colour. The verb of a tool call
+  ("Ran"), its status and its output stay dim. The face `agent-tool` is
+  unchanged: the words that a click opens no longer have it.
+- **The file tree's states.** A file has a letter, as before: M modified,
+  S staged, U untracked, and C conflicted, which was "!". A directory has
+  its dot and then the letter of what it holds ("● M"). The tooltip says
+  the word: "Modified", or "Holds files that are modified". The plan's A
+  and D were not used: the tree is told four states, and "staged" is not
+  "added".
+- Tests: `tests/test_agent_transcript.py` has the signs before the line
+  and the output's sign; `tests/test_agent.py` presses on the sign
+  (`test_a_click_on_the_sign_before_a_group_opens_it`);
+  `frontend/test/filetree.test.ts` has the letters and the words; the
+  smoke checks `consistency.the_accent_is_on_focus_and_selection_only`
+  and `consistency.a_conversation_in_the_project_sidebar_has_its_sign`
+  are new, and `agent.a_group_of_tool_calls_opens` clicks on the sign.
 
 ### Stage 6
 

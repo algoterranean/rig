@@ -1981,20 +1981,20 @@ export async function runSmoke(
             .map((l) => ({ text: l.textContent, rule: l.classList.contains('rig-rule-top'), radius: l.style.borderRadius }))`,
         );
       const closedGroup = await groupLines();
-      // The pointer over the sign that opens a group, and over its line, is a hand.
+      // The pointer over the sign that opens a group, before its line, and over its line, is a hand.
       const signCursor = await js<string[]>(
         `(() => { const l = [...document.querySelectorAll('.rig-line')].find((l) => l.textContent.includes('ran 2 commands'));
           if (!l) return [];
           const spans = [...l.querySelectorAll('.rig-content span')];
-          const sign = spans.find((span) => span.textContent === ' ›');
+          const sign = spans.find((span) => span.textContent === '▸ ');
           const words = spans.find((span) => span.textContent.includes('ran 2 commands'));
           return [sign ? getComputedStyle(sign).cursor : '', words ? getComputedStyle(words).cursor : '']; })()`,
       );
       const headAt = await js<number[] | null>(
         `(() => { const l = [...document.querySelectorAll('.rig-line')].find((l) => l.textContent.includes('ran 2 commands'));
-          // The sign that it opens, after the text: a click on it is the one that is checked.
-          const sign = l && [...l.querySelectorAll('.rig-content span')].find((span) => span.textContent === ' ›');
-          if (!sign) return null; const r = sign.getBoundingClientRect(); return [r.right - 2, r.top + r.height / 2]; })()`,
+          // The sign that it opens, before the text: a click on it is the one that is checked.
+          const sign = l && [...l.querySelectorAll('.rig-content span')].find((span) => span.textContent === '▸ ');
+          if (!sign) return null; const r = sign.getBoundingClientRect(); return [r.left + 3, r.top + r.height / 2]; })()`,
       );
       if (headAt) await mouseAt(Math.round(headAt[0] ?? 0), Math.round(headAt[1] ?? 0));
       await settle();
@@ -2002,8 +2002,8 @@ export async function runSmoke(
       await shot("6-agent-tool-group");
       check(
         "agent.a_group_of_tool_calls_opens",
-        closedGroup.length === 1 && closedGroup[0]?.text === "Read demo.txt, ran 2 commands ›" &&
-          openGroup.map((l) => l.text).join("|") === "Read demo.txt, ran 2 commands ⌄|Ran date ›|Ran uname -m ›|Read demo.txt ›" &&
+        closedGroup.length === 1 && closedGroup[0]?.text === "▸ Read demo.txt, ran 2 commands" &&
+          openGroup.map((l) => l.text).join("|") === "▾ Read demo.txt, ran 2 commands|▸ Ran date|▸ Ran uname -m|▸ Read demo.txt" &&
           openGroup[1]?.radius === "8px 8px 0px 0px" && openGroup[3]?.radius === "0px 0px 8px 8px" &&
           openGroup[2]?.rule === true && openGroup[1]?.rule === false &&
           signCursor.join("|") === "pointer|pointer",
@@ -2122,6 +2122,20 @@ export async function runSmoke(
           itsColour.trim() !== "" && number.colour === wantedColour &&
           answeredAgain === "'idle'" && afterCount !== undefined && afterCount.waiting === null,
         { sessionProject, noneWait, askingAgain, counted, itsColour, wantedColour, rowHasItsOwn, answeredAgain, afterCount },
+      );
+      // A conversation in the project sidebar has the agent's sign before its name, beside it and as
+      // tall as its text, and the name fills the row (doc/CONSISTENCY.md stage 2, Q2).
+      const signed = await js<{ icons: number; before: boolean; middle: number; nameLeft: number; iconRight: number } | null>(
+        `(() => { const row = document.querySelector('.rig-project-buffer.rig-agent-buffer'); if (!row) return null;
+          const icon = row.querySelector('svg.rig-agent-icon'); const name = row.querySelector('.rig-buffer-name'); if (!icon || !name) return { icons: 0, before: false, middle: 99, nameLeft: 0, iconRight: 0 };
+          const i = icon.getBoundingClientRect(); const n = name.getBoundingClientRect();
+          return { icons: document.querySelectorAll('.rig-agent-buffer svg.rig-agent-icon').length, before: icon.nextElementSibling === name,
+            middle: Math.abs((i.top + i.bottom) / 2 - (n.top + n.bottom) / 2), nameLeft: n.left, iconRight: i.right }; })()`,
+      );
+      check(
+        "consistency.a_conversation_in_the_project_sidebar_has_its_sign",
+        signed !== null && signed.icons >= 1 && signed.before && signed.middle <= 2 && signed.nameLeft >= signed.iconRight && signed.nameLeft - signed.iconRight <= 10,
+        { signed },
       );
       // Last, as it leaves a code block in the conversation: a turn that ends with one: the line under it is not on the block's ground, nor in its font.
       await control.eval(
@@ -2484,6 +2498,19 @@ export async function runSmoke(
       const below = my + mh - ((commandField[1] as number) + (commandField[3] as number));
       check("workbench.the_command_field_has_room_around_it", above >= 5 && below >= 5 && Math.abs(above - below) <= 1.5, { commandField, meta: [mx, my, mw, mh], above, below });
 
+      // The accent's colour is on the keyboard's focus, the selection and the current place only,
+      // and on a conversation in the project sidebar, which also has its sign (doc/CONSISTENCY.md stage 2).
+      const accented = await js<{ accent: string; found: string[]; agentIcons: number }>(
+        `(() => { const probe = document.createElement('span'); probe.style.color = 'var(--rig-accent)'; document.body.append(probe);
+          const accent = getComputedStyle(probe).color; probe.remove();
+          const allowed = ['.rig-agent-buffer', '.rig-outline-current', '.rig-keymenu', '.rig-searchbox-switch', '.rig-setting', '.rig-settings-tab', '.rig-preview'];
+          // The chrome: a buffer's text is in the theme's faces, a link's among them.
+          const found = [...document.querySelectorAll('.rig-meta-bar *, .rig-sidebar *, .rig-status-bar *, .rig-tabs *')].filter((el) => el.getClientRects().length > 0 && el.childElementCount === 0 && (el.textContent ?? '').trim() !== '' &&
+            getComputedStyle(el).color === accent && !allowed.some((a) => el.closest(a)));
+          return { accent, found: found.slice(0, 8).map((el) => el.className + ': ' + (el.textContent ?? '').slice(0, 30)),
+            agentIcons: document.querySelectorAll('.rig-agent-buffer > svg.rig-agent-icon').length }; })()`,
+      );
+      check("consistency.the_accent_is_on_focus_and_selection_only", accented.found.length === 0, accented);
       // The toggles of the meta bar take a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
       await targetsCheck("a11y.the_meta_bars_toggles_are_24_by_24", [".rig-meta-toggle"]);
       // The toggles at the right of the meta bar are drawn icons, filled for a region that is shown.
@@ -3091,7 +3118,7 @@ export async function runSmoke(
         check(
           "git.the_panel_lists_what_has_changed",
           noRepo === '"This project is not in a git repository."' && noBox === 0 && first === '{"changes":["modified story.txt"]}' && opened.hint === null &&
-            opened.sections[0]?.name === "header" && opened.sections[0].lines[0]?.text === "Head:main first" &&
+            opened.sections[0]?.name === "header" && opened.sections[0].lines[0]?.text === "Head:\u2387 main first" &&
             (opened.sections.find((g) => g.name === "untracked")?.lines.length ?? 0) >= 4 && !opened.sections.some((g) => g.name === "staged") &&
             (opened.sections[0].rect[1] ?? 0) >= gitPane[1] - 1 && !opened.commitEnabled,
           { noRepo, noBox, first, head: opened.sections[0]?.lines[0]?.text, groups: await shape(), gitPane, top: opened.sections[0]?.rect },
@@ -3419,7 +3446,7 @@ export async function runSmoke(
           "git.c_and_the_commit_button_ask_for_a_message_and_commit",
           withStaged.commitEnabled && askedByButton === "Commit message (C-Return commits): " && askedByKey === "Commit message (C-Return commits): " &&
             committed === '"tell the story"' && !done.commitEnabled && done.active && !done.sections.some((g) => g.name === "staged" || g.name === "changes") &&
-            done.sections[0]?.lines[0]?.text === "Head:main tell the story",
+            done.sections[0]?.lines[0]?.text === "Head:\u2387 main tell the story",
           { enabled: withStaged.commitEnabled, askedByButton, askedByKey, committed, done: await shape(), head: done.sections[0]?.lines[0]?.text, active: done.active },
         );
         await panelKey("Escape");

@@ -129,6 +129,19 @@ function gearIcon(): SVGSVGElement {
   return svg;
 }
 
+/** A speech bubble: the sign of a conversation with an agent, before its name in
+ * the project sidebar (doc/CONSISTENCY.md stage 2, Q2). */
+function agentIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  for (const [name, value] of Object.entries({ viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", class: "rig-agent-icon" })) {
+    svg.setAttribute(name, String(value));
+  }
+  const bubble = document.createElementNS(SVG, "path");
+  bubble.setAttribute("d", "M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7.5L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z");
+  svg.append(bubble);
+  return svg;
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, label?: string): HTMLElementTagNameMap[K] {
   const made = document.createElement(tag);
   made.className = className;
@@ -496,6 +509,8 @@ export class Workbench {
         const dot = el("span", "rig-project-unsaved");
         dot.textContent = buffer.modified ? "●" : "";
         if (buffer.modified) dot.title = "Not saved";
+        // A conversation has the agent's sign before its name, and keeps the accent's colour.
+        if (buffer.kind === "agent") item.append(agentIcon());
         item.append(label, dot);
         // Buffer names are the engine's own and distinct; it shows the buffer in its project.
         item.addEventListener("click", () => this.host.command("buffers.switch", [buffer.name]));

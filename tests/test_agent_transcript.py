@@ -124,10 +124,9 @@ def test_a_tool_call_is_one_line_that_is_drawn_again_when_it_changes() -> None:
     # that says what they did, and what of them wants the user's eye.
     assert whole(transcript) == "I will look.\n\nRead git.py:12, ran a command  failed\n"
     drawn = transcript.draw(call)
-    assert [(drawn.text[a:b], face) for a, b, face in drawn.spans] == [
-        ("Read git.py:12, ran a command", "agent-tool"),
-        ("failed", "agent-tool"),
-    ]
+    # The words that a click opens are in the text's colour; the status is
+    # only said, and is dim (doc/CONSISTENCY.md stage 2).
+    assert [(drawn.text[a:b], face) for a, b, face in drawn.spans] == [("failed", "agent-tool")]
     assert [entry.ident for entry in transcript.take_changed()] == ["t1", "t2"]
 
 
@@ -393,13 +392,21 @@ def test_the_output_of_a_tool_is_cut_to_its_first_lines() -> None:
     assert whole(transcript) == (
         "Ran seq 12\n    line 1\n    line 2\n    line 3\n    … 9 more lines\n"
     )
-    # A click on the lines, or on the line under them, opens the output.
+    # A click on the lines, on the sign before them, or on the line under
+    # them, opens the output.  The sign is drawn over the end of the indent.
     assert links(transcript, 0) == [
         ("Ran seq 12", ("group",)),
         ("line 1", ("expand",)),
         ("line 2", ("expand",)),
         ("line 3", ("expand",)),
+        ("  ", ("expand",)),
         ("… 9 more lines", ("expand",)),
+    ]
+    drawn = draw(entry, "A")
+    signs = [(drawn.text[a:b], m) for a, b, m in drawn.marks if "before_text" in m]
+    assert signs == [
+        ("", {"before_text": "▾ ", "face": "clickable"}),  # the open group's
+        ("  ", {"invisible": True, "before_text": "▸ ", "face": "clickable"}),
     ]
     # With no lines to show, the line says how many there are.
     assert draw(entry, "A", output_lines=0).text.endswith("    … 12 lines\n")
@@ -410,7 +417,12 @@ def test_the_output_of_a_tool_is_cut_to_its_first_lines() -> None:
     assert shown.endswith("    line 11\n    line 12\n    show less\n")
     assert [what for _, _, what in draw(entry, "A").links] == [
         {LINK: ("group",)},
+        {LINK: ("collapse",)},
         {"face": "link", LINK: ("collapse",)},
+    ]
+    assert [m["before_text"] for _, _, m in draw(entry, "A").marks if "before_text" in m] == [
+        "▾ ",
+        "▾ ",
     ]
     entry.expanded = False
     # A change to a file is not output: its counts say what it is, and its
@@ -430,7 +442,6 @@ def test_what_is_literal_in_a_tool_call_is_in_a_face_of_fixed_widths() -> None:
     transcript.toggle_details(first)
     # The command that is run, and the output.
     assert faces(transcript, 0) == [
-        ("Ran a command, fetched a page", "agent-tool"),
         ("waiting", "agent-tool"),
         ("Ran", "agent-tool"),
         ("ls -l", "agent-literal"),
@@ -809,13 +820,8 @@ def test_tool_calls_that_follow_one_another_are_a_group_that_opens() -> None:
     # its changes, with a sign that it opens.
     assert whole(transcript) == "go\n\nCreated, read, and edited demo.txt, ran 2 commands  +3\n"
     head = transcript.draw(transcript.entries[1])
-    assert head.marks == (
-        (
-            len(head.text) - 1,
-            len(head.text) - 1,
-            {"after_text": " ›", "face": ("agent-tool", "clickable")},
-        ),
-    )
+    # The sign is before the line, as the file tree has it.
+    assert head.marks == ((1, 1, {"before_text": "▸ ", "face": "clickable"}),)
     # Open: a line for each, in a box with a rule between them.  The box is
     # rounded at its top and its bottom.
     transcript.toggle_group(transcript.entries[3])  # any of them opens it

@@ -544,7 +544,7 @@ start and one at its end, so that it can be replaced in place.
 | `tool_call_update` | The same entry, drawn again. Fields that are absent keep their value. |
 | a `terminal` in a tool call's `content` | What the command wrote, which is the tool call's output, shown when the call is opened. Rig offers no terminal of its own, but `codex-acp` names its command's terminal so, and sends what the command writes in the updates' `_meta`: `terminal_output_delta.data`, each piece after the last, and `terminal_exit.exit_code`. An exit status that is not 0 is the output's last line. Verified with `codex-acp` 2.14.1 on 2026-12-12. |
 | a `diff` in a tool call's content | The counts of lines added and removed on the tool call's line. `d` opens the comparison (section 11.2). |
-| other content of a tool call | In the tool call's details (section 10.9). Folded, a preview: its first `agent_tool_output_lines` lines that are not blank, each cut at 100 characters, and a line that says how many more there are. A click on the preview, or `RET` on it, opens the output in place: every line, blank ones too, up to 500 of them, and under them a link, "show less", that folds it again. An open output's lines are not links, so that a press there can start a selection. When there are more than 500 lines, a link above "show less" shows all of them in a buffer. |
+| other content of a tool call | In the tool call's details (section 10.9). Folded, a preview: its first `agent_tool_output_lines` lines that are not blank, each cut at 100 characters, and a line that says how many more there are. A click on the preview, or `RET` on it, opens the output in place: every line, blank ones too, up to 500 of them, and under them a link, "show less", that folds it again. An open output's lines are not links, so that a press there can start a selection. When there are more than 500 lines, a link above "show less" shows all of them in a buffer. An output that opens and folds has the sign of a line that does, ▸ or ▾, over the end of its first line's indent, and a click on it opens or folds it. |
 | `plan` | The entry `▍Plan`, which is always just above the input cell and is replaced whole by each update. |
 | a prompt that is queued | Its text, drawn as the user's messages are and followed by "· queued", after the plan and in the plan's entry, until it is sent or taken back (section 9.3). |
 | `available_commands_update` | Nothing in the text. The commands are offered when `/` is typed (section 13). |
@@ -754,8 +754,13 @@ details. child tool calls should be individually accessible in a similar
 manner, in a section below the parent".
 
 - **Closed**, which a group is at first, it is one line that says what its
-  tool calls did, with the counts of all their changes and a sign, `›`,
-  that it opens: "Created, read, and edited demo.txt, ran 3 commands +9".
+  tool calls did, with the counts of all their changes, and before it a
+  sign, ▸, that it opens (▾ when open), as the file tree has it: "▸
+  Created, read, and edited demo.txt, ran 3 commands +9". The sign is
+  drawn before the text and is not in the buffer; a click on it is a click
+  on the line. The line is in the text's colour, as what a click opens is;
+  a status after it is dim, as what is only said is (doc/CONSISTENCY.md
+  stage 2).
   The verbs are those of the tool calls that have finished. Where a group
   worked on one file, the line names it; where on several, it counts them.
   Commands, searches, pages fetched and other tools are counted. A status
@@ -765,7 +770,8 @@ manner, in a section below the parent".
 - **Open**, with a click on its line or `<return>` there, it is the line
   and under it a box, on the ground of the face `agent-tool-box`, rounded
   at its top and its bottom, with a rule between its rows. Each tool call is
-  a row of the box: "Edited demo.txt +2 ›". A command is in the font of
+  a row of the box: "▸ Edited demo.txt +2", its verb dim and the rest in
+  the text's colour. A command is in the font of
   fixed widths, as are the words in quotes of another title.
 - **A tool call's row opens** its details, under it in the box: the
   options of a request that waits on it, the file it worked on (a click

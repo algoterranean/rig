@@ -225,7 +225,9 @@ export class GitPanel {
         break;
       case "head":
         row.append(el("span", "rig-git-label", "Head:"));
-        if (line.branch !== null) row.append(el("span", "rig-git-ref rig-git-ref-local", line.branch));
+        // The branch, after its sign, in the text's colour: the accent is for focus
+        // and selection only (doc/CONSISTENCY.md stage 2).
+        if (line.branch !== null) row.append(el("span", "rig-git-ref rig-git-head-branch", `\u2387 ${line.branch}`));
         else if (line.hash !== null) row.append(el("span", "rig-git-hash", line.hash));
         row.append(el("span", "rig-git-subject", line.hash === null ? " (no commits yet)" : ` ${line.subject}`));
         break;
