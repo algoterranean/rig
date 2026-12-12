@@ -1283,7 +1283,14 @@ def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, M
     last = len(starts) - 1
     for number, start in enumerate(starts):
         # The ground is a box with rounded corners, and the text is inside it.
-        row: dict[str, Any] = {"face": FACE_USER_MESSAGE, "indent": ROOM, "indent_right": ROOM}
+        # `fit`: the ground is as wide as the message's longest line, not the
+        # column (asked for on 2026-12-12).
+        row: dict[str, Any] = {
+            "face": FACE_USER_MESSAGE,
+            "indent": ROOM,
+            "indent_right": ROOM,
+            "fit": True,
+        }
         if number == 0:
             row["spacing_before"] = ROOM_SMALL
         if number == last:

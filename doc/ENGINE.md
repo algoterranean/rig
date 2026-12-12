@@ -334,8 +334,11 @@ decides how it looks on screen.
 A line is `[attrs, runs]`. `attrs` holds paragraph-level properties
 (`align`, `indent`, `indent_right`, `spacing_before`, `spacing_after`, and
 `corners`, which is `top`, `bottom` or `all` and rounds those corners of
-the ground of a row's face, and `rule`, which is `top` and draws a rule
-across the top of the row) and the line's gutter
+the ground of a row's face, `rule`, which is `top` and draws a rule
+across the top of the row, and `fit`, which is `true` where the ground of
+the row's face is as wide as its text and not the row: the rows of one
+block, from the row with `corners` at its top to the one with them at its
+bottom, are then as wide as the widest of them) and the line's gutter
 marks (`gutter`, below). Each run is one of:
 
 - `[offset, text, face_id]`: text. `offset` is where the run's text starts

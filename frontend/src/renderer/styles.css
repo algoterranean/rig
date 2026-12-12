@@ -1882,6 +1882,18 @@ body {
   margin-right: auto;
 }
 
+/* A row whose ground fits its text, such as a line of the user's message:
+   as wide as its text, at the left edge of the column that the text is in. */
+.rig-content.rig-fit {
+  flex: 0 1 auto;
+  box-sizing: border-box;
+}
+
+.rig-capped .rig-content.rig-fit {
+  margin-left: max(0px, calc((100% - var(--rig-max-width)) / 2));
+  margin-right: auto;
+}
+
 .rig-object {
   display: inline-block;
   vertical-align: bottom;

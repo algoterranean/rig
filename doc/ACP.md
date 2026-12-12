@@ -732,8 +732,10 @@ for by the user, after the Markdown of 10.7.
   text's colour, so that a message weighs as much as an answer. The owner
   chose "lighter than the dark bar" (doc/CONSISTENCY.md Q4); the ground
   turned the theme's colours round before. The face is one of
-  `[check] text`, held to 4.5:1. Each of their lines has it, edge to edge
-  of the column, with a little room above the first and below the last.
+  `[check] text`, held to 4.5:1. Each of their lines has it, and the ground
+  of a message is as wide as its longest line, not the column (`fit` of
+  ENGINE 4.3): the owner asked on 2026-12-12 not to "extend it to the far
+  right". There is a little room above the first line and below the last.
 - **The room** of a conversation is a step of one scale, in ems:
   `ROOM_SMALL` 0.25, `ROOM` 0.5 and `ROOM_LARGE` 1 (`rig/agent/transcript.py`).
 - **The end of a turn.** Below the last line of a turn that ended, a line

@@ -53,7 +53,8 @@ def test_a_prompt_and_an_answer_each_begin_with_a_dot() -> None:
     # No heading names who said what, and no dot begins a message: what the
     # user said is on a ground of its own, with room above and below.
     user = transcript.draw(transcript.entries[1])
-    ground = {"face": "agent-user-message", "indent": 0.5, "indent_right": 0.5}
+    # The ground fits the message's text: `fit`.
+    ground = {"face": "agent-user-message", "indent": 0.5, "indent_right": 0.5, "fit": True}
     assert user.spans == () and user.marks == (
         (
             1,

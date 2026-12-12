@@ -602,7 +602,12 @@ export class ViewElement {
     // marks).  The blocks below a row are not of its text, so a row that has
     // them has its face on its text alone: the line under a conversation's
     // turn is not drawn in the face of the code block that the turn ended with.
-    const ground = blocks.length > 0 ? content : el;
+    // A row whose ground fits its text (`fit`, ENGINE 4.3), such as a line of
+    // the user's message, has its face on its text alone, too.
+    const fit = attrs["fit"] === true;
+    if (fit) content.classList.add("rig-fit");
+    if (fit && typeof attrs["corners"] === "string") content.dataset["corners"] = attrs["corners"];
+    const ground = blocks.length > 0 || fit ? content : el;
     if (typeof attrs["face"] === "number") ground.classList.add(`f${attrs["face"]}`);
     const em = (value: unknown) => (typeof value === "number" && value >= 0 && value < 200 ? `${value}em` : "");
     if (attrs["align"] === "center" || attrs["align"] === "right") content.style.textAlign = attrs["align"];
@@ -1306,9 +1311,40 @@ export class ViewElement {
       if (el === cursor) cursor = cursor.nextElementSibling;
       else this.linesEl.insertBefore(el, cursor);
     }
+    this.fitGrounds(ordered);
     this.domFirst = ordered.length > 0 ? first : model.topLine;
     this.domLast = ordered.length > 0 ? last : this.domFirst - 1;
     if (ordered.length > 0 && !model.line(first)) this.domFirst = Number(ordered[0]?.dataset["line"]);
+  }
+
+  /**
+   * The rows of one block whose grounds fit their text, such as the lines of
+   * one message of the user's, are as wide as the widest of them, so that
+   * the block is one rectangle.  A block ends at a row with rounded corners
+   * at its bottom.
+   */
+  private fitGrounds(ordered: HTMLDivElement[]): void {
+    let block: HTMLElement[] = [];
+    const close = () => {
+      if (block.length > 1) {
+        for (const content of block) content.style.minWidth = "";
+        const widest = Math.max(...block.map((content) => content.getBoundingClientRect().width));
+        for (const content of block) content.style.minWidth = `${widest}px`;
+      }
+      block = [];
+    };
+    for (const el of ordered) {
+      const content = el.querySelector<HTMLElement>(":scope > .rig-content.rig-fit");
+      if (!content) {
+        close();
+        continue;
+      }
+      const corners = content.dataset["corners"];
+      if (corners === "top" || corners === "all") close(); // a block's first row
+      block.push(content);
+      if (corners === "bottom" || corners === "all") close(); // its last
+    }
+    close();
   }
 
   /** Record the heights of the lines in the DOM.  Returns true if any changed. */

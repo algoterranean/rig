@@ -1914,6 +1914,19 @@ export async function runSmoke(
           !talk.text.includes("●"),
         { text: talk?.text },
       );
+      // The ground of the user's message is as wide as its longest line, the same on each of
+      // its rows, and narrower than the column (doc/ACP.md 18).
+      const fit = await js<{ widths: number[]; column: number } | null>(
+        `(() => { const rows = [...document.querySelectorAll('.rig-content.rig-fit')]; if (rows.length === 0) return null;
+          const line = rows[0].parentElement.getBoundingClientRect().width;
+          return { widths: rows.slice(0, 3).map((r) => Math.round(r.getBoundingClientRect().width)), column: Math.round(line) }; })()`,
+      );
+      check(
+        "agent.the_user_message_ground_is_as_wide_as_its_text",
+        fit !== null && fit.widths.length === 3 && fit.widths.every((w) => w === fit.widths[0]) &&
+          fit.widths[0]! > 0 && fit.widths[0]! < fit.column / 2,
+        fit,
+      );
       // Under the reply, with room above it, the line that says how long the turn took has a
       // button at its right that copies the answer (doc/ACP.md 10.8).
       const copy = await js<{ room: number; right: boolean; middle: number; title: string; icon: boolean } | null>(
@@ -1971,10 +1984,10 @@ export async function runSmoke(
       );
       // The conversation has room at its sides, and the user's ground has rounded corners (doc/ACP.md 10.8).
       const room = await js<{ left: number; right: number; top: string; bottom: string } | null>(
-        `(() => { const rows = [...document.querySelectorAll('.rig-line')].filter((l) => l.style.borderRadius);
+        `(() => { const rows = [...document.querySelectorAll('.rig-line, .rig-line > .rig-content')].filter((l) => l.style.borderRadius);
           const first = rows.find((l) => l.textContent.includes('say one'));
           if (!first) return null;
-          const lines = first.parentElement;
+          const lines = first.closest('.rig-line').parentElement;
           const style = getComputedStyle(lines);
           const last = rows[rows.indexOf(first) + 1];
           return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight),
