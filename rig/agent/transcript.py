@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import difflib
 import re
+import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -213,6 +214,9 @@ class Entry:
     # saw (doc/SUPERVISION.md 4).
     asked: tuple[int, ...] = ()
     ended: int = 0
+    # When a prompt of the user's was sent, as `time.time()`; 0 for one that
+    # was not sent from here, such as one replayed from the agent's history.
+    sent: float = 0.0
     # An agent's message whose end may not have arrived yet: it is the last
     # entry, and its turn has not ended.  Its Markdown is drawn as if what is
     # open at its end were closed (doc/ACP.md 10.7).
@@ -377,10 +381,11 @@ class Transcript:
         self.touch(entry)
         return entry
 
-    def user(self, text: str) -> Entry:
-        """A prompt that was sent."""
+    def user(self, text: str, sent: float | None = None) -> Entry:
+        """A prompt that was sent, at SENT, or now."""
         entry = self._add(Entry("user"))
         entry.parts.append(text)
+        entry.sent = time.time() if sent is None else sent
         return entry
 
     def note(self, text: str, severity: str = "info") -> Entry:
@@ -694,17 +699,32 @@ class Transcript:
     def outline(self) -> list[tuple[Entry, str, str, int | None]]:
         """The turns, the tool calls and the plan, in order (doc/ACP.md
         10.6): for each its entry, its name, its kind as a symbol has one,
-        and the place in this list of the turn that it is part of."""
+        and the place in this list of the turn that it is part of.
+
+        A turn is the first words of what the user said, and, where two turns
+        begin alike, the time at which each was sent.  A tool call is the
+        words of its line, its verb said once, and its kind is `tool-` and
+        the tool's kind, which a frontend draws as the kind's symbol
+        (doc/CONSISTENCY.md stage 5)."""
         found: list[tuple[Entry, str, str, int | None]] = []
         turn: int | None = None
+
+        def first_words(entry: Entry) -> str:
+            first = next((row for row in entry.text.split("\n") if row.strip()), "")
+            return one_line(first)[:80] or "You"
+
+        alike = Counter(first_words(entry) for entry in self.entries if entry.kind == "user")
         for entry in self.entries:
             if entry.kind == "user":
                 turn = len(found)
-                first = next((row for row in entry.text.split("\n") if row.strip()), "")
-                found.append((entry, one_line(first)[:80] or "You", "heading", None))
+                name = first_words(entry)
+                if alike[name] > 1 and entry.sent:
+                    name = f"{name} · {clock(entry.sent)}"
+                found.append((entry, name, "heading", None))
             elif entry.kind == "tool":
-                kind = KINDS.get(entry.tool_kind, entry.tool_kind)
-                found.append((entry, f"{kind} {one_line(entry.title)}".strip(), "function", turn))
+                said = one_line(f"{_verb(entry)} {_target(entry)}")
+                kind = entry.tool_kind if entry.tool_kind in DONE else "other"
+                found.append((entry, said, f"tool-{kind}", turn))
             elif entry.kind == "plan" and entry.plan:
                 found.append((entry, "Plan", "section", None))
         return found
@@ -1311,11 +1331,15 @@ def draw(
     return replace(drawn, marks=(*drawn.marks, (last, last, below)))
 
 
+def clock(when: float) -> str:
+    """The time of day of WHEN, as a conversation says it: "8:10 PM"."""
+    at = datetime.fromtimestamp(when)
+    return f"{at.hour % 12 or 12}:{at.minute:02d} {'AM' if at.hour < 12 else 'PM'}"
+
+
 def turn_took(seconds: float, ended: float) -> str:
     """What is said below a turn that took SECONDS and ended at ENDED."""
-    at = datetime.fromtimestamp(ended)
-    clock = f"{at.hour % 12 or 12}:{at.minute:02d} {'AM' if at.hour < 12 else 'PM'}"
-    return f"{TOOK_SIGN} Worked for {elapsed(seconds)} · done {clock}"
+    return f"{TOOK_SIGN} Worked for {elapsed(seconds)} · done {clock(ended)}"
 
 
 def elapsed(seconds: float) -> str:

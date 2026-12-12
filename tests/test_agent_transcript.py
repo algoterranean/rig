@@ -603,14 +603,34 @@ def test_the_outline_of_a_conversation() -> None:
     transcript.apply(acp.ToolCall("t1", "rig/git.py", kind="read"))
     transcript.apply(acp.ToolCall("t2", "python -m pytest", kind="execute"))
     transcript.apply(acp.Plan((acp.PlanEntry("Fix it"),)))
+    transcript.apply(acp.ToolCall("t3", "Read notes.txt", kind="read", status="completed"))
     transcript.user("thanks")
     named = [(name, kind, parent) for _, name, kind, parent in transcript.outline()]
+    # A tool call is the words of its line, its verb said once, and its kind
+    # is its tool's, which a frontend draws as a symbol (doc/CONSISTENCY.md stage 5).
     assert named == [
         ("Fix the marker line", "heading", None),
-        ("Read rig/git.py", "function", 0),
-        ("Run python -m pytest", "function", 0),
+        ("Read rig/git.py", "tool-read", 0),
+        ("Run python -m pytest", "tool-execute", 0),
+        ("Read notes.txt", "tool-read", 0),
         ("thanks", "heading", None),
         ("Plan", "section", None),
+    ]
+
+
+def test_turns_that_begin_alike_say_when_each_was_sent() -> None:
+    transcript = Transcript("A")
+    eight = datetime(2026, 12, 12, 20, 10).timestamp()
+    transcript.user("run the tests", sent=eight)
+    transcript.user("run the tests\nagain", sent=eight + 3600)
+    transcript.user("something else", sent=eight + 7200)
+    names = [name for _, name, _, _ in transcript.outline()]
+    assert names == ["run the tests · 8:10 PM", "run the tests · 9:10 PM", "something else"]
+    # One whose time is not known, replayed from the agent's history, has none.
+    transcript.user("something else", sent=0)
+    assert [name for _, name, _, _ in transcript.outline()][2:] == [
+        "something else · 10:10 PM",
+        "something else",
     ]
 
 

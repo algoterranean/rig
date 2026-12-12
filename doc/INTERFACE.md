@@ -749,8 +749,6 @@ fixes it, or leaves it as it is, but it does not spread it.
 
 | Rule | Where | Repair |
 |---|---|---|
-| X10 | Only the active tab of each window is marked, so the focused window is hard to tell. | CONSISTENCY stage 5 |
-| I1 | The git panel's tools are ✓ and ⟳, glyphs of the font. | CONSISTENCY stage 5 |
 | T2 | The stylesheet has the sizes 0.8, 0.85, 0.9, 0.92, 0.95 and 1.2em, and some sizes in pixels. | When touched (T2) |
 | S1 | Paddings and gaps are chosen one by one: 0.2, 0.3, 0.4, 0.6, 0.7, 0.75 and 0.8em, and others. | When touched (S1) |
 | SH1 | The stylesheet has the radii 2, 3, 4, 5, 6 and 8px. | When touched (SH1) |

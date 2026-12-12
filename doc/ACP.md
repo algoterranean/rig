@@ -668,6 +668,14 @@ symbols. The options sidebar then shows them as a tree, as it shows the
 outline of any buffer, and the search of everything finds them. The user
 decided on 2026-12-04 that stage 3 builds this.
 
+Since doc/CONSISTENCY.md stage 5: a turn is the first words of what the
+user said, and, where two turns begin alike, the time at which each was
+sent ("run the tests · 8:10 PM"; a prompt replayed from the agent's
+history has no time). A tool call is the words of its line in the
+conversation ("Ran date"), so that its verb is said once, and its kind is
+`tool-` and the tool's kind, which the Electron frontend draws as the
+kind's symbol (`SYMBOLS` in `icons.ts`) and not as the "f" of a function.
+
 ### 10.7 The agent's Markdown (`rig/agent/markup.py`)
 
 The agent writes Markdown, and the conversation draws it: the markup is

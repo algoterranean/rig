@@ -3,6 +3,7 @@
 // row that holds the cursor is marked here, from the cursor's line.  Which
 // rows are folded is this page's own, kept while the same buffer is outlined.
 
+import { SYMBOLS, symbolElement } from "./icons.ts";
 import { KIND_LETTERS, type OutlineInfo, type OutlineSymbol, currentSymbol, hasChildren, keyAction, pathOf, rowFor, shownRows } from "./outlinerows.ts";
 
 export interface OutlineHost {
@@ -98,7 +99,9 @@ export class Outline {
         });
       }
       const letter = el("span", `rig-outline-kind rig-outline-${kind}`);
-      letter.textContent = KIND_LETTERS[kind] ?? "·";
+      // A conversation's tool call has the symbol of its kind (doc/CONSISTENCY.md stage 5).
+      if (kind.startsWith("tool-")) letter.append(symbolElement(SYMBOLS[kind] ? kind : "tool-other"));
+      else letter.textContent = KIND_LETTERS[kind] ?? "·";
       const text = el("span", "rig-file-name");
       text.textContent = name; // text, never markup
       item.append(twist, letter, text);

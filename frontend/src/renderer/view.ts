@@ -8,6 +8,7 @@ import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
 import { gridPadding, gridSize, gridTop, wheelTurns } from "./grid.ts";
 import { HeightIndex } from "./heights.ts";
+import { SYMBOLS, symbolElement } from "./icons.ts";
 import type { FrameModel, Line, Run, ViewModel } from "./model.ts";
 import { cpLength } from "./positions.ts";
 import { MediaView } from "./media.ts";
@@ -121,12 +122,6 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
   return span;
 }
 
-/** The icons that a run of a block below a line may be drawn as, in place of its text: SVG paths in a 16 by 16 box. */
-const ICONS: Record<string, string[]> = {
-  // Two sheets, one over the other.
-  copy: ["M5.5 5.5h7v8h-7z", "M3.5 10.5v-8h7"],
-};
-
 /**
  * A run of a block below a line that a click runs a command on, such as the
  * button that copies a turn's answer.  It is drawn as its icon, if it has one
@@ -139,19 +134,9 @@ function belowButton(content: string, face: number, does: BelowAction, host: Vie
   button.className = face !== 0 ? `rig-below-button f${face}` : "rig-below-button";
   button.title = does.title || content;
   button.setAttribute("aria-label", does.title || content);
-  const paths = ICONS[does.icon];
-  if (paths) {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("class", "rig-below-icon");
-    svg.setAttribute("aria-hidden", "true");
-    for (const d of paths) {
-      const path = document.createElementNS(ns, "path");
-      path.setAttribute("d", d);
-      svg.append(path);
-    }
-    button.append(svg);
+  // Drawn as a symbol of the chrome's set, where it names one (doc/CONSISTENCY.md stage 5).
+  if (SYMBOLS[does.icon]) {
+    button.append(symbolElement(does.icon, "rig-below-icon"));
   } else {
     button.textContent = content; // text, never markup
   }

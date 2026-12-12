@@ -2560,6 +2560,14 @@ export async function runSmoke(
             agentIcons: document.querySelectorAll('.rig-agent-buffer > svg.rig-agent-icon').length }; })()`,
       );
       check("consistency.the_accent_is_on_focus_and_selection_only", accented.found.length === 0, accented);
+      // The tools of the sidebars are symbols of one set, drawn, and no glyph of a font
+      // (doc/CONSISTENCY.md stage 5).
+      const tools = await js<{ count: number; glyphs: string[]; widths: string[] }>(
+        `(() => { const tools = [...document.querySelectorAll('.rig-pane-tool')].filter((b) => b.getClientRects().length > 0);
+          return { count: tools.length, glyphs: tools.filter((b) => b.textContent.trim() !== '' || !b.querySelector('svg.rig-symbol')).map((b) => b.title + ': ' + b.textContent),
+            widths: [...new Set(tools.flatMap((b) => [...b.querySelectorAll('svg.rig-symbol')].map((svg) => getComputedStyle(svg).strokeWidth)))] }; })()`,
+      );
+      check("consistency.the_sidebars_tools_are_drawn_symbols", tools.count >= 5 && tools.glyphs.length === 0 && tools.widths.length === 1, tools);
       // The toggles of the meta bar take a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
       await targetsCheck("a11y.the_meta_bars_toggles_are_24_by_24", [".rig-meta-toggle"]);
       // The toggles at the right of the meta bar are drawn icons, filled for a region that is shown.
@@ -3329,9 +3337,10 @@ export async function runSmoke(
         await panelKey("x");
         const quiet = (await sentKeys()) === keysBefore && (await pyText("_wf.window.buffer.text")) === textBefore;
         // TAB on a line of the untracked files folds them away; the engine keeps that; TAB again unfolds.
-        const untrackedAt = (await panel()).sections.flatMap((g) => g.lines).findIndex((r) => r.id === "heading:untracked");
+        // (The first file's line, past the lines of its directories: TAB on a directory folds it alone.)
+        const untrackedAt = (await panel()).sections.flatMap((g) => g.lines).findIndex((r) => r.id.startsWith("untracked:"));
         await panelKey("Home");
-        for (let i = 0; i <= untrackedAt; i++) await panelKey("n"); // onto its first file
+        for (let i = 0; i < untrackedAt; i++) await panelKey("n"); // onto its first file
         await panelKey("Tab");
         const folded = await panel();
         const keptFold = await until(`"['untracked']"`, foldedInEngine);
@@ -3530,7 +3539,12 @@ export async function runSmoke(
         );
 
         // A click on a commit shows it in the main area, as git shows it; RET on a stash does the same.
-        await mouseAt((recent[2]?.rect[0] ?? 0) + 60, mid(recent[2]?.rect ?? [])[1]);
+        // (The row is brought into view first: the panel may be longer than its pane.)
+        const commitRow = await js<number[] | null>(
+          `(() => { const row = [...document.querySelectorAll('.rig-git-line')].find((l) => l.dataset.id === ${JSON.stringify(recent[2]?.id ?? "")});
+            if (!row) return null; row.scrollIntoView({ block: 'nearest' }); const r = row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`,
+        );
+        await mouseAt((commitRow?.[0] ?? 0) + 60, mid(commitRow ?? [])[1]);
         await frames(8);
         await settle();
         const shownCommit = await pyJson<{ name: string; readOnly: boolean; text: string }>(`{'name': _wf.window.buffer.name, 'readOnly': _wf.window.buffer.read_only, 'text': _wf.window.buffer.text[:4000]}`);
@@ -4640,6 +4654,33 @@ export async function runSmoke(
         JSON.stringify(clicked.drawn) === '["[one.txt]","two.txt","three.txt"]' && clicked.buffer === "'one.txt'" && clicked.text.trim() === "in one.txt" &&
           JSON.stringify(marked) === '["[one.txt]*","two.txt","three.txt"]' && JSON.stringify(await drawn()) === '["[one.txt]","two.txt","three.txt"]',
         { clicked, marked, saved: await drawn() },
+      );
+
+      // With two windows, only the focused one's active tab has the accent's line; the other's
+      // has the border's, and its text is not dimmed (doc/CONSISTENCY.md stage 5).
+      press("x", ["control"]);
+      press("2");
+      await settle();
+      const marks = await js<{ accent: string; border: string; windows: { focused: boolean; line: string; textOpacity: string }[] }>(
+        `(() => { const colour = (v) => { const p = document.createElement('span'); p.style.color = 'var(' + v + ')'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+          const windows = [...document.querySelectorAll('.rig-window')].filter((w) => { const s = w.querySelector('.rig-window-tabs'); return s && !s.hidden; })
+            .map((w) => ({ focused: w.querySelector('.rig-view.rig-focused') !== null, line: getComputedStyle(w.querySelector('.rig-window-tabs .rig-tab-active')).borderTopColor,
+              textOpacity: getComputedStyle(w.querySelector('.rig-lines') ?? w).opacity }));
+          return { accent: colour('--rig-accent'), border: colour('--rig-border'), windows }; })()`,
+      );
+      // Back to the one window that the checks below use.
+      await control.eval("_tf.focus_view(_tw)");
+      press("x", ["control"]);
+      press("1");
+      await settle();
+      const focusedWindow = marks.windows.filter((w) => w.focused);
+      const otherWindow = marks.windows.filter((w) => !w.focused);
+      check(
+        "consistency.only_the_focused_windows_tab_has_the_accent",
+        marks.windows.length === 2 && focusedWindow.length === 1 && otherWindow.length === 1 &&
+          focusedWindow[0]?.line === marks.accent && otherWindow[0]?.line === marks.border && marks.accent !== marks.border &&
+          marks.windows.every((w) => w.textOpacity === "1"),
+        marks,
       );
 
       // Pulled along the strip, a tab takes the place it is let go at.

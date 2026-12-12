@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { iconFor } from "../src/renderer/icons.ts";
+import { iconFor, SYMBOLS } from "../src/renderer/icons.ts";
 
 const of = (name: string) => {
   const icon = iconFor(name, false);
@@ -59,5 +59,16 @@ test("a name that an object has already is a file like any other", () => {
   for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf", "a.constructor", "a.__proto__", "b.toString", "x.valueOf"]) {
     const icon = iconFor(name, false);
     assert.deepEqual(icon, { shape: "file", colour: null }, name);
+  }
+});
+
+test("every kind of tool call that a conversation's outline names has a symbol of the set", () => {
+  // The kinds of `DONE` in rig/agent/transcript.py (doc/CONSISTENCY.md stage 5).
+  for (const kind of ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"]) {
+    assert.ok((SYMBOLS[`tool-${kind}`] ?? []).length > 0, kind);
+  }
+  // And the chrome's own: no tool is left to a glyph of a font.
+  for (const name of ["plus", "minus", "close", "check", "refresh", "new-folder", "fold-all", "float", "dock-bottom", "copy", "search", "conversation"]) {
+    assert.ok((SYMBOLS[name] ?? []).every((d) => d.startsWith("M")) && (SYMBOLS[name] ?? []).length > 0, name);
   }
 });

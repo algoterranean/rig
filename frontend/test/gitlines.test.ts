@@ -61,10 +61,10 @@ test("a folded section is its first line alone", () => {
   const sections = sectionsOf(INFO);
   const all = visibleLines(sections, new Set());
   const some = visibleLines(sections, new Set(["header", "recent", "changes"]));
-  assert.equal(all.length, 16);
+  assert.equal(all.length, 18); // with a line for src/ in each of two sections
   assert.deepEqual(
     some.map((line) => line.id),
-    ["head", "heading:untracked", "untracked:new.txt", "heading:changes", "heading:staged", "staged:src/a.ts", "heading:stashes", "stash:stash@{0}", "heading:unpushed", "unpushed:0:198eedb", "heading:recent"],
+    ["head", "heading:untracked", "untracked:new.txt", "heading:changes", "heading:staged", "dir:staged:src", "staged:src/a.ts", "heading:stashes", "stash:stash@{0}", "heading:unpushed", "unpushed:0:198eedb", "heading:recent"],
   );
 });
 
@@ -147,13 +147,13 @@ test("an unfolded file is followed by a line for each of its hunks", () => {
   const changes = sections.find((s) => s.name === "changes");
   assert.deepEqual(
     changes?.rest.map((line) => line.id),
-    ["changes:src/a.ts", "hunk:changes:src/a.ts:@@ -2,7 +2,7 @@", "hunk:changes:src/a.ts:@@ -40,3 +40,4 @@", "changes:gone.txt"],
+    ["dir:changes:src", "changes:src/a.ts", "hunk:changes:src/a.ts:@@ -2,7 +2,7 @@", "hunk:changes:src/a.ts:@@ -40,3 +40,4 @@", "changes:gone.txt"],
   );
   // The heading counts the files, not the hunks.
   assert.deepEqual(changes?.first.kind === "heading" && [changes.first.count, changes.first.listed], [2, 2]);
-  const file = changes?.rest[0] as Line;
+  const file = changes?.rest[1] as Line; // after the line of src/
   assert.equal(file.kind === "file" && file.unfolded, true);
-  const folded = sectionsOf(INFO).find((s) => s.name === "changes")?.rest[0] as Line;
+  const folded = sectionsOf(INFO).find((s) => s.name === "changes")?.rest[1] as Line;
   assert.equal(folded.kind === "file" && folded.unfolded, false);
   // A folded section hides the hunks with the files.
   assert.equal(visibleLines(sections, new Set(["changes"])).filter((line) => line.kind === "hunk").length, 0);
@@ -230,4 +230,48 @@ test("b, f, F, P, l and z each run one command", () => {
   assert.deepEqual(PANEL_COMMANDS, { b: "git.switch_branch", f: "git.fetch", F: "git.pull", P: "git.push", l: "git.log", z: "git.stash" });
   // None of them is a key that the panel already had.
   for (const key of ["n", "p", "s", "u", "S", "U", "k", "c", "g", "a", "A"]) assert.equal(Object.hasOwn(PANEL_COMMANDS, key), false);
+});
+
+test("the files of a section are a tree, as the file tree is, and a directory folds", () => {
+  const info: GitInfo = {
+    ...INFO,
+    changes: [],
+    staged: [],
+    untracked: [
+      { path: "zeta.txt", state: "untracked" },
+      { path: "sub/inner.txt", state: "untracked" },
+      { path: "sub/deep/leaf.txt", state: "untracked" },
+      { path: "alpha.txt", state: "untracked" },
+      { path: "sub/deep/made.txt", state: "untracked" },
+    ],
+  };
+  const sections = sectionsOf(info);
+  const untracked = sections.find((s) => s.name === "untracked");
+  // Directories before files at each level, each line at its depth (doc/CONSISTENCY.md stage 5).
+  assert.deepEqual(
+    untracked?.rest.map((line) => [line.id, line.kind === "dir" ? line.depth : line.kind === "file" ? line.depth : null]),
+    [
+      ["dir:untracked:sub", 0],
+      ["dir:untracked:sub/deep", 1],
+      ["untracked:sub/deep/leaf.txt", 2],
+      ["untracked:sub/deep/made.txt", 2],
+      ["untracked:sub/inner.txt", 1],
+      ["untracked:alpha.txt", 0],
+      ["untracked:zeta.txt", 0],
+    ],
+  );
+  // The heading counts the files, not the directories.
+  assert.equal(untracked?.first.kind === "heading" ? untracked.first.count : -1, 5);
+  // Folded, a directory hides what is in it, and TAB and RET on it fold it.
+  const deep = find(visibleLines(sections, new Set()), "dir:untracked:sub/deep");
+  assert.deepEqual(tabAction(deep), { fold: "dir:untracked:sub/deep" });
+  assert.deepEqual(openAction(deep, INFO.top), { fold: "dir:untracked:sub/deep" });
+  const shown = visibleLines(sections, new Set(["dir:untracked:sub/deep"])).filter((line) => line.section === "untracked");
+  assert.deepEqual(
+    shown.map((line) => line.id),
+    ["heading:untracked", "dir:untracked:sub", "dir:untracked:sub/deep", "untracked:sub/inner.txt", "untracked:alpha.txt", "untracked:zeta.txt"],
+  );
+  // A key that would change files does nothing on a directory: it is only a fold.
+  assert.equal(stageAction(deep), null);
+  assert.equal(discardAction(deep), null);
 });

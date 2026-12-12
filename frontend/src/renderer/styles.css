@@ -265,14 +265,8 @@ body {
   gap: 0.45em;
 }
 
-.rig-meta-magnifier {
-  flex: none;
-  width: 1em;
-  height: 1em;
-  fill: none;
+.rig-symbol.rig-meta-magnifier {
   stroke: var(--rig-dim);
-  stroke-width: 1.5;
-  stroke-linecap: round;
 }
 
 .rig-meta-placeholder {
@@ -317,7 +311,7 @@ body {
 .rig-toggle-line {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.1;
+  stroke-width: 1.3; /* the width of the chrome's symbols (doc/CONSISTENCY.md stage 5) */
   stroke-linecap: round;
 }
 
@@ -447,15 +441,8 @@ body {
 }
 
 .rig-agent-icon {
-  flex: none;
   align-self: center;
-  width: 1em;
-  height: 1em;
   margin-right: -0.2em; /* the row's gap is room enough */
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.3;
-  stroke-linejoin: round;
 }
 
 /* After the sign, the name takes the room, and the dot stays at the right. */
@@ -812,7 +799,8 @@ body {
 .rig-git-line {
   position: relative;
   display: block;
-  padding: 0.05em 0.5em 0.05em 0.4em;
+  /* A line in a tree of files is as far in as the directories that it is in. */
+  padding: 0.05em 0.5em 0.05em calc(0.4em + var(--rig-git-depth, 0) * 1.1em);
   white-space: pre;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -821,6 +809,46 @@ body {
 
 .rig-git-line:hover {
   background: var(--rig-hover);
+}
+
+/* The line of a file or of a directory is a row whose name gives way in its
+   middle, so that its end shows (doc/CONSISTENCY.md stage 5). */
+.rig-git-file,
+.rig-git-dir {
+  display: flex;
+  align-items: center;
+}
+
+.rig-git-file > .rig-git-twist,
+.rig-git-dir > .rig-git-twist,
+.rig-git-file > .rig-git-state {
+  flex: none;
+}
+
+/* The twist's glyph is not let make its line taller than a line of text. */
+.rig-git-file > .rig-git-twist,
+.rig-git-dir > .rig-git-twist {
+  line-height: 1;
+}
+
+.rig-git-path {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.rig-git-path-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rig-git-path-end {
+  flex: none;
+}
+
+.rig-git-dir .rig-git-path {
+  color: var(--rig-sidebar-heading);
 }
 
 /* The panel has the keyboard: the line the keys are about stands out. */
@@ -1760,7 +1788,14 @@ body {
   border-top: 2px solid transparent;
 }
 
+/* Every window's active tab has a line along its top: the accent's in the
+   window that has the keyboard, the border's in the others, so that the
+   focused window is told at once (doc/CONSISTENCY.md stage 5). */
 .rig-window-tabs .rig-tab-active {
+  border-top-color: var(--rig-border);
+}
+
+.rig-window:has(.rig-view.rig-focused) .rig-window-tabs .rig-tab-active {
   border-top-color: var(--rig-accent);
 }
 
@@ -1913,14 +1948,8 @@ body {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
-.rig-below-icon {
-  width: 1em;
-  height: 1em;
+.rig-symbol.rig-below-icon {
   display: block;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.3;
-  stroke-linejoin: round;
 }
 
 .rig-below-text {
@@ -3112,4 +3141,19 @@ body {
 
 .rig-panel-bottom > .rig-tabs {
   padding-top: 3px;
+}
+
+/* The symbols of the chrome (`SYMBOLS` in icons.ts, doc/CONSISTENCY.md stage
+   5): one size, one width of stroke, in the colour of the text around. */
+.rig-symbol {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -0.125em;
 }

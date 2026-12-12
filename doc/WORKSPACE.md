@@ -308,8 +308,16 @@ replaced a panel in the style of VS Code (ALG-13).
 - **Refs** stand before a commit's subject: local branches, then remote
   branches, then tags. The current branch has a box around it. A remote
   branch that the remote's `HEAD` points at is in italics.
+- **The files of a section are a tree**, as the file tree is
+  (doc/CONSISTENCY.md stage 5): a line for each directory, with ▸ or ▾,
+  before what is in it, and at each level the directories before the
+  files. A file under a directory is its name, indented. `TAB`, `RET` or a
+  click on a directory's line folds it; `s`, `u` and `k` do nothing there.
+  A directory's fold is kept by the frontend for the session; the engine
+  keeps the sections' folds alone. The head line's branch is "⎇ main".
 - **A line is never wrapped.** Text that does not fit is cut at the edge of
-  the panel.
+  the panel. A file's or a directory's name is cut in its middle, so that
+  its end shows.
 - **Folding.** Each heading has a twist at its left. A click on the heading,
   or `TAB` with the keyboard on any line of the section, folds and unfolds
   it. Which sections are folded is kept for each project, and for the next

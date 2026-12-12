@@ -1680,7 +1680,7 @@ class Session:
         every = self.transcript.outline()
         rows = [row for row in every if row[0].serial in places]
         last = len(self.buffer) - len(self.tail)
-        turns = [places[entry.serial][0] for entry, _, kind, _ in rows if kind != "function"]
+        turns = [places[e.serial][0] for e, _, kind, _ in rows if not kind.startswith("tool-")]
         index = {id(entry): number for number, (entry, _, _, _) in enumerate(rows)}
         found: list[Symbol] = []
         for entry, name, kind, parent in rows:

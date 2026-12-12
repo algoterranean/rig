@@ -4,7 +4,7 @@
 // Everything a row does is a command sent to the engine.
 
 import type { WorkspaceInfo } from "./model.ts";
-import { iconElement, iconFor } from "./icons.ts";
+import { iconElement, iconFor, symbolElement } from "./icons.ts";
 import { treeMenuItems } from "./treemenu.ts";
 
 export interface FileEntry {
@@ -85,19 +85,19 @@ export class FileTree {
   constructor(host: FileTreeHost) {
     this.host = host;
     this.tools = el("div", "rig-pane-tools");
-    const tool = (label: string, title: string, run: () => void) => {
+    const tool = (symbol: string, title: string, run: () => void) => {
       const button = el("button", "rig-pane-tool");
       button.type = "button";
-      button.textContent = label;
+      button.append(symbolElement(symbol));
       button.title = title;
       button.setAttribute("aria-label", title);
       button.addEventListener("click", run);
       this.tools.append(button);
     };
-    tool("+", "New file", () => this.newIn("files.new_file"));
-    tool("▣", "New folder", () => this.newIn("files.new_folder"));
-    tool("⟳", "Read the files again", () => host.command("files.refresh"));
-    tool("⊟", "Close every folder", () => this.collapseAll());
+    tool("plus", "New file", () => this.newIn("files.new_file"));
+    tool("new-folder", "New folder", () => this.newIn("files.new_folder"));
+    tool("refresh", "Read the files again", () => host.command("files.refresh"));
+    tool("fold-all", "Close every folder", () => this.collapseAll());
 
     this.element = el("div", "rig-file-tree");
     this.element.setAttribute("role", "tree");

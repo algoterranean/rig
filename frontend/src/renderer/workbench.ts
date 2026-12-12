@@ -11,6 +11,7 @@
 
 import { type FileEntry, FileTree } from "./filetree.ts";
 import { GitPanel } from "./gitpanel.ts";
+import { symbolElement } from "./icons.ts";
 import { ContextPanel } from "./contextpanel.ts";
 import { Outline } from "./outline.ts";
 import type { FrameModel, RegionState, StatusItem, WorkspaceInfo } from "./model.ts";
@@ -129,33 +130,6 @@ function gearIcon(): SVGSVGElement {
   return svg;
 }
 
-/** A magnifier: the sign of the field that searches everything. */
-function magnifierIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG, "svg");
-  for (const [name, value] of Object.entries({ viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", class: "rig-meta-magnifier" })) {
-    svg.setAttribute(name, String(value));
-  }
-  const lens = document.createElementNS(SVG, "circle");
-  for (const [name, value] of Object.entries({ cx: 6.8, cy: 6.8, r: 4.3 })) lens.setAttribute(name, String(value));
-  const handle = document.createElementNS(SVG, "path");
-  handle.setAttribute("d", "M10 10l3.8 3.8");
-  svg.append(lens, handle);
-  return svg;
-}
-
-/** A speech bubble: the sign of a conversation with an agent, before its name in
- * the project sidebar (doc/CONSISTENCY.md stage 2, Q2). */
-function agentIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG, "svg");
-  for (const [name, value] of Object.entries({ viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", class: "rig-agent-icon" })) {
-    svg.setAttribute(name, String(value));
-  }
-  const bubble = document.createElementNS(SVG, "path");
-  bubble.setAttribute("d", "M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7.5L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z");
-  svg.append(bubble);
-  return svg;
-}
-
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, label?: string): HTMLElementTagNameMap[K] {
   const made = document.createElement(tag);
   made.className = className;
@@ -204,7 +178,7 @@ export class Workbench {
     // is in the window's title (doc/CONSISTENCY.md stage 3).
     const placeholder = el("span", "rig-meta-placeholder");
     placeholder.textContent = "Search everything";
-    this.centre.append(magnifierIcon(), placeholder);
+    this.centre.append(symbolElement("search", "rig-meta-magnifier"), placeholder);
     const toggles = el("div", "rig-meta-toggles");
     for (const [region, icon, title, command] of TOGGLES) {
       const button = el("button", "rig-meta-toggle", title);
@@ -236,7 +210,7 @@ export class Workbench {
     // The button to add one sits in the heading, at its right, as a pane's buttons do.
     const add = el("button", "rig-pane-tool rig-project-add", "Add a project");
     add.type = "button";
-    add.textContent = "+";
+    add.append(symbolElement("plus"));
     add.title = "Add a project";
     add.addEventListener("click", () => {
       void host.chooseDirectory().then((path) => {
@@ -528,7 +502,7 @@ export class Workbench {
         dot.textContent = buffer.modified ? "●" : "";
         if (buffer.modified) dot.title = "Not saved";
         // A conversation has the agent's sign before its name, and keeps the accent's colour.
-        if (buffer.kind === "agent") item.append(agentIcon());
+        if (buffer.kind === "agent") item.append(symbolElement("conversation", "rig-agent-icon"));
         item.append(label, dot);
         // Buffer names are the engine's own and distinct; it shows the buffer in its project.
         item.addEventListener("click", () => this.host.command("buffers.switch", [buffer.name]));

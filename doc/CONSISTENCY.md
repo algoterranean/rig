@@ -1,6 +1,6 @@
 # The consistency of the interface
 
-Status: being built. Stages 1, 6, 2, 3 and 4 are built (section 9). It was written on 2026-12-12 from a review of
+Status: built. Every stage is built (section 9). It was written on 2026-12-12 from a review of
 a screenshot of the Electron frontend: two conversations side by side, with
 all three sidebars shown, in a light theme. Section 3 lists what the review
 found. Section 5 is the plan, in six stages, each of which ends in
@@ -533,6 +533,45 @@ one of them uses the word as it is here.
   clips what it holds, for its ellipsis; it clips 6 pixels outside its box,
   with padding and a margin that cancel, so that the plan's ring, at the
   row's right edge, keeps its box of 24 by 24 pixels.
+
+### Stage 5
+
+- **The focused window.** Every window's active tab has a line along its
+  top: the accent's in the window that holds the focused view
+  (`.rig-window:has(.rig-view.rig-focused)`), which a conversation's cell
+  is too, and the border's in the others. Their text was not dimmed, and
+  is not.
+- **Icons.** `SYMBOLS` and `symbolElement` in `icons.ts`, beside the
+  file icons that were there: strokes in a 16 by 16 box, one width (1.3),
+  drawn for Rig. The tools of the file tree (new file, new folder, read
+  again, fold all) and of the git panel (commit, ask again), the project
+  sidebar's +, a panel's tools and a tab's ×, the copy button, the field's
+  magnifier and a conversation's bubble are symbols of the set, and the
+  meta bar's toggles, which were drawn already, have its width of stroke.
+  The file tree's twists stay ▸ and ▾, as a conversation's are.
+- **The outline of a conversation.** A turn is its first words, and the
+  time it was sent where two begin alike (`Entry.sent`, set by
+  `Transcript.user`). A tool call is the words of its line, and its kind is
+  `tool-read`, `tool-execute` and so on, which the outline draws as the
+  kind's symbol. `outline.described` calls it a "tool call".
+- **The git panel** lists the files of a section as a tree (`treeOf` in
+  `gitlines.ts`): a line for each directory, directories before files, a
+  file under one by its name and indented. A directory folds with `TAB`,
+  `RET` or a click; its fold is the frontend's for the session, as the
+  engine keeps only the sections'. `s`, `u` and `k` do nothing on a
+  directory: `git add -- dir` would stage the untracked files of a
+  directory as well as its changes. A name is cut in its middle, with CSS:
+  the start gives way, and the last ten characters stay.
+- Tests: `frontend/test/gitlines.test.ts` (the tree, its order, its folds),
+  `frontend/test/icons.test.ts` (every tool kind has a symbol),
+  `tests/test_agent_transcript.py` and `tests/test_agent.py` (the
+  outline's rows and kinds); the smoke checks
+  `consistency.only_the_focused_windows_tab_has_the_accent` and
+  `consistency.the_sidebars_tools_are_drawn_symbols`. Two git checks
+  changed with the tree: the check of the panel's keys moves onto the
+  first file's line, past its directories, and the check of a commit
+  brings the commit's row into view before it clicks, as the panel is two
+  lines longer.
 
 ### Stage 6
 

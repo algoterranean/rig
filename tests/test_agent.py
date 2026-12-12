@@ -2276,7 +2276,7 @@ def test_the_outline_of_a_conversation(ui: HeadlessUI, project: Path) -> None:
     wait_for(ui, "idle")
     assert symbols() == [
         ("plan", "heading", None),
-        ("Read notes.txt", "function", 0),
+        ("Read notes.txt", "tool-read", 0),
         ("Plan", "section", None),
     ]
     # A symbol is where its line is, and a turn holds its tool calls.
@@ -2293,9 +2293,9 @@ def test_the_outline_of_a_conversation(ui: HeadlessUI, project: Path) -> None:
     wait_for(ui, "idle")
     assert symbols() == [
         ("plan", "heading", None),
-        ("Read notes.txt", "function", 0),
+        ("Read notes.txt", "tool-read", 0),
         ("output", "heading", None),
-        ("Run seq 12", "function", 2),
+        ("Ran seq 12", "tool-execute", 2),
         ("Plan", "section", None),
     ]
     # The options sidebar is told of them as it is of any buffer's.
