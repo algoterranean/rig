@@ -107,6 +107,7 @@ class Minibuffer:
         mode: type[Mode] | None = None,
         width: int | None = None,
         info: tuple[InfoSide, InfoSide] = ("", ""),
+        below: InfoSide = "",
     ) -> None:
         self.frame = frame
         self.label = label
@@ -123,6 +124,8 @@ class Minibuffer:
         # its name and its arguments, which a click on the item runs.
         self.width = width
         self._info = (_side(info[0]), _side(info[1]))
+        # What is under the field's border, at its right: items, as a side of INFO.
+        self._below = _side(below)
         self.masked = masked
         self.completer = completer
         self.history = history
@@ -208,6 +211,22 @@ class Minibuffer:
         if self.host[:1] == ("inline",) and not self.closed:
             self.host[2].set(display=self.display())
 
+    @property
+    def below(self) -> InfoSide:
+        """What is under the border of a field of several lines that is
+        embedded in a buffer's text, at its right: a text or a list of
+        items, as a side of `info` is.  Setting it draws it again."""
+        return self._below
+
+    @below.setter
+    def below(self, value: InfoSide) -> None:
+        value = _side(value)
+        if value == self._below:
+            return
+        self._below = value
+        if self.host[:1] == ("inline",) and not self.closed:
+            self.host[2].set(display=self.display())
+
     def display(self) -> dict[str, Any]:
         """What the line that this is embedded in says of it to a frontend
         (ENGINE 4.3)."""
@@ -221,6 +240,8 @@ class Minibuffer:
                 display["width"] = self.width
             if any(self._info):
                 display["info"] = list(self._info)
+            if self._below:
+                display["below"] = self._below
         return display
 
     def options(self) -> dict[str, Any]:

@@ -3,6 +3,7 @@
 
 // A text run, or an inline object standing for buffer text (an image, a minibuffer).
 import type { GitInfo } from "./gitpanel.ts";
+import type { ContextInfo } from "./contextpanel.ts";
 import type { OutlineInfo } from "./outlinerows.ts";
 import type { KeyMenuDescription } from "./keymenu.ts";
 import type { SettingsDescription } from "./settings.ts";
@@ -192,7 +193,8 @@ export interface WorkspaceInfo {
   /** The sections folded in its git panel, as the engine has them kept. */
   git_folded?: string[];
   /** Its open buffers, by name: `active` is the one the focused window shows. */
-  buffers?: { name: string; modified: boolean; active: boolean; path?: string; git?: string }[];
+  /** Its open buffers.  `kind` is `agent` for the conversation of a session with an agent. */
+  buffers?: { name: string; modified: boolean; active: boolean; path?: string; git?: string; kind?: string }[];
 }
 
 /** An item of the status bar.  One with a `command` runs it when clicked. */
@@ -226,6 +228,8 @@ export class FrameModel {
   git: GitInfo | null = null;
   /** The symbols of the buffer in the focused window, while the options sidebar is shown (WORKSPACE 5.6). */
   outline: OutlineInfo | null = null;
+  /** How full the context of the conversation on show is, while the options sidebar is shown (ACP 30.5). */
+  context: ContextInfo | null = null;
   faces = new Map<number, FaceAttrs>();
   // Images and other resources by id.  Drawing them is stage F3.
   resources = new Map<number, { kind: string; source: Record<string, unknown> }>();
@@ -317,6 +321,9 @@ export class FrameModel {
           break;
         case "outline":
           this.outline = a[0] as OutlineInfo | null;
+          break;
+        case "context":
+          this.context = a[0] as ContextInfo | null;
           break;
         case "files_changed":
           this.filesChanged += 1;

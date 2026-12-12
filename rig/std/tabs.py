@@ -38,11 +38,12 @@ def previous_tab() -> None:
 @command(name="tabs.close")
 async def close_tab(name: str = "", window_id: int = 0) -> None:
     """Close a tab: the window's own, or the one for the buffer called NAME.
-    A project's tabs are its open buffers, so this closes the buffer, in
-    every window; one with changes that are not saved is asked about first.
     WINDOW_ID is the window whose tab it is, when that is not the current
-    one.  A window whose last tab this was is closed too, when it is not
-    the only one, and the windows left share the main area evenly."""
+    one.  When another window has the buffer as a tab, the tab goes from
+    this window alone, and the buffer stays open.  Otherwise the buffer is
+    closed; one with changes that are not saved is asked about first.  A
+    window whose last tab this was is closed too, when it is not the only
+    one, and the windows left share the main area evenly."""
     window: Window = ed.window
     if window_id:
         found = window.frame.views.get(window_id)
@@ -52,6 +53,13 @@ async def close_tab(name: str = "", window_id: int = 0) -> None:
     buffer = ed.buffers.get(name) if name else window.buffer
     if buffer is None:
         raise RigError(f"No buffer called {name}")
+    frame = window.frame
+    last = window.tabs == [buffer] and len(frame.windows()) > 1
+    if any(buffer in other.tabs for other in frame.windows() if other is not window):
+        # Open in another window too: the tab goes from this one alone (the owner's decision).
+        window.close_tab(buffer, ed.buffers.get("*scratch*") or ed.buffers.new("*scratch*"))
+        _after_last(window, last)
+        return
     if buffer.modified and (buffer.file is not None or len(buffer) > 0):
         answer = await ed.minibuffer.read(
             f"{buffer.name} has changes that are not saved. Close it anyway? (y or n) ",
@@ -60,10 +68,15 @@ async def close_tab(name: str = "", window_id: int = 0) -> None:
         if answer.strip().lower() not in ("y", "yes"):
             ed.message("Nothing was closed")
             return
-    frame = window.frame
-    last = window.tabs == [buffer] and len(frame.windows()) > 1
     files.kill(buffer)
-    if last and window in frame.windows():
+    _after_last(window, last)
+
+
+def _after_last(window: Window, last: bool) -> None:
+    """When LAST, the tab that was closed was the window's last: the
+    window goes, and the windows left share the main area evenly."""
+    frame = window.frame
+    if last and window in frame.windows() and len(frame.windows()) > 1:
         frame.delete_window(window)
         frame.balance()
 

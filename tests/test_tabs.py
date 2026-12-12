@@ -149,19 +149,31 @@ def test_a_tab_keeps_the_cursor_it_had(ui: HeadlessUI, files: list[Path]) -> Non
     assert tabs(ui) == ["[a.txt]", "b.txt"] and value(ui, "_f.window.cursor.pos") == 5
 
 
-def test_closing_a_tab_closes_the_buffer(ui: HeadlessUI, files: list[Path]) -> None:
+def test_a_tab_closed_in_one_window_stays_in_the_others(ui: HeadlessUI, files: list[Path]) -> None:
     for file in files[:3]:
         ui.open(file)
-    ui.keys("C-x", "3")
-    ui.keys("s-w")  # c.txt, which both windows show
+    ui.keys("C-x", "3")  # both show c.txt; the new one, at the right, has the keyboard
+    ui.keys("s-w")
+    # The tab goes from this window alone (the owner's decision, WORKSPACE 7),
+    # and the buffer stays open: the other window still has it.
+    assert tabs(ui, 1) == ["a.txt", "[b.txt]"] and tabs(ui, 0) == ["a.txt", "b.txt", "[c.txt]"]
+    assert value(ui, "ed.buffers.get('c.txt') is not None") is True
+    # Shown here again, it is a tab here again.
+    ui.eval("_f.windows()[1].show(ed.buffers.get('c.txt'))")
+    assert tabs(ui, 1) == ["a.txt", "b.txt", "[c.txt]"]
+    ui.keys("s-w")
+    # A tab that no other window has closes the buffer.
+    ui.eval("_f.focus_view(_f.windows()[0])")
+    ui.keys("s-w")
     assert tabs(ui, 0) == ["a.txt", "[b.txt]"] and tabs(ui, 1) == ["a.txt", "[b.txt]"]
+    assert value(ui, "ed.buffers.get('c.txt') is None") is True
     assert sidebar(ui) == ["a.txt", "[b.txt]"]  # gone from the sidebar with its tab
-    assert value(ui, "ed.buffers.get('c.txt')") is None  # the buffer, not only the tab
-    assert len(value(ui, "[w.id for w in _f.windows()]")) == 2  # the window is not closed
-    ui.keys("s-{", "s-w")  # the first tab: the one that takes its place is shown
-    assert tabs(ui, 1) == ["[b.txt]"]
-    ui.keys("s-w")  # the last: that window closes, and the other shows the scratch buffer
+    # The window's last tab closes the window, and the buffers stay for the other.
+    ui.keys("s-{", "s-w", "s-w")
     assert value(ui, "len(_f.windows())") == 1
+    assert tabs(ui, 0) == ["a.txt", "[b.txt]"]
+    # With one window, closing a tab closes the buffer, and the last leaves the scratch buffer.
+    ui.keys("s-w", "s-w")
     assert tabs(ui, 0) == ["[*scratch*]"] and sidebar(ui) == []
 
 
@@ -272,8 +284,11 @@ def test_a_click_on_a_tab(ui: HeadlessUI, files: list[Path]) -> None:
     assert tabs(ui, 1) == ["b.txt", "[c.txt]", "a.txt"]  # the order is the project's
     ui.client.notify("ui.tab", first, "close", 2)  # one this window is not showing
     ui.idle()
-    assert tabs(ui, 0) == ["[b.txt]", "c.txt"] and value(ui, "ed.buffers.get('a.txt')") is None
-    # One with changes is asked about, as it is by the key.
+    # It goes from this window, and stays the other's, which has it too.
+    assert tabs(ui, 0) == ["[b.txt]", "c.txt"] and tabs(ui, 1) == ["b.txt", "[c.txt]", "a.txt"]
+    assert value(ui, "ed.buffers.get('a.txt') is not None") is True
+    # With the other window gone, one with changes is asked about, as it is by the key.
+    ui.eval("_f.delete_window(_f.windows()[1])")
     ui.type("x")
     ui.client.notify("ui.tab", first, "close", 0)
     ui.idle()

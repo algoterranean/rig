@@ -11,6 +11,7 @@
 
 import { type FileEntry, FileTree } from "./filetree.ts";
 import { GitPanel } from "./gitpanel.ts";
+import { ContextPanel } from "./contextpanel.ts";
 import { Outline } from "./outline.ts";
 import type { FrameModel, RegionState, StatusItem, WorkspaceInfo } from "./model.ts";
 import { waitingText, waitingTitle } from "./projectrows.ts";
@@ -155,6 +156,8 @@ export class Workbench {
   readonly git: GitPanel;
   /** The outline, in the options sidebar. */
   readonly outline: Outline;
+  /** How full the context of the conversation on show is, above the outline. */
+  readonly context: ContextPanel;
   private dragging: Sidebar | null = null;
 
   /** `main` is where the views go; `messages` is the message strip, which sits in the status bar. */
@@ -250,6 +253,8 @@ export class Workbench {
 
     const options = el("div", "rig-sidebar rig-options-sidebar", "Options sidebar");
     options.setAttribute("role", "complementary");
+    // Above the outline, while a conversation is on show: how full its context is (ACP 30.5).
+    this.context = new ContextPanel(this.heading("Context"));
     // It holds the outline: the symbols of the buffer in the focused window (WORKSPACE 5.6).
     this.outline = new Outline({
       choose: (index, name) => host.outline(index, name),
@@ -257,7 +262,7 @@ export class Workbench {
     });
     const outlineBody = el("div", "rig-pane-body rig-outline-body");
     outlineBody.append(this.outline.element);
-    options.append(this.heading("Outline"), outlineBody);
+    options.append(this.context.element, this.heading("Outline"), outlineBody);
 
     this.sidebars.set("project", project).set("details", details).set("options", options);
     for (const name of SIDEBARS) this.resizers.set(name, this.resizer(name));
@@ -357,6 +362,7 @@ export class Workbench {
     // The row that holds the cursor is marked from the cursor's line in the outlined window.
     const outlined = frame.outline === null ? undefined : frame.views.get(frame.outline.view);
     this.outline.update(frame.outline, outlined?.selections[outlined.primary]?.[2] ?? 0);
+    this.context.update(frame.context);
   }
 
   /** The file tree shows the current project, and reads it again when told it is stale. */
@@ -480,7 +486,7 @@ export class Workbench {
       group.append(row);
       for (const buffer of workspace.buffers ?? []) {
         // Its name is styled by its state, as its tab is: not saved, and what git says of its file.
-        const item = el("div", "rig-project-buffer" + (buffer.active ? " rig-active" : "") + (buffer.modified ? " rig-unsaved" : "") + (buffer.git ? ` rig-git-${buffer.git}` : ""));
+        const item = el("div", "rig-project-buffer" + (buffer.active ? " rig-active" : "") + (buffer.modified ? " rig-unsaved" : "") + (buffer.git ? ` rig-git-${buffer.git}` : "") + (buffer.kind === "agent" ? " rig-agent-buffer" : ""));
         item.setAttribute("role", "option");
         item.setAttribute("aria-selected", buffer.active ? "true" : "false");
         item.dataset["buffer"] = buffer.name;
@@ -565,6 +571,7 @@ export class Workbench {
       tree: this.files.snapshot(),
       gitPanel: this.git.snapshot(),
       outline: this.outline.snapshot(),
+      context: this.context.snapshot(),
       centre: this.centre.textContent,
       toggles: Object.fromEntries([...this.toggles].map(([name, button]) => [name, button.classList.contains("rig-on")])),
       projects: [...this.projectList.querySelectorAll(".rig-project")].map((row) => ({

@@ -356,7 +356,11 @@ marks (`gutter`, below). Each run is one of:
   also have `"title"`, which the pointer over it shows, and `"meter"`, a
   share from 0 to 1 that the frontend draws as a ring filled that far. A
   meter's text may be empty. The ring of a conversation's context is such
-  an item (`doc/ACP.md` 30.3).
+  an item (`doc/ACP.md` 30.3). An item's `"tone"` gives a meter another
+  colour: `unknown` (grey, with no arc), `warning` or `error`. A field may
+  also have `"below"`, a side of items as `info` has, which the frontend
+  draws under the field's border at its right: the ring of a plan's limits
+  is there (`doc/ACP.md` 30.4).
 
 The engine keeps every selection end on a grapheme cluster boundary (5.8),
 so a cursor is never placed inside a cluster.
@@ -408,7 +412,7 @@ of a notebook's cell are shown (`doc/NOTEBOOKS.md` section 5).
 
 | Block | Fields |
 |---|---|
-| `{"t": "text", "rows": [...]}` | Each row is a list of `[text, face_id]`. `face`, if given, is a face for the whole of each row. The frontend wraps a row that is too wide. |
+| `{"t": "text", "rows": [...]}` | Each row is a list of `[text, face_id]`. `face`, if given, is a face for the whole of each row. `space`, if given, is the room above the block in ems, from 0 to 4. The frontend wraps a row that is too wide. |
 | `{"t": "image", "image": id}` | A resource, as for an image inside a line, with `width`, `height` and `alt` when the engine has them. |
 
 A block is not text of the buffer, so no position is in one. `selections`,

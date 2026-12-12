@@ -687,6 +687,75 @@ def _turn_usage(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+# The plan's limits of the script `quota` (doc/ACP.md 30): a five-hour
+# window and a weekly one, as `codex-acp` reports them.
+QUOTA = {
+    "pools": [
+        {
+            "poolId": "codex",
+            "state": "available",
+            "meters": [
+                {"meterId": "primary", "usedPercent": 12, "window": "PT5H"},
+                {"meterId": "secondary", "usedPercent": 40, "window": "P7D"},
+            ],
+        }
+    ]
+}
+
+
+def _turn_quota(agent: Agent, rest: str) -> str:
+    """`quota N`: the weekly window is N% used, as `quota/status_update` says."""
+    used = int(rest or "90")
+    pools = [
+        {
+            **QUOTA["pools"][0],
+            "meters": [{"meterId": "secondary", "usedPercent": used, "window": "P7D"}],
+        }
+    ]
+    agent.notify("quota/status_update", {"pools": pools})
+    say(agent, "Counted.")
+    return "end_turn"
+
+
+def _turn_ratelimit(agent: Agent, rest: str) -> str:
+    """A usage update with Claude's last rate-limit event in its `_meta`,
+    shaped as claude-agent-acp 0.114.0 sends it: the window's use is in
+    `unifiedWindows`."""
+    kind = rest or "five_hour"
+    limit = {
+        "status": "allowed",
+        "rateLimitType": kind,
+        "unifiedWindows": {kind: {"utilization": 0.3}},
+    }
+    agent.update(
+        {
+            "sessionUpdate": "usage_update",
+            "used": 10,
+            "size": 100,
+            "_meta": {"_claude/rateLimit": limit},
+        }
+    )
+    say(agent, "Counted.")
+    return "end_turn"
+
+
+def _quota_initialize(agent: Agent, message: dict[str, Any]) -> None:
+    """An agent that says what is left of its plan."""
+    agent.client = message.get("params") or {}
+    agent.result(
+        message,
+        {
+            "protocolVersion": 1,
+            "agentInfo": {"name": "acpkit", "version": VERSION},
+            "agentCapabilities": {"quota": {}},
+        },
+    )
+
+
+def _quota_status(agent: Agent, message: dict[str, Any]) -> None:
+    agent.result(message, QUOTA)
+
+
 def _turn_title(agent: Agent, rest: str) -> str:
     agent.update({"sessionUpdate": "session_info_update", "title": rest or None})
     say(agent, "Named.")
@@ -825,6 +894,8 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "notice": _turn_notice,
     "output": _turn_output,
     "usage": _turn_usage,
+    "quota": _turn_quota,
+    "ratelimit": _turn_ratelimit,
     "title": _turn_title,
     "form": _turn_form,
     "die": _turn_die,
@@ -1228,6 +1299,8 @@ SCRIPTS: dict[str, dict[str, Handler]] = {
     "tools": {"session/new": _tools_session, "session/load": _tools_session},
     # An agent at work, which now and then waits for the user.
     "busy": {"session/prompt": _busy_prompt},
+    # An agent that says what is left of its plan (doc/ACP.md 30).
+    "quota": {"initialize": _quota_initialize, "quota/status": _quota_status},
 }
 
 

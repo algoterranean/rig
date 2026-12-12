@@ -114,7 +114,9 @@ def signed_out(title: str, offered: Sequence[Way]) -> str:
     return "\n".join(rows)
 
 
-def billing(title: str, launch: Launch | None, auth: acp.AuthStatus | None) -> list[str]:
+def billing(
+    title: str, launch: Launch | None, auth: acp.AuthStatus | None, plan: str | None = None
+) -> list[str]:
     """The lines of a conversation's header that say how the session is
     billed.  Each says something that Rig knows, and none is a guess."""
     if launch is None or launch.missing:
@@ -132,8 +134,9 @@ def billing(title: str, launch: Launch | None, auth: acp.AuthStatus | None) -> l
         said.append("Not signed in")
     if launch.provider:
         said.append(f"Billed through {launch.provider}")
+    elif plan is not None:
+        said.append(plan)  # what the agent reported of the plan's limits (doc/ACP.md 30.4)
     else:
-        # ACP does not carry how much of a plan's limit is used.
         said.append("Plan limit: not reported")
     rows.append(" · ".join(said))
     return rows

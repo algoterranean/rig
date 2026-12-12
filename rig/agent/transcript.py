@@ -76,6 +76,8 @@ COLLIDES = "differs from your unsaved text"
 # Words in quotes, or in backquotes, in a tool's title.
 _QUOTED = re.compile(r'"[^"\n]+"|`[^`\n]+`')
 
+# The room above the line below a turn that ended, in ems.
+TOOK_SPACE = 0.4
 # What begins the line below a turn that ended, which says how long it took.
 TOOK_SIGN = "✻"
 
@@ -1226,7 +1228,10 @@ def draw(entry: Entry, title: str, *, show_thoughts: bool = False, output_lines:
         return drawn
     last = drawn.text.rfind("\n", 0, len(drawn.text) - 1) + 1
     said = turn_took(*took)
-    below = {"line": {"below": [{"t": "text", "rows": [[[said, FACE_HEADER]]]}]}}
+    # A little room between the answer and the line that says how long it took.
+    below = {
+        "line": {"below": [{"t": "text", "rows": [[[said, FACE_HEADER]]], "space": TOOK_SPACE}]}
+    }
     return replace(drawn, marks=(*drawn.marks, (last, last, below)))
 
 

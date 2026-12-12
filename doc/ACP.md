@@ -3729,8 +3729,11 @@ replaces an older one:
 1. `quota/status`, which Rig asks for once after `initialize` when the
    agent offers the capability `quota`, and again on "Ask again".
 2. `quota/status_update`, whenever the agent sends it.
-3. `_meta["_claude/rateLimit"]` on a `usage_update`. It becomes one meter
-   of the pool `claude`, named by its `rateLimitType`.
+3. `_meta["_claude/rateLimit"]` on a `usage_update`. Each window that it
+   lists in `unifiedWindows` becomes a meter of the pool `claude`, named by
+   its type, and so does the window that it names in `rateLimitType`. The
+   adapter sends it only during a turn, so the ring is grey until the
+   conversation's first answer.
 4. The status line of a terminal session of Claude (15.4), which gives the
    five-hour and the seven-day window.
 
@@ -3775,11 +3778,12 @@ agent offers it as an option of a session. No adapter offers it today.
 
 The panel is drawn by the frontend from a new redraw event, `context`, as
 the outline is drawn from `outline`:
-`["context", {"view", "used", "size", "parts", "cost"} or null]`. `parts`
-is a list of `[name, tokens, parts]`, where the last item is the list of
-the part's own parts, which may be empty. The event is `null` while the
-options sidebar is hidden, and while the focused window shows no
-conversation.
+`["context", {"title", "used", "size", "parts", "cost"} or null]`.
+`title` is the agent's, for the line of row 4. `used` and `size` are
+`null` until the agent has said them. `parts` is a list of `[name, tokens,
+parts]`, where the last item is the list of the part's own parts, which
+may be empty. The event is `null` while the options sidebar is hidden,
+and while the focused window shows no conversation.
 
 For the parts to appear, an adapter must send them. The least change to
 `claude-agent-acp` would put the answer of `getContextUsage` in
@@ -3808,8 +3812,8 @@ the rate limit there. The owner decided that Rig does not ask for this
 
 | # | Fact | How |
 |---|---|---|
-| F23 | `codex-acp` answers `quota/status` for an account that is signed in with ChatGPT, and sends `quota/status_update` after a turn. | A session of Codex with the owner's subscription. |
-| F24 | `claude-agent-acp` puts `_claude/rateLimit` on a `usage_update` for a session on a Claude plan, and `utilization` is a share from 0 to 1 and not a percentage. | A session of Claude with the owner's subscription. |
+| F23 | `codex-acp` answers `quota/status` for an account that is signed in with ChatGPT, and sends `quota/status_update` after a turn. | It answers: on 2026-12-12, with no session open, it gave the pool `codex` with a five-hour and a weekly window and the pool `credits` with a balance (`tests/test_agent_quota.py` keeps the answer). The update after a turn is not yet seen. |
+| F24 | `claude-agent-acp` puts `_claude/rateLimit` on a `usage_update` for a session on a Claude plan, and `utilization` is a share from 0 to 1 and not a percentage. | Verified on 2026-12-12 with 0.114.0 and a Max plan. The event comes during a turn and not before one. It named `seven_day` with no `utilization` of its own, and gave the use in `unifiedWindows.seven_day.utilization`: 0.1, when `/usage` said 11%. It does not answer `quota/status`. `tests/test_agent_quota.py` keeps the event. |
 | F25 | Antigravity reports a `usage_update`, or any of the plan's limits. | A session of `agy acp`. |
 | F26 | A `usage_update` of `codex-acp` carries a `size` that is the model's window. | The same session as F23. |
 
@@ -3817,8 +3821,9 @@ the rate limit there. The owner decided that Rig does not ask for this
 
 1. The context ring. This is built (30.3).
 2. The plan ring, from the four sources of 30.4, with the menu and the
-   header. F23 and F24 are verified first.
-3. The context panel with the total, the size and the free space.
+   header. This is built (30.10).
+3. The context panel with the total, the size and the free space. This
+   is built (30.11).
 4. The parts of the context, once an adapter sends them.
 
 ### 30.9 The owner's answers
@@ -3831,3 +3836,57 @@ The owner answered three questions on 2026-12-12.
    running out" over always the weekly limit (U3).
 3. Asked what the plan ring shows with no figure, the owner chose "grey"
    over no ring at all (U4).
+
+### 30.10 As built: the plan ring
+
+- `rig/agent/quota.py` keeps the figures of each profile, names the
+  windows, and makes the ring's item and the menu's lines. Its listeners
+  are kept by the name of the module that listens, so that a module that
+  is loaded again replaces its own; `rig/std/agent.py` listens, and has
+  each conversation of the profile show the figures again.
+- `rig/agent/acp.py` reads the capability `quota`, the answer to
+  `quota/status` and the notification `quota/status_update` into `Quota`,
+  `Pool` and `Meter`, and Claude's `_claude/rateLimit` into the `Meter`s
+  on the `Usage`, one for each window that it lists in `unifiedWindows`
+  and one for the window that it names. A window with no use known is
+  left out unless it is over its limit. A share is kept from 0 to 1.
+  Claude's `utilization` is a share (F24); a figure over 1 is still taken
+  for a percentage.
+- A session asks `quota/status` once after `initialize`, as its own task,
+  so that the session opens while the agent finds its figures; it waits
+  30 seconds at most. `agent.quota` asks again from the menu.
+- A terminal session of Claude gives its five-hour and seven-day figures
+  to the same store, under its profile's name.
+- The cell's `below` row holds the ring. The frontend positions the row
+  under the cell's border, out of the flow of the text, and the cell has a
+  margin under it to make room.
+- The header says "Plan: Weekly 40% used", the window closest to being
+  used up, once a figure is known.
+- Tests: `tests/test_agent_quota.py` (the reading of the reports, the
+  names, the ring and the lines), two tests in `tests/test_agent.py` with
+  the scripted agent's script `quota` and its turns `quota` and
+  `ratelimit`, `frontend/test/field.test.ts`, and the smoke check that the
+  grey ring is under the cell at its right, with a pointer.
+
+### 30.11 As built: the context panel
+
+- `Session.context_info()` gives what the panel shows: the agent's title,
+  `used` and `size` from the last `usage_update`, no `parts`, and the
+  cost as the status bar writes it, "$0.42 as reported". A conversation's
+  buffer holds it in its local `context_info`.
+- `rig/workbench.py` sends the event `context` from that local of the
+  buffer of the window that the status bar describes, as it sends
+  `outline`, and only when it has changed. A usage update redraws the
+  frames, so the panel follows the agent's figures.
+- `frontend/src/renderer/contextpanel.ts` draws the panel. Its pure
+  function `contextRows` works out the lines: "27% used" and "53k / 200k",
+  the bar, a row for each part, what no part covers as a segment in the
+  accent's colour, and the free space. With no parts it adds the line
+  "Claude does not say what the context holds". Before the agent has said
+  anything, its only line is "Claude has not said how full the context
+  is". The parts have six colours; a seventh part has the first's again.
+- The panel is above the outline in the options sidebar, as tall as what
+  it holds, and hidden while the event is `null`.
+- Tests: `frontend/test/contextpanel.test.ts`, the test of the event in
+  `tests/test_agent.py`, and a smoke check that the panel is shown above
+  the outline while a conversation is on show.

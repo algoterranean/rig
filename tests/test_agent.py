@@ -241,6 +241,10 @@ def test_a_conversation_is_its_projects_and_a_new_project_shows_none(
     assert value(ui, listed)[1] == ("alpha", ["*agent: kit*"])
     assert "*agent: kit*" not in value(ui, listed)[0][1]
     assert value(ui, "[b.name for b in _f.window.tabs]") == ["*agent: kit*"]
+    # Its row in the project sidebar says that it is a conversation, which is coloured.
+    ui.idle()
+    rows = {b["name"]: b.get("kind") for w in ui.model.workspaces for b in w["buffers"]}
+    assert rows["*agent: kit*"] == "agent" and rows["*scratch*"] is None
     # A project that is added has nothing of alpha's on show: one window, on
     # the scratch buffer.
     ui.call("project.add", str(make_project(tmp_path, "beta")))
@@ -1637,6 +1641,15 @@ def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> N
         "lines": [2, 12],
         "width": 80,
         "info": row("Default", "Large", "Medium"),
+        "below": [
+            {
+                "text": "",
+                "command": ["agent.quota"],
+                "meter": 0.0,
+                "title": "Plan limits: not reported",
+                "tone": "unknown",
+            }
+        ],
         "covers": 0,
     }
     # The row follows the session, as the header does.
@@ -1649,6 +1662,98 @@ def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> N
     ring = {"text": "", "meter": 0.265, "title": "Context: 53k of 200k tokens (26%)"}
     until(ui, lambda: told()["info"][1][-1] == ring)
     assert told()["info"][1][:-1] == row("Plan", "Large", "Medium")[1]
+
+
+def test_the_plan_ring_under_the_cell_shows_what_is_left_of_the_plan(
+    engine: Any, project: Path
+) -> None:
+    drawing = {"capabilities": [*WORKBENCH["capabilities"], "context_menu"]}
+    with HeadlessUI(engine, rows=24, cols=90, attach=drawing) as ui:
+        prepare(ui)
+        ui.call("project.add", str(project))
+
+        def ring() -> dict[str, Any]:
+            ui.idle()
+            view = ui.view_showing("*agent: kit*")
+            assert view is not None
+            return view.lines[-1][1][-1][1]["below"][0]
+
+        # The agent offers `quota`: Rig asks it, and the ring shows the window
+        # that is closest to being used up, which is the weekly one.
+        start(ui, project, "quota")
+        until(ui, lambda: ring().get("meter") == 0.4)
+        assert ring()["title"] == "Plan: Weekly: 40% used" and ring()["command"] == ["agent.quota"]
+        assert "Plan: Weekly 40% used" in text(ui)  # in the header, too
+        # The agent says that the figures changed.
+        send(ui, "quota 85")
+        wait_for(ui, "idle")
+        until(ui, lambda: ring().get("meter") == 0.85)
+        assert ring()["tone"] == "warning"
+        # A click shows every window that is known, and "Ask again" asks.
+        asked: list[Any] = []
+        answers = iter(["again", None])
+
+        def answer(items: Any) -> Any:
+            asked.append(items)
+            return next(answers)
+
+        ui.client.request_handlers["ui.context_menu"] = answer
+        ui.call("agent.quota")
+        assert [item["label"] for item in asked[0]] == ["Weekly: 85% used", "Ask again"]
+        until(ui, lambda: ring().get("meter") == 0.4)  # what the agent answers when asked
+
+
+def test_the_plan_ring_is_grey_until_the_agent_says_and_claude_says_one_window(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+
+    def ring() -> dict[str, Any]:
+        ui.idle()
+        view = ui.view_showing("*agent: kit*")
+        assert view is not None
+        return view.lines[-1][1][-1][1]["below"][0]
+
+    assert ring() == {
+        "text": "",
+        "command": ["agent.quota"],
+        "meter": 0.0,
+        "title": "Plan limits: not reported",
+        "tone": "unknown",
+    }
+    assert "Plan limit: not reported" in text(ui)
+    # A usage update that carries Claude's last rate-limit event.
+    send(ui, "ratelimit seven_day_opus")
+    wait_for(ui, "idle")
+    until(ui, lambda: ring().get("meter") == 0.3)
+    assert ring()["title"] == "Plan: Weekly, Opus: 30% used"
+    ui.call("agent.quota")  # a frontend that shows no menu is told in a message
+    assert ui.message == "Weekly, Opus: 30% used"
+
+
+def test_the_options_sidebar_says_how_full_the_conversations_context_is(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    ui.idle()
+    # Nothing while the options sidebar is hidden.
+    assert ui.model.context is None
+    ui.call("view.toggle_options_sidebar")
+    ui.idle()
+    # Shown, before the agent has said anything: the panel says so.
+    assert ui.model.context is not None
+    assert (ui.model.context["used"], ui.model.context["size"]) == (None, None)
+    send(ui, "usage")
+    wait_for(ui, "idle")
+    until(ui, lambda: (ui.model.context or {}).get("used") == 53_000)
+    context = ui.model.context
+    assert context is not None
+    assert (context["size"], context["parts"]) == (200_000, [])
+    assert context["title"] == value(ui, f"{S}.title") and context["cost"] == "$0.42 as reported"
+    # Nothing for a window that shows another buffer.
+    ui.eval(f"_f.focus_view(next(w for w in _f.windows() if w.buffer is not {S}.buffer))")
+    ui.idle()
+    assert ui.model.context is None
 
 
 def test_the_mode_model_and_effort_are_chosen_from_a_menu(engine: Any, project: Path) -> None:

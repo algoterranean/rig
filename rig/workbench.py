@@ -9,7 +9,7 @@ items of the status bar.  Sent only to a frontend that claimed the capability
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from rig import conflict, vcs
 from rig.agent import status as agent_status
@@ -102,6 +102,8 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
                 "modified": bool(buffer.modified),
                 "active": buffer is showing and (workspace is frame.workspace or workspace.meta),
             }
+            if "agent_session" in buffer.locals:
+                row["kind"] = "agent"  # a conversation, which the sidebar colours
             if buffer.file is not None:
                 row["path"] = str(buffer.file)
                 state = filetree.state_of(editor, buffer)
@@ -181,6 +183,18 @@ def described_view(frame: Frame) -> Any:
     keyboard, the window that last had it."""
     focus = frame.focus
     return frame.window if focus.id in frame.minibuffers else focus
+
+
+def describe_context(frame: Frame) -> dict[str, Any] | None:
+    """What the context panel of the options sidebar shows (doc/ACP.md
+    30.5): what the buffer of the window that the status bar describes
+    gives through its local `context_info`, which a conversation has.  None
+    while the options sidebar is hidden, and for any other buffer."""
+    if not frame.draws_workbench or not frame.regions.get("options", {}).get("shown"):
+        return None
+    give: Any = described_view(frame).buffer.locals.get("context_info")
+    found: Any = give() if callable(give) else None
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else None
 
 
 def give_up_questions(frame: Frame) -> None:
@@ -309,6 +323,12 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "outline" not in frame.sent_workbench or outlined != frame.sent_workbench["outline"]:
         body.append(["outline", outline.describe(frame)])
         frame.sent_workbench["outline"] = outlined
+    # The context panel at the top of the options sidebar, while that is shown
+    # and the window it is about shows a conversation (doc/ACP.md 30.5).
+    context = describe_context(frame)
+    if "context" not in frame.sent_workbench or context != frame.sent_workbench["context"]:
+        body.append(["context", context])
+        frame.sent_workbench["context"] = context
     status = describe_status(frame)
     if status != frame.sent_workbench.get("status"):
         body.append(["status", status[0], status[1]])

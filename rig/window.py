@@ -763,18 +763,43 @@ class Window(View):
     """A view in the frame's window tree.  It has a modeline, and tabs: the
     buffers of the project it is in, of which it shows one (WORKSPACE 7)."""
 
+    def __init__(self, frame: Frame, buffer: Buffer) -> None:
+        super().__init__(frame, buffer)
+        # The buffers whose tabs were closed in this window alone, while
+        # another window still had them (`close_tab`).
+        self.closed_tabs: list[Buffer] = []
+
     @property
     @provisional("0.1")
     def tabs(self) -> list[Buffer]:
         """This window's tabs: the buffers listed under its project in the
-        project sidebar, in the same order, so that the two never differ.  A
-        buffer it shows that is not among them (one of the editor's own, in a
-        project's window) comes last."""
+        project sidebar, in the same order, but for those whose tabs were
+        closed in this window alone.  A buffer it shows that is not among
+        them (one of the editor's own, in a project's window) comes last."""
         frame = self.frame
-        found = frame.editor.workspaces.listed(frame.workspace_of(self))
+        listed = frame.editor.workspaces.listed(frame.workspace_of(self))
+        found = [b for b in listed if b not in self.closed_tabs]
         if self.buffer not in found:
             found.append(self.buffer)
         return found
+
+    def show(self, buffer: Buffer) -> None:
+        """Display BUFFER here.  A tab of it that was closed in this window
+        is a tab again."""
+        if buffer in self.closed_tabs:
+            self.closed_tabs.remove(buffer)
+        super().show(buffer)
+
+    @provisional("0.1")
+    def close_tab(self, buffer: Buffer, instead: Buffer) -> None:
+        """Take BUFFER's tab from this window alone: the buffer stays open,
+        and is a tab of the other windows that have it.  If this window
+        shows it, it shows the tab to the left, or to the right, or INSTEAD
+        when there is no other."""
+        self.forget(buffer, instead)
+        if buffer not in self.closed_tabs:
+            self.closed_tabs.append(buffer)
+        self.frame.schedule_update()
 
     def forget(self, buffer: Buffer, instead: Buffer) -> None:
         """BUFFER is going (killed, or gone to another project).  If this
@@ -1164,6 +1189,7 @@ class Frame:
         if direction not in ("h", "v"):
             raise ValueError(f"not a direction: {direction}")
         new = Window(self, window.buffer)
+        new.closed_tabs = list(window.closed_tabs)  # the same tabs as the window it came from
         new.selections.set(window.selections.ranges(), window.selections.primary_index)
         new.viewport = window.viewport
         parent = self._parent_of(window)

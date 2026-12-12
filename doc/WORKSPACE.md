@@ -562,11 +562,12 @@ Engine to frontend, in `redraw`:
 | Event | Meaning |
 |---|---|
 | `["regions", {name: {"shown": bool, "width": ems}}]` | Which regions are shown: `meta`, `project`, `details`, `options`, `status`, and `bottom` for the bottom panel. The sidebars have a width. |
-| `["workspaces", [{"id", "name", "root", "current", "unsaved", "waiting", "folders", "git_folded"}]]` | The project list, in order. `waiting` is how many of the project's sessions with agents wait for the user (5.3). It was added without a new protocol version (STABILITY 5.2), so a frontend takes a project that has no `waiting` as one with none. `folders` is the directories open in the project's file tree, as a frontend last reported them: a frontend that has not shown the project yet opens those. `git_folded` is the sections folded in its git panel, kept in the same way. |
+| `["workspaces", [{"id", "name", "root", "current", "unsaved", "waiting", "folders", "git_folded"}]]` | The project list, in order. `waiting` is how many of the project's sessions with agents wait for the user (5.3). It was added without a new protocol version (STABILITY 5.2), so a frontend takes a project that has no `waiting` as one with none. `folders` is the directories open in the project's file tree, as a frontend last reported them: a frontend that has not shown the project yet opens those. `git_folded` is the sections folded in its git panel, kept in the same way. `buffers` is the project's rows of buffers, each `{"name", "modified", "active", "path", "git", "kind"}`, where `kind` is `agent` for the conversation of a session with an agent, which the sidebar shows in the accent's colour. |
 | `["status", left, right]` | The status bar's items at each end: `{"text", "command", "title"}`, the last two optional. Clicking an item with a `command` runs it. An item may also have `icon`, the name of a picture to draw in place of the text (`tree-sitter` is the only one), and with it `on`: in colour if true, greyed if not. A frontend that draws no pictures shows the text. An item may have `face`, the name of a face for its text where that is not the status bar's own (`agent-unguarded`, doc/ACP.md 11.3). The engine may keep `args` in an item, which it passes to the item's command. The middle of the bar is the `message` events there have always been. |
 | `["git", {"top", "branch", "head", "upstream", "ahead", "behind", "staged", "changes", "untracked", "conflicted", "head_subject", "upstream_subject", "recent", "stashes", "unpulled", "unpushed"} or null]` | The repository the current project is in; `null` when it is in none, or git has not answered yet. Each of the first four lists is of `{"path", "state"}`, the path from the repository's `top`; a state is `modified`, `added`, `deleted`, `renamed`, `copied`, `untracked` or `conflicted`. `recent`, `unpulled` and `unpushed` are lists of commits, newest first: `{"hash", "subject", "refs"}`, where `hash` is abbreviated and each of `refs` is `{"name", "kind"}` with a kind of `current`, `local`, `remote`, `remote-head` or `tag`. `stashes` is a list of `{"ref", "subject"}`. |
 | `["files_changed", workspace]` | Listings the frontend holds for this project may be out of date: ask again. |
 | `["outline", {"view", "name", "symbols"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, first, last]` in the order of the text, where `depth` is 0 for a symbol with no parent, and `first` and `last` are the lines of the whole symbol. `null` while the options sidebar is hidden. Sent again when the window, the buffer or the symbols change. The frontend marks the row that holds the cursor itself: it has the cursor's line from `selections`, so that moving the cursor sends nothing more. |
+| `["context", {"title", "used", "size", "parts", "cost"} or null]` | The context panel at the top of the options sidebar (`doc/ACP.md` 30.5): how full the context of the conversation in the described window is. `null` while the options sidebar is hidden, and for a buffer that is not a conversation. Sent again when the figures change. |
 
 One notification outside `redraw`: `ui.focus("files")` asks the frontend to
 give the keyboard to its file tree, `ui.focus("git")` to its git panel, and
@@ -598,19 +599,30 @@ capability.
 Changed by the user on 2026-11-28: tabs were each window's own history of
 what it had shown (W5); they are now the project's open buffers.
 
+Changed by the user on 2026-12-12, for a buffer that is a tab in more than
+one window: "closing the tab anywhere closes the tabs for that buffer in
+all windows. I don't want this. just close the tab view in the window that
+was clicked". A window keeps the tabs that were closed in it alone
+(`Window.closed_tabs`).
+
 - A window's tabs are the open buffers of the project it is in: the same
   buffers, in the same order, as the rows under that project in the
-  project sidebar. The two cannot differ, since they are one list. Every
-  window of a project has the same tabs and shows its own.
+  project sidebar, but for those whose tabs were closed in that window
+  alone. A window shows one of its tabs.
 - The default project's list has the editor's own buffers too (scratch,
   messages, help). In another project's window, one of those is a tab only
   while that window shows it, and comes last.
 - The order is the order the buffers were opened in, until a tab is moved:
   `tabs.move_left`, `tabs.move_right`, or dragging it. A move is of the
   project's order, so its other windows and the sidebar follow.
-- `tabs.close` (`s-w`) closes the buffer, in every window, since a tab is
-  the buffer's being open. One with changes that are not saved is asked
-  about first. The window then shows the tab to the left. When it was the
+- `tabs.close` (`s-w`, or the close button of a tab) closes the tab in the
+  window where it was closed. When another window of the frame has the
+  buffer as a tab, the buffer stays open, and is still that window's tab
+  and a row in the sidebar. When no other window has it, the buffer is
+  closed; one with changes that are not saved is asked about first.
+- Showing a buffer in a window makes it a tab of that window again, and a
+  window that is split off another has the same tabs.
+- After a tab is closed, the window shows the tab to the left. When it was the
   window's last tab and there are other windows, the window is closed and
   the rest share the main area evenly (`Frame.balance`, `balance_windows`,
   `C-x +`). The only window is never closed: with nothing left to show, it

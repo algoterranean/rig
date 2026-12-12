@@ -1770,6 +1770,58 @@ export async function runSmoke(
           ring.width > 8 && ring.width < 30 && ring.dash === "26.50 100",
         ring,
       );
+      // Under the cell, at its right, a grey ring of the plan's limits: the scripted agent says none.
+      const plan = await js<{ grey: boolean; title: string; cursor: string; offCentre: number; gapBelow: number } | null>(
+        `(() => { const item = document.querySelector('.rig-inline-below .rig-inline-info-meter svg'); if (!item) return null;
+          const button = item.closest('.rig-inline-info-meter');
+          const context = item.closest('.rig-inline-minibuffer').querySelector('.rig-inline-info .rig-inline-info-meter svg');
+          const cell = item.closest('.rig-inline-minibuffer').getBoundingClientRect(); const r = item.getBoundingClientRect();
+          const c = context ? context.getBoundingClientRect() : null;
+          return { grey: item.classList.contains('rig-meter-unknown'), title: button.title, cursor: getComputedStyle(button).cursor,
+            offCentre: c ? Math.round(Math.abs((r.left + r.right) / 2 - (c.left + c.right) / 2)) : 99,
+            gapBelow: Math.round(r.top - cell.bottom) }; })()`,
+      );
+      check(
+        "agent.a_grey_ring_of_the_plan_is_under_the_cell_and_under_the_context_ring",
+        plan !== null && plan.grey && plan.title === "Plan limits: not reported" && plan.cursor === "pointer" &&
+          plan.offCentre <= 1 && plan.gapBelow >= 0 && plan.gapBelow < 20,
+        plan,
+      );
+      // With the options sidebar shown, the context panel is above the outline and says the same figures.
+      await control.call("engine.call", "view.toggle_options_sidebar", []);
+      await settle();
+      await frames(2);
+      const panel = await js<{ hidden: boolean; text: string; segment: number; aboveOutline: boolean } | null>(
+        `(() => { const pane = document.querySelector('.rig-context-pane'); if (!pane) return null;
+          const segment = pane.querySelector('.rig-context-segment'); const outline = document.querySelector('.rig-outline-body');
+          return { hidden: pane.hidden, text: pane.innerText, segment: segment ? Math.round(parseFloat(segment.style.width)) : -1,
+            aboveOutline: outline !== null && pane.getBoundingClientRect().bottom <= outline.getBoundingClientRect().top + 1 }; })()`,
+      );
+      await shot("agent-context-panel");
+      check(
+        "agent.the_options_sidebar_says_how_full_the_context_is_above_the_outline",
+        panel !== null && !panel.hidden && panel.text.includes("26% used") && panel.text.includes("53k / 200k") &&
+          panel.text.includes("Free space") && panel.text.includes("does not say what the context holds") &&
+          panel.segment === 27 && panel.aboveOutline,
+        panel,
+      );
+      await control.call("engine.call", "view.toggle_options_sidebar", []);
+      await settle();
+      // The conversation's row in the project sidebar has the accent's colour.
+      const agentRow = await js<{ colour: string; accent: string } | null>(
+        `(() => { const row = document.querySelector('.rig-agent-buffer'); const name = row && row.querySelector('.rig-buffer-name'); if (!name) return null;
+          // The conversation is on show, so its row is the active one: it is read as it is when it is not.
+          const active = row.classList.contains('rig-active'); row.classList.remove('rig-active');
+          const probe = document.createElement('span'); probe.style.color = 'var(--rig-accent)'; document.body.append(probe);
+          const accent = getComputedStyle(probe).color; probe.remove();
+          const colour = getComputedStyle(name).color; if (active) row.classList.add('rig-active');
+          return { colour, accent }; })()`,
+      );
+      check(
+        "workbench.a_conversation_in_the_project_sidebar_has_the_accents_colour",
+        agentRow !== null && agentRow.colour === agentRow.accent,
+        agentRow,
+      );
       // Three lines: the cell has two while it holds fewer, and grows for the third.
       type("say one");
       press("Return", ["shift"]);

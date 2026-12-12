@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, attention, find, lines, login, status
+from rig.agent import acp, attention, find, lines, login, quota, status
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
@@ -64,6 +64,7 @@ MIN_PIECE = 4_096  # the least of a long text that a write begins with
 GRACE = 2.0  # seconds that an agent is given to stop, at each step of stopping it
 LOG_LINES = 8  # of the agent's error output that a conversation shows when it stops
 AUTH_LIMIT = 5.0  # seconds that an agent is given to say whether it is signed in
+QUOTA_LIMIT = 30.0  # seconds that an agent is given to say what is left of its plan
 LIST_PAGES = 20  # of an agent's list of sessions that are asked for
 # What a conversation says of a session that is continued without being sent again.
 NOT_SHOWN = "Earlier messages are kept by {title} and are not shown here."
@@ -370,6 +371,7 @@ class Session:
             # The vendors' agents send it under both names (26.1).
             peer.handlers["auth/status_update"] = self._auth_update
             peer.handlers["_auth/status_update"] = self._auth_update
+            peer.handlers["quota/status_update"] = self._quota_update
             transport.start()
             found = self.initialized = await acp.initialize(
                 peer,
@@ -383,6 +385,12 @@ class Session:
                 )
                 return
             await self._ask_auth(peer)
+            if found.capabilities.quota:
+                quota.offers(self.profile.name)
+                # Not waited for: the session opens while the agent finds its figures.
+                self.editor.start_task(
+                    self.ask_quota(), name=f"agent {self.label} quota", owner="rig.agent"
+                )
             await self._open(peer)
             # The connection is read until it closes.  `_exited` says why it did.
             await transport.wait()
@@ -601,6 +609,20 @@ class Session:
         with contextlib.suppress(RemoteError, acp.Malformed, TimeoutError):
             async with asyncio.timeout(AUTH_LIMIT):
                 self._set_auth(await acp.get_auth_status(peer))
+
+    async def ask_quota(self) -> None:
+        """Ask the agent for the limits of its account's plan (doc/ACP.md
+        30.4), if it is one that says.  An agent that does not answer, or
+        answers with an error, stops nothing: what was known is kept."""
+        peer, found = self._peer, self.initialized
+        if peer is None or peer.closed or found is None or not found.capabilities.quota:
+            return
+        with contextlib.suppress(RemoteError, acp.Malformed, TimeoutError, Gone):
+            async with asyncio.timeout(QUOTA_LIMIT):
+                quota.take(self.profile.name, await acp.get_quota(peer))
+
+    def _quota_update(self, params: Any) -> None:
+        quota.take(self.profile.name, acp.quota(params))
 
     def _auth_update(self, params: Any) -> None:
         with contextlib.suppress(acp.Malformed):
@@ -1000,6 +1022,8 @@ class Session:
                 self._name(update.title)
         elif isinstance(update, acp.Usage):
             self.usage = update
+            for meter in update.rate_limits:
+                quota.note(self.profile.name, meter)
             if self.cell is not None:
                 self.cell.info = self.cell_info  # its ring of the context
             self.editor.update_frames()  # the status bar says it
@@ -1237,6 +1261,36 @@ class Session:
         option = self.option(EFFORT)
         return _chosen(option) if option is not None else None
 
+    def context_info(self) -> dict[str, Any]:
+        """What the context panel of the options sidebar shows of this
+        conversation (doc/ACP.md 30.5): the agent's title, the tokens in the
+        context and its size, the parts of it that the agent reports, and
+        the cost that it reports.  `used` and `size` are None until the
+        agent has said them.  No agent reports parts yet, so `parts` is
+        empty (U6)."""
+        usage = self.usage
+        cost = status.usage_items(usage)[1]["text"] if usage and usage.cost else None
+        return {
+            "title": self.title,
+            "used": usage.used if usage is not None else None,
+            "size": usage.size if usage is not None else None,
+            "parts": [],
+            "cost": cost,
+        }
+
+    @property
+    def cell_below(self) -> list[dict[str, Any]]:
+        """What is under the input cell, at its right: the ring of the
+        plan's limits (doc/ACP.md 30.4)."""
+        return [quota.ring(self.profile.name)]
+
+    def plan_changed(self) -> None:
+        """The figures of the plan of this session's account changed: the
+        ring under the cell and the header say them again."""
+        if self.cell is not None:
+            self.cell.below = self.cell_below
+        self._write_header()
+
     @property
     def cell_info(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """What the input cell says in the row under what is typed
@@ -1262,7 +1316,8 @@ class Session:
                 {
                     "text": "",
                     "meter": round(share, 4),
-                    "title": f"Context: {said} ({share:.0%})",
+                    # Down to a whole percent, as the context panel says it.
+                    "title": f"Context: {said} ({usage.used * 100 // usage.size}%)",
                 }
             )
         return left, right
@@ -1358,7 +1413,7 @@ class Session:
             first.append(NO_APPROVALS)
         rows = [" · ".join(first)]
         # How the session is billed, as far as Rig knows (rule R4).
-        rows += login.billing(self.title, self.launch, self.auth)
+        rows += login.billing(self.title, self.launch, self.auth, quota.summary(self.profile.name))
         self.transcript.header(rows, unguarded=unguarded)
         if self.cell is not None:
             self.cell.info = self.cell_info  # the input cell says the mode and the model too

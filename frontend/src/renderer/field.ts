@@ -12,6 +12,8 @@ export interface InfoItem {
   meter: number | null;
   /** What the pointer over the item shows. */
   title: string | null;
+  /** The colour of a meter, when it is not the usual one: `unknown` (grey), `warning` or `error`. */
+  tone: "unknown" | "warning" | "error" | null;
 }
 
 export interface Field {
@@ -21,30 +23,33 @@ export interface Field {
   columns: number | null;
   /** What is at the left of the row of information and what is at its right, when either has anything. */
   info: [InfoItem[], InfoItem[]] | null;
+  /** What is under the field's border, at its right. */
+  below: InfoItem[];
 }
 
 /** The field that OBJECT describes.  Only a field of several lines has a width or a row. */
 export function fieldOf(object: Record<string, unknown>): Field {
   const given = Array.isArray(object["lines"]) ? (object["lines"] as unknown[]).map(Number) : null;
-  if (!given) return { lines: null, columns: null, info: null };
+  if (!given) return { lines: null, columns: null, info: null, below: [] };
   const fewest = Math.max(1, given[0] || 1);
   const lines: [number, number] = [fewest, Math.max(fewest, given[1] || 1)];
   const width = object["width"];
   const columns = typeof width === "number" && Number.isFinite(width) && width >= 1 ? Math.floor(width) : null;
   const said = Array.isArray(object["info"]) ? (object["info"] as unknown[]) : [];
   const info: [InfoItem[], InfoItem[]] = [itemsOf(said[0]), itemsOf(said[1])];
-  return { lines, columns, info: info[0].length || info[1].length ? info : null };
+  return { lines, columns, info: info[0].length || info[1].length ? info : null, below: itemsOf(object["below"]) };
 }
 
 /** A side of the row: a text, or a list of items, each a text and a command, or a meter. */
 function itemsOf(side: unknown): InfoItem[] {
-  if (typeof side === "string") return side ? [{ text: side, command: null, meter: null, title: null }] : [];
+  if (typeof side === "string") return side ? [{ text: side, command: null, meter: null, title: null, tone: null }] : [];
   if (!Array.isArray(side)) return [];
   return side.flatMap((item): InfoItem[] => {
-    const { text, command, meter, title } = (item ?? {}) as { text?: unknown; command?: unknown; meter?: unknown; title?: unknown };
+    const { text, command, meter, title, tone } = (item ?? {}) as { text?: unknown; command?: unknown; meter?: unknown; title?: unknown; tone?: unknown };
     const share = typeof meter === "number" && Number.isFinite(meter) ? Math.min(1, Math.max(0, meter)) : null;
     if (typeof text !== "string" || (!text && share === null)) return [];
     const run = Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === "string");
-    return [{ text, command: run ? (command as [string, ...string[]]) : null, meter: share, title: typeof title === "string" && title ? title : null }];
+    const toned = tone === "unknown" || tone === "warning" || tone === "error" ? tone : null;
+    return [{ text, command: run ? (command as [string, ...string[]]) : null, meter: share, title: typeof title === "string" && title ? title : null, tone: toned }];
   });
 }

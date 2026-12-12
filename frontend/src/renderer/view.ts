@@ -2,7 +2,7 @@
 // exist as elements; the rest is a spacer of estimated height.
 
 import { type BelowBlock, belowOf, hasBelow } from "./below.ts";
-import { fieldOf } from "./field.ts";
+import { fieldOf, type InfoItem } from "./field.ts";
 import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
@@ -86,7 +86,7 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
     span.dataset["minibuffer"] = String(minibuffer);
     // A multi-line one says how many lines it may have, and is as wide as its
     // line unless it says how many columns it takes: it is then in the middle.
-    const { lines, columns, info } = fieldOf(object);
+    const { lines, columns, info, below } = fieldOf(object);
     if (lines) span.classList.add("rig-inline-multiline");
     if (columns !== null) {
       span.classList.add("rig-inline-centred");
@@ -102,25 +102,18 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
       for (const items of info) {
         const part = document.createElement("span");
         part.className = "rig-inline-info-side";
-        for (const item of items) {
-          const piece = document.createElement("span");
-          piece.textContent = item.text; // text, never markup
-          if (item.title !== null) piece.title = item.title;
-          if (item.meter !== null) {
-            piece.className = "rig-inline-info-meter";
-            piece.append(meterRing(item.meter));
-          }
-          const command = item.command;
-          if (command) {
-            // A choice, such as the model of a conversation: a click shows a menu of them.
-            piece.className = "rig-inline-info-choice";
-            piece.addEventListener("click", () => host?.command(command[0], command.slice(1)));
-          }
-          part.append(piece);
-        }
+        for (const item of items) part.append(infoPiece(item, host));
         row.append(part);
       }
       span.append(row);
+    }
+    if (root && below.length > 0) {
+      // Under the field's border, at its right, such as the ring of a plan's limits.
+      const under = document.createElement("div");
+      under.className = "rig-inline-below";
+      for (const item of below) under.append(infoPiece(item, host));
+      span.classList.add("rig-inline-has-below");
+      span.append(under);
     }
   } else {
     span.textContent = "\u25af";
@@ -128,8 +121,28 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
   return span;
 }
 
-/** A ring whose arc is SHARE of it, from the top and clockwise: a meter that fills. */
-function meterRing(share: number): SVGSVGElement {
+/** One item of a field's row of information: a text, or a meter, either of which a click may run a command on. */
+function infoPiece(item: InfoItem, host: ViewHost | null): HTMLSpanElement {
+  const piece = document.createElement("span");
+  piece.textContent = item.text; // text, never markup
+  if (item.title !== null) piece.title = item.title;
+  const command = item.command;
+  if (item.meter !== null) {
+    piece.className = "rig-inline-info-meter";
+    piece.append(meterRing(item.meter, item.tone));
+    // A meter that a click opens a menu of, such as the plan's limits: no mark, but a hand.
+    if (command) piece.classList.add("rig-inline-info-button");
+  } else if (command) {
+    // A choice, such as the model of a conversation: a click shows a menu of them.
+    piece.className = "rig-inline-info-choice";
+  }
+  if (command) piece.addEventListener("click", () => host?.command(command[0], command.slice(1)));
+  return piece;
+}
+
+/** A ring whose arc is SHARE of it, from the top and clockwise: a meter that fills.
+ *  TONE gives it another colour: grey when nothing is known, or a warning or an error. */
+function meterRing(share: number, tone: InfoItem["tone"] = null): SVGSVGElement {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 16 16");
@@ -150,7 +163,9 @@ function meterRing(share: number): SVGSVGElement {
   };
   const fill = circle("rig-meter-fill");
   fill.setAttribute("stroke-dasharray", `${(share * 100).toFixed(2)} 100`);
-  fill.classList.toggle("rig-meter-high", share >= 0.8);
+  fill.classList.toggle("rig-meter-high", tone === "warning" || (tone === null && share >= 0.8));
+  fill.classList.toggle("rig-meter-full", tone === "error");
+  svg.classList.toggle("rig-meter-unknown", tone === "unknown");
   // A round end would draw a dot for nothing at all.
   if (share < 0.005) fill.setAttribute("visibility", "hidden");
   svg.append(circle("rig-meter-track"), fill);
@@ -593,6 +608,7 @@ export class ViewElement {
       if (block.t === "text") {
         const text = document.createElement("div");
         text.className = block.face !== 0 ? `rig-below-text f${block.face}` : "rig-below-text";
+        if (block.space > 0) text.style.marginTop = `${block.space}em`;
         for (const runs of block.rows) {
           const row = document.createElement("div");
           row.className = "rig-below-row";

@@ -414,6 +414,12 @@ body {
   text-overflow: ellipsis;
 }
 
+/* The conversation of a session with an agent, in the accent's colour, so
+   that it stands apart from files and the editor's own buffers. */
+.rig-project-buffer.rig-agent-buffer:not(.rig-active) > .rig-buffer-name {
+  color: var(--rig-accent);
+}
+
 .rig-project-name {
   /* It takes the room that is left, so that what follows it is at the right
      of the row: the dot, and the number of sessions that wait. */
@@ -488,6 +494,83 @@ body {
   min-height: 0;
   overflow: auto;
 }
+
+/* The context panel at the top of the options sidebar (ACP 30.5): its
+   height is its content's, and the outline has the rest. */
+.rig-context-pane {
+  flex: none;
+}
+
+.rig-context-body {
+  padding: 0.2em 0.9em 0.8em;
+  font-size: 0.9em;
+}
+
+.rig-context-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 1ch;
+}
+
+.rig-context-amount,
+.rig-context-tokens,
+.rig-context-share,
+.rig-context-note {
+  color: color-mix(in srgb, currentColor 60%, transparent);
+}
+
+.rig-context-bar {
+  display: flex;
+  height: 0.5em;
+  margin: 0.45em 0 0.6em;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.rig-context-segment {
+  height: 100%;
+}
+
+.rig-context-note {
+  margin: 0.2em 0 0.4em;
+}
+
+.rig-context-row {
+  display: grid;
+  grid-template-columns: 0.7em 1fr auto 4.5ch;
+  align-items: center;
+  gap: 0.8ch;
+  padding: 0.1em 0;
+}
+
+.rig-context-square {
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 2px;
+}
+
+.rig-context-tokens,
+.rig-context-share {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A part's colour by its place; what no part covers is the accent's, and
+   the free space is the bar's own grey. */
+.rig-context-colour-used {
+  background: var(--rig-accent);
+}
+.rig-context-colour-free {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+}
+.rig-context-colour-0 { background: #8a7cf0; }
+.rig-context-colour-1 { background: #4fb6a8; }
+.rig-context-colour-2 { background: #e0a24f; }
+.rig-context-colour-3 { background: #d9687a; }
+.rig-context-colour-4 { background: #6aa3e0; }
+.rig-context-colour-5 { background: #a3b85c; }
 
 /* A pane's heading with its buttons at the right. */
 .rig-pane-heading {
@@ -1850,6 +1933,55 @@ body {
 /* Nearly full: the colour of a warning. */
 .rig-meter-fill.rig-meter-high {
   stroke: var(--rig-warning);
+}
+
+/* Used up: the colour of an error. */
+.rig-meter-fill.rig-meter-full {
+  stroke: var(--rig-error);
+}
+
+/* Nothing known: a grey ring, with no arc. */
+.rig-meter-unknown .rig-meter-track {
+  stroke: color-mix(in srgb, currentColor 22%, transparent);
+  stroke-dasharray: 2 2.5;
+}
+
+/* A meter that a click opens a menu of. */
+.rig-inline-info-button {
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.rig-inline-info-button:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* What is under a field's border, at its right, such as the ring of a
+   plan's limits (doc/ACP.md 30.4).  Out of the flow, so the box keeps its
+   size, with room made under the field for it. */
+.rig-inline-has-below {
+  position: relative;
+  margin-bottom: 2em;
+}
+
+.rig-inline-below {
+  position: absolute;
+  /* In by the field's padding, so that what is here is under the last item
+     of the row inside it: one ring above the other. */
+  right: var(--rig-field-pad, 0);
+  top: calc(100% + 0.35em);
+  display: flex;
+  gap: 1.5ch;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* The items are as small as those of the row inside the field.  The row
+   itself keeps the field's size, so that the padding that it is in by, in
+   em, is the field's own. */
+.rig-inline-below > * {
+  font-size: 0.85em;
+  line-height: 1.4;
 }
 
 /* -- scroll bars, in keeping with the rest ------------------------------------- */

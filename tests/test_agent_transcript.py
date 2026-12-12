@@ -741,7 +741,10 @@ def test_below_a_turn_that_ended_is_how_long_it_took() -> None:
     assert drawn.text == "\nLine one.\nLine two.\n"
     below = [(a, m["line"]["below"]) for a, _, m in drawn.marks if "below" in m.get("line", {})]
     assert below == [
-        (11, [{"t": "text", "rows": [[["✻ Worked for 1m 5s · done 8:10 PM", "dim"]]]}])
+        (
+            11,
+            [{"t": "text", "rows": [[["✻ Worked for 1m 5s · done 8:10 PM", "dim"]]], "space": 0.4}],
+        )
     ]
     # A turn that ended with nothing to say how long it took has no line.
     assert transcript.end_turn() is entry and transcript.take_changed() == []

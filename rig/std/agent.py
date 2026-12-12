@@ -17,14 +17,28 @@ import contextlib
 import json
 import os
 import stat
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
 from urllib.parse import quote
 
 from rig import apropos, completion, history, outline, paths, project, trust, vcs
+from rig import editor as editor_module
 from rig import session as session_file
-from rig.agent import acp, attention, context, find, hook, hooks, login, profiles, status, tools
+from rig.agent import (
+    acp,
+    attention,
+    context,
+    find,
+    hook,
+    hooks,
+    login,
+    profiles,
+    quota,
+    status,
+    tools,
+)
 from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
@@ -555,6 +569,8 @@ def make_session(
         output_lines=int(ed.options.agent_tool_output_lines),
     )
     buffer.locals["agent_session"] = session
+    # What the context panel of the options sidebar shows (doc/ACP.md 30.5).
+    buffer.locals["context_info"] = session.context_info
     # The conversation is its project's: listed under it in the project
     # sidebar, and one of the tabs of its windows.
     ed.workspaces.assign(buffer, session.workspace)
@@ -619,6 +635,7 @@ def _add_cell(session: Session, frame: Frame, view: View, initial: str = "") -> 
         max_lines=12,
         width=CELL_WIDTH,
         info=session.cell_info,
+        below=session.cell_below,
         placeholder=f"Ask {session.title}",
         completer=_Completer(session),
         history=HISTORY,
@@ -1907,6 +1924,50 @@ async def agent_choose(what: str) -> None:
     chosen = await links.menu(frame, items)
     if chosen is not None and chosen != current:
         await choose(chosen)
+
+
+@command(name="agent.quota")
+async def agent_quota() -> None:
+    """Show what is known of the limits of the plan of this conversation's
+    account, one line for each window, in a menu at the pointer, which a
+    click on the plan ring under the input cell shows (doc/ACP.md 30.4).
+    "Ask again" asks the agent, where it is one that says.  Where the
+    frontend shows no such menu, the lines are a message."""
+    session = _here()
+    name = session.profile.name
+    found = quota.plan(name)
+    now = time.time()
+    said = quota.lines(found, now) if found is not None else []
+    if not said:
+        said = ["Plan limits: not reported"]
+    frame = _frame()
+    asks = found is not None and found.asks
+    if not frame.draws_menus:
+        ed.message("; ".join(said))
+        if asks:
+            await session.ask_quota()
+        return
+    items = [{"id": f"line-{i}", "label": text} for i, text in enumerate(said)]
+    if asks:
+        items.append({"id": "again", "label": "Ask again"})
+    if await links.menu(frame, items) == "again":
+        await session.ask_quota()
+
+
+def _plan_changed(profile: str) -> None:
+    """The figures of PROFILE's plan changed: its conversations show them.
+    With no editor in this context, such as a server of terminal sessions
+    that a test runs alone, there is no conversation to show them."""
+    try:
+        editor_module.current()
+    except LookupError:
+        return
+    for session in sessions():
+        if session.profile.name == profile:
+            session.plan_changed()
+
+
+quota.listeners[__name__] = _plan_changed
 
 
 @command(name="agent.next_mode")

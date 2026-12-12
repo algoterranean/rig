@@ -113,6 +113,7 @@ class FrameModel:
         self.git: dict[str, Any] | None = None  # the project's repository, as last told
         self.files_changed = 0  # times told that file listings may be stale
         self.outline: dict[str, Any] | None = None  # the symbols of the focused buffer
+        self.context: dict[str, Any] | None = None  # how full the conversation on show is
         self.settings: dict[str, Any] | None = (
             None  # the settings view's contents, while it is open
         )
@@ -231,6 +232,8 @@ class FrameModel:
                 self.files_changed += 1
             elif name == "outline":
                 self.outline = args[0]
+            elif name == "context":
+                self.context = args[0]
             elif name == "settings":
                 self.settings = args[0]
             elif name == "keymenu":

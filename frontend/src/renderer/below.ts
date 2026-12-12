@@ -4,8 +4,9 @@
 // and a cursor steps over it.  This module takes what the engine sent and
 // nothing of the page, so that it can be tested without one.
 
-/** Rows of text.  Each row is runs of [text, face id]; `face` is a face for the whole of each row, or 0. */
-export type BelowText = { t: "text"; rows: [string, number][][]; face: number };
+/** Rows of text.  Each row is runs of [text, face id]; `face` is a face for the whole of each row, or 0.
+ *  `space` is the room above the block, in ems: 0 to 4. */
+export type BelowText = { t: "text"; rows: [string, number][][]; face: number; space: number };
 /** An image that is a resource of the frame.  A size that the engine did not give is null. */
 export type BelowImage = { t: "image"; image: number; width: number | null; height: number | null; alt: string };
 export type BelowBlock = BelowText | BelowImage;
@@ -39,7 +40,9 @@ export function belowOf(attrs: Record<string, unknown>): BelowBlock[] {
         }
         rows.push(runs);
       }
-      blocks.push({ t: "text", rows, face: face(block["face"]) });
+      const room = block["space"];
+      const space = typeof room === "number" && Number.isFinite(room) ? Math.min(4, Math.max(0, room)) : 0;
+      blocks.push({ t: "text", rows, face: face(block["face"]), space });
     } else if (block["t"] === "image" && typeof block["image"] === "number") {
       blocks.push({
         t: "image",

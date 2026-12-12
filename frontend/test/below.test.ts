@@ -13,7 +13,15 @@ test("a line with no blocks has none", () => {
 test("rows of text keep their runs and faces", () => {
   const attrs = { below: [{ t: "text", rows: [[["a", 0], ["b", 7]], []], face: 3 }] };
   assert.equal(hasBelow(attrs), true);
-  assert.deepEqual(belowOf(attrs), [{ t: "text", rows: [[["a", 0], ["b", 7]], []], face: 3 }]);
+  assert.deepEqual(belowOf(attrs), [{ t: "text", rows: [[["a", 0], ["b", 7]], []], face: 3, space: 0 }]);
+});
+
+test("a block of text may have room above it, of at most 4 ems", () => {
+  const spaced = (space: unknown) => (belowOf({ below: [{ t: "text", rows: [], space }] })[0] as { space: number }).space;
+  assert.equal(spaced(0.4), 0.4);
+  assert.equal(spaced(9), 4);
+  assert.equal(spaced(-1), 0);
+  assert.equal(spaced("1em"), 0);
 });
 
 test("an image has its resource, and a size only when one was given", () => {
@@ -34,5 +42,5 @@ test("what is not a block that is known is left out", () => {
     { t: "text", rows: "no" },
     { t: "text", rows: [[["kept", -2], [5, 1], "x"], "y"] },
   ];
-  assert.deepEqual(belowOf({ below: sent }), [{ t: "text", rows: [[["kept", 0]], []], face: 0 }]);
+  assert.deepEqual(belowOf({ below: sent }), [{ t: "text", rows: [[["kept", 0]], []], face: 0, space: 0 }]);
 });
