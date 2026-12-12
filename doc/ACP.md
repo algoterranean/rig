@@ -451,6 +451,8 @@ runs and while none does.
   section 14.
 - Nothing starts a session except a command that a person runs (R6). That
   command is also the user's consent to what the agent sends to its vendor.
+  Starting Rig again continues the conversations that it had open, which
+  the owner decided on 2026-12-12 (section 14).
   Rig shows no notice on first use, which the user decided on 2026-12-04.
 - The first time that an agent is started in a project, Rig asks "Start
   Claude in PATH? It follows the instructions in this project's files." A
@@ -934,7 +936,14 @@ does. It is off by default.
   the note and the group (`doc/SUPERVISION.md`, section 6).
 - When the engine starts again, such a window shows a conversation with one
   line: "This session stopped when Rig stopped. Press `<return>` to continue
-  it." No process is started until the user asks (R6).
+  it." Once the windows are back, Rig continues it with no `<return>`, as
+  `agent.restart` would. The owner decided this on 2026-12-12: "when
+  resuming a session (e.g. when we restart the application), auto-resume
+  the conversation. don't require the user to hit enter." Starting Rig is
+  the person's action that R6 asks for. A conversation is not continued
+  by itself, and keeps its line, when its agent was never agreed to in
+  its project, when its directory has gone, or when another Rig holds its
+  worktree. `<return>` then asks, or says why.
 
 ## 15. Agents in the terminal panel (A5)
 

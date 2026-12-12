@@ -1254,14 +1254,17 @@ def test_a_conversation_is_brought_back_into_its_worktree(tmp_path: Path, repo: 
     found = f"({last}.resting, str({last}.root), str({last}.worktree), {last}.workspace.name)"
     with kept.engine(data, env=env) as ui:
         ui.eval("from rig.std import agent as _agent")
-        # The conversation is in its project again, and no process was started.
-        assert value(ui, found) == (True, str(tree), str(tree), "alpha")
-        # It has the lock of its worktree while it rests, so that another
-        # engine does not remove the directory that it is to be continued in.
+        # The conversation is in its project again, and continues in its
+        # worktree by itself.
+        kept.wait_for(lambda: value(ui, f"{last}.state") == "idle", "the session to continue")
+        assert value(ui, found) == (False, str(tree), str(tree), "alpha")
+        load = kept.sent(record, "session/load")[-1]["params"]
+        assert (load["sessionId"], load["cwd"]) == ("session-1", str(tree))
         assert held(tree)
         kept.stop(ui)
     # Another engine starts a session in the worktree while Rig is stopped.
-    # The conversation is brought back all the same, and is not continued there.
+    # The conversation is brought back all the same, and is not continued
+    # there: it waits for <return>, which says why.
     assert not held(tree)
     child = another_engine(tree)
     try:

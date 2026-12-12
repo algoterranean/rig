@@ -589,7 +589,7 @@ def make_session(
 def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
     """Make again the conversation that the session file kept as STATE, for
     a window of FRAME.  It has one line, which says how to continue, and no
-    process: nothing starts an agent but a person (rule R6)."""
+    process yet: `_wake` continues it once the windows are back."""
     name, ident, where = state.get("agent"), state.get("session"), state.get("root")
     if not isinstance(name, str) or not isinstance(ident, str) or not isinstance(where, str):
         return None
@@ -617,7 +617,30 @@ def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
 
     # No other engine removes the worktree that it is to be continued in (29.4).
     agent_worktree.rests(session)
+    ed.after(0, lambda: _wake(session))
     return session.buffer
+
+
+def _wake(session: Session) -> None:
+    """Continue SESSION, which was brought back with the windows, with no
+    <return>: the owner decided that a restart of Rig continues the
+    conversations that it had open (doc/ACP.md 14).  The person's starting
+    Rig is the asking (R6).  A session whose agent was never agreed to in
+    its project, or that cannot be continued, keeps its line and waits for
+    <return>, which asks or says why."""
+    if session.alive or not session.resting or session.detached:
+        return
+    if not session.root.is_dir():
+        return
+    if trust.agreed(TRUSTED, "agents", trusted_root(session), session.profile.name) is None:
+        return
+    from rig.std import agent_worktree
+
+    try:
+        agent_worktree.claimed(session)  # refused in a worktree that another Rig uses
+    except RigError:
+        return
+    session.restart(continues=session.session_id)
 
 
 session_file.register(KIND, _brought_back)
