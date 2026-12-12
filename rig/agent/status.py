@@ -197,31 +197,34 @@ def limit_items(session: hooks.TerminalSession) -> list[dict[str, Any]]:
 
 
 def short(count: int) -> str:
-    """COUNT as the status bar writes a number of tokens: `53k`, `1.2M`."""
+    """COUNT as every part of the interface writes a number of tokens:
+    `950`, `37.4k`, `200k`, `1.2M` (doc/CONSISTENCY.md, stage 1)."""
     if count < 1000:
         return str(count)
+    if count < 100_000:
+        return f"{count / 1000:.1f}".removesuffix(".0") + "k"
     if count < 1_000_000:
-        return f"{count / 1000:.0f}k"
-    return f"{count / 1_000_000:.1f}M".replace(".0M", "M")
+        return f"{round(count / 1000)}k"
+    return f"{count / 1_000_000:.1f}".removesuffix(".0") + "M"
+
+
+# What a cost is said to be where it is shown: the agent's own figure, and
+# not a bill.  It is said once, in a tooltip, and not after each figure.
+COST_TITLE = "Cost, as the agent reports it"
+
+
+def money(cost: acp.Cost) -> str:
+    """COST as it is written: `$0.42`, or the amount and its currency."""
+    amount = f"{cost.amount:.2f}"
+    if cost.currency.upper() == "USD":
+        return f"${amount}"
+    return f"{amount} {cost.currency}".strip()
 
 
 def usage_items(usage: acp.Usage | None) -> list[dict[str, Any]]:
-    """How much of the context is used, and the cost if the agent sent one.
-    The cost is the agent's own figure and not a bill, so it is labelled."""
-    if usage is None:
+    """What the status bar says of a conversation's use: its cost, if the
+    agent sent one.  The context is the input cell's ring and the context
+    panel's, and not the status bar's (doc/CONSISTENCY.md, Q1)."""
+    if usage is None or usage.cost is None:
         return []
-    found: list[dict[str, Any]] = [
-        {
-            "text": f"ctx {short(usage.used)}/{short(usage.size)}",
-            "title": "Tokens in the context, of the size of the context",
-        }
-    ]
-    if usage.cost is not None:
-        amount = f"{usage.cost.amount:.2f}"
-        money = (
-            f"${amount}"
-            if usage.cost.currency.upper() == "USD"
-            else (f"{amount} {usage.cost.currency}".strip())
-        )
-        found.append({"text": f"{money} as reported", "title": "The cost that the agent reports"})
-    return found
+    return [{"text": f"Cost {money(usage.cost)}", "title": COST_TITLE}]

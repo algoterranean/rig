@@ -58,6 +58,7 @@ SHOWN = "agent_board_group"
 
 
 class AgentBoardMode(SpecialMode):
+    positions = False  # a list of the sessions, not text to go to a line of
     """The mode of the board.  Only Rig writes there, so a plain key is a
     command, and it is about the session of the line."""
 

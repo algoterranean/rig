@@ -69,18 +69,6 @@ Option(
     project=True,
     group="Agents",
 )
-Option(
-    "agent_worktree_directory",
-    str,
-    "",
-    "The directory in which the worktrees of sessions with agents are made, each in "
-    "`NAME-MARK.worktrees` for its repository `NAME`, where `MARK` is 8 characters that "
-    "stand for the repository's path. Empty for the directory that holds the repository, "
-    "where the worktrees are in `NAME.worktrees`. It is an absolute path, or one that "
-    "starts with `~`: no worktree is made with another value. A project's settings file "
-    "cannot set it.",
-    group="Agents",
-)
 
 
 class AgentWorktreesMode(SpecialMode):
@@ -330,9 +318,8 @@ async def _plan(workspace: Workspace, profile: Profile, root: Path, name: str) -
     other = "" if name or wanted != "ask" else _others(workspace, root)
     if not name and (wanted == "never" or (wanted == "ask" and not other)):
         return None
-    directory = str(ed.options.agent_worktree_directory).strip()
     try:
-        where = await worktree.place(root, Path(directory) if directory else None)
+        where = await worktree.place(root)
     except worktree.Failed as exc:
         if name:
             raise RigError(f"No worktree can be made: {exc}") from None
@@ -417,8 +404,7 @@ async def make_in_new(
     there once the worktree is made.  This is for a session that code
     starts (`rig/std/agent_rehearse.py`): the conversation is not shown,
     nothing is asked, and the project's setup line is not run.  The
-    worktree goes beside the repository, whatever the option
-    `agent_worktree_directory` says."""
+    worktree goes where every other does, in the project's `.rig/worktrees`."""
     try:
         where = await worktree.place(root)
     except worktree.Failed as exc:

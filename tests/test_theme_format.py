@@ -243,6 +243,43 @@ def test_a_pair_from_two_sources_that_cannot_be_read_is_repaired(directory: Path
     assert any("repaired: keyword.fg" in line for line in themes.describe(report))
 
 
+def test_a_face_of_text_to_read_is_raised_to_4_5_toward_the_text_colour(
+    directory: Path,
+) -> None:
+    # doom-nord-light's colours: its `dim` (base5) is 1.61 to 1 on its bg.
+    write(directory, "pale", '[theme]\nappearance = "light"\n[palette]\nbg = "#e5e9f0"\n'
+          'fg = "#3b4252"\n[faces]\ndim = { fg = "#aebacf" }\ncomment = { fg = "#aebacf" }\n'
+          'gutter = { fg = "#aebacf" }\n')  # fmt: skip
+    theme = themes.resolve("pale")
+    repaired = {repair.face: repair for repair in theme.repairs}
+    # The theme wrote both colours of `dim`, and it is raised all the same,
+    assert theme.faces["dim"] == {"fg": "#60687a"}
+    assert repaired["dim"].kind == "text" and repaired["dim"].before == "#aebacf"
+    assert repaired["dim"].ratio_after >= themes.TEXT_FLOOR
+    # by the least blend: a hundredth less is under 4.5,
+    nearer = themes.blend("#3b4252", "#aebacf", 0.67)
+    assert themes.blend("#3b4252", "#aebacf", 0.68) == "#60687a"
+    assert themes.contrast(nearer, "#e5e9f0") < themes.TEXT_FLOOR
+    # while a face of the code or of the gutter is the theme's own to choose.
+    assert theme.faces["comment"] == {"fg": "#aebacf"} and "comment" not in repaired
+    assert theme.faces["gutter"] == {"fg": "#aebacf"} and "gutter" not in repaired
+    low = {face: floor for face, _, floor in themes.check("pale").low}
+    assert "dim" not in low and low["comment"] == themes.FACE_FLOOR
+
+
+def test_a_face_of_text_is_raised_no_further_than_the_text_colour(directory: Path) -> None:
+    # Solarized's body text is 4.13 to 1: a dim face may come up to it, not past it.
+    write(directory, "soft", PLAIN.replace("#101010", "#fdf6e3").replace("#f0f0f0", "#657b83")
+          + '[faces]\ndim = { fg = "#93a1a1" }\n')  # fmt: skip
+    theme = themes.resolve("soft")
+    assert theme.faces["dim"] == {"fg": "#657b83"}
+    low = {face: (round(ratio, 2), floor) for face, ratio, floor in themes.check("soft").low}
+    assert low["dim"] == (4.13, themes.TEXT_FLOOR)
+    write(directory, "odd-list", PLAIN + '[check]\ntext = "dim"\n')
+    with pytest.raises(themes.ThemeError, match="text is not a list"):
+        themes.resolve("odd-list")
+
+
 def test_a_background_from_base_under_the_themes_own_text_is_dropped(directory: Path) -> None:
     write(directory, "under", PLAIN + 'accent = "#eeeeee"\n[faces]\nbutton = "odd"\n'
           'odd = { fg = "#f0f0f0", bg = "#f0f0f1" }\ninput = { fg = "#111111" }\n')  # fmt: skip

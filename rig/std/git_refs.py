@@ -23,7 +23,7 @@ OUTPUT = "*git*"  # where fetching, pulling and pushing write what git says
 
 
 async def _yes(question: str) -> bool:
-    answer = await ed.minibuffer.read(f"{question} (y or n) ")
+    answer = await ed.minibuffer.read(f"{question} (y or n) ", keys="yn")
     return answer.strip().lower() in ("y", "yes")
 
 

@@ -37,9 +37,11 @@ def described(buffer: Buffer, symbols: list[Symbol], index: int) -> str:
     it is inside, and its line."""
     symbol = symbols[index]
     line = buffer.line_of(symbol.at)
+    # A conversation's tool call is of a kind of its own (doc/CONSISTENCY.md stage 5).
+    kind = "tool call" if symbol.kind.startswith("tool-") else symbol.kind
     if symbol.parent is not None:
-        return f"{symbol.kind} in {symbols[symbol.parent].name}, line {line}"
-    return f"{symbol.kind}, line {line}"
+        return f"{kind} in {symbols[symbol.parent].name}, line {line}"
+    return f"{kind}, line {line}"
 
 
 @provisional("0.1")

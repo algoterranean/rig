@@ -9,7 +9,6 @@ import asyncio
 import errno
 import json
 import os
-import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -179,7 +178,14 @@ def test_the_lines_of_the_list() -> None:
 
 def test_what_a_worktree_is_called_in_the_list() -> None:
     record = Record(
-        "/p", "/p.worktrees/claude-1", "/p.worktrees/claude-1", "claude-1", True, "1", "claude", 0.0
+        "/p",
+        "/p/.rig/worktrees/claude-1",
+        "/p/.rig/worktrees/claude-1",
+        "claude-1",
+        True,
+        "1",
+        "claude",
+        0.0,
     )
     assert worktree.label(record, State("claude-1", "1", 0, 0)) == "claude-1"
     assert worktree.label(record, State("alg-61", "1", 0, 0)) == "alg-61 [claude-1]"
@@ -201,14 +207,17 @@ def test_what_git_status_says_of_a_worktree() -> None:
 # -- with a real git -----------------------------------------------------------------------
 
 
-def test_a_worktree_is_made_on_a_new_branch_beside_the_repository(repo: Path) -> None:
+def test_a_worktree_is_made_on_a_new_branch_in_the_projects_rig_directory(repo: Path) -> None:
     async def go() -> None:
         where = await worktree.place(repo)
-        assert where.home == repo.parent / "alpha.worktrees"
+        assert where.home == repo / ".rig" / "worktrees"
         assert await worktree.default_name(where, "claude") == "claude-1"
         record = await worktree.add(where, "claude-1", "claude")
         path = Path(record.path)
-        assert path == repo.parent / "alpha.worktrees" / "claude-1"
+        assert path == repo / ".rig" / "worktrees" / "claude-1"
+        # Git ignores all that is there: the project's tree has no change.
+        assert (where.home / ".gitignore").is_file()
+        assert run_git(repo, "status", "--porcelain", "--untracked-files=all") == ""
         assert record.root == record.path and record.new_branch
         assert (path / "a.txt").read_text() == "alpha\n"
         # The branch starts at the project's commit, and the project is as it was.
@@ -250,23 +259,16 @@ def test_a_project_inside_its_repository_gets_the_matching_directory(repo: Path)
         where = await worktree.place(repo / "sub")
         assert where.top == repo and where.project == repo / "sub"
         record = await worktree.add(where, "kit-1", "kit")
-        assert Path(record.root) == repo.parent / "alpha.worktrees" / "kit-1" / "sub"
+        assert Path(record.root) == repo / "sub" / ".rig" / "worktrees" / "kit-1" / "sub"
         assert (Path(record.root) / "b.txt").is_file()
         assert record.project == str(repo / "sub")
 
     asyncio.run(go())
 
 
-def test_a_slash_in_the_branch_and_another_directory_for_the_worktrees(
-    repo: Path, tmp_path: Path
-) -> None:
+def test_a_slash_in_the_branch(repo: Path) -> None:
     async def go() -> None:
-        where = await worktree.place(repo, tmp_path / "elsewhere")
-        # The directory is for many repositories, so its name tells this one from
-        # another `alpha`: by 8 characters that stand for its path.
-        assert where.home.parent == tmp_path.resolve() / "elsewhere"
-        assert re.fullmatch(r"alpha-[0-9a-f]{8}\.worktrees", where.home.name)
-        assert (await worktree.place(repo, tmp_path / "elsewhere")).home == where.home
+        where = await worktree.place(repo)
         record = await worktree.add(where, "fix/tab-order", "kit")
         assert Path(record.path) == where.home / "fix-tab-order"
         assert "fix/tab-order" in branches(repo)
@@ -313,36 +315,6 @@ def test_no_worktree_is_made_of_a_commit_or_a_branch_that_lacks_the_projects_dir
     asyncio.run(go())
 
 
-def test_a_relative_directory_for_the_worktrees_is_refused(repo: Path) -> None:
-    async def go() -> None:
-        with pytest.raises(worktree.Failed, match="worktrees, is not an absolute path"):
-            await worktree.place(repo, Path("worktrees"))
-        where = await worktree.place(repo, Path("~/trees"))
-        assert where.home.parent == Path.home().resolve() / "trees"
-
-    asyncio.run(go())
-
-
-def test_two_repositories_of_one_name_do_not_share_a_directory_for_their_worktrees(
-    repo: Path, tmp_path: Path
-) -> None:
-    async def go() -> None:
-        other = make_repo((tmp_path / "elsewhere" / "alpha").resolve())
-        trees = tmp_path / "trees"
-        first, second = await worktree.place(repo, trees), await worktree.place(other, trees)
-        assert first.home != second.home and first.home.parent == second.home.parent
-        # Each has its own names: the same one is free in both.
-        one = await worktree.add(first, "kit-1", "kit")
-        assert await worktree.default_name(second, "kit") == "kit-1"
-        two = await worktree.add(second, "kit-1", "kit")
-        assert Path(one.path).parent == first.home and Path(two.path).parent == second.home
-        assert await worktree.records(repo) == [one] and await worktree.records(other) == [two]
-        # Beside a repository its name is its own, and the directory has no mark.
-        assert (await worktree.place(other)).home == other.parent / "alpha.worktrees"
-
-    asyncio.run(go())
-
-
 def test_an_existing_branch_is_checked_out_and_never_deleted(repo: Path) -> None:
     run_git(repo, "branch", "earlier")
 
@@ -364,10 +336,13 @@ def test_an_existing_branch_is_checked_out_and_never_deleted(repo: Path) -> None
 def test_a_first_worktree_that_git_refuses_leaves_no_directory(repo: Path) -> None:
     async def go() -> None:
         where = await worktree.place(repo)
+        (repo / ".rig").mkdir()
+        (repo / ".rig" / "settings.toml").write_text("")
         # The project's own tree has `main` checked out, so git refuses it.
         with pytest.raises(worktree.Failed, match="already"):
             await worktree.add(where, "main", "kit")
         assert not where.home.exists()
+        assert (repo / ".rig" / "settings.toml").is_file()  # the project's own: kept
         assert await worktree.records(repo) == []
 
     asyncio.run(go())
@@ -611,6 +586,7 @@ def test_a_worktree_with_work_is_not_removed_unless_forced(repo: Path) -> None:
         # With the user's say-so it goes, and its branch with it: nothing was committed.
         assert await worktree.remove(record, force=True)
         assert not path.exists() and not where.home.exists()
+        assert not (repo / ".rig").exists()  # made for the worktrees alone, so taken away
         assert branches(repo) == ["main"]
         assert await worktree.records(repo) == []
 
@@ -831,7 +807,7 @@ def ui(engine: Any, repo: Path) -> Iterator[HeadlessUI]:
 
 
 def home(repo: Path) -> Path:
-    return repo.parent / "alpha.worktrees"
+    return repo / ".rig" / "worktrees"
 
 
 def held(tree: Path) -> bool:
@@ -916,13 +892,11 @@ def test_a_second_session_is_offered_a_worktree_and_neither_sees_the_others_edit
         "kit is at work in this project. Give the new session a worktree of its own? (y yes, n no) ",
     )
     ui.type("q")
-    ui.keys("<return>")
     assert "No session was started" in ui.message
     assert value(ui, "len(_agent.sessions())") == 1
     ask_for(ui, "kit")
     until(ui, lambda: bool(ui.prompt_label()))
     ui.type("y")
-    ui.keys("<return>")
     asked(ui, "Branch of the worktree (default kit-1): ")
     ui.keys("<return>")
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 2)
@@ -973,7 +947,6 @@ def test_a_shared_tree_is_said_in_the_review(ui: HeadlessUI, repo: Path) -> None
     ask_for(ui, "kit")
     until(ui, lambda: bool(ui.prompt_label()))
     ui.type("n")
-    ui.keys("<return>")
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 2)
     wait_for(ui, "idle")
     assert value(ui, f"(str({S}.root), {S}.worktree)") == (str(repo), None)
@@ -1050,7 +1023,6 @@ def test_the_setup_line_of_a_project_is_asked_about_and_run(ui: HeadlessUI, repo
     assert line in shown and "/.rig/settings.toml names this command line" in shown
     # A line that is refused is not run, and the session starts in the bare worktree.
     ui.type("n")
-    ui.keys("<return>")
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
     wait_for(ui, "idle")
     first = home(repo) / "kit-1"
@@ -1059,7 +1031,6 @@ def test_the_setup_line_of_a_project_is_asked_about_and_run(ui: HeadlessUI, repo
     # It is asked again, and a yes is kept for the project and the line.
     ask_with_default_branch()
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 2)
     wait_for(ui, "idle")
     second = home(repo) / "kit-2"
@@ -1148,12 +1119,10 @@ def test_a_session_that_did_nothing_leaves_no_worktree_and_one_with_work_leaves_
         "The changes will be lost. (y yes, n no) "
     )
     ui.type("n")
-    ui.keys("<return>")
     assert "The worktree kit-2 was not removed" in ui.message and tree.is_dir()
     on_row(ui, "kit-2")
     ui.keys("k")
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: not home(repo).exists())
     assert branches(repo) == ["main"]
     until(ui, lambda: "Rig has made no worktree for this project." in value(ui, f"{LIST}.text"))
@@ -1285,14 +1254,17 @@ def test_a_conversation_is_brought_back_into_its_worktree(tmp_path: Path, repo: 
     found = f"({last}.resting, str({last}.root), str({last}.worktree), {last}.workspace.name)"
     with kept.engine(data, env=env) as ui:
         ui.eval("from rig.std import agent as _agent")
-        # The conversation is in its project again, and no process was started.
-        assert value(ui, found) == (True, str(tree), str(tree), "alpha")
-        # It has the lock of its worktree while it rests, so that another
-        # engine does not remove the directory that it is to be continued in.
+        # The conversation is in its project again, and continues in its
+        # worktree by itself.
+        kept.wait_for(lambda: value(ui, f"{last}.state") == "idle", "the session to continue")
+        assert value(ui, found) == (False, str(tree), str(tree), "alpha")
+        load = kept.sent(record, "session/load")[-1]["params"]
+        assert (load["sessionId"], load["cwd"]) == ("session-1", str(tree))
         assert held(tree)
         kept.stop(ui)
     # Another engine starts a session in the worktree while Rig is stopped.
-    # The conversation is brought back all the same, and is not continued there.
+    # The conversation is brought back all the same, and is not continued
+    # there: it waits for <return>, which says why.
     assert not held(tree)
     child = another_engine(tree)
     try:
@@ -1359,7 +1331,6 @@ def test_a_worktree_that_git_will_not_remove_is_kept_and_asked_about(
         f"Git did not remove the worktree kit-1: {said}. Remove it all the same? (y yes, n no) ",
     )
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: not home(repo).exists())
     assert branches(repo) == ["main"]
 
@@ -1387,7 +1358,6 @@ def test_removing_from_a_conversation_whose_session_has_ended(ui: HeadlessUI, re
         "The changes will be lost. (y yes, n no) ",
     )
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: not home(repo).exists())
     # The conversation of the session went with its directory.
     until(ui, lambda: value(ui, "_agent.sessions()") == [])
@@ -1902,20 +1872,6 @@ def test_a_commit_that_is_made_while_a_question_is_open_is_in_the_worktree(
     tree = home(repo) / "kit-1"
     assert run_git(tree, "rev-parse", "HEAD").strip() == new
     assert (tree / "a.txt").read_text() == "alpha\nbeta\n"
-
-
-def test_a_relative_directory_for_the_worktrees_makes_none(ui: HeadlessUI, repo: Path) -> None:
-    ui.eval("ed.options.agent_worktree_directory = 'trees'")
-    ui.call("agent.new", "kit", "kit-1")
-    until(ui, lambda: "No worktree can be made" in ui.message)
-    assert "the directory for the worktrees, trees, is not an absolute path" in ui.message
-    assert value(ui, "_agent.sessions()") == [] and branches(repo) == ["main"]
-    # With no branch named, the session works in the project's tree, and a message says why.
-    ui.eval("ed.options.agent_worktree = 'always'")
-    ui.call("agent.new", "kit")
-    until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
-    assert "trees, is not an absolute path" in ui.message
-    assert value(ui, f"(str({S}.root), {S}.worktree)") == (str(repo), None)
 
 
 def test_a_second_removal_of_a_worktree_leaves_the_first_one_at_work(

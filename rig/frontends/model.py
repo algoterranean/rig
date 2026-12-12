@@ -113,6 +113,7 @@ class FrameModel:
         self.git: dict[str, Any] | None = None  # the project's repository, as last told
         self.files_changed = 0  # times told that file listings may be stale
         self.outline: dict[str, Any] | None = None  # the symbols of the focused buffer
+        self.context: dict[str, Any] | None = None  # how full the conversation on show is
         self.settings: dict[str, Any] | None = (
             None  # the settings view's contents, while it is open
         )
@@ -120,6 +121,7 @@ class FrameModel:
         self.minibuffers: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
         self.popup: dict[str, Any] | None = None
         self.message: tuple[str, str] | None = None  # (text, kind) of the latest message
+        self.buttons: list[list[str]] = []  # the buttons of the latest message, if a notice
         self.keys = ""  # a pending key sequence or prefix argument
         # The key menu that is open, as the engine describes it (doc/KEYMENUS.md 5).
         self.keymenu: dict[str, Any] | None = None
@@ -231,6 +233,8 @@ class FrameModel:
                 self.files_changed += 1
             elif name == "outline":
                 self.outline = args[0]
+            elif name == "context":
+                self.context = args[0]
             elif name == "settings":
                 self.settings = args[0]
             elif name == "keymenu":
@@ -284,6 +288,8 @@ class FrameModel:
                 else:
                     self.message = (text, args[1])
                     self.messages.append((text, args[1]))
+                    # The buttons of a notice: [label, command] each.
+                    self.buttons = [list(b) for b in args[2]] if len(args) > 2 else []
             elif name == "menu":
                 self.menu = args[0]
             else:

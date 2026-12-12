@@ -194,11 +194,7 @@ class Dispatcher:
                 if recorder is not None and recorder.frame is frame:
                     recorder.add(macros.Key(key))
                 return False
-            if (
-                frame.key_menu is not None
-                and "mouse-" not in key
-                and frame.focus.id not in frame.minibuffers
-            ):
+            if "mouse-" not in key and self.editor.key_menus.takes_keys(frame):
                 # A key menu is open, and its keys come first (doc/KEYMENUS.md).
                 picked = self.editor.key_menus.feed(frame, key)
                 if not isinstance(picked, tuple):
@@ -218,12 +214,7 @@ class Dispatcher:
             # A mouse key is looked up in the keymaps of the view the mouse
             # is over, which need not be the one with the keyboard.
             return await self._begin(frame, "key", value["key"], None, self._view_of(frame, value))
-        if (
-            kind == "text"
-            and frame.key_menu is not None
-            and not frame.key_waiters
-            and frame.focus.id not in frame.minibuffers
-        ):
+        if kind == "text" and self.editor.key_menus.takes_keys(frame):
             # Text that an input method committed is the open key menu's, as
             # a key is: one character is that key, and more is no key of it.
             typed = keys_module.from_text(str(value))

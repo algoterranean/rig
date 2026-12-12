@@ -38,6 +38,28 @@ def engine(data: Path, *, quick: bool = True) -> Iterator[HeadlessUI]:
             yield ui
 
 
+def test_a_frontend_that_draws_the_workbench_is_offered_a_button(tmp_path: Path) -> None:
+    """The offer is a notice with a button that recovers, and does not ask
+    the user to remember a command (doc/CONSISTENCY.md stage 3)."""
+    data = tmp_path / "data"
+    with engine(data) as ui:
+        ui.eval("_s = ed.buffers.get('*scratch*'); _s.insert(len(_s), 'scratch work')")
+        wait_for(lambda: "scratch work" in texts(data).get("*scratch*", ""))
+        os.kill(value(ui.client, "__import__('os').getpid()"), signal.SIGKILL)
+        time.sleep(0.2)
+    with (
+        running_engine(env={"RIG_DATA_DIR": str(data)}) as path,
+        HeadlessUI(path, rows=12, cols=100, attach={"capabilities": ["panels", "workbench"]}) as ui,
+    ):
+        ui.idle()
+        said = "Unsaved text from a buffer was kept when the editor last stopped."
+        assert ui.message == said and ui.model.message == (said, "warning")
+        assert ui.model.buttons == [["Recover…", "recover"]]
+        # The button runs the command that it names.
+        ui.call("recover")
+        assert "*scratch*  (no file)  " in value(ui.client, "ed.buffers.get('*recover*').text")
+
+
 def entries(data: Path) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
     for path in sorted((data / "journal").glob("*/*.json")):
@@ -210,7 +232,6 @@ def test_quitting_can_be_cancelled(tmp_path: Path) -> None:
         ui.keys("C-x", "C-c")
         assert ui.prompt is not None and "1 file has changes that are not saved" in ui.prompt
         ui.type("c")
-        ui.keys("<return>")
         assert ui.message == "Not quitting"
         ui.keys("C-x", "C-c")
         ui.keys("C-g")
@@ -255,7 +276,6 @@ def test_saving_everything_does_not_write_over_a_file_that_changed(tmp_path: Pat
         b.write_text("theirs, and longer\n")
         ui.keys("C-x", "C-c")
         ui.type("s")
-        ui.keys("<return>")
         assert ui.message == "Not quitting: b.txt changed on disk"
         assert a.read_text() == "yx\n" and b.read_text() == "theirs, and longer\n"
         assert ui.client.call("engine.unsaved") == ["b.txt"]
@@ -503,7 +523,6 @@ def test_a_file_changed_while_the_question_was_open_is_not_lost(tmp_path: Path) 
         )
         ui.eval("ed.buffers.get('b.txt').insert(0, 'late ')")
         ui.type("q")
-        ui.keys("<return>")
         assert ui.message == "Not quitting: b.txt changed while the question was open"
         # "Save all" saves it with the rest, and then the editor quits.
         ui.keys("C-x", "C-c")

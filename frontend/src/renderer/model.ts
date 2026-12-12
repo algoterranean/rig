@@ -3,6 +3,7 @@
 
 // A text run, or an inline object standing for buffer text (an image, a minibuffer).
 import type { GitInfo } from "./gitpanel.ts";
+import type { ContextInfo } from "./contextpanel.ts";
 import type { OutlineInfo } from "./outlinerows.ts";
 import type { KeyMenuDescription } from "./keymenu.ts";
 import type { SettingsDescription } from "./settings.ts";
@@ -26,6 +27,10 @@ export interface ViewInfo {
   gutter: { id: string; kind: string; side?: string; mode?: string; width?: number }[];
   margins?: { left: number; right: number };
   max_width?: number | null;
+  /** The same cap in columns of the window's face (`ch`), for a font of varying widths. */
+  max_columns?: number | null;
+  /** A face for all of the text, under the faces of its runs: absent for the default face. */
+  face?: number;
   /** A window's tabs (WORKSPACE 7): absent when the engine has none to draw. */
   tabs?: TabInfo[];
   /** A file drawn in place of the text (doc/MEDIA.md): absent for a view of text. */
@@ -41,7 +46,10 @@ export interface ViewInfo {
 }
 
 export interface TabInfo {
+  /** What the tab says: the buffer's `tab_title`, or its name. */
   title: string;
+  /** The buffer's own name, for the tooltip where it has no file. */
+  name?: string;
   modified: boolean;
   active: boolean;
   path?: string;
@@ -190,7 +198,8 @@ export interface WorkspaceInfo {
   /** The sections folded in its git panel, as the engine has them kept. */
   git_folded?: string[];
   /** Its open buffers, by name: `active` is the one the focused window shows. */
-  buffers?: { name: string; modified: boolean; active: boolean; path?: string; git?: string }[];
+  /** Its open buffers.  `kind` is `agent` for the conversation of a session with an agent. */
+  buffers?: { name: string; title?: string; modified: boolean; active: boolean; path?: string; git?: string; kind?: string }[];
 }
 
 /** An item of the status bar.  One with a `command` runs it when clicked. */
@@ -224,6 +233,8 @@ export class FrameModel {
   git: GitInfo | null = null;
   /** The symbols of the buffer in the focused window, while the options sidebar is shown (WORKSPACE 5.6). */
   outline: OutlineInfo | null = null;
+  /** How full the context of the conversation on show is, while the options sidebar is shown (ACP 30.5). */
+  context: ContextInfo | null = null;
   faces = new Map<number, FaceAttrs>();
   // Images and other resources by id.  Drawing them is stage F3.
   resources = new Map<number, { kind: string; source: Record<string, unknown> }>();
@@ -241,7 +252,8 @@ export class FrameModel {
   minibuffers = new Map<number, { host: Record<string, unknown>; options: Record<string, unknown> }>();
   /** `doc` is text shown beside the list, or alone when there are no items (doc/LSP.md 7). */
   popup: { items: [string, string][]; selected: number; view: number; line: number; offset: number; doc: string } | null = null;
-  message: { text: string; kind: string } | null = null;
+  /** The latest message.  A notice has buttons, each [its label, the command it runs]. */
+  message: { text: string; kind: string; buttons: [string, string][] } | null = null;
   keys = "";
   menu: unknown[] = [];
 
@@ -315,6 +327,9 @@ export class FrameModel {
           break;
         case "outline":
           this.outline = a[0] as OutlineInfo | null;
+          break;
+        case "context":
+          this.context = a[0] as ContextInfo | null;
           break;
         case "files_changed":
           this.filesChanged += 1;
@@ -398,7 +413,7 @@ export class FrameModel {
         case "message": {
           const text = (a[0] as Run[]).map((run) => run[1]).join("");
           if (a[1] === "keys") this.keys = text;
-          else this.message = { text, kind: a[1] as string };
+          else this.message = { text, kind: a[1] as string, buttons: Array.isArray(a[2]) ? (a[2] as [string, string][]) : [] };
           break;
         }
         case "menu":

@@ -15,6 +15,7 @@ class MediaMode(Mode):
     """What the modes for files that are looked at have in common."""
 
     name = "media"
+    positions = False  # its text is not what is shown
     label = "Media"
     interactive = False
     keymap = Keymap("media")

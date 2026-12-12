@@ -1,12 +1,14 @@
 // One view in the DOM (FRONTEND 5.1, 5.4): only the lines near the viewport
 // exist as elements; the rest is a spacer of estimated height.
 
-import { type BelowBlock, belowOf, hasBelow } from "./below.ts";
+import { type BelowAction, type BelowBlock, belowOf, hasBelow } from "./below.ts";
+import { fieldOf, type InfoItem } from "./field.ts";
 import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
 import { gridPadding, gridSize, gridTop, wheelTurns } from "./grid.ts";
 import { HeightIndex } from "./heights.ts";
+import { SYMBOLS, symbolElement } from "./icons.ts";
 import type { FrameModel, Line, Run, ViewModel } from "./model.ts";
 import { cpLength } from "./positions.ts";
 import { MediaView } from "./media.ts";
@@ -32,6 +34,8 @@ export interface ViewHost {
   gridSized(view: number, cols: number, rows: number): void;
   /** The wheel was turned over a view whose wheel is its program's: up (4) or down (5), at a place in the text. */
   wheel(view: number, button: number, line: number, offset: number): void;
+  /** Run a command of the engine, as a click on a choice in a field's row of information does. */
+  command(name: string, args: string[]): void;
 }
 
 /** What is under a point in a view: where in the text, or which part of the view. */
@@ -81,17 +85,122 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
   } else if (typeof minibuffer === "number") {
     span.classList.add("rig-inline-minibuffer");
     span.dataset["minibuffer"] = String(minibuffer);
-    // A multi-line one says how many lines it may have, and is as wide as its line.
-    const given = Array.isArray(object["lines"]) ? (object["lines"] as unknown[]).map(Number) : null;
-    const lines: [number, number] | null = given ? [Math.max(1, given[0] || 1), Math.max(1, given[1] || 1)] : null;
+    // A multi-line one says how many lines it may have, and is as wide as its
+    // line unless it says how many columns it takes: it is then in the middle.
+    const { lines, columns, info, below } = fieldOf(object);
     if (lines) span.classList.add("rig-inline-multiline");
+    if (columns !== null) {
+      span.classList.add("rig-inline-centred");
+      span.style.setProperty("--rig-field-columns", String(columns));
+    }
     const root = host?.inlineRoot(minibuffer, lines) ?? null;
     if (root) span.append(root);
     else span.textContent = "\u25af";
+    if (root && info) {
+      // The row of information, inside the field's border and under what is typed.
+      const row = document.createElement("div");
+      row.className = "rig-inline-info";
+      for (const items of info) {
+        const part = document.createElement("span");
+        part.className = "rig-inline-info-side";
+        for (const item of items) part.append(infoPiece(item, host));
+        row.append(part);
+      }
+      span.append(row);
+    }
+    if (root && below.length > 0) {
+      // Under the field's border, at its right, such as the ring of a plan's limits.
+      const under = document.createElement("div");
+      under.className = "rig-inline-below";
+      for (const item of below) under.append(infoPiece(item, host));
+      span.classList.add("rig-inline-has-below");
+      span.append(under);
+    }
   } else {
     span.textContent = "\u25af";
   }
   return span;
+}
+
+/**
+ * A run of a block below a line that a click runs a command on, such as the
+ * button that copies a turn's answer.  It is drawn as its icon, if it has one
+ * that is known, and as its text otherwise.  The press is its own: it is
+ * not a press in the text, which would move the cursor.
+ */
+function belowButton(content: string, face: number, does: BelowAction, host: ViewHost | null): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = face !== 0 ? `rig-below-button f${face}` : "rig-below-button";
+  button.title = does.title || content;
+  button.setAttribute("aria-label", does.title || content);
+  // Drawn as a symbol of the chrome's set, where it names one (doc/CONSISTENCY.md stage 5).
+  if (SYMBOLS[does.icon]) {
+    button.append(symbolElement(does.icon, "rig-below-icon"));
+  } else {
+    button.textContent = content; // text, never markup
+  }
+  button.addEventListener("mousedown", (event) => {
+    event.stopPropagation();
+    event.preventDefault(); // the keyboard stays where it was
+  });
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    host?.command(does.command[0] as string, does.command.slice(1));
+  });
+  return button;
+}
+
+/** One item of a field's row of information: a text, or a meter, either of which a click may run a command on. */
+function infoPiece(item: InfoItem, host: ViewHost | null): HTMLSpanElement {
+  const piece = document.createElement("span");
+  piece.textContent = item.text; // text, never markup
+  if (item.title !== null) piece.title = item.title;
+  const command = item.command;
+  if (item.meter !== null) {
+    piece.className = "rig-inline-info-meter";
+    // The ring, then its percentage beside it (doc/CONSISTENCY.md stage 4).
+    piece.prepend(meterRing(item.meter, item.tone));
+    // A meter that a click opens a menu of, such as the plan's limits: no mark, but a hand.
+    if (command) piece.classList.add("rig-inline-info-button");
+  } else if (command) {
+    // A choice, such as the model of a conversation: a click shows a menu of them.
+    piece.className = "rig-inline-info-choice";
+  }
+  if (command) piece.addEventListener("click", () => host?.command(command[0], command.slice(1)));
+  return piece;
+}
+
+/** A ring whose arc is SHARE of it, from the top and clockwise: a meter that fills.
+ *  TONE gives it another colour: grey when nothing is known, or a warning or an error. */
+function meterRing(share: number, tone: InfoItem["tone"] = null): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("class", "rig-meter-ring");
+  svg.setAttribute("role", "meter");
+  svg.setAttribute("aria-valuemin", "0");
+  svg.setAttribute("aria-valuemax", "100");
+  svg.setAttribute("aria-valuenow", String(Math.round(share * 100)));
+  const circle = (cls: string) => {
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", "8");
+    c.setAttribute("cy", "8");
+    c.setAttribute("r", "6");
+    c.setAttribute("class", cls);
+    // A length of 100 along the circle, so that the dash is the share in percent.
+    c.setAttribute("pathLength", "100");
+    return c;
+  };
+  const fill = circle("rig-meter-fill");
+  fill.setAttribute("stroke-dasharray", `${(share * 100).toFixed(2)} 100`);
+  fill.classList.toggle("rig-meter-high", tone === "warning" || (tone === null && share >= 0.8));
+  fill.classList.toggle("rig-meter-full", tone === "error");
+  svg.classList.toggle("rig-meter-unknown", tone === "unknown");
+  // A round end would draw a dot for nothing at all.
+  if (share < 0.005) fill.setAttribute("visibility", "hidden");
+  svg.append(circle("rig-meter-track"), fill);
+  return svg;
 }
 
 function runSpan(run: Run, host: ViewHost | null = null): HTMLSpanElement {
@@ -106,6 +215,9 @@ function runSpan(run: Run, host: ViewHost | null = null): HTMLSpanElement {
   span.textContent = run[1]; // text, never markup
   return span;
 }
+
+/** The `corners` of a row (ENGINE 4.3), as a radius. */
+const CORNERS: Record<string, string> = { top: "8px 8px 0 0", bottom: "0 0 8px 8px", all: "8px" };
 
 export class ViewElement {
   readonly root: HTMLDivElement;
@@ -362,6 +474,10 @@ export class ViewElement {
         // Not a line of the text: nothing that looks for those is to find it.
         el.classList.replace("rig-line", "rig-sticky-row");
         el.setAttribute("aria-hidden", "true"); // the line itself is in the text
+        // One row high: the room that a row has above or below its text in
+        // the text is left out, or the text would be pushed out of the row.
+        const content = el.querySelector<HTMLElement>(".rig-content");
+        if (content) content.style.paddingTop = content.style.paddingBottom = "";
         this.stickyEls.set(line, el);
       }
       el.dataset["stickyLine"] = String(row.scope.first);
@@ -372,8 +488,10 @@ export class ViewElement {
       // A row that is pushed out slides under the rows above it.
       el.style.zIndex = String(rows.length - index);
       // The margins of the text (FRONTEND 5.3) are those of the rows over it.
-      el.style.paddingLeft = this.linesEl.style.paddingLeft;
-      el.style.paddingRight = this.linesEl.style.paddingRight;
+      // They are outside the row, as they are outside a line of the text, so
+      // that a row's ground (a user's message in a conversation) is no wider.
+      el.style.left = this.linesEl.style.paddingLeft || "0";
+      el.style.right = this.linesEl.style.paddingRight || "0";
       el.classList.toggle("rig-sticky-last", index === rows.length - 1);
       ordered.push(el);
     });
@@ -479,17 +597,33 @@ export class ViewElement {
     content.className = "rig-content";
     // Paragraph attributes (ENGINE 4.3).  Numbers only, in ems of the default face.
     const attrs = line[0];
-    // A face for the whole row: its background runs from edge to edge (a diff's marks).
-    if (typeof attrs["face"] === "number") el.classList.add(`f${attrs["face"]}`);
+    const blocks = belowOf(attrs);
+    // A face for the whole row: its background runs from edge to edge (a diff's
+    // marks).  The blocks below a row are not of its text, so a row that has
+    // them has its face on its text alone: the line under a conversation's
+    // turn is not drawn in the face of the code block that the turn ended with.
+    // A row whose ground fits its text (`fit`, ENGINE 4.3), such as a line of
+    // the user's message, has its face on its text alone, too.
+    const fit = attrs["fit"] === true;
+    if (fit) content.classList.add("rig-fit");
+    if (fit && typeof attrs["corners"] === "string") content.dataset["corners"] = attrs["corners"];
+    const ground = blocks.length > 0 || fit ? content : el;
+    if (typeof attrs["face"] === "number") ground.classList.add(`f${attrs["face"]}`);
     const em = (value: unknown) => (typeof value === "number" && value >= 0 && value < 200 ? `${value}em` : "");
     if (attrs["align"] === "center" || attrs["align"] === "right") content.style.textAlign = attrs["align"];
     if (em(attrs["indent"])) content.style.paddingLeft = em(attrs["indent"]);
+    if (em(attrs["indent_right"])) content.style.paddingRight = em(attrs["indent_right"]);
+    // Rounded corners for a row's ground: the first row of a block has them at
+    // its top, the last at its bottom, and a block of one row at all four.
+    const radius = CORNERS[String(attrs["corners"])];
+    if (radius) ground.style.borderRadius = radius;
+    // A rule across the top of a row: between the rows of a box.
+    if (attrs["rule"] === "top") el.classList.add("rig-rule-top");
     if (em(attrs["spacing_before"])) content.style.paddingTop = em(attrs["spacing_before"]);
     if (em(attrs["spacing_after"])) content.style.paddingBottom = em(attrs["spacing_after"]);
     for (const run of line[1]) content.append(runSpan(run, ViewElement.host));
     el.append(content);
     for (const column of this.gutterColumns("right")) el.append(this.gutterCell(line, column));
-    const blocks = belowOf(attrs);
     if (blocks.length > 0) {
       el.classList.add("rig-has-below");
       el.append(this.buildBelow(blocks));
@@ -514,10 +648,15 @@ export class ViewElement {
       if (block.t === "text") {
         const text = document.createElement("div");
         text.className = block.face !== 0 ? `rig-below-text f${block.face}` : "rig-below-text";
+        if (block.space > 0) text.style.marginTop = `${block.space}em`;
         for (const runs of block.rows) {
           const row = document.createElement("div");
           row.className = "rig-below-row";
-          for (const [content, face] of runs) {
+          for (const [content, face, does] of runs) {
+            if (does) {
+              row.append(belowButton(content, face, does, host));
+              continue;
+            }
             const span = document.createElement("span");
             if (face !== 0) span.className = `f${face}`;
             span.textContent = content; // text, never markup
@@ -573,9 +712,25 @@ export class ViewElement {
     const em = (value: unknown) => (typeof value === "number" && value > 0 && value < 500 ? `${value}em` : "0");
     const left = em(info.margins?.left);
     const right = em(info.margins?.right);
-    const max = typeof info.max_width === "number" && info.max_width > 0 ? `${Math.min(2000, info.max_width)}em` : "";
-    const key = `${left}|${right}|${max}|${JSON.stringify(info.gutter)}`;
+    // A cap in columns is in `ch` of the text's face, which `.rig-content` is in
+    // (doc/CONSISTENCY.md stage 4); one in ems is the older form.
+    const columns = typeof info.max_columns === "number" && info.max_columns > 0 ? `${Math.min(2000, info.max_columns)}ch` : "";
+    const max = columns || (typeof info.max_width === "number" && info.max_width > 0 ? `${Math.min(2000, info.max_width)}em` : "");
+    // A face for all of the text, under the faces of its runs, such as the
+    // font of varying widths that a conversation is in (doc/ACP.md 10.8).
+    const face = typeof info.face === "number" && info.face > 0 ? `f${info.face}` : "";
+    const key = `${left}|${right}|${max}|${face}|${JSON.stringify(info.gutter)}`;
     if (this.root.dataset["presentation"] === key) return;
+    const before = this.linesEl.dataset["face"] ?? "";
+    if (before !== face) {
+      for (const el of [this.linesEl, this.stickyEl]) {
+        if (before) el.classList.remove(before);
+        if (face) el.classList.add(face);
+      }
+      this.linesEl.dataset["face"] = face;
+      // Another font: a row and a character have other sizes.
+      if (this.root.isConnected) this.measureDefaults();
+    }
     if (this.root.dataset["presentation"] !== undefined) {
       // Columns or widths changed: every line is laid out differently.
       for (const el of this.elements.values()) el.remove();
@@ -1156,9 +1311,40 @@ export class ViewElement {
       if (el === cursor) cursor = cursor.nextElementSibling;
       else this.linesEl.insertBefore(el, cursor);
     }
+    this.fitGrounds(ordered);
     this.domFirst = ordered.length > 0 ? first : model.topLine;
     this.domLast = ordered.length > 0 ? last : this.domFirst - 1;
     if (ordered.length > 0 && !model.line(first)) this.domFirst = Number(ordered[0]?.dataset["line"]);
+  }
+
+  /**
+   * The rows of one block whose grounds fit their text, such as the lines of
+   * one message of the user's, are as wide as the widest of them, so that
+   * the block is one rectangle.  A block ends at a row with rounded corners
+   * at its bottom.
+   */
+  private fitGrounds(ordered: HTMLDivElement[]): void {
+    let block: HTMLElement[] = [];
+    const close = () => {
+      if (block.length > 1) {
+        for (const content of block) content.style.minWidth = "";
+        const widest = Math.max(...block.map((content) => content.getBoundingClientRect().width));
+        for (const content of block) content.style.minWidth = `${widest}px`;
+      }
+      block = [];
+    };
+    for (const el of ordered) {
+      const content = el.querySelector<HTMLElement>(":scope > .rig-content.rig-fit");
+      if (!content) {
+        close();
+        continue;
+      }
+      const corners = content.dataset["corners"];
+      if (corners === "top" || corners === "all") close(); // a block's first row
+      block.push(content);
+      if (corners === "bottom" || corners === "all") close(); // its last
+    }
+    close();
   }
 
   /** Record the heights of the lines in the DOM.  Returns true if any changed. */

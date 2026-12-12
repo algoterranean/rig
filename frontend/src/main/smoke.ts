@@ -99,6 +99,30 @@ export async function runSmoke(
   const control = limitedControl(engineControl);
   const pageJs = <T>(code: string) => state.window.webContents.executeJavaScript(code, true) as Promise<T>;
   const js = <T>(code: string) => limited(`page ${code}`, () => pageJs<T>(code));
+  // The controls that a click hits, of those named, that are shown: each must take a click
+  // 11.5 pixels from its middle, each way, so that its target is 24 by 24 (WCAG 2.2, 2.5.8;
+  // doc/CONSISTENCY.md stage 6).  Each says which of the classes it has, and where it missed.
+  const TARGETS = [".rig-below-button", ".rig-inline-info-button", ".rig-tab-close", ".rig-tab-tool", ".rig-meta-toggle", ".rig-pane-tool", ".rig-media-tool", ".rig-settings-close"];
+  const targetsShown = () =>
+    js<{ kind: string; width: number; height: number; missed: string[] }[]>(
+      `(() => { const kinds = ${JSON.stringify(TARGETS)};
+        return [...document.querySelectorAll(kinds.join(', '))]
+          .filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
+          .map((el) => { const r = el.getBoundingClientRect(); const x = (r.left + r.right) / 2; const y = (r.top + r.bottom) / 2;
+            const points = { left: [x - 11.5, y], right: [x + 11.5, y], up: [x, y - 11.5], down: [x, y + 11.5] };
+            // A miss says what was hit in its place, and how tall the element's parent is.
+            const missed = Object.entries(points).filter(([, [px, py]]) => !el.contains(document.elementFromPoint(px, py)))
+              .map(([way, [px, py]]) => way + ': ' + (document.elementFromPoint(px, py)?.className ?? 'nothing') + ' in ' + Math.round(el.parentElement?.getBoundingClientRect().height ?? 0));
+            return { kind: kinds.find((k) => el.matches(k)), width: Math.round(r.width), height: Math.round(r.height), missed }; }); })()`,
+    );
+  const targetsCheck = async (name: string, wanted: string[]) => {
+    const targets = await targetsShown();
+    const kinds = new Set(targets.map((t) => t.kind));
+    check(name, wanted.every((k) => kinds.has(k)) && targets.every((t) => t.missed.length === 0), {
+      short: targets.filter((t) => t.missed.length > 0),
+      kinds: [...kinds],
+    });
+  };
   const snap = () => js<Snapshot>("window.rigDebug.snapshot()");
   const frames = (n: number) => js<void>(`window.rigDebug.frames(${n})`);
   // Keys pressed through Chromium take a while to reach the page.  `settle`
@@ -1422,6 +1446,8 @@ export async function runSmoke(
         (side.rect[1] as number) > (ws[1] as number) + (ws[3] as number) / 2,
       { side },
     );
+    // A tab's × takes a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
+    await targetsCheck("a11y.a_tabs_close_button_is_24_by_24", [".rig-tab-close"]);
     const closePoint = await js<number[]>(
       "(() => { const r = document.querySelector('.rig-tab-active .rig-tab-close').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()",
     );
@@ -1690,9 +1716,165 @@ export async function runSmoke(
       const started = await agentState("idle");
       const cellOf = async () => (await arrangement()).views.find((v) => v.inline);
       const empty = await cellOf();
+      // The cell is narrower than its line and in the middle of it, two lines
+      // tall while it holds fewer, and has a row for the mode and the model.
+      const field = await js<{ box: number[]; line: number[]; scroller: number; row: number; info: string[]; infoBox: number[] } | null>(
+        `(() => {
+          const span = document.querySelector('.rig-inline-centred');
+          const row = span && span.querySelector(':scope > .rig-inline-info');
+          const scroller = span && span.querySelector('.rig-scroller');
+          const inner = span && span.querySelector('.rig-view .rig-line');
+          if (!span || !row || !scroller || !inner) return null;
+          const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+          return { box: box(span), line: box(span.parentElement), scroller: box(scroller)[3], row: box(inner)[3],
+            info: [...row.children].map((el) => [...el.children].map((item) => item.textContent).join(",")), infoBox: box(row) };
+        })()`,
+      );
+      // A press on the row is the cell's: it takes the keyboard from the conversation.
+      await control.eval(`${fr}.focus_view(_as.cell.host[1])`);
+      await settle();
+      const leftCell = await pyText(`${fr}.focus is _as.cell.view`);
+      if (field) await mouseAt(...centre(field.infoBox));
+      const backInCell = await pyText(`${fr}.focus is _as.cell.view`);
+      check(
+        "agent.input_cell_is_as_wide_as_its_line",
+        // A conversation is a column, and the cell is as wide as it (doc/CONSISTENCY.md stage 4).
+        field !== null &&
+          Math.abs((field.box[2] as number) - (field.line[2] as number)) <= 1 && Math.abs((field.box[0] as number) - (field.line[0] as number)) <= 1 &&
+          Math.abs(field.scroller - 2 * field.row) <= 1 &&
+          // Last is the plan's grey ring, which has no figure (doc/CONSISTENCY.md stage 4).
+          field.info.join("|") === "Default|Large,Medium," &&
+          // The row is inside the cell's box, under what is typed.
+          (field.infoBox[1] as number) + (field.infoBox[3] as number) <= (field.box[1] as number) + (field.box[3] as number) &&
+          (field.infoBox[1] as number) >= (field.box[1] as number) + field.scroller &&
+          leftCell === "False" && backInCell === "True",
+        { field, leftCell, backInCell },
+      );
+      // A click on the model shows a menu of the models, and what is chosen is set (doc/ACP.md 10.4).
+      // The menu is native, so the test answers it in place of the user.
+      const offeredModels: string[][] = [];
+      const chooseModel = async (choose: string) => {
+        shell.answerContextMenu = (items) => {
+          offeredModels.push(items.map((item) => item.label));
+          return choose;
+        };
+        const at = await js<number[] | null>(
+          `(() => { const item = [...document.querySelectorAll('.rig-inline-info-choice')].find((el) => el.textContent === ${JSON.stringify(choose === "small" ? "Large" : "Small")});
+            if (!item) return null; const r = item.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+        );
+        if (at) await mouseAt(Math.round(at[0] ?? 0), Math.round(at[1] ?? 0));
+        await frames(6);
+        await settle();
+        shell.answerContextMenu = null;
+        return pyText("_as.model[0]");
+      };
+      const toSmall = await chooseModel("small");
+      const toLarge = await chooseModel("large");
+      check(
+        "agent.a_click_on_the_model_chooses_it_from_a_menu",
+        toSmall === "'small'" && toLarge === "'large'" && offeredModels[0]?.join("|") === "✓  Large|     Small",
+        { toSmall, toLarge, offeredModels },
+      );
+      // Once the agent says how full the context is, a ring beside the effort fills that far.
+      // The update is given to the session as the agent's would be, with no turn: a turn
+      // would add lines to the conversation, which the checks below click among.
+      await control.eval(
+        "_as._update({'sessionId': _as.session_id, 'update': {'sessionUpdate': 'usage_update', 'used': 53000, 'size': 200000}})",
+      );
+      await settle();
+      await frames(2);
+      const ring = await js<{ now: string | null; title: string; text: string; after: string; width: number; dash: string | null } | null>(
+        `(() => { const item = document.querySelector('.rig-inline-info-meter'); if (!item) return null;
+          const svg = item.querySelector('svg'); const fill = item.querySelector('.rig-meter-fill');
+          return { now: svg && svg.getAttribute('aria-valuenow'), title: item.title, text: item.textContent,
+            after: item.previousElementSibling ? item.previousElementSibling.textContent : '',
+            width: svg ? svg.getBoundingClientRect().width : 0, dash: fill && fill.getAttribute('stroke-dasharray') }; })()`,
+      );
+      await shot("agent-context-ring");
+      check(
+        "agent.a_ring_beside_the_effort_fills_as_the_context_does",
+        // Its percentage beside it (doc/CONSISTENCY.md stage 4).
+        ring !== null && ring.now === "27" && ring.title === "Context: 53k of 200k tokens (26%)" && ring.text === "26%" && ring.after === "Medium" &&
+          ring.width > 8 && ring.width < 30 && ring.dash === "26.50 100",
+        ring,
+      );
+      // Last in the cell's row, after the context's, a grey ring of the plan's limits: the scripted
+      // agent says none.  Nothing is under the cell's border (doc/CONSISTENCY.md stage 4).
+      const plan = await js<{ grey: boolean; title: string; text: string; cursor: string; after: boolean; inside: boolean; below: number } | null>(
+        `(() => { const item = [...document.querySelectorAll('.rig-inline-info .rig-inline-info-meter')].pop(); if (!item) return null;
+          const svg = item.querySelector('svg'); const field = item.closest('.rig-inline-minibuffer');
+          const context = field.querySelector('.rig-inline-info .rig-inline-info-meter');
+          const cell = field.getBoundingClientRect(); const r = item.getBoundingClientRect(); const c = context.getBoundingClientRect();
+          return { grey: svg.classList.contains('rig-meter-unknown'), title: item.title, text: item.textContent, cursor: getComputedStyle(item).cursor,
+            after: context !== item && r.left >= c.right, inside: r.left >= cell.left && r.right <= cell.right && r.top >= cell.top && r.bottom <= cell.bottom,
+            below: field.querySelectorAll('.rig-inline-below').length }; })()`,
+      );
+      check(
+        "agent.a_grey_ring_of_the_plan_is_last_in_the_cells_row",
+        plan !== null && plan.grey && plan.title === "Plan: not reported" && plan.text === "" && plan.cursor === "pointer" &&
+          plan.after && plan.inside && plan.below === 0,
+        plan,
+      );
+      // The conversation is one column, at most 90 characters of its font wide, and the cell is as
+      // wide as the column and has its left edge (doc/CONSISTENCY.md stage 4).
+      const column = await js<{ cap: number; ninety: number; textLeft: number; cellLeft: number; textWidth: number; cellWidth: number } | null>(
+        `(() => { const field = document.querySelector('.rig-inline-minibuffer.rig-inline-centred'); if (!field) return null;
+          const view = field.closest('.rig-view'); const content = view.querySelector('.rig-line .rig-content'); if (!content) return null;
+          const probe = document.createElement('span'); probe.style.cssText = 'display:inline-block;width:90ch'; content.append(probe);
+          const ninety = probe.getBoundingClientRect().width; probe.remove();
+          const t = content.getBoundingClientRect(); const f = field.getBoundingClientRect();
+          return { cap: parseFloat(getComputedStyle(content).maxWidth), ninety, textLeft: t.left, cellLeft: f.left, textWidth: t.width, cellWidth: f.width }; })()`,
+      );
+      check(
+        "agent.the_conversation_is_a_column_of_90_and_the_cell_is_its_width",
+        column !== null && Math.abs(column.cap - column.ninety) <= 1 && Math.abs(column.textLeft - column.cellLeft) <= 1 &&
+          Math.abs(column.textWidth - column.cellWidth) <= 1,
+        column,
+      );
+      // With the options sidebar shown, the context panel is above the outline and says the same figures.
+      await control.call("engine.call", "view.toggle_options_sidebar", []);
+      await settle();
+      await frames(2);
+      const panel = await js<{ hidden: boolean; text: string; free: string; segment: number; aboveOutline: boolean } | null>(
+        `(() => { const pane = document.querySelector('.rig-context-pane'); if (!pane) return null;
+          const segment = pane.querySelector('.rig-context-segment'); const outline = document.querySelector('.rig-outline-body');
+          const free = [...pane.querySelectorAll('.rig-context-row')].find((r) => r.textContent.includes('Free space'));
+          return { hidden: pane.hidden, text: pane.innerText, free: free ? free.title : '',
+            segment: segment ? Math.round(parseFloat(segment.style.width)) : -1,
+            aboveOutline: outline !== null && pane.getBoundingClientRect().bottom <= outline.getBoundingClientRect().top + 1 }; })()`,
+      );
+      await shot("agent-context-panel");
+      check(
+        "agent.the_options_sidebar_says_how_full_the_context_is_above_the_outline",
+        panel !== null && !panel.hidden && panel.text.includes("26% used") && panel.text.includes("53k / 200k") &&
+          // What the agent does not say is the free space's tooltip, and not a line (doc/CONSISTENCY.md, stage 1).
+          panel.text.includes("Free space") && !panel.text.includes("does not say") && panel.free.includes("does not say what the context holds") &&
+          panel.segment === 27 && panel.aboveOutline,
+        panel,
+      );
+      await control.call("engine.call", "view.toggle_options_sidebar", []);
+      await settle();
+      // The conversation's row in the project sidebar has the accent's colour.
+      const agentRow = await js<{ colour: string; accent: string } | null>(
+        `(() => { const row = document.querySelector('.rig-agent-buffer'); const name = row && row.querySelector('.rig-buffer-name'); if (!name) return null;
+          // The conversation is on show, so its row is the active one: it is read as it is when it is not.
+          const active = row.classList.contains('rig-active'); row.classList.remove('rig-active');
+          const probe = document.createElement('span'); probe.style.color = 'var(--rig-accent)'; document.body.append(probe);
+          const accent = getComputedStyle(probe).color; probe.remove();
+          const colour = getComputedStyle(name).color; if (active) row.classList.add('rig-active');
+          return { colour, accent }; })()`,
+      );
+      check(
+        "workbench.a_conversation_in_the_project_sidebar_has_the_accents_colour",
+        agentRow !== null && agentRow.colour === agentRow.accent,
+        agentRow,
+      );
+      // Three lines: the cell has two while it holds fewer, and grows for the third.
       type("say one");
       press("Return", ["shift"]);
       type("two");
+      press("Return", ["shift"]);
+      type("three");
       await settle();
       const filled = await cellOf();
       const typed = await pyText("_as.cell.text");
@@ -1706,8 +1888,8 @@ export async function runSmoke(
       check(
         "agent.input_cell",
         started === "'idle'" && empty !== undefined && empty.focused && filled !== undefined && filled.focused &&
-          typed === "'say one\\ntwo'" && (filled.rect[3] as number) > (empty.rect[3] as number) + 4 &&
-          ended === "'idle'" && said.includes("▍You\\nsay one\\ntwo\\n") && said.includes("▍Scripted agent\\none\\ntwo") &&
+          typed === "'say one\\ntwo\\nthree'" && (filled.rect[3] as number) > (empty.rect[3] as number) + 4 &&
+          ended === "'idle'" && said.includes("say one\\ntwo\\nthree\\n") && said.includes("\\none\\ntwo\\nthree") &&
           after !== undefined && after.focused && after.text === "" && (await pyText("_as.cell.text")) === "''",
         { started, empty, filled, typed, ended, after, said },
       );
@@ -1727,8 +1909,162 @@ export async function runSmoke(
       );
       check(
         "agent.reply_is_drawn",
-        talk !== undefined && talk.text.includes("▍You\nsay one\ntwo") && talk.text.includes("▍Scripted agent\none\ntwo"),
+        // No dot begins the user's message or the agent's reply.
+        talk !== undefined && talk.text.includes("say one\ntwo") && talk.text.includes("\none\ntwo") &&
+          !talk.text.includes("●"),
         { text: talk?.text },
+      );
+      // The ground of the user's message is as wide as its longest line, the same on each of
+      // its rows, and narrower than the column (doc/ACP.md 18).
+      const fit = await js<{ widths: number[]; column: number } | null>(
+        `(() => { const rows = [...document.querySelectorAll('.rig-content.rig-fit')]; if (rows.length === 0) return null;
+          const line = rows[0].parentElement.getBoundingClientRect().width;
+          return { widths: rows.slice(0, 3).map((r) => Math.round(r.getBoundingClientRect().width)), column: Math.round(line) }; })()`,
+      );
+      check(
+        "agent.the_user_message_ground_is_as_wide_as_its_text",
+        fit !== null && fit.widths.length === 3 && fit.widths.every((w) => w === fit.widths[0]) &&
+          fit.widths[0]! > 0 && fit.widths[0]! < fit.column / 2,
+        fit,
+      );
+      // Under the reply, with room above it, the line that says how long the turn took has a
+      // button at its right that copies the answer (doc/ACP.md 10.8).
+      const copy = await js<{ room: number; right: boolean; middle: number; title: string; icon: boolean } | null>(
+        `(() => { const button = document.querySelector('.rig-below-button'); if (!button) return null;
+          const row = button.closest('.rig-below-row'); const said = row.querySelector('span');
+          const b = button.getBoundingClientRect(); const s = said.getBoundingClientRect();
+          return { room: parseFloat(getComputedStyle(row.parentElement).marginTop), right: b.left >= s.right,
+            middle: Math.round(Math.abs((b.top + b.bottom) / 2 - (s.top + s.bottom) / 2)), title: button.title,
+            icon: button.querySelector('svg') !== null }; })()`,
+      );
+      await js(`document.querySelector('.rig-below-button')?.click()`);
+      await settle();
+      const copied = await pyText(`${fr}.last_clipboard`);
+      check(
+        "agent.a_button_at_the_right_of_the_turns_line_copies_its_answer",
+        copy !== null && copy.room > 5 && copy.right && copy.middle <= 3 && copy.title === "Copy this answer" &&
+          copy.icon && copied === "'one\\ntwo\\nthree'",
+        { copy, copied },
+      );
+      // The copy button and the rings take a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
+      await targetsCheck("a11y.the_cells_controls_are_24_by_24", [".rig-below-button", ".rig-inline-info-button"]);
+      // The agent's Markdown is drawn: its markup is hidden, and a list has bullets (doc/ACP.md 10.7).
+      await control.eval(
+        `from rig.agent import acp as _a\n_as.transcript.apply(_a.AgentMessageChunk(_a.Text(` +
+          `'**Bold** words, \`code\` and [a link](https://example.com/x).\\n\\n- one\\n- two\\n\\n## A heading'), 'md1'))\n_as.flush()`,
+      );
+      await settle();
+      const drawnMarkdown = (await arrangement()).views.find((v) => v.id === talkId)?.text ?? "";
+      const boldRun = await js<{ weight: string; link: string; pointer: string; prose: string; code: string; proseWide: number; codeWide: number } | null>(
+        `(() => { const lines = [...document.querySelectorAll('.rig-line .rig-content')];
+          const line = lines.find((l) => l.textContent.includes('Bold words,'));
+          if (!line) return null;
+          const runs = [...line.querySelectorAll('span')];
+          const bold = runs.find((r) => r.textContent === 'Bold');
+          const link = runs.find((r) => r.textContent === 'a link');
+          const code = runs.find((r) => r.textContent === 'code');
+          const words = runs.find((r) => r.textContent.includes(' words'));
+          // The width of 'i' against that of 'M' in a font: 1 when every character is as wide.
+          const ratio = (el) => { const probe = document.createElement('span'); probe.style.font = getComputedStyle(el).font;
+            el.append(probe); probe.textContent = 'iiiiiiii'; const i = probe.getBoundingClientRect().width;
+            probe.textContent = 'MMMMMMMM'; const m = probe.getBoundingClientRect().width; probe.remove(); return m > 0 ? i / m : 0; };
+          return { weight: bold ? getComputedStyle(bold).fontWeight : '', link: link ? getComputedStyle(link).textDecorationLine : '',
+            pointer: link ? getComputedStyle(link).cursor : '',
+            prose: words ? getComputedStyle(words).fontFamily : '', code: code ? getComputedStyle(code).fontFamily : '',
+            proseWide: words ? ratio(words) : 0, codeWide: code ? ratio(code) : 0 };
+        })()`,
+      );
+      await shot("6-agent-markdown");
+      check(
+        "agent.markdown_is_drawn",
+        drawnMarkdown.includes("Bold words, code and a link.") && drawnMarkdown.includes("• one\n• two") &&
+          drawnMarkdown.includes("\nA heading") && !drawnMarkdown.includes("**") && !drawnMarkdown.includes("https://example.com") &&
+          boldRun !== null && Number(boldRun.weight) >= 600 && boldRun.link.includes("underline") && boldRun.pointer === "pointer",
+        { drawnMarkdown: drawnMarkdown.slice(-400), boldRun },
+      );
+      // The conversation has room at its sides, and the user's ground has rounded corners (doc/ACP.md 10.8).
+      const room = await js<{ left: number; right: number; top: string; bottom: string } | null>(
+        `(() => { const rows = [...document.querySelectorAll('.rig-line, .rig-line > .rig-content')].filter((l) => l.style.borderRadius);
+          const first = rows.find((l) => l.textContent.includes('say one'));
+          if (!first) return null;
+          const lines = first.closest('.rig-line').parentElement;
+          const style = getComputedStyle(lines);
+          const last = rows[rows.indexOf(first) + 1];
+          return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight),
+            top: first.style.borderRadius, bottom: last ? last.style.borderRadius : '' };
+        })()`,
+      );
+      check(
+        "agent.room_at_the_sides_and_rounded_ground",
+        room !== null && room.left >= 10 && room.right >= 10 && room.top === "8px 8px 0px 0px" && room.bottom === "0px 0px 8px 8px",
+        { room },
+      );
+      // Tool calls that follow one another are a group: one line, which a click opens into a box (doc/ACP.md 10.9).
+      await control.eval(
+        `from rig.agent import acp as _a\n_t = _as.transcript\n` +
+          `for _gi, (_gkind, _gtitle) in enumerate([('execute', 'date'), ('execute', 'uname -m'), ('read', 'demo.txt')]):\n` +
+          `    _t.apply(_a.ToolCall(f'g{_gi}', _gtitle, kind=_gkind, status='completed'))\n_as.flush()`,
+      );
+      await settle();
+      const groupLines = async () =>
+        js<{ text: string; rule: boolean; radius: string }[]>(
+          `[...document.querySelectorAll('.rig-line')].filter((l) => /Read demo.txt|ran 2 commands|Ran date|Ran uname/.test(l.textContent))
+            .map((l) => ({ text: l.textContent, rule: l.classList.contains('rig-rule-top'), radius: l.style.borderRadius }))`,
+        );
+      const closedGroup = await groupLines();
+      // The pointer over the sign that opens a group, before its line, and over its line, is a hand.
+      const signCursor = await js<string[]>(
+        `(() => { const l = [...document.querySelectorAll('.rig-line')].find((l) => l.textContent.includes('ran 2 commands'));
+          if (!l) return [];
+          const spans = [...l.querySelectorAll('.rig-content span')];
+          const sign = spans.find((span) => span.textContent === '▸ ');
+          const words = spans.find((span) => span.textContent.includes('ran 2 commands'));
+          return [sign ? getComputedStyle(sign).cursor : '', words ? getComputedStyle(words).cursor : '']; })()`,
+      );
+      const headAt = await js<number[] | null>(
+        `(() => { const l = [...document.querySelectorAll('.rig-line')].find((l) => l.textContent.includes('ran 2 commands'));
+          // The sign that it opens, before the text: a click on it is the one that is checked.
+          const sign = l && [...l.querySelectorAll('.rig-content span')].find((span) => span.textContent === '▸ ');
+          if (!sign) return null; const r = sign.getBoundingClientRect(); return [r.left + 3, r.top + r.height / 2]; })()`,
+      );
+      if (headAt) await mouseAt(Math.round(headAt[0] ?? 0), Math.round(headAt[1] ?? 0));
+      await settle();
+      const openGroup = await groupLines();
+      await shot("6-agent-tool-group");
+      check(
+        "agent.a_group_of_tool_calls_opens",
+        closedGroup.length === 1 && closedGroup[0]?.text === "▸ Read demo.txt, ran 2 commands" &&
+          openGroup.map((l) => l.text).join("|") === "▾ Read demo.txt, ran 2 commands|▸ Ran date|▸ Ran uname -m|▸ Read demo.txt" &&
+          openGroup[1]?.radius === "8px 8px 0px 0px" && openGroup[3]?.radius === "0px 0px 8px 8px" &&
+          openGroup[2]?.rule === true && openGroup[1]?.rule === false &&
+          signCursor.join("|") === "pointer|pointer",
+        { closedGroup, openGroup, signCursor },
+      );
+      // The click gave the conversation the keyboard: what is typed next is for the cell.
+      await control.eval(`${fr}.focus_view(_as.cell.view)`);
+      await settle();
+      // Below the last line of a turn is how long it took: under the text, which keeps its width (doc/ACP.md 10.8).
+      const turnLine = await js<{ said: string; textHeight: number; rowHeight: number; under: boolean } | null>(
+        `(() => { const line = [...document.querySelectorAll('.rig-line.rig-has-below')].find((l) => l.textContent.includes('Worked for'));
+          if (!line) return null;
+          const content = line.querySelector('.rig-content').getBoundingClientRect();
+          const below = line.querySelector('.rig-below').getBoundingClientRect();
+          const row = document.querySelector('.rig-line .rig-content').getBoundingClientRect();
+          return { said: line.querySelector('.rig-below').textContent, textHeight: content.height, rowHeight: row.height, under: below.top >= content.bottom - 1 };
+        })()`,
+      );
+      check(
+        "agent.the_end_of_a_turn_is_said_below_it",
+        turnLine !== null && /^✻ Worked for \d+s · done \d{1,2}:\d\d [AP]M$/.test(turnLine.said) &&
+          turnLine.under && turnLine.textHeight < turnLine.rowHeight * 1.5,
+        { turnLine },
+      );
+      // Its prose is in a font of varying widths, and its code is not (doc/ACP.md 10.8).
+      check(
+        "agent.prose_varies_in_width_and_code_does_not",
+        boldRun !== null && boldRun.prose.includes("system-ui") && boldRun.proseWide < 0.7 &&
+          boldRun.code.includes("monospace") && Math.abs(boldRun.codeWide - 1) < 0.05,
+        { boldRun },
       );
       // A permission request: its options are drawn under the tool call, the
       // status bar has an item for the session, and a click on an option answers.
@@ -1817,6 +2153,46 @@ export async function runSmoke(
           itsColour.trim() !== "" && number.colour === wantedColour &&
           answeredAgain === "'idle'" && afterCount !== undefined && afterCount.waiting === null,
         { sessionProject, noneWait, askingAgain, counted, itsColour, wantedColour, rowHasItsOwn, answeredAgain, afterCount },
+      );
+      // A conversation in the project sidebar has the agent's sign before its name, beside it and as
+      // tall as its text, and the name fills the row (doc/CONSISTENCY.md stage 2, Q2).
+      const signed = await js<{ icons: number; before: boolean; middle: number; nameLeft: number; iconRight: number } | null>(
+        `(() => { const row = document.querySelector('.rig-project-buffer.rig-agent-buffer'); if (!row) return null;
+          const icon = row.querySelector('svg.rig-agent-icon'); const name = row.querySelector('.rig-buffer-name'); if (!icon || !name) return { icons: 0, before: false, middle: 99, nameLeft: 0, iconRight: 0 };
+          const i = icon.getBoundingClientRect(); const n = name.getBoundingClientRect();
+          return { icons: document.querySelectorAll('.rig-agent-buffer svg.rig-agent-icon').length, before: icon.nextElementSibling === name,
+            middle: Math.abs((i.top + i.bottom) / 2 - (n.top + n.bottom) / 2), nameLeft: n.left, iconRight: i.right }; })()`,
+      );
+      // Its row says what its tab says, the session's title, and its buffer's name is the tooltip
+      // (doc/CONSISTENCY.md stage 3).
+      const named = await js<{ text: string; tooltip: string } | null>(
+        `(() => { const row = document.querySelector('.rig-project-buffer.rig-agent-buffer'); if (!row) return null;
+          return { text: row.querySelector('.rig-buffer-name')?.textContent ?? '', tooltip: row.title }; })()`,
+      );
+      check("consistency.a_conversations_row_says_its_title", named !== null && named.text === "Scripted agent" && named.tooltip === "*agent: kit*", { named });
+      check(
+        "consistency.a_conversation_in_the_project_sidebar_has_its_sign",
+        signed !== null && signed.icons >= 1 && signed.before && signed.middle <= 2 && signed.nameLeft >= signed.iconRight && signed.nameLeft - signed.iconRight <= 10,
+        { signed },
+      );
+      // Last, as it leaves a code block in the conversation: a turn that ends with one: the line under it is not on the block's ground, nor in its font.
+      await control.eval(
+        `import time as _time\nfrom rig.agent import acp as _a\n_as.transcript.apply(_a.AgentMessageChunk(_a.Text(` +
+          `'\`\`\`text\\nSat Dec 12\\n\`\`\`'), 'cb1'))\n_as.transcript.end_turn((4, _time.time()))\n_as.flush()`,
+      );
+      await settle();
+      const underCode = await js<{ ground: string; codeGround: string; font: string; codeFont: string } | null>(
+        `(() => { const rows = [...document.querySelectorAll('.rig-below-row')].filter((r) => r.textContent.includes('Worked for'));
+          const row = rows[rows.length - 1]; if (!row) return null;
+          const line = row.closest('.rig-line'); const content = line.querySelector('.rig-content');
+          return { ground: getComputedStyle(line).backgroundColor, codeGround: getComputedStyle(content).backgroundColor,
+            font: getComputedStyle(row).fontFamily, codeFont: getComputedStyle(content).fontFamily }; })()`,
+      );
+      check(
+        "agent.the_line_under_a_turn_that_ends_with_code_is_not_drawn_as_code",
+        underCode !== null && underCode.codeGround !== "rgba(0, 0, 0, 0)" && underCode.ground === "rgba(0, 0, 0, 0)" &&
+          underCode.font !== underCode.codeFont,
+        underCode,
       );
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();
@@ -2124,7 +2500,7 @@ export async function runSmoke(
         JSON.stringify(open.projects.slice(1).map((p) => [p.name, p.current])) === '[["alpha",false],["beta",true]]' &&
           // The default project is first, called by its directory, which is the test's own.
           open.projects[0]?.current === false && open.projects[0]?.name === (await pyText("ed.workspaces.meta.name")).slice(1, -1) &&
-          open.centre === "beta" && open.statusLeft[0] === "beta" && open.statusRight[0] === "Ln 1, Col 1" &&
+          open.centre === "Search everything" && open.statusLeft[0] === "beta" && open.statusRight[0] === "Ln 1, Col 1" &&
           open.statusRight.includes("UTF-8") && open.statusRight.includes("LF") &&
           JSON.stringify(open.toggles) === '{"project":true,"details":true,"bottom":false,"options":false}',
         open,
@@ -2160,6 +2536,53 @@ export async function runSmoke(
       const below = my + mh - ((commandField[1] as number) + (commandField[3] as number));
       check("workbench.the_command_field_has_room_around_it", above >= 5 && below >= 5 && Math.abs(above - below) <= 1.5, { commandField, meta: [mx, my, mw, mh], above, below });
 
+      // The field that searches everything looks like one: a magnifier and a placeholder in `dim`
+      // (doc/CONSISTENCY.md stage 3).
+      const searchField = await js<{ text: string; magnifier: boolean; colour: string; dim: string }>(
+        `(() => { const f = document.querySelector('.rig-meta-centre'); const p = f.querySelector('.rig-meta-placeholder');
+          const probe = document.createElement('span'); probe.style.color = 'var(--rig-dim)'; document.body.append(probe);
+          const dim = getComputedStyle(probe).color; probe.remove();
+          return { text: f.textContent, magnifier: f.querySelector('svg.rig-meta-magnifier') !== null, colour: p ? getComputedStyle(p).color : '', dim }; })()`,
+      );
+      check("consistency.the_search_field_has_its_placeholder", searchField.text === "Search everything" && searchField.magnifier && searchField.colour === searchField.dim, searchField);
+      // A message with buttons is a notice, which a click reaches and which stays until it is dismissed.
+      await control.eval(`${fr}.show_message('Some text was kept.', 'warning', [('Recover…', 'recover')])`);
+      await settle();
+      const notice = await js<{ buttons: string[]; reachable: boolean } | null>(
+        `(() => { const n = document.querySelector('.rig-notice'); if (!n) return null;
+          return { buttons: [...n.querySelectorAll('button')].map((b) => b.textContent), reachable: getComputedStyle(n).pointerEvents !== 'none' }; })()`,
+      );
+      await js(`document.querySelector('.rig-notice .rig-notice-dismiss')?.click()`);
+      await settle();
+      const dismissed = await js<boolean>("document.querySelector('.rig-notice') === null");
+      check(
+        "consistency.a_notice_has_its_buttons_and_is_dismissed",
+        notice !== null && notice.buttons.join("|") === "Recover…|Dismiss" && notice.reachable && dismissed,
+        { notice, dismissed },
+      );
+      // The accent's colour is on the keyboard's focus, the selection and the current place only,
+      // and on a conversation in the project sidebar, which also has its sign (doc/CONSISTENCY.md stage 2).
+      const accented = await js<{ accent: string; found: string[]; agentIcons: number }>(
+        `(() => { const probe = document.createElement('span'); probe.style.color = 'var(--rig-accent)'; document.body.append(probe);
+          const accent = getComputedStyle(probe).color; probe.remove();
+          const allowed = ['.rig-agent-buffer', '.rig-outline-current', '.rig-keymenu', '.rig-searchbox-switch', '.rig-setting', '.rig-settings-tab', '.rig-preview'];
+          // The chrome: a buffer's text is in the theme's faces, a link's among them.
+          const found = [...document.querySelectorAll('.rig-meta-bar *, .rig-sidebar *, .rig-status-bar *, .rig-tabs *')].filter((el) => el.getClientRects().length > 0 && el.childElementCount === 0 && (el.textContent ?? '').trim() !== '' &&
+            getComputedStyle(el).color === accent && !allowed.some((a) => el.closest(a)));
+          return { accent, found: found.slice(0, 8).map((el) => el.className + ': ' + (el.textContent ?? '').slice(0, 30)),
+            agentIcons: document.querySelectorAll('.rig-agent-buffer > svg.rig-agent-icon').length }; })()`,
+      );
+      check("consistency.the_accent_is_on_focus_and_selection_only", accented.found.length === 0, accented);
+      // The tools of the sidebars are symbols of one set, drawn, and no glyph of a font
+      // (doc/CONSISTENCY.md stage 5).
+      const tools = await js<{ count: number; glyphs: string[]; widths: string[] }>(
+        `(() => { const tools = [...document.querySelectorAll('.rig-pane-tool')].filter((b) => b.getClientRects().length > 0);
+          return { count: tools.length, glyphs: tools.filter((b) => b.textContent.trim() !== '' || !b.querySelector('svg.rig-symbol')).map((b) => b.title + ': ' + b.textContent),
+            widths: [...new Set(tools.flatMap((b) => [...b.querySelectorAll('svg.rig-symbol')].map((svg) => getComputedStyle(svg).strokeWidth)))] }; })()`,
+      );
+      check("consistency.the_sidebars_tools_are_drawn_symbols", tools.count >= 5 && tools.glyphs.length === 0 && tools.widths.length === 1, tools);
+      // The toggles of the meta bar take a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
+      await targetsCheck("a11y.the_meta_bars_toggles_are_24_by_24", [".rig-meta-toggle"]);
       // The toggles at the right of the meta bar are drawn icons, filled for a region that is shown.
       const icons = await js<{ region: string; drawn: boolean; filled: boolean; width: number }[]>(
         `[...document.querySelectorAll('.rig-meta-toggle')].map((b) => ({ region: b.dataset.region, drawn: b.querySelector('svg.rig-toggle-icon rect.rig-toggle-frame') !== null && b.textContent === '',
@@ -2189,7 +2612,7 @@ export async function runSmoke(
       const shownText = await js<string>("document.querySelector('.rig-window .rig-content')?.textContent ?? ''");
       check(
         "workbench.a_click_on_a_project_switches_to_it",
-        switched.projects[1]?.current === true && switched.centre === "alpha" && shownText === "in alpha" &&
+        switched.projects[1]?.current === true && switched.centre === "Search everything" && shownText === "in alpha" &&
           (await pyText("_wf.workspace.name")) === "'alpha'" && (await js<string>("document.title")) === "alpha - Rig",
         { projects: switched.projects, shownText, title: await js<string>("document.title") },
       );
@@ -2765,7 +3188,7 @@ export async function runSmoke(
         check(
           "git.the_panel_lists_what_has_changed",
           noRepo === '"This project is not in a git repository."' && noBox === 0 && first === '{"changes":["modified story.txt"]}' && opened.hint === null &&
-            opened.sections[0]?.name === "header" && opened.sections[0].lines[0]?.text === "Head:main first" &&
+            opened.sections[0]?.name === "header" && opened.sections[0].lines[0]?.text === "Head:\u2387 main first" &&
             (opened.sections.find((g) => g.name === "untracked")?.lines.length ?? 0) >= 4 && !opened.sections.some((g) => g.name === "staged") &&
             (opened.sections[0].rect[1] ?? 0) >= gitPane[1] - 1 && !opened.commitEnabled,
           { noRepo, noBox, first, head: opened.sections[0]?.lines[0]?.text, groups: await shape(), gitPane, top: opened.sections[0]?.rect },
@@ -2927,9 +3350,10 @@ export async function runSmoke(
         await panelKey("x");
         const quiet = (await sentKeys()) === keysBefore && (await pyText("_wf.window.buffer.text")) === textBefore;
         // TAB on a line of the untracked files folds them away; the engine keeps that; TAB again unfolds.
-        const untrackedAt = (await panel()).sections.flatMap((g) => g.lines).findIndex((r) => r.id === "heading:untracked");
+        // (The first file's line, past the lines of its directories: TAB on a directory folds it alone.)
+        const untrackedAt = (await panel()).sections.flatMap((g) => g.lines).findIndex((r) => r.id.startsWith("untracked:"));
         await panelKey("Home");
-        for (let i = 0; i <= untrackedAt; i++) await panelKey("n"); // onto its first file
+        for (let i = 0; i < untrackedAt; i++) await panelKey("n"); // onto its first file
         await panelKey("Tab");
         const folded = await panel();
         const keptFold = await until(`"['untracked']"`, foldedInEngine);
@@ -3093,7 +3517,7 @@ export async function runSmoke(
           "git.c_and_the_commit_button_ask_for_a_message_and_commit",
           withStaged.commitEnabled && askedByButton === "Commit message (C-Return commits): " && askedByKey === "Commit message (C-Return commits): " &&
             committed === '"tell the story"' && !done.commitEnabled && done.active && !done.sections.some((g) => g.name === "staged" || g.name === "changes") &&
-            done.sections[0]?.lines[0]?.text === "Head:main tell the story",
+            done.sections[0]?.lines[0]?.text === "Head:\u2387 main tell the story",
           { enabled: withStaged.commitEnabled, askedByButton, askedByKey, committed, done: await shape(), head: done.sections[0]?.lines[0]?.text, active: done.active },
         );
         await panelKey("Escape");
@@ -3128,7 +3552,12 @@ export async function runSmoke(
         );
 
         // A click on a commit shows it in the main area, as git shows it; RET on a stash does the same.
-        await mouseAt((recent[2]?.rect[0] ?? 0) + 60, mid(recent[2]?.rect ?? [])[1]);
+        // (The row is brought into view first: the panel may be longer than its pane.)
+        const commitRow = await js<number[] | null>(
+          `(() => { const row = [...document.querySelectorAll('.rig-git-line')].find((l) => l.dataset.id === ${JSON.stringify(recent[2]?.id ?? "")});
+            if (!row) return null; row.scrollIntoView({ block: 'nearest' }); const r = row.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`,
+        );
+        await mouseAt((commitRow?.[0] ?? 0) + 60, mid(commitRow ?? [])[1]);
         await frames(8);
         await settle();
         const shownCommit = await pyJson<{ name: string; readOnly: boolean; text: string }>(`{'name': _wf.window.buffer.name, 'readOnly': _wf.window.buffer.read_only, 'text': _wf.window.buffer.text[:4000]}`);
@@ -3413,7 +3842,7 @@ export async function runSmoke(
       check("settings.put_back", (await pyText("(ed.options.tab_width, ed.options.wrap, ed.options.line_numbers, len(ed.workspaces.all()) if hasattr(ed.workspaces, 'all') else 1)")).startsWith("(8, True, 'absolute'"), await pyText("(ed.options.tab_width, ed.options.wrap, ed.options.line_numbers)"));
     }
 
-    // -- a key menu: a panel of keys over the bottom of the main area (doc/KEYMENUS.md) --
+    // -- a key menu: a panel of keys that floats over the main area (doc/KEYMENUS.md) --
     {
       interface KeyMenuItem { keys: string; label: string; value: string | null; stay: boolean; rect: number[] }
       interface KeyMenu { open: boolean; rect: number[]; main: number[]; title: string; back: string[]; headings: string[]; items: KeyMenuItem[] }
@@ -3441,14 +3870,16 @@ export async function runSmoke(
       const main = await keyMenu();
       await shot("15a-key-menu");
       check(
-        "keymenu.a_key_opens_a_panel_over_the_bottom_of_the_main_area",
+        "keymenu.a_key_opens_a_panel_that_floats_over_the_main_area",
         !closedAtFirst.open && main.open && main.title === "Main" && main.back.length === 0 && main.headings.includes("Menus") &&
           main.items.some((i) => i.keys === "t" && i.label === "toggle") &&
-          // Across the main area, at its bottom, and no more than half of it.
-          main.rect[0] === main.main[0] && main.rect[2] === main.main[2] &&
-          // (Each number was rounded on its own, so the two bottoms may differ by one.)
-          Math.abs((main.rect[1] as number) + (main.rect[3] as number) - (main.main[1] as number) - (main.main[3] as number)) <= 1 &&
-          (main.rect[3] as number) > 40 && (main.rect[3] as number) <= (main.main[3] as number) / 2 + 1 &&
+          // Where the palette is: in the middle of the main area's width, and 12% of its height from its top.
+          // (Each number was rounded on its own, so twice a middle may differ by two.)
+          Math.abs(2 * (main.rect[0] as number) + (main.rect[2] as number) - 2 * (main.main[0] as number) - (main.main[2] as number)) <= 2 &&
+          Math.abs((main.rect[1] as number) - (main.main[1] as number) - 0.12 * (main.main[3] as number)) <= 1.5 &&
+          // It floats: narrower than the main area, and its bottom is above the main area's.
+          (main.rect[2] as number) > 40 && (main.rect[2] as number) < (main.main[2] as number) &&
+          (main.rect[3] as number) > 40 && (main.rect[1] as number) + (main.rect[3] as number) < (main.main[1] as number) + (main.main[3] as number) &&
           // The windows under it are as they were, and the keyboard is still the text's.
           JSON.stringify((await arrangement()).views) === windowsBefore && (await ui()).activeIsRoot,
         { closedAtFirst: closedAtFirst.open, open: main.open, title: main.title, headings: main.headings, rect: main.rect, main: main.main },
@@ -3482,6 +3913,34 @@ export async function runSmoke(
       await settle();
       const closed = await keyMenu();
       check("keymenu.q_closes_it", !closed.open && (await pyText(`${fr}.key_menu`)) === "None", { open: closed.open });
+
+      // C-; opens the menu from a prompt too, over the palette, and closing it leaves the prompt.
+      press("x", ["alt"]);
+      await settle();
+      type("wr");
+      await settle();
+      press(";", ["control"]);
+      await settle();
+      const overPrompt = await keyMenu();
+      const onTop = await js<boolean>(`(() => {
+        const r = document.querySelector('.rig-keymenu').getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!hit && !!hit.closest('.rig-keymenu');
+      })()`);
+      await shot("15c-key-menu-over-a-prompt");
+      press("g", ["control"]);
+      await settle();
+      const afterMenu = await ui();
+      const menuGone = await keyMenu();
+      press("g", ["control"]);
+      await settle();
+      check(
+        "keymenu.opens_from_a_prompt_over_its_palette",
+        overPrompt.open && overPrompt.title === "Main" && onTop &&
+          !menuGone.open && afterMenu.chrome.prompt !== null && afterMenu.chrome.promptText === "wr" &&
+          (await ui()).chrome.prompt === null,
+        { open: overPrompt.open, title: overPrompt.title, onTop, prompt: afterMenu.chrome.prompt, text: afterMenu.chrome.promptText },
+      );
     }
 
     // -- the scale of everything (FRONTEND 8.5, ALG-29) --------------------------------------------
@@ -4210,6 +4669,33 @@ export async function runSmoke(
         { clicked, marked, saved: await drawn() },
       );
 
+      // With two windows, only the focused one's active tab has the accent's line; the other's
+      // has the border's, and its text is not dimmed (doc/CONSISTENCY.md stage 5).
+      press("x", ["control"]);
+      press("2");
+      await settle();
+      const marks = await js<{ accent: string; border: string; windows: { focused: boolean; line: string; textOpacity: string }[] }>(
+        `(() => { const colour = (v) => { const p = document.createElement('span'); p.style.color = 'var(' + v + ')'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+          const windows = [...document.querySelectorAll('.rig-window')].filter((w) => { const s = w.querySelector('.rig-window-tabs'); return s && !s.hidden; })
+            .map((w) => ({ focused: w.querySelector('.rig-view.rig-focused') !== null, line: getComputedStyle(w.querySelector('.rig-window-tabs .rig-tab-active')).borderTopColor,
+              textOpacity: getComputedStyle(w.querySelector('.rig-lines') ?? w).opacity }));
+          return { accent: colour('--rig-accent'), border: colour('--rig-border'), windows }; })()`,
+      );
+      // Back to the one window that the checks below use.
+      await control.eval("_tf.focus_view(_tw)");
+      press("x", ["control"]);
+      press("1");
+      await settle();
+      const focusedWindow = marks.windows.filter((w) => w.focused);
+      const otherWindow = marks.windows.filter((w) => !w.focused);
+      check(
+        "consistency.only_the_focused_windows_tab_has_the_accent",
+        marks.windows.length === 2 && focusedWindow.length === 1 && otherWindow.length === 1 &&
+          focusedWindow[0]?.line === marks.accent && otherWindow[0]?.line === marks.border && marks.accent !== marks.border &&
+          marks.windows.every((w) => w.textOpacity === "1"),
+        marks,
+      );
+
       // Pulled along the strip, a tab takes the place it is let go at.
       const from = mid((await tabAt("one.txt")).rect);
       const last = (await tabAt("three.txt")).rect;
@@ -4923,8 +5409,7 @@ export async function runSmoke(
       await new Promise((resolve) => setTimeout(resolve, 50));
       question = state.window.isDestroyed() ? "closed" : (await ui()).chrome.prompt;
     }
-    press("c");
-    press("Enter");
+    press("c"); // a letter answers with no Enter; one with no answer cancels
     await settle();
     const afterCancel = state.window.isDestroyed() ? null : (await ui()).chrome;
     check(
@@ -4962,11 +5447,14 @@ export async function runSmoke(
     // The new engine found what the dead one left, and said so unasked.
     const offer = (await ui()).chrome.message;
     const left = (await fresh?.eval("[e.text for e in ed.journal.left_behind() if e.name == 'keys']")) as string;
+    // It is a notice with a button that recovers (doc/CONSISTENCY.md stage 3).
+    const offerButtons = await js<string[]>("[...document.querySelectorAll('.rig-notice button')].map((b) => b.textContent)");
+    await js(`document.querySelector('.rig-notice .rig-notice-dismiss')?.click()`);
     check(
       "step11.unsaved_text_is_offered_after_the_engine_dies",
-      journaled !== "0" && offer.startsWith("Unsaved text from") && offer.endsWith("M-x recover") &&
-        left === "['typed in the first, back shared text']",
-      { journaled, offer, left },
+      journaled !== "0" && offer.startsWith("Unsaved text from") && offer.endsWith("was kept when the editor last stopped.") &&
+        offerButtons.join("|") === "Recover…|Dismiss" && left === "['typed in the first, back shared text']",
+      { journaled, offer, offerButtons, left },
     );
     type("alive");
     for (let i = 0; i < 60; i++) {

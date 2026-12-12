@@ -310,11 +310,11 @@ decides how it looks on screen.
 
 | Event | Meaning |
 |---|---|
-| `["face_define", id, attrs]` | `attrs` may have `family`, `size` (a multiple of the base size, or points), `weight`, `slant`, `fg`, `bg`, `underline`, `strike`, `box`, `line_height`. Ids are small integers; 0 is the default face. |
+| `["face_define", id, attrs]` | `attrs` may have `family` (names separated by commas; a generic family such as `system-ui` or `monospace` is the system's font of that kind), `size` (a multiple of the base size, or points), `weight`, `slant`, `fg`, `bg`, `underline`, `strike`, `box`, `line_height`, and `pointer` (true: the mouse pointer over the text is a hand, for text that a click follows). Ids are small integers; 0 is the default face. |
 | `["resource_define", id, kind, source]` | An image or other binary resource. `source` is `{"path": ...}` when the UI can read the file itself, otherwise `{"mime": ..., "data": base64}`. Local frontends should always get a path. |
 | `["resource_forget", id]` | The resource is no longer defined: the UI lets go of what it kept for it. The id is not used again. A notebook sends this for the pictures of a cell that was run again (doc/NOTEBOOKS.md). |
 | `["layout", {"main": tree, "panels": panels}]` | `tree` is the window tree: `["split", id, "h" or "v", ratios, children]` and `["win", id]`. The UI turns ratios into pixels. `panels` is described below. |
-| `["win_info", win, info]` | Per-window facts the UI needs: `line_count` (for the scroll bar), `wrap` mode, buffer name, and the presentation settings described below: `gutter`, `margins`, `max_width`, `tab_width`. |
+| `["win_info", win, info]` | Per-window facts the UI needs: `line_count` (for the scroll bar), `wrap` mode, buffer name, and the presentation settings described below: `gutter`, `margins`, `max_width`, `tab_width`, and `face`, a face for all of the text under the faces of its runs, which a buffer sets in its locals (doc/ACP.md 10.8). |
 | `["lines", win, first, removed, lines]` | Splice: replace `removed` lines starting at line `first` with `lines`, which is either a list of lines or, when the frontend is not to hold them, just a count. See "What a frontend holds" below. |
 | `["held", win, first, last]` | Keep only lines `first` to `last` of what is held and forget the rest; `first` greater than `last` means forget everything. Sent when the view shows another buffer, jumps far away, or is holding far more than it needs. |
 | `["selections", win, primary, ranges, shape]` | Every selection in the window as `[anchor_line, anchor_offset, head_line, head_offset]`, in buffer order. The UI draws a cursor of the given shape (`block`, `bar`, `hollow`, `hidden`) at each head and highlights from anchor to head. `primary` is the index of the primary selection. Sent separately from `lines`, so moving or selecting does not re-send text. |
@@ -332,7 +332,13 @@ decides how it looks on screen.
 | `["flush", seq]` | End of batch. `seq` increases by one per batch, per frame. |
 
 A line is `[attrs, runs]`. `attrs` holds paragraph-level properties
-(`align`, `indent`, `spacing_before`, `spacing_after`) and the line's gutter
+(`align`, `indent`, `indent_right`, `spacing_before`, `spacing_after`, and
+`corners`, which is `top`, `bottom` or `all` and rounds those corners of
+the ground of a row's face, `rule`, which is `top` and draws a rule
+across the top of the row, and `fit`, which is `true` where the ground of
+the row's face is as wide as its text and not the row: the rows of one
+block, from the row with `corners` at its top to the one with them at its
+bottom, are then as wide as the widest of them) and the line's gutter
 marks (`gutter`, below). Each run is one of:
 
 - `[offset, text, face_id]`: text. `offset` is where the run's text starts
@@ -343,7 +349,21 @@ marks (`gutter`, below). Each run is one of:
   `offset`, e.g. `{"image": resource_id, "width": ..., "height": ...,
   "alt": ..., "covers": n}`, or `{"minibuffer": view_id, "covers": n}` for a
   minibuffer embedded in the text (7.5). A multi-line one also has
-  `"lines": [fewest, most]`, which is how many lines of it are shown.
+  `"lines": [fewest, most]`, which is how many lines of it are shown. It
+  may have `"width": columns`, the most columns that it takes: the frontend
+  then draws it narrower than its line, in the middle of it. It may have
+  `"info": [left, right]`, what a row inside the field under what is typed
+  says at its left and its right. Each side is a text, or a list of items,
+  each `{"text": ..., "command": [name, ...args]}`: the command is optional,
+  and a click on an item that has one runs it (`engine.call`). An item may
+  also have `"title"`, which the pointer over it shows, and `"meter"`, a
+  share from 0 to 1 that the frontend draws as a ring filled that far. A
+  meter's text may be empty. The ring of a conversation's context is such
+  an item (`doc/ACP.md` 30.3). An item's `"tone"` gives a meter another
+  colour: `unknown` (grey, with no arc), `warning` or `error`. A field may
+  also have `"below"`, a side of items as `info` has, which the frontend
+  draws under the field's border at its right: the ring of a plan's limits
+  is there (`doc/ACP.md` 30.4).
 
 The engine keeps every selection end on a grapheme cluster boundary (5.8),
 so a cursor is never placed inside a cluster.
@@ -395,10 +415,12 @@ of a notebook's cell are shown (`doc/NOTEBOOKS.md` section 5).
 
 | Block | Fields |
 |---|---|
-| `{"t": "text", "rows": [...]}` | Each row is a list of `[text, face_id]`. `face`, if given, is a face for the whole of each row. The frontend wraps a row that is too wide. |
+| `{"t": "text", "rows": [...]}` | Each row is a list of `[text, face_id]`. A run may have a third item, `{"command", "title", "icon"}`: it is a button, and a click on it runs `command`, a list of the command's name and its arguments, as `engine.call` does. `title` is what the pointer is told, and `icon`, such as `copy`, is drawn in place of the text by a frontend that has that icon. A press on such a run is not a press in the text. A frontend that cannot click leaves it out. `face`, if given, is a face for the whole of each row. `space`, if given, is the room above the block in ems, from 0 to 4. The frontend wraps a row that is too wide. |
 | `{"t": "image", "image": id}` | A resource, as for an image inside a line, with `width`, `height` and `alt` when the engine has them. |
 
-A block is not text of the buffer, so no position is in one. `selections`,
+A line that has blocks has the `face` of its paragraph attributes on its
+text alone, and not on its blocks: the blocks are drawn on the view's own
+ground, in its own font. A block is not text of the buffer, so no position is in one. `selections`,
 `reveal`, `layout.move` and `layout.scroll` deal in lines and offsets as
 before: a cursor that moves by rows steps over the blocks, and `reveal`
 shows the rows of the line's text, not its blocks. A press on a block is a
@@ -570,6 +592,7 @@ hands it back, and never interprets it.
 |---|---|---|---|
 | `clipboard.set(which, content)` | engine to client | notification | Put this on the system clipboard. |
 | `clipboard.get(which, formats)` | engine to client | request | Return the current system clipboard in the first available of `formats`. |
+| `ui.context_menu(items)` | engine to client | request | Show a menu at the pointer of `items`, each `{id, label}`, and return the `id` of the one chosen, or null. Sent only to a frontend with the capability `context_menu`. |
 | `input.paste(text, which)` | client to engine | notification | See 4.2. |
 
 `content` and the reply are `{"text": ...}`. The shape leaves room for
@@ -1743,6 +1766,8 @@ class Minibuffer:
     multiline: bool
     min_lines: int
     max_lines: int
+    width: int | None  # the most columns of an embedded field of several lines
+    info: tuple[str, str]  # a row under what is typed in such a field: left, right
     placeholder: str
     masked: bool  # for passwords
     switches: list[Switch]  # what is on or off here, shown by the frontend
@@ -1894,6 +1919,12 @@ Two parameter annotations exist so that more answers are arguments.
 register is named. `Ask.choice` accepts a function in place of a list, which
 is called when the question is asked: the names of the bookmarks are not
 known when the command is defined.
+
+A question whose answers are letters, such as `(y or n)`, takes the letter
+with no Return. `ed.minibuffer.read(label, keys="yn")` answers the prompt as
+soon as its text is one of KEYS, in either case. `rig.std.files.choice`, which
+asks the questions of the form `(y yes, n no)`, does so for every letter and
+digit: one with no answer is the answer that does nothing.
 
 #### Repeating a command
 
@@ -2945,7 +2976,11 @@ journal keeps the text of every buffer with unsaved changes on disk.
 - **At start.** Entries in directories whose lock no running engine holds
   are what earlier engines left. If there are any, the first frame to attach
   is told: "Unsaved text from 2 buffers was kept when the editor last
-  stopped: M-x recover".
+  stopped." A frontend that draws the workbench shows it as a notice with a
+  button, "Recover…", that runs `recover`, and one that dismisses it; it
+  stays until one is pressed (`Frame.show_message` with buttons,
+  doc/CONSISTENCY.md stage 3). Another frontend is told the message with
+  ": M-x recover" after it.
 - **`recover`** lists them: name, file, time, length, and whether the file
   has changed on disk since. Return on a line (`recover.take`) puts the text
   in the buffer visiting that file, or one of that name, leaves it unsaved

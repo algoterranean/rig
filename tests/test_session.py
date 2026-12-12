@@ -464,7 +464,7 @@ def sent(record: Path, method: str) -> list[dict[str, Any]]:
     return [message for message in found if message.get("method") == method]
 
 
-def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
+def test_a_conversation_with_an_agent_is_kept_and_continues_when_rig_starts_again(
     tmp_path: Path, tree: Path
 ) -> None:
     data, record = tmp_path / "data", tmp_path / "record"
@@ -498,10 +498,15 @@ def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
         {"kind": "agent", "state": kept}
     ]
     assert windows[1]["active"] is None and "active_at" in windows[1]
-    assert "▍You" not in written and "The session was named" not in written
+    assert "title Fix the tests" not in written and "The session was named" not in written
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)  # the agent stopped with the engine
     assert len(sent(record, "initialize")) == 1
+    # Until its agent is agreed to in the project, a conversation that is
+    # brought back waits for <return>, which asks.
+    trusted = data / "trusted-agents.json"
+    assert trusted.is_file()
+    trusted.unlink()
     with engine(data, env=env) as ui:
         ui.eval("from rig.std import agent as _agent")
         # The window shows a conversation of one line, and no process was started.
@@ -529,6 +534,8 @@ def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
         # <return> in the conversation is the asking: the agent starts and loads the session.
         assert value(ui, f"_f.focus.buffer is {last}.buffer") is True
         ui.keys("<return>")
+        wait_for(lambda: (ui.prompt or "").startswith("Start Kit in"), "the question")
+        ui.keys("y")
         wait_for(lambda: value(ui, f"{last}.state") == "idle", "the session to be continued")
         assert len(sent(record, "initialize")) == 2
         assert [m["params"]["sessionId"] for m in sent(record, "session/load")] == ["session-1"]
@@ -537,6 +544,18 @@ def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
         shown = value(ui, f"{last}.buffer.text")
         assert "What is session-1 about?" in shown and "Rig stopped" not in shown
         assert value(ui, f"_f.focus is {last}.cell.view") is True
+        stop(ui)
+    # Agreed to, it continues as soon as Rig is back, with no <return>.
+    with engine(data, env=env) as ui:
+        ui.eval("from rig.std import agent as _agent")
+        wait_for(lambda: value(ui, f"{last}.state") == "idle", "the session to continue by itself")
+        # It has its input cell, which has the keyboard, as after <return>.
+        assert value(ui, f"{last}.cell is not None and not {last}.cell.closed") is True
+        assert value(ui, f"_f.focus is {last}.cell.view") is True
+        assert len(sent(record, "initialize")) == 3
+        assert [m["params"]["sessionId"] for m in sent(record, "session/load")] == ["session-1"] * 2
+        ui.eval(f"{last}.flush()")
+        assert "Rig stopped" not in value(ui, f"{last}.buffer.text")
 
 
 def test_the_users_order_of_the_board_is_kept_with_what_continues_a_session(
@@ -604,8 +623,11 @@ def test_the_users_order_of_the_board_is_kept_with_what_continues_a_session(
     }
     with engine(data, env=env) as ui:
         ui.eval("from rig.std import agent as _agent")
-        # The sessions wait to be continued, and their lines are as they were.
-        assert value(ui, "[s.resting for s in _agent.sessions()]") == [True] * 3
+        # The sessions continue by themselves, and their lines are as they were.
+        wait_for(
+            lambda: value(ui, "[s.state for s in _agent.sessions()]") == ["idle"] * 3,
+            "the sessions to continue",
+        )
         ui.call("agent.list")
         assert marks(ui) == [["*", "two"], ["three"], ["4", "one"]]
         # A session that is started now goes to the end.

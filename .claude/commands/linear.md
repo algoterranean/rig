@@ -31,7 +31,8 @@ checks, and report.
 
 No review starts by itself. The reviewer is the rig review, unless the
 repository variable `REVIEW_ENGINE` is `greptile` or `both` (`doc/REVIEW.md`,
-section 10). The owner starts the rig review with `/rig-review PR`, so say in
+section 10). The owner starts the rig review with `/rig-review PR`, which also
+fixes what the review finds and reviews again until the score is 5/5. Say in
 the report that the pull request waits for that. Do not start the review
 yourself unless the owner asks, and never write a score yourself. When the
 owner asks for the review's comments to be addressed,
@@ -71,11 +72,16 @@ Do the work in a worktree of its own, not in the main checkout, which is left
 on whatever branch it is on with whatever is in it.
 
 - Fetch first, and make the worktree from `origin/main` with a new branch
-  named for the ticket: `git fetch origin`, then
-  `git worktree add ../rig-<ticket> -b <ticket>-<a-few-words> origin/main`
-  (lower case, for example `../rig-alg-123` and `alg-123-fix-tab-order`).
-  If that directory or branch is there already, the ticket was started
-  before: go on in it, and do not make another.
+  named for the ticket, in `.rig/worktrees` of the main checkout, where
+  every worktree of the project goes (doc/ACP.md 29.2, W1). From the main
+  checkout: `git fetch origin`, then
+  `git worktree add .rig/worktrees/<ticket> -b <ticket>-<a-few-words> origin/main`
+  (lower case, for example `.rig/worktrees/alg-123` and
+  `alg-123-fix-tab-order`). If `.rig/worktrees/.gitignore` is not there,
+  write it first with the one line `*`, as Rig does, so that git ignores
+  the worktrees in the main checkout. If that directory or branch is there
+  already, the ticket was started before: go on in it, and do not make
+  another.
 - Every command, edit, commit and push for the ticket is run in the worktree.
 - A new worktree has only what is tracked. It has no `.venv` and no
   `frontend/node_modules`:

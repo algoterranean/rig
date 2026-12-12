@@ -17,25 +17,39 @@ import contextlib
 import json
 import os
 import stat
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
 from urllib.parse import quote
 
 from rig import apropos, completion, history, outline, paths, project, trust, vcs
+from rig import editor as editor_module
 from rig import session as session_file
-from rig.agent import acp, attention, context, find, hook, hooks, login, profiles, status, tools
+from rig.agent import (
+    acp,
+    attention,
+    context,
+    find,
+    hook,
+    hooks,
+    login,
+    profiles,
+    quota,
+    status,
+    tools,
+)
 from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
-from rig.agent.session import Asking, Session, agent_session_changed
+from rig.agent.session import EFFORT, Asking, Session, agent_session_changed
 from rig.agent.transcript import LINK, Entry, one_line, option_keys
 from rig.commands import Ask, command
 from rig.completion import Candidate, Part
 from rig.editor import ed
 from rig.errors import Quit, RigError
-from rig.hooks import window_changed
+from rig.hooks import mouse_hover, window_changed
 from rig.keymap import Keymap
 from rig.live import keep
 from rig.live.run import SpecialMode, finish_special, open_location, special_buffer
@@ -44,7 +58,7 @@ from rig.modes.docs import MarkdownMode
 from rig.options import Option
 from rig.panels import Panel
 from rig.std import diff as diff_commands
-from rig.std import files
+from rig.std import files, links
 from rig.std import mouse as mouse_commands
 from rig.std import terminal as terminal_commands
 from rig.text.buffer import Buffer, about_to_save, buffer_killed
@@ -53,11 +67,19 @@ from rig.workspace import Workspace, workspaces_changed
 
 ROLE = "agent"
 HISTORY = "agent"  # of prompts: kept in memory only (decision A10)
+# How many columns of its font a conversation's text takes at most, centred
+# in its window: the column that it is read in (doc/CONSISTENCY.md stage 4).
+COLUMN = 90
+# The input cell (doc/ACP.md 10.4): how many lines it has while it holds
+# fewer, and the most columns that it takes: the column's, so that its left
+# edge is the text's.
+CELL_LINES = 2
+CELL_WIDTH = COLUMN
 TRUSTED = "trusted-agents.json"  # in the data directory (rig/trust.py)
-RULE = "─" * 40
 # What stays at the end of a conversation that has an input cell: a blank
-# line, a rule, and the line that the cell is in.
-TAIL = f"\n{RULE}\n"
+# line, and the line that the cell is in.  The cell has a border of its own,
+# so no rule is drawn above it.
+TAIL = "\n"
 LIST = "*agents*"  # the board (rig/std/agent_board.py)
 BOARD_ROLE = "agent-board"  # where the board is shown: the option `placement` says
 BOARD = "agent_board"  # in the locals of the board: the session of each line, by its number
@@ -170,9 +192,9 @@ Option(
 Option(
     "agent_tool_output_lines",
     int,
-    8,
-    "How many lines of a tool's output a conversation shows under the tool call. "
-    "<return> on the line below them shows all of it.",
+    10,
+    "How many lines of a tool's output the details of a tool call show. "
+    'A click on them, or <return>, shows all of it there; "show less" below it folds it again.',
     validate=lambda value: 0 <= value <= 1000,
     group="Agents",
 ).on_change.add(_restyle)
@@ -196,15 +218,39 @@ Option(
 )
 
 
+# The face of all of a conversation's text, and the room at either side of
+# it, in ems (doc/ACP.md 10.8).
+FACE_PROSE = "agent-prose"
+MARGIN = 1.2
+
+
 class AgentMode(MarkdownMode):
     """The mode of a conversation with an agent.  The agent's words are
     Markdown.  Only the session writes here, so a plain key is a command."""
 
     name = "agent"
+    positions = False  # nobody goes to a line of a conversation
     label = "Agent"
     interactive = False
     patterns = []  # no file is a conversation
     keymap = Keymap("agent")
+
+    def enable(self, buffer: Buffer) -> None:
+        super().enable(buffer)
+        # The conversation is prose, in a font of varying widths.  What is
+        # literal, code and a tool's output, has faces of fixed width
+        # (doc/ACP.md 10.8).
+        buffer.locals["face"] = FACE_PROSE
+        # Room at either side, so that the text does not touch the window's edges.
+        buffer.locals["margins"] = {"left": MARGIN, "right": MARGIN}
+        # One column, centred, that a line of an answer is at most as wide as.
+        buffer.locals["max_columns"] = COLUMN
+
+    def disable(self, buffer: Buffer) -> None:
+        buffer.locals.pop("face", None)
+        buffer.locals.pop("margins", None)
+        buffer.locals.pop("max_columns", None)
+        super().disable(buffer)
 
     def note(self) -> str:
         session = session_of(self.buffer) if self.buffer is not None else None
@@ -230,6 +276,12 @@ for _key, _name in {
     "i": "agent.prompt",
     "<return>": "agent.open",
     "<mouse-1>": "agent.click",
+    "<drag-mouse-1>": "agent.drag",
+    # A double click selects a word, as in any text: MarkdownMode's shows the
+    # buffer as a preview, which a conversation is not drawn as.
+    "<double-mouse-1>": "mouse.select_word",
+    "<mouse-3>": "agent.context_menu",
+    "S-<tab>": "agent.next_mode",
     "C-c C-c": "agent.cancel",
     "C-c C-u": "agent.unqueue",
     "a": "agent.allow",
@@ -262,6 +314,7 @@ for _key, _name in {
     "C-c C-r": "agent.reject",
     "C-c C-d": "agent.diff",
     "s-w": "agent.close",
+    "S-<tab>": "agent.next_mode",
 }.items():
     _keys.bind(_key, _name)
 
@@ -367,9 +420,21 @@ def _used() -> dict[int, int]:
     return keep("agent last windows", dict[int, int])
 
 
+def _hidden() -> dict[int, Session]:
+    """The conversations that Rig continued at startup in a tab that was
+    not on show, by the id of their session: their input cells are made
+    when their tabs are shown (doc/ACP.md 14)."""
+    return keep("agent woken out of sight", dict[int, Session])
+
+
 def _window_changed(frame: Frame) -> None:
-    if session_of(frame.window.buffer) is None:
-        _used()[frame.id] = frame.window.id
+    window = frame.window
+    session = session_of(window.buffer)
+    if session is None:
+        _used()[frame.id] = window.id
+    elif session.buffer is window.buffer and _hidden().pop(id(session), None) is not None:
+        if session.alive and not session.detached and session.cell is None:
+            _cell(session, frame, window, focus=False)
 
 
 window_changed.add(_window_changed)
@@ -525,6 +590,11 @@ def make_session(
         output_lines=int(ed.options.agent_tool_output_lines),
     )
     buffer.locals["agent_session"] = session
+    # What the context panel of the options sidebar shows (doc/ACP.md 30.5).
+    buffer.locals["context_info"] = session.context_info
+    # The conversation is its project's: listed under it in the project
+    # sidebar, and one of the tabs of its windows.
+    ed.workspaces.assign(buffer, session.workspace)
     # The session file keeps what continues the session, and no text (14).
     buffer.locals[session_file.KIND] = KIND
     buffer.locals[session_file.STATE] = session.kept
@@ -540,7 +610,7 @@ def make_session(
 def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
     """Make again the conversation that the session file kept as STATE, for
     a window of FRAME.  It has one line, which says how to continue, and no
-    process: nothing starts an agent but a person (rule R6)."""
+    process yet: `_wake` continues it once the windows are back."""
     name, ident, where = state.get("agent"), state.get("session"), state.get("root")
     if not isinstance(name, str) or not isinstance(ident, str) or not isinstance(where, str):
         return None
@@ -568,21 +638,61 @@ def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
 
     # No other engine removes the worktree that it is to be continued in (29.4).
     agent_worktree.rests(session)
+    ed.after(0, lambda: _wake(session))
     return session.buffer
+
+
+def _wake(session: Session) -> None:
+    """Continue SESSION, which was brought back with the windows, with no
+    <return>: the owner decided that a restart of Rig continues the
+    conversations that it had open (doc/ACP.md 14).  The person's starting
+    Rig is the asking (R6).  A session whose agent was never agreed to in
+    its project, or that cannot be continued, keeps its line and waits for
+    <return>, which asks or says why."""
+    if session.alive or not session.resting or session.detached:
+        return
+    if not session.root.is_dir():
+        return
+    if trust.agreed(TRUSTED, "agents", trusted_root(session), session.profile.name) is None:
+        return
+    from rig.std import agent_worktree
+
+    try:
+        agent_worktree.claimed(session)  # refused in a worktree that another Rig uses
+    except RigError:
+        return
+    session.restart(continues=session.session_id)
+    # Its input cell, as <return> would have made it, in a window that shows
+    # it.  The keyboard goes to the cell only from the conversation itself.
+    frame = session.frame
+    if frame is None:
+        return
+    view = next((v for v in frame.windows() if v.buffer is session.buffer), None)
+    if view is None:
+        _hidden()[id(session)] = session  # its cell is made when its tab is shown
+        return
+    _cell(session, frame, view, focus=frame.focus.buffer is session.buffer)
 
 
 session_file.register(KIND, _brought_back)
 
 
-def _add_cell(session: Session, frame: Frame, view: View, initial: str = "") -> None:
-    """Embed the input cell at the end of the conversation, and give it the keyboard."""
+def _add_cell(
+    session: Session, frame: Frame, view: View, initial: str = "", *, focus: bool = True
+) -> None:
+    """Embed the input cell at the end of the conversation, and give it the
+    keyboard unless FOCUS is false."""
     # Named before anything is put in the list, so that no prompt is written
     # to the file of histories.
     history.in_memory(ed).add(HISTORY)
     cell = Minibuffer(
         frame,
         multiline=True,
+        min_lines=CELL_LINES,
         max_lines=12,
+        width=CELL_WIDTH,
+        info=session.cell_info,
+        below=session.cell_below,
         placeholder=f"Ask {session.title}",
         completer=_Completer(session),
         history=HISTORY,
@@ -592,13 +702,15 @@ def _add_cell(session: Session, frame: Frame, view: View, initial: str = "") -> 
     cell.buffer.locals["agent_session"] = session
     view.embed(cell, len(session.buffer))
     session.cell = cell
-    frame.focus_view(cell.view)
+    if focus:
+        frame.focus_view(cell.view)
 
 
-def _cell(session: Session, frame: Frame, view: View) -> Minibuffer | None:
+def _cell(session: Session, frame: Frame, view: View, *, focus: bool = True) -> Minibuffer | None:
     """The input cell of SESSION, if it is in FRAME.  A cell goes with its
     frame, so a conversation whose frame has gone is given a new cell here,
-    with what the old one held."""
+    with what the old one held.  A new cell has the keyboard unless FOCUS
+    is false."""
     cell = session.cell
     if not session.tail:
         return None  # the prompt is asked in the prompt area
@@ -606,7 +718,7 @@ def _cell(session: Session, frame: Frame, view: View) -> Minibuffer | None:
         return cell if cell.frame is frame else None
     draft = cell.text if isinstance(cell, Minibuffer) else ""
     session.frame = frame
-    _add_cell(session, frame, view, draft)
+    _add_cell(session, frame, view, draft, focus=focus)
     return cast(Minibuffer, session.cell)
 
 
@@ -1380,12 +1492,54 @@ def _link_at(session: Session, pos: int) -> tuple[str, ...] | None:
     return None
 
 
+@mouse_hover.add
+def _said_where_a_link_leads(view: Any, pos: int | None) -> None:
+    """The pointer has rested at POS of VIEW: on a link in an agent's
+    message, the message area says the address (doc/ACP.md 10.7, M5)."""
+    if pos is None or session_of(view.buffer) is None:
+        return
+    for span in view.buffer.layer("agent").at(pos):
+        address = span.get("help")
+        if isinstance(address, str) and address:
+            ed.message(address, frame=view.frame)
+            return
+
+
+def _address_at(session: Session, pos: int) -> tuple[str, int, int] | None:
+    """The address of the link in an agent's message at POS of the
+    conversation, and where its text starts and ends.  None if no link is
+    there."""
+    spans = list(session.buffer.layer("agent"))
+    for span in session.buffer.layer("agent").at(pos):
+        address = span.get("help")
+        if isinstance(address, str) and address:
+            # A link's text may be in several spans, one for each face in it,
+            # with markup that is hidden between them.
+            same = sorted((s for s in spans if s.get("help") == address), key=lambda s: s.start)
+            start, end = span.start, span.end
+            for other in same:  # forwards
+                if other.start >= end and not _shown(session.buffer, end, other.start):
+                    end = other.end
+            for other in reversed(same):  # and backwards
+                if other.end <= start and not _shown(session.buffer, other.end, start):
+                    start = other.start
+            return address, start, end
+    return None
+
+
 def _follow(session: Session, pos: int) -> bool:
     """Do what the link at POS of the conversation does.  False if no link
-    is there."""
+    is there.  A link in an agent's message opens its address in the
+    browser, if it is a web address (doc/ACP.md 10.7, M5)."""
     what = _link_at(session, pos)
+    if what is None:
+        found = _address_at(session, pos)
+        if found is None:
+            return False
+        links.browse(found[0])
+        return True
     entry = session.entry_at(pos)
-    if what is None or entry is None:
+    if entry is None:
         return False
     if what[0] == "answer":
         _answer_link(session, entry, what[1])
@@ -1393,6 +1547,14 @@ def _follow(session: Session, pos: int) -> bool:
         _compare(session, entry)
     elif what[0] == "output":
         _show_output(session, entry)
+    elif what[0] in ("expand", "collapse"):
+        session.open_output(entry, what[0] == "expand")
+    elif what[0] == "group":
+        session.toggle_group(entry)
+    elif what[0] == "tool":
+        session.toggle_details(entry)
+    elif what[0] == "open":
+        _open_tool(session, entry)
     elif what[0] == "unsaved":
         _compare_unsaved(session, what[1])
     return True
@@ -1594,9 +1756,78 @@ def agent_click() -> None:
     if found is None:
         return
     view, pos = found
+    _pressed_links().discard(view.id)
     session = session_of(view.buffer)
-    if session is not None and session.buffer is view.buffer:
-        _follow(session, pos)
+    if session is not None and session.buffer is view.buffer and _follow(session, pos):
+        # What the link did, such as folding a group of tool calls, moves
+        # the text under the pointer: the press is not the start of a drag.
+        _pressed_links().add(view.id)
+
+
+def _pressed_links() -> set[int]:
+    """The views in which the mouse was last pressed on a link."""
+    return keep("agent pressed links", set[int])
+
+
+@command(name="agent.drag")
+def agent_drag() -> None:
+    """Extend the selection to where the mouse has been dragged in a
+    conversation, unless the press was on a link: the text under the
+    pointer has moved, and a selection to it was not asked for."""
+    found = mouse_commands.target()
+    if found is not None and found[0].id in _pressed_links():
+        return
+    mouse_commands.drag()
+
+
+# What the menu of a link in an agent's message offers.
+LINK_MENU = [
+    {"id": "open", "label": "Open Link in Browser"},
+    {"id": "copy", "label": "Copy Link Address"},
+    {"id": "copy_text", "label": "Copy Link Text"},
+]
+
+
+@command(name="agent.context_menu")
+async def agent_context_menu() -> None:
+    """Show the menu of what is where the mouse was pressed in a
+    conversation: for a link in an agent's message, to open it in the
+    browser, or to copy its address or its text."""
+    found = mouse_commands.target()
+    if found is None:
+        return
+    view, pos = found
+    session = session_of(view.buffer)
+    if session is None or session.buffer is not view.buffer:
+        return
+    link = _address_at(session, pos)
+    if link is None:
+        return
+    address, start, end = link
+    chosen = await links.menu(view.frame, LINK_MENU)
+    if chosen == "open":
+        links.browse(address)
+    elif chosen == "copy":
+        links.copy(address)
+    elif chosen == "copy_text":
+        links.copy(_shown(session.buffer, start, end))
+
+
+def _shown(buffer: Buffer, start: int, end: int) -> str:
+    """The text from START to END as it is shown: without what is hidden."""
+    hidden = sorted(
+        (max(span.start, start), min(span.end, end))
+        for span in buffer.layer("agent")
+        if span.get("invisible") and span.start < end and span.end > start
+    )
+    parts: list[str] = []
+    at = start
+    for a, b in hidden:
+        if a > at:
+            parts.append(buffer[at:a])
+        at = max(at, b)
+    parts.append(buffer[at:end])
+    return "".join(parts)
 
 
 def _step(direction: int) -> None:
@@ -1713,6 +1944,125 @@ async def agent_model(model: str = "") -> None:
     await _told(session, session.set_option(option.id, chosen))
     now = session.model
     ed.message(f"{session.title}: model {now[1] if now else chosen}")
+
+
+@command(name="agent.effort")
+async def agent_effort(level: str = "") -> None:
+    """Choose how much this conversation's agent thinks, among the levels
+    that it offers for its model."""
+    session = _here()
+    option = session.option(EFFORT)
+    if option is None:
+        raise RigError(f"{session.title} offers no choice of effort")
+    offered = [(c.value, c.name, c.description or "") for c in option.choices]
+    chosen = await _pick("Effort: ", offered, level, ordered=True)
+    await _told(session, session.set_option(option.id, chosen))
+    now = session.effort
+    ed.message(f"{session.title}: effort {now[1] if now else chosen}")
+
+
+def _values(session: Session, what: str) -> tuple[list[tuple[str, str, str]], str | None]:
+    """The values that WHAT, `mode`, `model` or `effort`, can be set to,
+    each a value, its name and what is said of it, and the one it is."""
+    if what == "mode":
+        mode = session.mode
+        return session.mode_choices(), mode[0] if mode is not None else None
+    option = session.option("model" if what == "model" else EFFORT)
+    if option is None:
+        return [], None
+    return [(c.value, c.name, c.description or "") for c in option.choices], _chosen_value(option)
+
+
+def _chosen_value(option: Any) -> str | None:
+    current = option.current
+    return current if isinstance(current, str) else None
+
+
+@command(name="agent.choose")
+async def agent_choose(what: str) -> None:
+    """Choose the mode, the model or the effort of this conversation's
+    agent (WHAT is `mode`, `model` or `effort`) from a menu at the pointer,
+    which a click on it in the input cell shows (doc/ACP.md 10.4).  Where
+    the frontend shows no such menu, it is asked in the prompt area."""
+    choose = {"mode": agent_mode, "model": agent_model, "effort": agent_effort}.get(what)
+    if choose is None:
+        raise RigError(f"There is nothing called {what!r} to choose: mode, model or effort")
+    session = _here()
+    offered, current = _values(session, what)
+    if not offered:
+        raise RigError(f"{session.title} offers no choice of {what}")
+    frame = _frame()
+    if not frame.draws_menus:
+        await choose()
+        return
+    items = [
+        {"id": value, "label": f"{'✓' if value == current else '   '}  {name}"}
+        for value, name, _ in offered
+    ]
+    chosen = await links.menu(frame, items)
+    if chosen is not None and chosen != current:
+        await choose(chosen)
+
+
+@command(name="agent.quota")
+async def agent_quota() -> None:
+    """Show what is known of the limits of the plan of this conversation's
+    account, one line for each window, in a menu at the pointer, which a
+    click on the plan ring under the input cell shows (doc/ACP.md 30.4).
+    "Ask again" asks the agent, where it is one that says.  Where the
+    frontend shows no such menu, the lines are a message."""
+    session = _here()
+    name = session.profile.name
+    found = quota.plan(name)
+    now = time.time()
+    said = quota.lines(found, now) if found is not None else []
+    if not said:
+        said = [quota.NOT_REPORTED]
+    frame = _frame()
+    asks = found is not None and found.asks
+    if not frame.draws_menus:
+        ed.message("; ".join(said))
+        if asks:
+            await session.ask_quota()
+        return
+    items = [{"id": f"line-{i}", "label": text} for i, text in enumerate(said)]
+    if asks:
+        items.append({"id": "again", "label": "Ask again"})
+    if await links.menu(frame, items) == "again":
+        await session.ask_quota()
+
+
+def _plan_changed(profile: str) -> None:
+    """The figures of PROFILE's plan changed: its conversations show them.
+    With no editor in this context, such as a server of terminal sessions
+    that a test runs alone, there is no conversation to show them."""
+    try:
+        editor_module.current()
+    except LookupError:
+        return
+    for session in sessions():
+        if session.profile.name == profile:
+            session.plan_changed()
+
+
+quota.listeners[__name__] = _plan_changed
+
+
+@command(name="agent.next_mode")
+async def agent_next_mode() -> None:
+    """Put this conversation's agent in its next mode, and after the last in
+    the first.  A mode in which the agent does not ask before it acts is
+    passed over: `agent.mode` chooses it, after it asks."""
+    session = _here()
+    offered = [m for m in session.mode_choices() if m[0] not in session.profile.unguarded]
+    if not offered:
+        raise RigError(f"{session.title} offers no modes")
+    mode = session.mode
+    values = [value for value, _, _ in offered]
+    at = values.index(mode[0]) + 1 if mode is not None and mode[0] in values else 0
+    chosen = offered[at % len(offered)]
+    await _told(session, session.set_mode(chosen[0]))
+    ed.message(f"{session.title}: mode {chosen[1]}")
 
 
 @command(name="agent.set")
@@ -1983,6 +2333,25 @@ async def agent_restart() -> None:
     that stopped when Rig did.  An agent that can send a conversation again
     fills the conversation with it."""
     await _restart(_here())
+
+
+@command(name="agent.copy_answer")
+def agent_copy_answer(label: str, serial: str) -> None:
+    """Copy what the agent said in a turn of the conversation LABEL, as the
+    Markdown that it sent, to the clipboard and the kill ring.  SERIAL is
+    an entry of that turn.  The button at the right of the line that says
+    how long the turn took runs this (doc/ACP.md 10.8)."""
+    session = next((s for s in sessions() if s.label == label), None)
+    if session is None:
+        raise RigError(f"There is no conversation {label}")
+    try:
+        text = session.transcript.answer(int(serial))
+    except ValueError:
+        text = ""
+    if not text:
+        raise RigError("This turn has no answer to copy")
+    ed.kill_ring.push([text], _frame(), source="copy")
+    ed.message("Copied the answer")
 
 
 @command(name="agent.close")

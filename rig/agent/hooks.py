@@ -34,7 +34,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from rig.agent import hook
+from rig.agent import hook, quota
+from rig.agent.acp import Meter
 from rig.agent.attention import Attention, Place, Waits, now
 
 HOOK = Path(__file__).with_name("hook.py")
@@ -270,6 +271,10 @@ class TerminalSession:
         found = limits(report)
         if found is not None:
             self.limits = found
+            # The same account as the conversations of this profile (doc/ACP.md 30.4).
+            for window, used in found.items():
+                kind = {"5h": "five_hour", "7d": "seven_day"}[window]
+                quota.note(self.name, Meter(kind, used=min(1.0, max(0.0, used / 100))))
         return {"print": status_text(report)}
 
 

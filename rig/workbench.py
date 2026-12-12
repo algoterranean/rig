@@ -9,15 +9,17 @@ items of the status bar.  Sent only to a frontend that claimed the capability
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from rig import conflict, vcs
 from rig.agent import status as agent_status
 from rig.debug import status as debug_status
 from rig.options import Option
+from rig.window import tab_title
 
 if TYPE_CHECKING:
     from rig.editor import Editor
+    from rig.text.buffer import Buffer
     from rig.window import Frame
 
 # Every region that can be shown and hidden, and the width in ems of those
@@ -75,6 +77,27 @@ def describe_regions(frame: Frame) -> dict[str, dict[str, Any]]:
     return described
 
 
+# A buffer with one of these locals is listed whatever it holds: a
+# conversation, a terminal, and one that names itself for its tab.
+_ALWAYS_LISTED = ("agent_session", "terminal", "tab_title")
+
+
+def _empty_and_internal(buffer: Buffer) -> bool:
+    """Whether BUFFER is one of the editor's own, such as `*scratch*` and
+    `*messages*`, and holds nothing: it is not listed in the project sidebar
+    until it does (doc/CONSISTENCY.md stage 3, Q3).  The rows are worked
+    out again at each sync, so one that fills or empties comes or goes."""
+    name = buffer.name
+    return (
+        len(name) > 1
+        and name.startswith("*")
+        and name.endswith("*")
+        and buffer.file is None
+        and len(buffer) == 0
+        and not any(key in buffer.locals for key in _ALWAYS_LISTED)
+    )
+
+
 def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
     from rig import filetree
 
@@ -97,11 +120,17 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
         # (scratch, messages, help) are under the default project.
         rows: list[dict[str, Any]] = []
         for buffer in workspaces.listed(workspace):
+            if buffer is not showing and _empty_and_internal(buffer):
+                continue
             row: dict[str, Any] = {
                 "name": buffer.name,
+                # What its tab says, which the row shows (doc/CONSISTENCY.md stage 3).
+                "title": tab_title(buffer),
                 "modified": bool(buffer.modified),
                 "active": buffer is showing and (workspace is frame.workspace or workspace.meta),
             }
+            if "agent_session" in buffer.locals:
+                row["kind"] = "agent"  # a conversation, which the sidebar colours
             if buffer.file is not None:
                 row["path"] = str(buffer.file)
                 state = filetree.state_of(editor, buffer)
@@ -183,6 +212,18 @@ def described_view(frame: Frame) -> Any:
     return frame.window if focus.id in frame.minibuffers else focus
 
 
+def describe_context(frame: Frame) -> dict[str, Any] | None:
+    """What the context panel of the options sidebar shows (doc/ACP.md
+    30.5): what the buffer of the window that the status bar describes
+    gives through its local `context_info`, which a conversation has.  None
+    while the options sidebar is hidden, and for any other buffer."""
+    if not frame.draws_workbench or not frame.regions.get("options", {}).get("shown"):
+        return None
+    give: Any = described_view(frame).buffer.locals.get("context_info")
+    found: Any = give() if callable(give) else None
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else None
+
+
 def give_up_questions(frame: Frame) -> None:
     """The user has turned to something else with the mouse: a question that
     was being asked is given up.  A prompt left open with the keyboard
@@ -248,8 +289,10 @@ def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, 
             continue
         text = f"{info.name}: {info.progress}" if info.progress else info.name
         left.append(_item(f"⟳ {text}", title="Running"))
-    line, _ = buffer.line_offset(window.cursor.pos)
-    right = [_item(f"Ln {line}, Col {window.cursor.column + 1}", "goto_line", "Go to line")]
+    right: list[dict[str, Any]] = []
+    if buffer.mode is None or buffer.mode.positions:
+        line, _ = buffer.line_offset(window.cursor.pos)
+        right.append(_item(f"Ln {line}, Col {window.cursor.column + 1}", "goto_line", "Go to line"))
     count = len(window.selections)
     if count > 1:
         right.append(_item(f"{count} selections"))
@@ -309,6 +352,12 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "outline" not in frame.sent_workbench or outlined != frame.sent_workbench["outline"]:
         body.append(["outline", outline.describe(frame)])
         frame.sent_workbench["outline"] = outlined
+    # The context panel at the top of the options sidebar, while that is shown
+    # and the window it is about shows a conversation (doc/ACP.md 30.5).
+    context = describe_context(frame)
+    if "context" not in frame.sent_workbench or context != frame.sent_workbench["context"]:
+        body.append(["context", context])
+        frame.sent_workbench["context"] = context
     status = describe_status(frame)
     if status != frame.sent_workbench.get("status"):
         body.append(["status", status[0], status[1]])

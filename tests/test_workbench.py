@@ -477,7 +477,6 @@ def test_a_buffer_of_code_has_a_tree_sitter_item_in_the_status_bar(
         # again for the whole editor: that is asked, and "no" loads nothing.
         assert ui.prompt is not None and ui.prompt.startswith("Loading tree-sitter turns")
         ui.type("n")
-        ui.keys("<return>")
         assert ui.message == "Tree-sitter was not loaded"
         item = tree_item(ui)
         assert item is not None and item["on"] is False and "command" in item
@@ -485,7 +484,6 @@ def test_a_buffer_of_code_has_a_tree_sitter_item_in_the_status_bar(
         assert value(ui, "'tree_sitter' in __import__('sys').modules") is False
         click()
         ui.type("y")
-        ui.keys("<return>")
         kept = "always"
     assert ui.prompt is None
     assert value(ui, "_f.window.buffer.option_values") == {"tree_sitter": kept}
@@ -533,7 +531,6 @@ def test_a_parser_loaded_for_a_grammar_that_fails_still_serves_the_other_buffers
     ui.idle()
     assert ui.prompt is not None and ui.prompt.startswith("Loading tree-sitter turns")
     ui.type("y")
-    ui.keys("<return>")
     assert ui.message == "No parse tree for json: LookupError: its grammar is not built"
     if not value(ui, "'tree_sitter' in __import__('sys').modules"):
         pytest.skip("tree-sitter is not installed")
@@ -652,12 +649,24 @@ def test_each_project_lists_its_open_buffers_and_meta_the_editors_own(
     # and the editor's own buffers are always under it, whatever the frame shows.
     ui.eval("ed.buffers.kill(ed.buffers.get('stray.txt'))")
     assert list(rows()) == ["meta", "alpha", "beta"] and rows()["meta"] == []
-    own = [(b["name"], b["active"]) for b in ui.model.workspaces[0]["buffers"]]
-    assert own == [("*scratch*", False), ("*messages*", False)]
+    # Of those, one that holds nothing is not listed, unless it is on show
+    # (doc/CONSISTENCY.md stage 3, Q3): `*scratch*` is empty, `*messages*` is not.
+
+    def own() -> list[tuple[str, bool]]:
+        ui.idle()
+        return [(b["name"], b["active"]) for b in ui.model.workspaces[0]["buffers"]]
+
+    assert value(ui, "len(ed.buffers.get('*scratch*'))") == 0
+    assert own() == [("*messages*", False)]
     ui.call("buffers.switch", "*scratch*")  # shown where the frame is: no project is switched to
     assert value(ui, "(_f.workspace.name, _f.window.buffer.name)") == ("alpha", "*scratch*")
-    own = [(b["name"], b["active"]) for b in ui.model.workspaces[0]["buffers"]]
-    assert own == [("*scratch*", True), ("*messages*", False)]
+    assert own() == [("*scratch*", True), ("*messages*", False)]
+    # It stays listed once it holds something, and goes again when it is emptied.
+    ui.type("note")
+    ui.call("buffers.switch", "b.txt")
+    assert own() == [("*scratch*", False), ("*messages*", False)]
+    ui.eval("_sb = ed.buffers.get('*scratch*'); _sb.delete(0, len(_sb))")
+    assert own() == [("*messages*", False)]
 
 
 # -- the outline in the options sidebar (WORKSPACE 5.6, ALG-38) -----------------------------------

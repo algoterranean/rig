@@ -257,6 +257,24 @@ body {
   background: var(--rig-input) !important;
 }
 
+/* The field's magnifier and placeholder, in `dim`, which is held to 4.5:1. */
+.rig-meta-centre {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+}
+
+.rig-symbol.rig-meta-magnifier {
+  stroke: var(--rig-dim);
+}
+
+.rig-meta-placeholder {
+  color: var(--rig-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .rig-meta-centre:hover,
 .rig-meta-toggle:hover {
   background: var(--rig-hover) !important;
@@ -293,7 +311,7 @@ body {
 .rig-toggle-line {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.1;
+  stroke-width: 1.3; /* the width of the chrome's symbols (doc/CONSISTENCY.md stage 5) */
   stroke-linecap: round;
 }
 
@@ -414,6 +432,25 @@ body {
   text-overflow: ellipsis;
 }
 
+/* The conversation of a session with an agent: the agent's sign before its
+   name, and both in the accent's colour, so that it stands apart from files
+   and the editor's own buffers.  The owner chose both (doc/CONSISTENCY.md Q2). */
+.rig-project-buffer.rig-agent-buffer:not(.rig-active) > .rig-buffer-name,
+.rig-project-buffer.rig-agent-buffer:not(.rig-active) > .rig-agent-icon {
+  color: var(--rig-accent);
+}
+
+.rig-agent-icon {
+  align-self: center;
+  margin-right: -0.2em; /* the row's gap is room enough */
+}
+
+/* After the sign, the name takes the room, and the dot stays at the right. */
+.rig-agent-icon + .rig-buffer-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .rig-project-name {
   /* It takes the room that is left, so that what follows it is at the right
      of the row: the dot, and the number of sessions that wait. */
@@ -488,6 +525,83 @@ body {
   min-height: 0;
   overflow: auto;
 }
+
+/* The context panel at the top of the options sidebar (ACP 30.5): its
+   height is its content's, and the outline has the rest. */
+.rig-context-pane {
+  flex: none;
+}
+
+.rig-context-body {
+  padding: 0.2em 0.9em 0.8em;
+  font-size: 0.9em;
+}
+
+.rig-context-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 1ch;
+}
+
+.rig-context-amount,
+.rig-context-tokens,
+.rig-context-share,
+.rig-context-note {
+  color: color-mix(in srgb, currentColor 60%, transparent);
+}
+
+.rig-context-bar {
+  display: flex;
+  height: 0.5em;
+  margin: 0.45em 0 0.6em;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.rig-context-segment {
+  height: 100%;
+}
+
+.rig-context-note {
+  margin: 0.2em 0 0.4em;
+}
+
+.rig-context-row {
+  display: grid;
+  grid-template-columns: 0.7em 1fr auto 4.5ch;
+  align-items: center;
+  gap: 0.8ch;
+  padding: 0.1em 0;
+}
+
+.rig-context-square {
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 2px;
+}
+
+.rig-context-tokens,
+.rig-context-share {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A part's colour by its place; what no part covers is the accent's, and
+   the free space is the bar's own grey. */
+.rig-context-colour-used {
+  background: var(--rig-accent);
+}
+.rig-context-colour-free {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+}
+.rig-context-colour-0 { background: #8a7cf0; }
+.rig-context-colour-1 { background: #4fb6a8; }
+.rig-context-colour-2 { background: #e0a24f; }
+.rig-context-colour-3 { background: #d9687a; }
+.rig-context-colour-4 { background: #6aa3e0; }
+.rig-context-colour-5 { background: #a3b85c; }
 
 /* A pane's heading with its buttons at the right. */
 .rig-pane-heading {
@@ -685,7 +799,8 @@ body {
 .rig-git-line {
   position: relative;
   display: block;
-  padding: 0.05em 0.5em 0.05em 0.4em;
+  /* A line in a tree of files is as far in as the directories that it is in. */
+  padding: 0.05em 0.5em 0.05em calc(0.4em + var(--rig-git-depth, 0) * 1.1em);
   white-space: pre;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -694,6 +809,46 @@ body {
 
 .rig-git-line:hover {
   background: var(--rig-hover);
+}
+
+/* The line of a file or of a directory is a row whose name gives way in its
+   middle, so that its end shows (doc/CONSISTENCY.md stage 5). */
+.rig-git-file,
+.rig-git-dir {
+  display: flex;
+  align-items: center;
+}
+
+.rig-git-file > .rig-git-twist,
+.rig-git-dir > .rig-git-twist,
+.rig-git-file > .rig-git-state {
+  flex: none;
+}
+
+/* The twist's glyph is not let make its line taller than a line of text. */
+.rig-git-file > .rig-git-twist,
+.rig-git-dir > .rig-git-twist {
+  line-height: 1;
+}
+
+.rig-git-path {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.rig-git-path-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rig-git-path-end {
+  flex: none;
+}
+
+.rig-git-dir .rig-git-path {
+  color: var(--rig-sidebar-heading);
 }
 
 /* The panel has the keyboard: the line the keys are about stands out. */
@@ -750,8 +905,10 @@ body {
   opacity: 0.7;
 }
 
+/* A heading of the panel is a sidebar's heading: the accent is for focus
+   and selection only (doc/CONSISTENCY.md stage 2). */
 .rig-git-heading {
-  color: var(--rig-git-heading);
+  color: var(--rig-sidebar-heading);
   font-weight: bold;
 }
 
@@ -773,6 +930,11 @@ body {
 
 .rig-git-ref-local {
   color: var(--rig-git-local);
+}
+
+/* The branch of `Head:`, after its sign, in the text's colour. */
+.rig-git-head-branch {
+  color: inherit;
 }
 
 /* The branch that is checked out has a box around it. */
@@ -1019,6 +1181,35 @@ body {
 
 .rig-toast-error {
   border-left-color: var(--rig-error);
+}
+
+/* A notice: a toast with buttons, which a click reaches. */
+.rig-notice {
+  pointer-events: auto;
+}
+
+.rig-notice-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5em;
+  margin-top: 0.4em;
+}
+
+.rig-notice-button {
+  font: inherit;
+  color: var(--rig-button-fg);
+  background: var(--rig-button);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0.15em 0.8em;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.rig-notice-dismiss {
+  color: inherit;
+  background: transparent;
+  border-color: var(--rig-border);
 }
 
 /* -- selections and cursors ----------------------------------------------- */
@@ -1268,22 +1459,35 @@ body {
   color: var(--rig-selected-fg, var(--rig-popup-note));
 }
 
-/* -- the key menu: a panel of keys over the bottom of the main area
-   (doc/KEYMENUS.md 6).  It is over the windows, which keep their size. ------- */
+/* -- the key menu: a panel of keys that floats over the main area, where the
+   prompt palette is (doc/KEYMENUS.md 6).  It is over the windows, which keep
+   their size. ---------------------------------------------------------------- */
 
 .rig-keymenu {
+  /* As the palette: in the middle of the width, 12% from the top, and as
+     wide, or wider when the columns need it.  The automatic margins put it
+     in the middle with no transform, so its text stays on whole pixels. */
   position: absolute;
+  top: 12%;
   left: 0;
   right: 0;
-  bottom: 0;
-  z-index: 19;
-  max-height: 50%;
+  margin: 0 auto;
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: min(720px, 86%);
+  max-width: 86%;
+  max-height: 80%;
+  /* Above the palette: a menu opened from a prompt is over it while it is
+     open, and the engine hides it while a prompt it did not open from has
+     the keyboard (doc/KEYMENUS.md K7). */
+  z-index: 21;
   overflow-y: auto;
-  padding: 0.5em 1em 0.7em;
+  padding: 0.6em 1.2em 0.8em;
   color: var(--rig-surface-fg);
   background: var(--rig-surface);
-  border-top: 1px solid var(--rig-border);
-  box-shadow: 0 -4px 14px color-mix(in srgb, var(--rig-shadow) 35%, transparent);
+  border: 1px solid var(--rig-border);
+  border-radius: 6px;
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--rig-shadow) 50%, transparent);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 13px;
   line-height: 1.5;
@@ -1584,7 +1788,14 @@ body {
   border-top: 2px solid transparent;
 }
 
+/* Every window's active tab has a line along its top: the accent's in the
+   window that has the keyboard, the border's in the others, so that the
+   focused window is told at once (doc/CONSISTENCY.md stage 5). */
 .rig-window-tabs .rig-tab-active {
+  border-top-color: var(--rig-border);
+}
+
+.rig-window:has(.rig-view.rig-focused) .rig-window-tabs .rig-tab-active {
   border-top-color: var(--rig-accent);
 }
 
@@ -1671,6 +1882,18 @@ body {
   margin-right: auto;
 }
 
+/* A row whose ground fits its text, such as a line of the user's message:
+   as wide as its text, at the left edge of the column that the text is in. */
+.rig-content.rig-fit {
+  flex: 0 1 auto;
+  box-sizing: border-box;
+}
+
+.rig-capped .rig-content.rig-fit {
+  margin-left: max(0px, calc((100% - var(--rig-max-width)) / 2));
+  margin-right: auto;
+}
+
 .rig-object {
   display: inline-block;
   vertical-align: bottom;
@@ -1688,8 +1911,22 @@ body {
 
 /* Blocks that are drawn below a line (ENGINE 4.3): the outputs of a
    notebook's cell.  The block takes a row of its own under the line's text. */
+/* A rule across the top of a row (ENGINE 4.3): between the rows of the box
+   of a group of tool calls in a conversation. */
+.rig-rule-top {
+  border-top: 1px solid var(--rig-border);
+}
+
 .rig-line.rig-has-below {
   flex-wrap: wrap;
+}
+
+/* The text has a size of its own before it grows, so that with the block's
+   100% it is more than the row holds and the block wraps under it.  With a
+   size of 0 the two fit on one row where there is no gutter, and the text
+   was drawn a character wide. */
+.rig-line.rig-has-below > .rig-content {
+  flex-basis: 1px;
 }
 
 .rig-below {
@@ -1698,6 +1935,33 @@ body {
   min-width: 0;
   cursor: default;
   user-select: none;
+}
+
+/* A run of a block below a line that a click runs a command on, such as
+   the button that copies a turn's answer: as quiet as the text around it
+   until the pointer is on it. */
+.rig-below-button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  margin-left: 0.6ch;
+  padding: 0.1em 0.3em;
+  vertical-align: middle;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.rig-below-button:hover {
+  opacity: 1;
+  color: var(--rig-fg);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.rig-symbol.rig-below-icon {
+  display: block;
 }
 
 .rig-below-text {
@@ -1730,6 +1994,163 @@ body {
 /* A field of several lines is as wide as the text that it is in. */
 .rig-inline-multiline {
   display: block;
+}
+
+/* One that says how many columns it takes (doc/ACP.md 10.4) is that wide at
+   most and never the whole of its line, and it is in the middle of the line,
+   as the palette is in the main area.  It has room around what is typed. */
+.rig-inline-centred {
+  --rig-field-pad: 0.9em;
+  box-sizing: border-box;
+  width: calc(var(--rig-field-columns) * 1ch + 2 * var(--rig-field-pad) + 2px);
+  max-width: 86%;
+  margin: 0.3em auto;
+  padding: 0.6em var(--rig-field-pad);
+  border-radius: 8px;
+}
+
+/* In a view whose text is a column, such as a conversation, the field is the
+   column: its left edge is the text's (doc/CONSISTENCY.md stage 4). */
+.rig-capped .rig-inline-centred {
+  width: 100%;
+  max-width: 100%;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* The row of information of such a field, under what is typed: one text at
+   the left and one at the right. */
+.rig-inline-info {
+  display: flex;
+  justify-content: space-between;
+  gap: 2ch;
+  margin-top: 0.5em;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rig-inline-info > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* What it clips is 6 pixels larger than it on each side, so that a ring's
+     box of 24 by 24 pixels is not cut (doc/CONSISTENCY.md stage 6). */
+  padding: 6px;
+  margin: -6px;
+}
+
+/* The items of a side, such as the model and the effort, apart. */
+.rig-inline-info-side {
+  display: flex;
+  gap: 1.5ch;
+}
+
+/* A choice that a click opens a menu of: with a mark that it opens. */
+.rig-inline-info-choice {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 0.3em;
+  margin: 0 -0.3em;
+}
+
+.rig-inline-info-choice::after {
+  content: " \2304";
+  opacity: 0.7;
+}
+
+.rig-inline-info-choice:hover {
+  color: var(--rig-fg);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* A ring that fills, such as how full a conversation's context is: beside the
+   model and the effort, as tall as their text. */
+.rig-inline-info-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  font-variant-numeric: tabular-nums;
+}
+
+.rig-meter-ring {
+  width: 1.1em;
+  height: 1.1em;
+  /* The arc starts at the top. */
+  transform: rotate(-90deg);
+}
+
+.rig-meter-ring circle {
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.rig-meter-track {
+  stroke: color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.rig-meter-fill {
+  stroke: var(--rig-fg);
+  stroke-linecap: round;
+}
+
+/* Nearly full: the colour of a warning. */
+.rig-meter-fill.rig-meter-high {
+  stroke: var(--rig-warning);
+}
+
+/* Used up: the colour of an error. */
+.rig-meter-fill.rig-meter-full {
+  stroke: var(--rig-error);
+}
+
+/* Nothing known: a grey ring, with no arc. */
+.rig-meter-unknown .rig-meter-track {
+  stroke: color-mix(in srgb, currentColor 22%, transparent);
+  stroke-dasharray: 2 2.5;
+}
+
+/* A meter that a click opens a menu of. */
+.rig-inline-info-button {
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.rig-inline-info-button:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* What is under a field's border, at its right, such as the ring of a
+   plan's limits (doc/ACP.md 30.4).  Out of the flow, so the box keeps its
+   size, with room made under the field for it. */
+.rig-inline-has-below {
+  position: relative;
+  margin-bottom: 2em;
+}
+
+.rig-inline-below {
+  position: absolute;
+  /* In by the field's padding, so that what is here is under the last item
+     of the row inside it: one ring above the other. */
+  right: var(--rig-field-pad, 0);
+  top: calc(100% + 0.35em);
+  display: flex;
+  gap: 1.5ch;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* The items are as small as those of the row inside the field.  The row
+   itself keeps the field's size, so that the padding that it is in by, in
+   em, is the field's own. */
+.rig-inline-below > * {
+  font-size: 0.85em;
+  line-height: 1.4;
 }
 
 /* -- scroll bars, in keeping with the rest ------------------------------------- */
@@ -2675,4 +3096,76 @@ body {
   .rig-preview-here {
     animation: none;
   }
+}
+
+/* Every control that a click hits takes a click over a box of at least 24 by
+   24 pixels, centred on it (WCAG 2.2, 2.5.8; doc/CONSISTENCY.md stage 6).  The
+   box is drawn by nothing and takes no room, so a control looks and sits as it
+   did, and a line with a button in it is no taller. */
+.rig-below-button,
+.rig-inline-info-button,
+.rig-tab-close,
+.rig-tab-tool,
+.rig-meta-toggle,
+.rig-pane-tool,
+.rig-media-tool,
+.rig-settings-close {
+  position: relative;
+}
+
+.rig-below-button::before,
+.rig-inline-info-button::before,
+.rig-tab-close::before,
+.rig-tab-tool::before,
+.rig-meta-toggle::before,
+.rig-pane-tool::before,
+.rig-media-tool::before,
+.rig-settings-close::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 24px);
+  height: max(100%, 24px);
+  transform: translate(-50%, -50%);
+}
+
+/* Tools that stand side by side would share their boxes: each is as wide
+   as its box, its icon in the middle. */
+.rig-pane-tool,
+.rig-tab-tool {
+  min-width: 24px;
+  text-align: center;
+}
+
+/* A strip of tabs clips what is outside it, so a tab's controls are as tall
+   as their box themselves, which makes the strip a few pixels taller.  The
+   grip that resizes a panel at the bottom lies over the top 3 pixels of its
+   strip: they are padding, so that the grip does not cover the controls. */
+.rig-tab-close,
+.rig-tab-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 24px;
+}
+
+.rig-panel-bottom > .rig-tabs {
+  padding-top: 3px;
+}
+
+/* The symbols of the chrome (`SYMBOLS` in icons.ts, doc/CONSISTENCY.md stage
+   5): one size, one width of stroke, in the colour of the text around. */
+.rig-symbol {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -0.125em;
 }

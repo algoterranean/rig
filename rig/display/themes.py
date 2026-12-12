@@ -31,6 +31,9 @@ REPAIR_FLOOR = 3.0
 # What the check asks of the text of `default`, and of every other face.
 DEFAULT_FLOOR = 4.5
 FACE_FLOOR = 3.0
+# What the faces of `[check] text`, which draw text to read, are held and
+# repaired to, in every theme (WCAG 2.2, 1.4.3; doc/CONSISTENCY.md stage 6).
+TEXT_FLOOR = 4.5
 # The colours of the standard palette that `base` has a dark and a light set of.
 PRIMARIES = ("red", "orange", "yellow", "green", "cyan", "blue", "magenta")
 FUNCTIONS = ("blend", "darken", "lighten", "contrast", "legible")
@@ -45,6 +48,7 @@ _VALUES: dict[str, tuple[type, ...]] = {
     "underline": (bool, str),
     "strike": (bool,),
     "box": (bool, str),
+    "pointer": (bool,),
 }
 _KINDS: dict[type, str] = {str: "text", int: "a number", float: "a number", bool: "true or false"}
 
@@ -77,6 +81,8 @@ class Raw:
     palette_for: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
     faces: dict[str, Attrs | str] = field(default_factory=dict[str, "Attrs | str"])
     not_text: list[str] = field(default_factory=list[str])
+    # Faces that draw text to read, held to TEXT_FLOOR.
+    text: list[str] = field(default_factory=list[str])
     # Face -> the face whose ground it is drawn on, where that is not the text's.
     drawn_on: dict[str, str] = field(default_factory=dict[str, str])
     # The contrast its text is held to, where that is more than the usual.
@@ -95,6 +101,9 @@ class Repair:
     after: str | None  # None: the attribute was dropped
     ratio_before: float
     ratio_after: float
+    # "pair": two colours from two sources (T7); "text": a face of `[check] text`
+    # under TEXT_FLOOR, which every theme, ported or not, has repaired.
+    kind: str = "pair"
 
 
 @dataclass
@@ -119,6 +128,7 @@ class Theme:
     not_text: frozenset[str]
     drawn_on: dict[str, str]
     floor: float | None = None
+    text: frozenset[str] = frozenset()
     stamps: tuple[tuple[Path, tuple[int, int] | None], ...] = ()
 
 
@@ -368,6 +378,9 @@ def parse(text: str, name: str, origin: str, path: Path) -> Raw:
     not_text = checks.get("not-text", [])
     if not isinstance(not_text, list):
         raise ThemeError(f"{path}: [check] not-text is not a list")
+    text = checks.get("text", [])
+    if not isinstance(text, list):
+        raise ThemeError(f"{path}: [check] text is not a list")
     drawn_on = checks.get("on", {})
     if not isinstance(drawn_on, dict):
         raise ThemeError(f"{path}: [check] on is not a table")
@@ -391,6 +404,7 @@ def parse(text: str, name: str, origin: str, path: Path) -> Raw:
         },
         faces=check_faces(_table(data, "faces", path), str(path)),
         not_text=[str(face) for face in cast(list[Any], not_text)],
+        text=[str(face) for face in cast(list[Any], text)],
         drawn_on={str(k): str(v) for k, v in cast(dict[Any, Any], drawn_on).items()},
         floor=float(floor) if floor is not None else None,
     )
@@ -653,7 +667,9 @@ def _work_out(chain: list[Raw]) -> Theme:
     drawn_on: dict[str, str] = {}
     for link in reversed(chain):
         drawn_on.update(link.drawn_on)
+    text = frozenset(face for link in chain for face in link.text) - not_text
     repairs = _repair(faces, own_colours, values, not_text, drawn_on)
+    repairs += _hold_text(faces, text, drawn_on)
     return Theme(
         name=first.name,
         title=first.title or first.name,
@@ -669,6 +685,7 @@ def _work_out(chain: list[Raw]) -> Theme:
         defaulted=[key for key in PRIMARIES if key not in given],
         repairs=repairs,
         not_text=not_text,
+        text=text,
         drawn_on=drawn_on,
         floor=next((link.floor for link in chain if link.floor is not None), None),
     )
@@ -726,6 +743,45 @@ def _repair(
     return repairs
 
 
+def toward_legible(colour: str, ground: str, toward: str, floor: float) -> str:
+    """COLOUR blended toward TOWARD by the least amount, in hundredths, that
+    makes it FLOOR to 1 on GROUND; TOWARD itself where nothing short of it is."""
+    for step in range(1, 100):
+        mixed = blend(toward, colour, step / 100)
+        if contrast(mixed, ground) >= floor:
+            return mixed
+    return toward
+
+
+def _hold_text(
+    faces: dict[str, Attrs], text: frozenset[str], drawn_on: dict[str, str]
+) -> list[Repair]:
+    """Bring each face of TEXT that is under TEXT_FLOOR up to it, toward the
+    theme's text colour, or toward its ground where the face is drawn on a
+    ground that the text colour is not legible on (doc/CONSISTENCY.md stage 6)."""
+    default = faces.get("default", {})
+    ends = [cast(str, default[key]) for key in ("fg", "bg") if is_colour(default.get(key))]
+    repairs: list[Repair] = []
+    for face in sorted(text):
+        attrs = faces.get(face)
+        if attrs is None or not is_colour(attrs.get("fg")) or not ends:
+            continue
+        behind = background_of(faces, face, drawn_on)
+        if behind is None:
+            continue
+        before = contrast(attrs["fg"], behind)
+        if before >= TEXT_FLOOR:
+            continue
+        toward = max(ends, key=lambda end, on=behind: contrast(end, on))
+        better = toward_legible(attrs["fg"], behind, toward, TEXT_FLOOR)
+        after = contrast(better, behind)
+        if after <= before:
+            continue
+        repairs.append(Repair(face, "fg", attrs["fg"], better, before, after, "text"))
+        attrs["fg"] = better
+    return repairs
+
+
 # -- the check ----------------------------------------------------------------------------
 
 
@@ -752,6 +808,8 @@ def check(name: str) -> Report:
         if behind is None:
             continue
         floor = DEFAULT_FLOOR if face == "default" else FACE_FLOOR
+        if face in theme.text:
+            floor = TEXT_FLOOR
         if theme.floor is not None:
             floor = max(floor, theme.floor)  # a high contrast theme: every text
         ratio = contrast(attrs["fg"], behind)

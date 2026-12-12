@@ -60,7 +60,8 @@ export type Line =
   | { id: string; section: SectionName; kind: "heading"; title: string; count: number; listed: number }
   | { id: string; section: "header"; kind: "head"; branch: string | null; hash: string | null; subject: string }
   | { id: string; section: "header"; kind: "merge"; upstream: string; subject: string }
-  | { id: string; section: FileSection; kind: "file"; path: string; state: string; unfolded: boolean }
+  | { id: string; section: FileSection; kind: "file"; path: string; state: string; unfolded: boolean; depth?: number }
+  | { id: string; section: FileSection; kind: "dir"; path: string; depth: number }
   | { id: string; section: HunkSection; kind: "hunk"; path: string; hunk: GitHunk }
   | { id: string; section: "stashes"; kind: "stash"; ref: string; subject: string }
   | { id: string; section: "unpulled" | "unpushed" | "recent"; kind: "commit"; commit: GitCommit };
@@ -85,8 +86,8 @@ export function sectionsOf(info: GitInfo): Section[] {
   // TOTAL is how many there are when the engine listed only the first of them.
   const list = (name: SectionName, title: string, lines: Line[], total = 0) => {
     if (lines.length === 0) return;
-    // A hunk is a line of its file, not one more thing in the list.
-    const listed = lines.filter((line) => line.kind !== "hunk").length;
+    // A hunk is a line of its file, and a directory a line of its files: neither is one more thing in the list.
+    const listed = lines.filter((line) => line.kind !== "hunk" && line.kind !== "dir").length;
     const first: Line = { id: `heading:${name}`, section: name, kind: "heading", title, count: Math.max(listed, total), listed };
     out.push({ name, first, rest: lines });
   };
@@ -94,10 +95,10 @@ export function sectionsOf(info: GitInfo): Section[] {
     list(
       name,
       title,
-      info[name].flatMap((row): Line[] => {
-        const file: Line = { id: `${name}:${row.path}`, section: name, kind: "file", path: row.path, state: row.state, unfolded: row.hunks !== undefined };
-        if (row.hunks === undefined || (name !== "changes" && name !== "staged")) return [file];
-        return [file, ...row.hunks.map((hunk): Line => ({ id: `hunk:${name}:${row.path}:${hunk.ranges}`, section: name, kind: "hunk", path: row.path, hunk }))];
+      treeOf(name, info[name]).flatMap(({ row, dirs, depth }): Line[] => {
+        const file: Line = { id: `${name}:${row.path}`, section: name, kind: "file", path: row.path, state: row.state, unfolded: row.hunks !== undefined, depth };
+        if (row.hunks === undefined || (name !== "changes" && name !== "staged")) return [...dirs, file];
+        return [...dirs, file, ...row.hunks.map((hunk): Line => ({ id: `hunk:${name}:${row.path}:${hunk.ranges}`, section: name, kind: "hunk", path: row.path, hunk }))];
       }),
       info[name].length,
     );
@@ -123,9 +124,49 @@ export function sectionsOf(info: GitInfo): Section[] {
   return out;
 }
 
-/** The lines on show, top to bottom: a folded section is its first line alone. */
+/**
+ * The files of a section as a tree, as the file tree has them (doc/CONSISTENCY.md
+ * stage 5): in the order of their paths, each after a line for each directory
+ * that it is the first file in, at its depth.
+ */
+export function treeOf(section: FileSection, rows: GitRow[]): { row: GitRow; dirs: Line[]; depth: number }[] {
+  const sorted = [...rows].sort((a, b) => treeOrder(a.path, b.path));
+  let open: string[] = []; // the directories of the file before
+  return sorted.map((row) => {
+    const parts = row.path.split("/").slice(0, -1);
+    let same = 0;
+    while (same < parts.length && same < open.length && parts[same] === open[same]) same++;
+    const dirs = parts.slice(same).map((_, index): Line => {
+      const path = parts.slice(0, same + index + 1).join("/");
+      return { id: `dir:${section}:${path}`, section, kind: "dir", path, depth: same + index };
+    });
+    open = parts;
+    return { row, dirs, depth: parts.length };
+  });
+}
+
+/** The order of the file tree: at each level, directories before files, and each by its name. */
+export function treeOrder(a: string, b: string): number {
+  const x = a.split("/");
+  const y = b.split("/");
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const xDir = i < x.length - 1;
+    const yDir = i < y.length - 1;
+    if (xDir !== yDir) return xDir ? -1 : 1;
+    const [p, q] = [x[i] as string, y[i] as string];
+    if (p !== q) return p < q ? -1 : 1;
+  }
+  return x.length - y.length;
+}
+
+/** The lines on show, top to bottom: a folded section is its first line alone, and a folded directory hides what is in it. */
 export function visibleLines(sections: Section[], folded: ReadonlySet<string>): Line[] {
-  return sections.flatMap((section) => (folded.has(section.name) ? [section.first] : [section.first, ...section.rest]));
+  return sections.flatMap((section) => {
+    if (folded.has(section.name)) return [section.first];
+    const shut = section.rest.flatMap((line) => (line.kind === "dir" && folded.has(line.id) ? [`${line.path}/`] : []));
+    const inside = (line: Line) => (line.kind === "dir" || line.kind === "file" || line.kind === "hunk") && shut.some((dir) => line.path.startsWith(dir));
+    return [section.first, ...section.rest.filter((line) => !inside(line))];
+  });
 }
 
 /**
@@ -138,7 +179,8 @@ export function pointAfter(lines: Line[], was: string | null, index: number): st
   return (lines[Math.max(0, Math.min(lines.length - 1, index))] as Line).id;
 }
 
-export type Action = { command: string; args: (string | boolean)[] } | { fold: SectionName } | { unfold: [HunkSection, string]; open: boolean } | null;
+/** A fold is of a section, by its name, or of a directory, by its line's id. */
+export type Action = { command: string; args: (string | boolean)[] } | { fold: string } | { unfold: [HunkSection, string]; open: boolean } | null;
 
 /** The files that are unfolded to their hunks, as the engine is told them. */
 export function unfoldedFiles(info: GitInfo): [HunkSection, string][] {
@@ -157,6 +199,7 @@ export function unfoldedAfter(unfolded: [HunkSection, string][], action: { unfol
 export function tabAction(line: Line): Action {
   if (line.kind === "file" && (line.section === "changes" || line.section === "staged")) return { unfold: [line.section, line.path], open: !line.unfolded };
   if (line.kind === "hunk") return { unfold: [line.section, line.path], open: false };
+  if (line.kind === "dir") return { fold: line.id };
   return { fold: line.section };
 }
 
@@ -225,6 +268,8 @@ export function openAction(line: Line, top: string): Action {
       return { command: "git.show_commit", args: [line.commit.hash] };
     case "stash":
       return { command: "git.show_commit", args: [line.ref] };
+    case "dir":
+      return { fold: line.id };
     default:
       return { fold: line.section };
   }

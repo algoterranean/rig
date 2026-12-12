@@ -372,7 +372,6 @@ def test_a_save_while_the_file_is_being_read_wins(ui: HeadlessUI, tmp_path: Path
     wait_for(lambda: value(ui, "_was_read.is_set()"), "the file to be read")
     ui.keys("C-x", "C-s")
     ui.type("o")  # asked, because the file changed: the buffer is written over it
-    ui.keys("<return>")  # the file is the buffer's text again
     ui.eval("_go.set()")
     wait_for(lambda: not value(ui, "ed.disk._looking"), "the look at the disk")
     # What was read is older than the save, and is not put in the buffer.
@@ -443,8 +442,7 @@ def changed_under(ui: HeadlessUI, file: Path) -> None:
 def answer(ui: HeadlessUI, typed: str) -> None:
     ui.keys("C-x", "C-s")
     assert ui.prompt is not None and "a.txt changed on disk since it was read" in ui.prompt
-    ui.type(typed)
-    ui.keys("<return>")
+    ui.type(typed)  # one letter answers, with no Return
 
 
 def test_a_buffer_knows_that_its_file_changed(tmp_path: Path) -> None:
@@ -483,7 +481,7 @@ def test_a_save_over_a_changed_file_can_be_cancelled(ui: HeadlessUI, tmp_path: P
     answer(ui, "q")
     assert file.read_text() == "theirs\n" and ui.message == "Not saved"
     assert value(ui, "ed.buffer.modified") is True
-    answer(ui, "what")  # an answer that is none of them writes nothing either
+    answer(ui, "w")  # a letter that is none of them writes nothing either
     assert file.read_text() == "theirs\n"
     ui.keys("C-x", "C-s")
     ui.keys("C-g")
@@ -494,7 +492,7 @@ def test_a_save_over_a_changed_file_can_be_cancelled(ui: HeadlessUI, tmp_path: P
 def test_a_save_over_a_changed_file_can_compare_first(ui: HeadlessUI, tmp_path: Path) -> None:
     file = tmp_path / "a.txt"
     changed_under(ui, file)
-    answer(ui, "compare")  # the word is taken as its letter is
+    answer(ui, "c")
     assert file.read_text() == "theirs\n"
     assert value(ui, "ed.buffer.modified") is True
     # The file as it is on disk is at the left, and the buffer at the right.

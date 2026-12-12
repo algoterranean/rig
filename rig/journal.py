@@ -383,11 +383,15 @@ def _offer(frame: Any) -> None:
     count = len(journal.left_behind())
     if count:
         what = "a buffer" if count == 1 else f"{count} buffers"
-        editor.message(
-            f"Unsaved text from {what} was kept when the editor last stopped: M-x recover",
-            kind="warning",
-            frame=frame,
-        )
+        said = f"Unsaved text from {what} was kept when the editor last stopped"
+        if not frame.draws_workbench:
+            # A frontend that draws no notice is told the command to type.
+            editor.message(f"{said}: M-x recover", kind="warning", frame=frame)
+            return
+        # A notice with a button that recovers, which stays until it is dismissed
+        # (doc/CONSISTENCY.md stage 3): the user is not asked to remember a command.
+        editor.message(f"{said}.", kind="log")
+        frame.show_message(f"{said}.", "warning", [("Recover…", "recover")])
 
 
 after_change.add(_changed)

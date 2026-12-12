@@ -70,7 +70,7 @@ def test_a_session_gives_the_modes_the_options_and_the_commands(tmp_path: Path) 
     assert report.error == "" and not report.wanted_login
     assert report.opened is not None and report.opened.session_id == "session-1"
     assert report.opened.modes is not None and report.opened.modes.current == "default"
-    assert [option.id for option in report.opened.options] == ["model", "fast"]
+    assert [option.id for option in report.opened.options] == ["model", "effort", "fast"]
     assert report.commands is not None
     assert [command.name for command in report.commands] == ["review", "compact"]
     assert report.updates == {"available_commands_update": 1, "made_up_update (not known)": 1}

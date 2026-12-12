@@ -5,6 +5,7 @@
 // the `layout` event that answers it.
 
 import type { PanelInfo, TabInfo } from "./model.ts";
+import { symbolElement } from "./icons.ts";
 
 export type Anchor = string | { view: number; line: number; offset: number };
 
@@ -186,7 +187,8 @@ export class MainArea {
     button.dataset["index"] = String(index);
     button.setAttribute("role", "tab");
     button.setAttribute("aria-selected", tab.active ? "true" : "false");
-    button.title = tab.path ?? tab.title;
+    // It says what the buffer says of itself; its file, or its own name, is the tooltip.
+    button.title = tab.path ?? tab.name ?? tab.title;
     const title = document.createElement("span");
     title.className = "rig-tab-title rig-buffer-name";
     title.textContent = tab.title; // text, never markup
@@ -196,7 +198,7 @@ export class MainArea {
     dot.setAttribute("aria-label", "Not saved");
     const close = document.createElement("span");
     close.className = "rig-tab-close";
-    close.textContent = "×";
+    close.append(symbolElement("close"));
     close.title = "Close";
     close.setAttribute("role", "button");
     close.setAttribute("aria-label", `Close ${tab.title}`);
@@ -322,7 +324,7 @@ export class MainArea {
       title.textContent = tab.title; // text, never markup
       const close = document.createElement("span");
       close.className = "rig-tab-close";
-      close.textContent = "×";
+      close.append(symbolElement("close"));
       close.title = "Close";
       close.setAttribute("role", "button");
       close.setAttribute("aria-label", `Close ${tab.title}`);
@@ -337,11 +339,11 @@ export class MainArea {
       strip.append(button);
     }
     const tools = div("rig-tab-tools");
-    const tool = (label: string, title: string, action: string, arg?: string) => {
+    const tool = (symbol: string, title: string, action: string, arg?: string) => {
       const b = document.createElement("span");
       b.className = "rig-tab-tool";
       b.dataset["action"] = action;
-      b.textContent = label;
+      b.append(symbolElement(symbol));
       b.title = title;
       b.setAttribute("role", "button");
       b.setAttribute("aria-label", title);
@@ -350,10 +352,10 @@ export class MainArea {
       tools.append(b);
     };
     // A panel that can be given another tab (the terminals') has a button for it.
-    if (panel.new_tab) tool("+", "New tab", "new_tab");
-    if (side) tool("⧉", "Float", "float");
-    else tool("▁", "Dock at the bottom", "dock", "bottom");
-    tool("–", "Hide", "hide");
+    if (panel.new_tab) tool("plus", "New tab", "new_tab");
+    if (side) tool("float", "Float", "float");
+    else tool("dock-bottom", "Dock at the bottom", "dock", "bottom");
+    tool("minus", "Hide", "hide");
     strip.append(tools);
     // Drag the strip to a side of the frame to dock the panel there, or to the middle to float it.
     strip.addEventListener("pointerdown", (event) => {

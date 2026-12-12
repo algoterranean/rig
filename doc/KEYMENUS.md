@@ -40,7 +40,7 @@ key, so a user finds a command by reading.
 | K4 | A menu closes after a key unless the menu or the item has `stay`. | These are the blue and red heads of a hydra, with one word in place of the colours. |
 | K5 | The open menu takes every key of the keyboard. `C-g` and `<escape>` always close it. `q` closes it and `<backspace>` goes back to the menu before, unless an item has that key. | A menu whose keys sometimes go to the text is hard to predict. The two keys that always close are the two that cancel everywhere else. |
 | K6 | A key that the menu does not have gives a warning and the menu stays open. The option `key_menu_foreign_keys = "run"` closes the menu instead and lets the key do what it does elsewhere. | The first is what bitmacs does (`:foreign-keys warn`). The second is the other common choice, and one option covers it. |
-| K7 | The menu is hidden and takes no key while a prompt has the keyboard, or while a command waits for one key (`Ask.char`). A menu cannot be opened from a prompt. | An item that stays open can run a command that asks a question. The answer must go to the question, and a click on an item of a visible menu would be taken as the answer. |
+| K7 | A menu can be opened wherever the keyboard is, a prompt or the input cell of a conversation included, and then takes the keys there. It is hidden and takes no key while another prompt has the keyboard, or while a command waits for one key (`Ask.char`). | The key that opens the main menu must work everywhere, or the menu is no way to find a command. An item that stays open can run a command that asks a question: the answer must go to the question, and a click on an item of a visible menu would be taken as the answer. |
 | K8 | Menus are changed in two places: the `[menus]` table of `~/.rig/settings.toml`, and Python (`ed.key_menus`) in `init.py` or an extension. | The ticket asks for either, and both are cheap. The file is for a user who wants one more key, and Python is for a title that is worked out or a menu that an extension brings. |
 | K9 | The `[menus]` table is a list of changes that is applied over the menus that code defined, each time a menu is used. Code never sees the changes. | The file is read again whenever it is saved. With the changes kept apart, reading it again cannot leave anything of the earlier version behind. |
 | K10 | A project's `.rig/settings.toml` may not change menus. | That file is read without asking from a directory that may have come from anywhere (SETTINGS S3). A menu says which command a key runs. |
@@ -154,7 +154,10 @@ item with more than one key.
 `Dispatcher._begin` gives a key to `KeyMenus.feed` before it looks in any
 keymap, when all of these hold: the frame has an open menu, the key is not a
 mouse key, no command is waiting for a key (`Ask.char`), and the focused
-view is not a minibuffer. `feed` then does one of these things.
+view is not a minibuffer, or is the one the menu was opened from
+(`KeyMenus.takes_keys`). `Open.over` is that minibuffer. A command of the
+menu runs as its own key would in that view. `feed` then does one of these
+things.
 
 | Key | What happens |
 |---|---|
@@ -246,12 +249,14 @@ that do not fit the height are cut with an ellipsis. The rows use the popup
 faces, with the accent face for keys. The cursor is not shown while it is
 under the menu.
 
-**The Electron frontend** draws a panel docked at the bottom of the main
-area, over the windows. The panel is not a region (`CLAUDE.md`), and the
-windows keep their size under it. `frontend/src/renderer/keymenu.ts` holds
-the panel. The columns are laid out by CSS and wrap when the main area is
-narrow, and the panel scrolls when it would be taller than half of the main
-area. An item that opens a menu has `›` after its label, and the key of an
+**The Electron frontend** draws a panel that floats over the main area and
+the windows, where the palette of a prompt such as `C-x C-f` is: in the
+middle of the main area's width, and 12% of its height from its top. The
+panel is not a region (`CLAUDE.md`), and the windows keep their size under
+it. `frontend/src/renderer/keymenu.ts` holds the panel. The panel is as wide
+as the palette, and wider when its columns need it, up to 86% of the main
+area. The columns are laid out by CSS and wrap when the main area is narrow,
+and the panel scrolls when it would be taller than 80% of the main area. An item that opens a menu has `›` after its label, and the key of an
 item that stays open has a dotted line under it. An item is dimmed when it
 cannot run, or when the keys typed so far no longer lead to it. A
 click on an item sends its keys.

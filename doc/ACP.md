@@ -409,9 +409,12 @@ Rig shows what it knows of the billing and does not guess.
 - A variable that selects a cloud provider, such as
   `CLAUDE_CODE_USE_BEDROCK`, is left alone, because an organisation sets it
   on purpose. The header then says "Billed through Bedrock".
-- How much of a plan's limit is used is not in ACP. The header says
-  "Plan limit: not reported" for an ACP session. A terminal session of
-  Claude can report it (section 15.4).
+- How much of a plan's limit is used is not in ACP itself. The plan ring of
+  the input cell says "Plan: not reported" until an agent reports it, and
+  so does the header of a conversation that has no input cell
+  (doc/CONSISTENCY.md, stage 1). A terminal session of
+  Claude can report it (section 15.4). Section 30 describes the reports
+  that the adapters now send, and how Rig is to show them.
 
 ## 9. Sessions
 
@@ -450,6 +453,8 @@ runs and while none does.
   section 14.
 - Nothing starts a session except a command that a person runs (R6). That
   command is also the user's consent to what the agent sends to its vendor.
+  Starting Rig again continues the conversations that it had open, which
+  the owner decided on 2026-12-12 (section 14).
   Rig shows no notice on first use, which the user decided on 2026-12-04.
 - The first time that an agent is started in a project, Rig asks "Start
   Claude in PATH? It follows the instructions in this project's files." A
@@ -489,7 +494,7 @@ cancelled. The agent ends the turn with the stop reason `cancelled`.
 
 A conversation is a buffer named `*agent: claude*`, with a number when a
 project has several: `*agent: claude<2>*`. Its mode is `agent`, which is
-derived from `MarkdownMode`, so the agent's words are coloured as Markdown.
+derived from `MarkdownMode`.
 The mode has `interactive = False`: a plain key in the conversation is a
 command, as in `SpecialMode`.
 
@@ -506,10 +511,8 @@ command, as in `SpecialMode`.
  Claude · /Users/pls/projects/rig · mode: default · model: opus
  Not passed to Claude: ANTHROPIC_API_KEY
 
- ▍You
  Why does test_hunk_patch fail on a file with no newline at the end?
 
- ▍Claude
  The patch that `hunk_patch` builds leaves out the marker line.
 
    ● Read   rig/git.py                                         done
@@ -522,7 +525,6 @@ command, as in `SpecialMode`.
    ▸ Keep the marker line
    · Run the tests of git
 
- ───────────────────────────────────────────────────────────────
  > ▯
 ```
 
@@ -535,15 +537,16 @@ start and one at its end, so that it can be replaced in place.
 
 | Update | What it becomes |
 |---|---|
-| `user_message_chunk` | Text under a heading `▍You`. Rig also writes this entry itself when a prompt is sent, and ignores the agent's copy of it unless a session is being loaded. |
-| `agent_message_chunk` | Text under a heading with the profile's title. Chunks with the same `messageId` are one entry. |
+| `user_message_chunk` | Its text, on a ground of its own (section 10.8). Rig also writes this entry itself when a prompt is sent, and ignores the agent's copy of it unless a session is being loaded. |
+| `agent_message_chunk` | Its text, drawn as Markdown (section 10.7), with no dot before it. Chunks with the same `messageId` are one entry. |
 | `agent_thought_chunk` | Text in the face `agent-thought`, folded to one line, "Thinking", unless the option `agent_show_thoughts` is on. |
 | `tool_call` | One line: a sign for the status, the `kind` as a word, the `title`, and the status. The `locations` make the line a link to a file and a line. |
 | `tool_call_update` | The same entry, drawn again. Fields that are absent keep their value. |
+| a `terminal` in a tool call's `content` | What the command wrote, which is the tool call's output, shown when the call is opened. Rig offers no terminal of its own, but `codex-acp` names its command's terminal so, and sends what the command writes in the updates' `_meta`: `terminal_output_delta.data`, each piece after the last, and `terminal_exit.exit_code`. An exit status that is not 0 is the output's last line. Verified with `codex-acp` 2.14.1 on 2026-12-12. |
 | a `diff` in a tool call's content | The counts of lines added and removed on the tool call's line. `d` opens the comparison (section 11.2). |
-| other content of a tool call | Up to `agent_tool_output_lines` lines of it under the tool call, and a line that says how many more there are. `RET` on that line shows all of it in a buffer. |
+| other content of a tool call | In the tool call's details (section 10.9). Folded, a preview: its first `agent_tool_output_lines` lines that are not blank, each cut at 100 characters, and a line that says how many more there are. A click on the preview, or `RET` on it, opens the output in place: every line, blank ones too, up to 500 of them, and under them a link, "show less", that folds it again. An open output's lines are not links, so that a press there can start a selection. When there are more than 500 lines, a link above "show less" shows all of them in a buffer. An output that opens and folds has the sign of a line that does, ▸ or ▾, over the end of its first line's indent, and a click on it opens or folds it. |
 | `plan` | The entry `▍Plan`, which is always just above the input cell and is replaced whole by each update. |
-| a prompt that is queued | Its text under the heading `▍You · queued`, after the plan and in the plan's entry, until it is sent or taken back (section 9.3). |
+| a prompt that is queued | Its text, drawn as the user's messages are and followed by "· queued", after the plan and in the plan's entry, until it is sent or taken back (section 9.3). |
 | `available_commands_update` | Nothing in the text. The commands are offered when `/` is typed (section 13). |
 | `current_mode_update`, `config_option_update`, `session_info_update` | The header line, drawn again. A title from the agent becomes the title of the window's tab. |
 | `usage_update` | The right of the status bar (section 13). |
@@ -570,6 +573,28 @@ the conversation with `view.embed`. It has its own buffer, so it has its own
 undo history, and what the session writes above it cannot disturb what is
 being typed.
 
+- The cell is two lines tall while it holds fewer, and grows to twelve. It
+  is as wide as the conversation's column, 90 columns of its font at most
+  (`COLUMN`, sent as the window's `max_columns`), and its left edge is the
+  text's (doc/CONSISTENCY.md stage 4).
+- A row inside the cell, under what is typed, has the mode at the left, and
+  the model and the effort at the right. An agent that has no modes has
+  nothing at the left, one that names no model has its own name at the
+  right, and one whose model offers no choice of effort (an option of the
+  category `thought_level`) has no effort. The row follows the session as
+  the header does. A press on the row gives the cell the keyboard.
+- The mode, the model and the effort are choices. A click on one shows a
+  menu of what it can be, with a mark at what it is, and what is chosen is
+  set (`agent.choose`; the engine asks the frontend for the menu with
+  `ui.context_menu`). A frontend that shows no menus asks in the prompt
+  area, as `agent.mode`, `agent.model` and `agent.effort` do. A mode in
+  which the agent does not ask before it acts is asked about first, as
+  `agent.mode` asks.
+- Shift+Tab in the conversation or the cell puts the agent in its next
+  mode, and after the last in the first (`agent.next_mode`). A mode in
+  which the agent does not ask before it acts is passed over, so that a
+  key that goes round the modes never lands there: the menu or
+  `agent.mode` chooses it, after asking.
 - `<return>` sends the prompt. `S-<return>` and `C-j` start a new line.
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
@@ -642,6 +667,151 @@ that gives the turns, the tool calls and the plan of the conversation as
 symbols. The options sidebar then shows them as a tree, as it shows the
 outline of any buffer, and the search of everything finds them. The user
 decided on 2026-12-04 that stage 3 builds this.
+
+Since doc/CONSISTENCY.md stage 5: a turn is the first words of what the
+user said, and, where two turns begin alike, the time at which each was
+sent ("run the tests · 8:10 PM"; a prompt replayed from the agent's
+history has no time). A tool call is the words of its line in the
+conversation ("Ran date"), so that its verb is said once, and its kind is
+`tool-` and the tool's kind, which the Electron frontend draws as the
+kind's symbol (`SYMBOLS` in `icons.ts`) and not as the "f" of a function.
+
+### 10.7 The agent's Markdown (`rig/agent/markup.py`)
+
+The agent writes Markdown, and the conversation draws it: the markup is
+hidden, and what it marks is drawn in a face. Only the agent's messages are
+drawn so. What the user wrote, the agent's reasoning, tool calls and notes
+are drawn as they are.
+
+| # | Decision | Reason |
+|---|---|---|
+| M1 | The buffer keeps the text as the agent wrote it. Spans of the layer `agent` lay over it: `invisible` hides the markup, `face` gives what it marks a face, and `before_text` draws a bullet, a bar or a box in the place of a mark. | The text is copied, searched and kept as Markdown. Both frontends draw it with no change, since the engine leaves out hidden text when it sends a line (ENGINE 4.3). A document drawn from blocks, as the preview of a file is (doc/PREVIEW.md), would have no text in which to select, search or put the input cell. |
+| M2 | The parser is that of the preview, `rig/markdown.py`. A piece of text that it gives has its line and its offset, so everything on a line of a paragraph or a heading that is not in such a piece is markup, and is hidden. | No second parser to keep. CommonMark's rules for emphasis are not simple, and a parser of its own here would differ from the preview's. |
+| M3 | Bold, italic, struck-out text, code, headings, links, lists, task lists, quotes, rules and code blocks are drawn. A table and HTML are left as they were written. | A table whose pipes were hidden would lose its columns. A table drawn as one needs the frontend's layout, which a buffer's lines do not have. |
+| M4 | A list keeps its indent and its numbers. A bullet `-`, `*` or `+` is drawn as `•`, a task's box as `☐` or `☑`, a quote's `>` as `▎`, and a rule as a line of `─`. A heading's `#`s and the fences of a code block are hidden, but for the name of the block's language. | What is hidden takes no room, and what stands for a mark takes one column, so the text stays where it was written in the line. |
+| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it is a hand (the face `clickable`, which every theme has, sets `pointer`) and shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`; any other address is refused with a message. A right click shows a menu: open the link, copy its address, copy its text. | The user asked for both (section 24, question 10). The agent chooses the address, so only a web address is opened: a `file:` address, a `javascript:` one or an application's own scheme is not. |
+| M6 | A picture is not drawn. Its description is shown between brackets in the face `link`. | As M5: no address is fetched. |
+| M7 | A message is cut into **chunks** at blank lines, and each chunk is parsed on its own and remembered, by its text. A blank line in a fenced code block does not cut, nor does one before an indented line, which may go on with the list above it. | A message arrives in pieces and is drawn again for each (10.3). A piece changes the last chunk alone, so the cost of drawing is that of the last chunk, and not of the whole message. |
+| M8 | Where a message was cut is kept with its entry (`Entry.chunks`), and only the lines that arrived since are looked at. | A message of megabytes is not looked at whole for each piece (F15). |
+| M9 | A chunk longer than 32 KiB is drawn as it was written. | Parsing it takes about 10 ms, and the last chunk is parsed again for each piece. |
+| M10 | While a message is arriving (`Entry.streaming`), the last line of its last chunk is parsed as if what is open at its end were closed: a backtick, `**`, `~~`, and the address of a link. The markup that opens is hidden at once, and the text is in its face from its first character. A message has ended when another entry follows it or its turn ends. It is then drawn again if something was open at its end. | Without it, `**bold` shows its stars until the closing pair arrives, and then the line moves by two columns. A single `*` or `_` is not closed: either may be text, as in a list or a name. |
+| M11 | A piece that arrives makes again only the spans that are after the place where the text changed. A span before it that the new drawing has too is kept as it was. | Each span that is made or taken away makes the frontend draw its lines again. A long message would otherwise be sent whole for each piece. |
+
+**Faces.** `bold`, `italic` and `link` are the editor's own. The theme
+`base` gains `agent-heading`, `agent-code`, `agent-code-block` (the ground
+of the lines of a code block, a `line` face), `agent-quote`,
+`agent-strike` and `agent-mark` (a bullet, a bar, a rule, a language).
+
+**Not done.** A table is left as text (M3). A link is not followed (M5).
+The code in a code block is coloured by the Markdown grammar's injections
+where the grammar is built, and not otherwise. The mode is still derived
+from `MarkdownMode`, so the grammar's colours are laid under these faces.
+
+### 10.8 How a conversation looks in the Electron frontend
+
+The conversation is drawn to be read, not as a file is. These were asked
+for by the user, after the Markdown of 10.7.
+
+- **Fonts.** The mode gives the buffer a face for all of its text,
+  `agent-prose`, whose family is the system's font of varying widths
+  (`system-ui`). The view's info carries it as `face` (ENGINE 7), and
+  the Electron frontend puts it on the element that holds the lines. What is
+  literal is in the editor's font of fixed widths, the face
+  `agent-literal` or one with the same family: code in a line and code
+  blocks, tables and HTML, which are left as written, a tool's output, and
+  in a tool's line the command that is run or the words in quotes. A
+  face's `family` may name a generic family, such as `system-ui` or
+  `monospace`, which is then not quoted.
+- **No headings and no dots.** A message has no line that names who said
+  it, and nothing is drawn before it. The user's messages are on a ground
+  of their own, which sets them apart. Each message once began with a
+  dot; the owner decided on 2026-12-12 that the dot was "no longer
+  needed", first before the agent's messages and then before the user's.
+- **The user's messages** are on the ground of the face
+  `agent-user-message`, a light tint (`bg-raised`) with the text in the
+  text's colour, so that a message weighs as much as an answer. The owner
+  chose "lighter than the dark bar" (doc/CONSISTENCY.md Q4); the ground
+  turned the theme's colours round before. The face is one of
+  `[check] text`, held to 4.5:1. Each of their lines has it, and the ground
+  of a message is as wide as its longest line, not the column (`fit` of
+  ENGINE 4.3): the owner asked on 2026-12-12 not to "extend it to the far
+  right". There is a little room above the first line and below the last.
+- **The room** of a conversation is a step of one scale, in ems:
+  `ROOM_SMALL` 0.25, `ROOM` 0.5 and `ROOM_LARGE` 1 (`rig/agent/transcript.py`).
+- **The end of a turn.** Below the last line of a turn that ended, a line
+  in the face `dim` says how long it took and when it ended: "✻ Worked for
+  1m 5s · done 8:10 PM". It is drawn below the line, as a block of ENGINE
+  4.3, and is not in the text. It has `ROOM`, half a line, of room above it. At
+  its right is a button with the icon of a copy, which the owner asked for
+  on 2026-12-12. A click runs `agent.copy_answer`, which puts what the
+  agent said in the turn on the clipboard and the kill ring: its messages,
+  as the Markdown that it sent, with a blank line between each. A turn in
+  which the agent said nothing has no button. A conversation that was loaded has none for
+  its earlier turns.
+- **No rule above the input cell.** The cell has a border of its own.
+- **Room at the sides.** The buffer has margins of 1.2 ems at the left and
+  the right (`margins` in its locals, FRONTEND 5.3).
+- **The user's ground has rounded corners.** Its first line has them at the
+  top and its last at the bottom (the row attribute `corners`), and its text
+  is inset from its edges (`indent` and `indent_right`).
+- **A double click selects a word**, as in any text. MarkdownMode's double
+  click, which shows the buffer as a preview, is not bound in a
+  conversation.
+
+The terminal frontend has one font. It shows the rest as the Electron
+frontend does.
+
+### 10.9 Groups of tool calls
+
+Tool calls that follow one another, with nothing between them, are a
+group. The user asked for this: "a group of tool calls should only show the
+header line, then an arrow that can be clicked to toggle visibility of the
+details. child tool calls should be individually accessible in a similar
+manner, in a section below the parent".
+
+- **Closed**, which a group is at first, it is one line that says what its
+  tool calls did, with the counts of all their changes, and before it a
+  sign, ▸, that it opens (▾ when open), as the file tree has it: "▸
+  Created, read, and edited demo.txt, ran 3 commands +9". The sign is
+  drawn before the text and is not in the buffer; a click on it is a click
+  on the line. The line is in the text's colour, as what a click opens is;
+  a status after it is dim, as what is only said is (doc/CONSISTENCY.md
+  stage 2).
+  The verbs are those of the tool calls that have finished. Where a group
+  worked on one file, the line names it; where on several, it counts them.
+  Commands, searches, pages fetched and other tools are counted. A status
+  that is not `done` is after it: what of the group most wants the user,
+  `needs you` before `running`, `waiting`, `failed` and `cancelled`. A
+  group of one tool call is that tool call's own line.
+- **Open**, with a click on its line or `<return>` there, it is the line
+  and under it a box, on the ground of the face `agent-tool-box`, rounded
+  at its top and its bottom, with a rule between its rows. Each tool call is
+  a row of the box: "▸ Edited demo.txt +2", its verb dim and the rest in
+  the text's colour. A command is in the font of
+  fixed widths, as are the words in quotes of another title.
+- **A tool call's row opens** its details, under it in the box: the
+  options of a request that waits on it, the file it worked on (a click
+  opens the file at the line), the files it changed under unsaved text,
+  the lines its change adds and removes with their numbers and a few
+  lines around them (at most 40, and then a link to the comparison), and
+  its output, which folds as section 10.2 says. A group of one tool call
+  shows its details when it is opened.
+- **What wants the user is never hidden.** A tool call that a request
+  waits on, or that changed a file under unsaved text, has its group and
+  its details open, whatever the user chose. When it no longer does, they
+  are as the user left them.
+- **The entries.** Each tool call is still an entry of its own. The first
+  of a group leads it: it draws the group's line, and while the group is
+  closed the others draw nothing. A change to any tool call of a group
+  draws all of them again, because the line, the corners of the box and
+  what is open depend on all of them. A turn that ended at a tool call of a
+  closed group says how long it took under the group's line.
+- `n` and `p` go among the lines of tool calls that are shown: a closed
+  group is its one line.
+- The pointer over what a click follows in a conversation is a hand: a
+  group's line and its sign, a tool call's row, an option, a link of the
+  output. The session gives each link the face `clickable` as well as its
+  own, and the sign has it too.
 
 ## 11. Permission requests
 
@@ -764,10 +934,13 @@ does. It is off by default.
   ACP runs them. The completer of the input cell lists them with their
   descriptions.
 - `usage_update` gives the tokens in the context and the size of the context.
-  When the window that the status bar describes shows a conversation, the
-  right of the status bar has `ctx 53k/200k`, and the cost when the agent
-  sends one, labelled "as reported". The mode gives these items with
-  `Mode.status`.
+  The ring beside the effort in the input cell and the context panel of
+  the options sidebar say it; the status bar does not, which the owner
+  decided on 2026-12-12 (doc/CONSISTENCY.md, Q1). When the window that the
+  status bar describes shows a conversation, the right of the status bar
+  has the cost when the agent sends one, "Cost $0.42", whose tooltip says
+  that it is the agent's own figure. It has no "Ln, Col": a conversation's
+  mode has no positions. The mode gives these items with `Mode.status`.
 - The left of the status bar has one item for each session of the frame's
   project that is not `idle`, as section 9.1 lists. The item is a link to
   the conversation. Section 17 describes the change to the status bar that
@@ -796,7 +969,17 @@ does. It is off by default.
   the note and the group (`doc/SUPERVISION.md`, section 6).
 - When the engine starts again, such a window shows a conversation with one
   line: "This session stopped when Rig stopped. Press `<return>` to continue
-  it." No process is started until the user asks (R6).
+  it." Once the windows are back, Rig continues it with no `<return>`, as
+  `agent.restart` would, and gives it its input cell. The cell has the
+  keyboard only if the window that has it shows the conversation. A
+  conversation in a tab that is not on show is given its cell when its tab
+  is shown. The owner decided this on 2026-12-12: "when
+  resuming a session (e.g. when we restart the application), auto-resume
+  the conversation. don't require the user to hit enter." Starting Rig is
+  the person's action that R6 asks for. A conversation is not continued
+  by itself, and keeps its line, when its agent was never agreed to in
+  its project, when its directory has gone, or when another Rig holds its
+  worktree. `<return>` then asks, or says why.
 
 ## 15. Agents in the terminal panel (A5)
 
@@ -968,7 +1151,8 @@ Each of these is general, and the agent mode is its first user.
   that is the buffer's `terminal_status`, so whoever started the program can
   say something of it at the right of the status bar.
 - The themes gain the faces `agent-user`, `agent-agent`, `agent-thought`,
-  `agent-tool`, `agent-asking`, `agent-notice` and `agent-unguarded`. They
+  `agent-tool`, `agent-asking`, `agent-notice` and `agent-unguarded`, and
+  those of an agent's Markdown (10.7). They
   are added to the theme `base` (THEMES 5). Stage 3 checks what a theme that
   does not define them shows.
 - `rig.history` lets a history be named as kept in memory only.
@@ -1006,14 +1190,13 @@ status bar's items are items, and the bell is the bell.
 | `agent_context` | `none` | `none`, `file` or `selection` (section 12.1). |
 | `agent_follow` | off | Shows each file that the agent touches. |
 | `agent_show_thoughts` | off | Shows the agent's reasoning unfolded. |
-| `agent_tool_output_lines` | 8 | How many lines of a tool's output are shown. |
+| `agent_tool_output_lines` | 10 | How many lines of a tool's output the details of a tool call show while the output is folded (sections 10.2 and 10.9). |
 | `agent_notify` | on | Rings the bell when the user is told of a session that is not on screen. When that is, is in `doc/SUPERVISION.md`, section 7. |
 | `agent_claude_status_line` | on | Section 15.4. |
 | `agent_snapshot` | on | Records the working tree in git when a turn starts (section 27.1). Not a project option. |
 | `agent_buffer_tools` | on | Gives the agent of an ACP session the tools that read and edit buffers (section 28). Not a project option. |
 | `agent_worktree` | `ask` | When a session gets a git worktree of its own: `ask`, `always` or `never` (section 29.2). A project option. |
 | `agent_worktree_setup` | `""` | The command line that prepares a new worktree (section 29.3). A project option, whose line is asked about. |
-| `agent_worktree_directory` | `""` | Where the worktrees are made, when not beside the repository (section 29.2). Not a project option. |
 
 ## 20. Stages
 
@@ -1275,6 +1458,11 @@ Each has the default that this document was written with.
    allowed when asked for. The user confirmed the default on 2026-12-04.
 9. **Keys outside a conversation**, and whether `agent.show` deserves one of
    the Super keys.
+10. **Following a link in an agent's message** (10.7, M5). Decided by the
+    user: "clicking on a link provided by the model should open a browser
+    to that URL", and "right clicking on a URL should open a context menu
+    with some options (like copy URL)". Only `http` and `https` addresses
+    are opened.
 
 ## 25. Sources
 
@@ -1779,9 +1967,10 @@ now at.
 
 **Usage and the status bar.**
 
-- The right of the status bar has `ctx 53k/200k`, and `$0.42 as reported`
-  when the agent sends a cost. A cost in another currency is shown with the
-  currency's code.
+- The right of the status bar has "Cost $0.42" when the agent sends a
+  cost, with the tooltip "Cost, as the agent reports it". A cost in another
+  currency is shown with the currency's code. The context is not there
+  (doc/CONSISTENCY.md, stage 1).
 - The left of the status bar has `◆ NAME: STATE` for each session of the
   frame's project that is not idle and has not ended. NAME is the session's
   label, such as `claude<2>`. A session in an unguarded mode also says "no
@@ -1938,12 +2127,17 @@ program signs out.
 - "Passed to Claude: ANTHROPIC_API_KEY" is new. It is shown when the
   profile's `keep` names a variable that is set. It says what was done, and
   not how the session is billed, which Rig does not know.
-- The last line has what the agent says of its login and then the plan's
-  limit: "Signed in: LABEL · Plan limit: not reported". The label is the
+- The last line has what the agent says of its login and then, for a
+  conversation that has no input cell, the plan's limit: "Signed in: LABEL
+  · Plan: not reported". A conversation with an input cell leaves the plan
+  to the cell's ring, and the mode and the model to its row, and its
+  header then says only what does not change in a turn: the agent, the
+  session's title, the directory and the sign-in (doc/CONSISTENCY.md,
+  stage 1). A line with nothing left to say is left out. The label is the
   one that the agent gives for the one account that is in use, or for the
   only account that there is. In any other case no label is shown: an
   account that is not in use is never named. An agent that says nothing of
-  its login has "Plan limit: not reported" alone.
+  its login has "Plan: not reported" alone, where the header says the plan.
 - "Billed through Bedrock" takes the place of the plan's limit when a
   variable of `providers` is set to anything but nothing, `0`, `false`, `no`
   or `off`.
@@ -2974,7 +3168,7 @@ default, and the owner has not confirmed them.
 
 | # | Decision | Reason |
 |---|---|---|
-| W1 | A worktree is the directory `NAME` inside `TOP.worktrees`, which is beside the top directory `TOP` of the repository. For `~/projects/rig` it is `~/projects/rig.worktrees/NAME`. | A worktree inside the project would be in the file tree, in every search and in what a language server reads. Beside the repository, it adds one entry to that directory, and a shell finds it. |
+| W1 | A worktree is the directory `NAME` inside `.rig/worktrees` in the project's root, and there is no other place for one. For `~/projects/rig` it is `~/projects/rig/.rig/worktrees/NAME`. A file `.gitignore` there, which says `*`, has git ignore all of it. | The owner's decision (2026-12-12): a project's worktrees are with the project. Git's ignoring keeps them out of the project's status, its searches and a session's snapshots, which all ask git which files there are. (It replaced `TOP.worktrees` beside the repository, with an option for another directory.) |
 | W2 | A worktree has a branch of the same name, which starts at the commit that the project's tree has checked out. The user is asked for the name, and the default is the agent's name and a number, such as `claude-2`. | The owner pushes a branch that is named for its ticket. Accepting the default costs one key. |
 | W3 | The option `agent_worktree` says when a session gets a worktree: `ask`, `always` or `never`. With `ask`, which is the default, `agent.new` asks when another session of the project is alive. | The ticket's proposal. The first session of a project works in the project's own tree, as it does today. |
 | W4 | The session's `workspace` is still the project. Its `root` is the directory of the worktree that corresponds to the project's root. The agreement to start an agent (9.2) is kept for the project's root, and covers the project's worktrees. | The views count a session for the project that it was started from. A worktree holds the project's own files, so the question about them is the same question. |
@@ -3044,17 +3238,12 @@ COMMIT`. These rules decide its details.
   session, and it counts as working nowhere: the directory at its root, if
   there is one, is another session's.
 
-The option `agent_worktree_directory` names another directory to make the
-worktrees in, for a repository whose own directory cannot hold them. The
-worktrees are then in `TOP-MARK.worktrees` in that directory. `MARK` is the
-first 8 characters of the SHA-256 of the path of the repository's top
-directory, so that two repositories of one name, such as `~/a/api` and
-`~/b/api`, do not share a directory and find each other's names taken. The
-option's value is an absolute path, or one that starts with `~`. No worktree is made
-with a relative path, because it would be read from the directory that the
-engine was started in, which has nothing to do with the project. A
-project's settings file cannot set that option, because a repository must
-not choose where on the disk Rig writes.
+The directory `.rig/worktrees` is made with the first worktree, with the
+file `.gitignore` in it, and it is taken away when the last one is removed.
+So is `.rig`, when Rig made it for the worktrees alone and it is then empty.
+For a project whose root is a directory inside its repository, the
+worktree is of the whole repository, and the session works in the
+directory of the worktree that corresponds to the project's root.
 
 ### 29.3 What a new worktree lacks
 
@@ -3123,7 +3312,7 @@ the worktrees that Rig made for the frame's project. It reads the records
 under `.git/worktrees`, so it also lists a worktree whose session is gone.
 
 ```
-Worktrees of rig, in ~/projects/rig.worktrees
+Worktrees of rig, in ~/projects/rig/.rig/worktrees
 
   claude-2      claude<2>  working     2 commits, 3 files not committed
   alg-61-board             no session  5 commits, pushed
@@ -3250,7 +3439,8 @@ yes. These points follow.
   moved meanwhile is not deleted.
 - **The buffers of the worktree's files are killed**, and so is its project
   if it was made one.
-- **`TOP.worktrees` is removed when it is empty.**
+- **`.rig/worktrees` is removed when it is empty**, and `.rig` with it
+  when nothing else is in it (29.2).
 - **A worktree that another engine uses is left alone.** That engine holds
   the worktree's lock (29.4), and Rig neither removes such a worktree nor
   starts or continues a session in it. An engine takes the lock itself
@@ -3284,7 +3474,6 @@ yes. These points follow.
 |---|---|---|
 | `agent_worktree` | `ask` | When a session gets a worktree of its own: `ask`, `always` or `never`. A project's settings file may set it. |
 | `agent_worktree_setup` | empty | The command line that prepares a new worktree (29.3). A project's settings file may set it, and its line is asked about. |
-| `agent_worktree_directory` | empty | The directory in which `TOP-MARK.worktrees` is made (29.2): an absolute path, or one that starts with `~`. Empty for the directory that holds the repository, where the worktrees are in `TOP.worktrees`. A project's settings file cannot set it. |
 
 The commands are `agent.worktrees`, `agent.worktree_show`,
 `agent.worktree_new`, `agent.worktree_project` and `agent.worktree_remove`,
@@ -3320,10 +3509,15 @@ of `doc/SUPERVISION.md`.
   (W6).
 - **The file tree and the git panel do not follow a conversation** into its
   worktree (W7).
-- **A worktree under the root of another project** gives its files to that
-  project (WORKSPACE 4.5). This happens when the directory that holds the
-  repository is itself a project. `agent_worktree_directory` moves the
-  worktrees out of it.
+- **A worktree is under its project's root**, so a file of it that is
+  opened is the project's (WORKSPACE 4.5), unless `agent.worktree_project`
+  made the worktree a project of its own: a nested root wins. The file
+  tree lists `.rig/worktrees`, as ignored.
+- **An agent that reads instructions from the directories above its own**
+  reads the project's as well as the worktree's. Claude Code reads every
+  `CLAUDE.md` from its directory up, so a session in a worktree has the
+  project's `CLAUDE.md` twice: the worktree's copy and the project's, which
+  may differ by the commits since the worktree was made.
 - **A branch that was merged by squashing** has commits that the project's
   branch lacks, so its worktree is not removed by itself. `k` removes it.
 - **A system with no file locks** cannot say that another engine uses a
@@ -3449,7 +3643,9 @@ decided while building.
   repository has its own.** The rig review found that two repositories of
   one name shared `NAME.worktrees` under `agent_worktree_directory`, so
   that a name which one used was refused for the other. The directory's
-  name there holds a mark of the repository's path (29.2).
+  name there held a mark of the repository's path. (Since W1 changed,
+  each project's worktrees are in its own `.rig/worktrees`, and the
+  option is gone.)
 - **Asking about a lock keeps no session out.** The rig review found that
   the question took the lock that a session takes, so a session that was
   started during the question of another engine was refused. The question
@@ -3481,3 +3677,310 @@ These parts are not built, or not verified.
   test was run because it starts a session with `open_session`, whose
   arguments this stage added to, and because it counts the options that a
   project may set, which are now 22.
+
+## 30. How full the context is, and how much of the plan is left
+
+The owner asked for three things on 2026-12-12:
+
+- "inline with the model dropdown and effort dropdown, show a progress
+  wheel that fills as the context for that chat/session fills."
+- "there should be another progress wheel below the chat input box,
+  right-aligned with it, that shows the amount of tokens left for that
+  week's subscription, how much is left for the week total and for each
+  model and stuff like that."
+- "in the right sidebar, also show context information like this", with a
+  picture of a panel that lists what the context holds: MCP tools, system
+  tools, messages, the system prompt, skills, the buffer kept for
+  compaction and the free space, each with its tokens and its share.
+
+The first is built (30.3). The other two need figures that ACP does not
+define, and each vendor's adapter gives a different part of them. This
+section says what each adapter gives, what Rig shows of it, and what Rig
+shows when a figure is missing.
+
+### 30.1 Decisions
+
+The owner decided U3, U4 and U6 on 2026-12-12 (30.9). The others are the
+defaults that this section was written with, and the owner has not
+confirmed them.
+
+| # | Decision | Reason |
+|---|---|---|
+| U1 | Rig shows only figures that an agent reports. It never estimates tokens from the length of text, and it never turns a share of a limit into a number of tokens. | Section 8 already says that Rig shows what it knows of billing and does not guess. No vendor gives the size of a plan's limit in tokens, so "tokens left" can be shown only as a share left. |
+| U2 | The plan's limits belong to an account, so Rig keeps them for each profile and not for each session. Every conversation of one profile shows the same plan ring. | Two sessions of Codex draw on one weekly limit. A figure that one session receives is true of the other. |
+| U3 | The plan ring shows the limit that is closest to being used up. The menu that a click opens lists every limit. | The owner's decision. One ring cannot show several windows, and the limit that stops work first is the one that matters. |
+| U4 | When nothing is known of a plan's limits, the plan ring is grey, and the pointer over it says "Plan: not reported". When something is known but old, the ring is shown with the time of the report. | The owner's decision. A grey ring cannot be taken for a limit that is not used at all, and it shows where the figure will be. |
+| U5 | The context panel is at the top of the options sidebar while the focused window shows a conversation, with the outline under it. | The owner asked for the right sidebar, which is the options sidebar. The outline of a conversation (10.6) stays useful beside it. |
+| U6 | The parts of the context are shown only when an agent reports them. Until then the panel shows the total, the size and the free space. Rig does not ask the authors of an adapter to send them. | U1, and the owner's decision. No adapter reports the parts today (30.2). |
+
+### 30.2 What each adapter gives
+
+These were read from the code of the adapters that are installed on the
+owner's machine on 2026-12-12: `claude-agent-acp` 0.114.0 and `codex-acp`
+2.14.1. No figure in this table has yet been seen in a live session.
+
+| Figure | Claude (`claude-agent-acp`) | Codex (`codex-acp`) | Antigravity (`agy acp`) |
+|---|---|---|---|
+| Tokens in the context, and its size | `usage_update`: `used` and `size`. The size is the window at which Claude Code compacts, which can be smaller than the model's limit. | `usage_update`: `used` and `size`. | Not known. |
+| The plan's limits | One window at a time. A `usage_update` can carry `_meta["_claude/rateLimit"]`, Claude Code's last rate-limit event: `rateLimitType` (`five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet` and others), `utilization`, `resetsAt` and `status`. The adapter keeps sending the last one until another replaces it. | All windows. The agent capability `quota` offers the request `quota/status`, and the agent sends the notification `quota/status_update` when the figures change. Both carry `pools`. Each pool is one limit, such as the plan's or a model's own, and has `meters`. Each meter is one window, such as five hours (`PT5H`) or a week (`P7D`), with `usedPercent` and `resetsAt`. A pool of credits has a meter with `remaining`. | Not known. |
+| The parts of the context | Not sent. The Claude Agent SDK can give them (`getContextUsage`: categories, each MCP tool, the memory files), but the adapter uses that call only to learn the size of the window. | Not sent. | Not known. |
+| The cost | `usage_update`: `cost`, which Rig marks as the agent's own figure in its tooltip (13). | Not sent. | Not known. |
+
+Two more sources exist. A terminal session of Claude reports the share of
+its five-hour and seven-day limits through its status line (15.4). The
+SDK also has a call that gives every window of the plan at once
+(`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`), but the
+adapter does not offer it to a client, and its name says that it may
+change.
+
+`quota/status` and `quota/status_update` are marked unstable in the ACP
+code that `codex-acp` bundles. The adapter sends updates only after the
+client has asked for `auth/status`, which Rig already does (8).
+
+### 30.3 The ring of the context, in the input cell
+
+This part is built.
+
+- The row inside the input cell ends with a ring after the effort. The arc
+  starts at the top and goes clockwise, as far as the share of the
+  context that is used.
+- The pointer over the ring shows "Context: 53k of 200k tokens (26%)".
+- From 80% the arc has the colour of a warning.
+- There is no ring until the agent has sent a `usage_update`.
+- The engine gives the ring as an item of the cell's row of information:
+  `{"text": "", "meter": 0.265, "title": "..."}`. A `meter` is a share
+  from 0 to 1. The Electron frontend draws an item with a `meter` as an
+  SVG ring, and the terminal frontend, which draws no cell, ignores it.
+- `Session.cell_info` adds the item, and the session sets the cell's
+  information again when a `usage_update` arrives.
+
+### 30.4 The ring of the plan, in the input cell's row
+
+The ring is last in the cell's row, after the ring of the context, with
+its percentage beside it ("17%"); it was under the cell's border until
+doc/CONSISTENCY.md stage 4, where it could be cut off. It shows the share
+used of the limit that is closest to being used up (U3). A grey ring has no
+figure beside it.
+
+- Its arc is the share used, as the context ring's is. At 80% it has the
+  colour of a warning, and when a limit is used up it has the colour of an
+  error.
+- The pointer over it shows the limit and when it resets: "Weekly limit:
+  62% used, resets Thursday 09:00". When the report is older than one
+  hour, the time of the report is added: "as of 11:40".
+- A click opens a menu with one line for each limit that is known, such as
+  "5-hour: 42% used, resets 15:40", "Weekly, all models: 18% used",
+  "Weekly, Opus: 62% used" and "Credits: 120 left". The menu also has
+  "Ask again", which calls `quota/status` where the agent offers it. A
+  frontend that shows no menus prints the same lines as a message.
+- With nothing known, the ring is grey, with no arc, and the pointer over
+  it says "Plan: not reported" (U4). A click then shows the same
+  words, and "Ask again" where the agent offers `quota/status`.
+
+The figures come from these sources, and the newest figure for a window
+replaces an older one:
+
+1. `quota/status`, which Rig asks for once after `initialize` when the
+   agent offers the capability `quota`, and again on "Ask again".
+2. `quota/status_update`, whenever the agent sends it.
+3. `_meta["_claude/rateLimit"]` on a `usage_update`. Each window that it
+   lists in `unifiedWindows` becomes a meter of the pool `claude`, named by
+   its type, and so does the window that it names in `rateLimitType`. The
+   adapter sends it only during a turn, so the ring is grey until the
+   conversation's first answer.
+4. The status line of a terminal session of Claude (15.4), which gives the
+   five-hour and the seven-day window.
+
+A new module, `rig/agent/quota.py`, keeps the figures for each profile
+(U2). It has no knowledge of a session or of the editor. A `Pool` has an
+identifier, a label and its `Meter`s. A `Meter` has an identifier, a label,
+a window, the share used, the amount left, the unit and the time it resets.
+`acp.py` reads the answer and the notification into these records, as it
+reads `auth/status`. The labels are the agent's when it sends them. When
+it sends none, Rig names a window by its length, "5-hour" or "Weekly", and
+a Claude window by its type, "Weekly, Opus".
+
+The ring is the last item of the right side of the cell's `info`. It has
+the same shape as the context ring's item, its percentage as its `text`,
+with a `command` that opens the menu (`agent.quota`). The cell's `below`
+is empty in a conversation; it stays in the protocol.
+
+### 30.5 The context panel, in the options sidebar
+
+While the focused window shows a conversation, or the conversation's
+input cell has the keyboard, the options sidebar is split. The context
+panel is at the top, and the outline of the conversation is under it.
+
+The panel shows these rows, from the top:
+
+1. The heading "Context".
+2. "26% used" at the left, and "53k / 200k" at the right.
+3. A bar of the whole window. Each part that the agent reports has a
+   segment in its own colour, and the rest is the free space.
+4. One row for each part that the agent reports, with a square of its
+   colour, its name, its tokens and its share. A part that has parts of
+   its own, such as the MCP tools, can be opened to list them.
+5. The free space, with its tokens and its share.
+6. The cost, when the agent reports one, with a tooltip that says it is the agent's own figure (doc/CONSISTENCY.md, stage 1).
+
+No adapter reports the parts today (30.2). So, until one does, the panel
+has rows 1, 2, 3 and 5. Row 4 is then the line "Claude does not say what
+the context holds", with the agent's title in place of "Claude" (U6).
+
+The "Auto-compact at" choice of the owner's picture is shown only when the
+agent offers it as an option of a session. No adapter offers it today.
+
+The panel is drawn by the frontend from a new redraw event, `context`, as
+the outline is drawn from `outline`:
+`["context", {"title", "used", "size", "parts", "cost"} or null]`.
+`title` is the agent's, for the line of row 4. `used` and `size` are
+`null` until the agent has said them. `parts` is a list of `[name, tokens,
+parts]`, where the last item is the list of the part's own parts, which
+may be empty. The event is `null` while the options sidebar is hidden,
+and while the focused window shows no conversation.
+
+For the parts to appear, an adapter must send them. The least change to
+`claude-agent-acp` would put the answer of `getContextUsage` in
+`_meta["_claude/contextUsage"]` of a `usage_update`, as it already puts
+the rate limit there. The owner decided that Rig does not ask for this
+(30.9). If an adapter comes to send the parts, Rig reads them then.
+
+### 30.6 Changes elsewhere
+
+- `rig/agent/acp.py` reads the capability `quota`, the answer to
+  `quota/status`, the notification `quota/status_update` and the `_meta`
+  of a `usage_update`.
+- `rig/agent/hooks.py` gives the figures of the status line to
+  `rig/agent/quota.py`, as well as to the status bar.
+- The header of a conversation stops saying "Plan limit: not reported"
+  once a figure is known. It then says "Plan: 18% of the week used".
+- A field's information gains `below` (30.4), and an item gains `meter`
+  and `title` (30.3). `doc/ENGINE.md` describes both.
+- The protocol gains the redraw event `context` (30.5). `doc/WORKSPACE.md`
+  section 5.6 describes the split of the options sidebar.
+- The terminal frontend draws neither ring nor panel. Its status bar
+  keeps `ctx 53k/200k`, and gains the plan's figure in the same place as
+  a terminal session's `5h 42% · 7d 18%`.
+
+### 30.7 Facts to verify
+
+| # | Fact | How |
+|---|---|---|
+| F23 | `codex-acp` answers `quota/status` for an account that is signed in with ChatGPT, and sends `quota/status_update` after a turn. | It answers: on 2026-12-12, with no session open, it gave the pool `codex` with a five-hour and a weekly window and the pool `credits` with a balance (`tests/test_agent_quota.py` keeps the answer). The update after a turn is not yet seen. |
+| F24 | `claude-agent-acp` puts `_claude/rateLimit` on a `usage_update` for a session on a Claude plan, and `utilization` is a share from 0 to 1 and not a percentage. | Verified on 2026-12-12 with 0.114.0 and a Max plan. The event comes during a turn and not before one. It named `seven_day` with no `utilization` of its own, and gave the use in `unifiedWindows.seven_day.utilization`: 0.1, when `/usage` said 11%. It does not answer `quota/status`. `tests/test_agent_quota.py` keeps the event. |
+| F25 | Antigravity reports a `usage_update`, or any of the plan's limits. | A session of `agy acp`. |
+| F26 | A `usage_update` of `codex-acp` carries a `size` that is the model's window. | The same session as F23. |
+
+### 30.8 Stages
+
+1. The context ring. This is built (30.3).
+2. The plan ring, from the four sources of 30.4, with the menu and the
+   header. This is built (30.10).
+3. The context panel with the total, the size and the free space. This
+   is built (30.11).
+4. The parts of the context, once an adapter sends them.
+
+### 30.9 The owner's answers
+
+The owner answered three questions on 2026-12-12.
+
+1. Asked whether Rig should ask the authors of `claude-agent-acp` to send
+   the parts of the context (30.5), the owner said "no" (U6).
+2. Asked which limit the plan ring shows, the owner chose "closest to
+   running out" over always the weekly limit (U3).
+3. Asked what the plan ring shows with no figure, the owner chose "grey"
+   over no ring at all (U4).
+
+### 30.10 As built: the plan ring
+
+- `rig/agent/quota.py` keeps the figures of each profile, names the
+  windows, and makes the ring's item and the menu's lines. Its listeners
+  are kept by the name of the module that listens, so that a module that
+  is loaded again replaces its own; `rig/std/agent.py` listens, and has
+  each conversation of the profile show the figures again.
+- `rig/agent/acp.py` reads the capability `quota`, the answer to
+  `quota/status` and the notification `quota/status_update` into `Quota`,
+  `Pool` and `Meter`, and Claude's `_claude/rateLimit` into the `Meter`s
+  on the `Usage`, one for each window that it lists in `unifiedWindows`
+  and one for the window that it names. A window with no use known is
+  left out unless it is over its limit. A share is kept from 0 to 1.
+  Claude's `utilization` is a share (F24); a figure over 1 is still taken
+  for a percentage.
+- A session asks `quota/status` once after `initialize`, as its own task,
+  so that the session opens while the agent finds its figures; it waits
+  30 seconds at most. `agent.quota` asks again from the menu.
+- A terminal session of Claude gives its five-hour and seven-day figures
+  to the same store, under its profile's name.
+- The cell's `below` row holds the ring. The frontend positions the row
+  under the cell's border, out of the flow of the text, and the cell has a
+  margin under it to make room. (Since doc/CONSISTENCY.md stage 4 the ring is in
+  the cell's row instead, with its percentage, and `below` is empty.)
+- The header says "Plan: Weekly 40% used", the window closest to being
+  used up, once a figure is known.
+- Tests: `tests/test_agent_quota.py` (the reading of the reports, the
+  names, the ring and the lines), two tests in `tests/test_agent.py` with
+  the scripted agent's script `quota` and its turns `quota` and
+  `ratelimit`, `frontend/test/field.test.ts`, and the smoke check that the
+  grey ring is under the cell at its right, with a pointer.
+
+### 30.11 As built: the context panel
+
+- `Session.context_info()` gives what the panel shows: the agent's title,
+  `used` and `size` from the last `usage_update`, no `parts`, and the
+  cost as the status bar writes it, "$0.42" (and since doc/CONSISTENCY.md stage 1, with its tooltip in `cost_title`). A conversation's
+  buffer holds it in its local `context_info`.
+- `rig/workbench.py` sends the event `context` from that local of the
+  buffer of the window that the status bar describes, as it sends
+  `outline`, and only when it has changed. A usage update redraws the
+  frames, so the panel follows the agent's figures.
+- `frontend/src/renderer/contextpanel.ts` draws the panel. Its pure
+  function `contextRows` works out the lines: "27% used" and "53k / 200k",
+  the bar, a row for each part, what no part covers as a segment in the
+  accent's colour, and the free space. With no parts it adds the line
+  "Claude does not say what the context holds". Before the agent has said
+  anything, its only line is "Claude has not said how full the context
+  is". The parts have six colours; a seventh part has the first's again.
+- The panel is above the outline in the options sidebar, as tall as what
+  it holds, and hidden while the event is `null`.
+- Tests: `frontend/test/contextpanel.test.ts`, the test of the event in
+  `tests/test_agent.py`, and a smoke check that the panel is shown above
+  the outline while a conversation is on show.
+
+### 30.12 Claude's `/usage`
+
+Claude's adapter does not answer `quota/status`, and it sends its
+rate-limit event only during a turn, with one or two windows in it (F24).
+Until a conversation's first answer, its plan ring was grey. The owner
+asked on 2026-12-12: "run /usage at startup to fill the plan ring".
+
+- `/usage` is a command of Claude's that runs no model and costs nothing.
+  Its answer lists every window of the plan, the models' own among them,
+  as Markdown: `**Weekly · all models** — **11%** · Resets Dec 17, 8:00
+  AM CST`.
+- `rig/agent/usage.py` starts the adapter on its own, out of sight, in
+  the directory `usage` of Rig's cache, and not in a project, so that the
+  session is not among the project's sessions to continue. It sends
+  `/usage` in a new session, closes the session, and stops the process. It
+  gives up after 30 seconds. `meters` reads each line of that shape into a
+  meter: "5-hour limit" is `five_hour`, "Weekly · all models" is
+  `seven_day`, and "Weekly · Fable" is `seven_day_fable`, labelled
+  "Weekly, Fable". The time that a window resets is in this machine's
+  zone, in which the adapter writes it. A line of another shape is passed
+  over.
+- It is run for a profile whose command is `claude-agent-acp`, when the
+  first of its conversations starts in an engine. That is at startup for
+  the conversations that Rig continues (section 14). It runs again on
+  "Ask again" in the menu of the plan ring, and not for the profile's
+  other conversations. One run at a time is made for a profile.
+- Its answer is a full report of Claude's windows: it replaces those that
+  were kept. A rate-limit event during a turn then replaces the window
+  that it names, as before.
+- This starts an agent without a turn of the user's. It sends no prompt to
+  a model, reads no project, and is the owner's decision (R6).
+- Verified on 2026-12-12 with `claude-agent-acp` 0.114.0: the windows
+  "Weekly, all models" at 11% and "Weekly, Fable" at 17%, as Claude's own
+  `/usage` said.
+- Tests: `tests/test_agent_usage.py` keeps that answer and reads it, and a
+  test in `tests/test_agent.py` runs the scripted agent under the
+  adapter's name.
+

@@ -44,7 +44,7 @@ Notes:
   frontend that runs in a terminal, which the documents call the terminal
   frontend.
 - A key menu (`doc/KEYMENUS.md`) is not a region either. It is a panel of
-  keys drawn over the bottom of the main area while it is open, and it is not
+  keys that floats over the main area while it is open, and it is not
   the application menu, which is the bar of menus along the top of the screen.
 - The status bar is not the modeline. A modeline is the per-window strip
   inside the main area (`doc/FRONTEND.md` §5.6); the status bar is one strip

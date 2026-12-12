@@ -749,15 +749,6 @@ fixes it, or leaves it as it is, but it does not spread it.
 
 | Rule | Where | Repair |
 |---|---|---|
-| C3 | The accent marks the headings of the git panel, the inactive tabs and the branch's name. | CONSISTENCY stage 2 |
-| X2 | A conversation folds with › and ⌄ at the right of a line. | CONSISTENCY stage 2 |
-| C2 | The file tree's dots tell a file's state by colour alone. | CONSISTENCY stage 2 |
-| X9 | Tabs and the project sidebar show buffer names such as `*agent: claude<2>*`. | CONSISTENCY stage 3 |
-| F3 | The recovery message asks the user to type `M-x recover`. | CONSISTENCY stage 3 |
-| X8 | The meta bar's field looks like a title, with no magnifier and no placeholder. | CONSISTENCY stage 3 |
-| T5, X18 | A conversation is as wide as its window, and the user's messages are a dark bar. | CONSISTENCY stage 4 |
-| X10 | Only the active tab of each window is marked, so the focused window is hard to tell. | CONSISTENCY stage 5 |
-| I1 | The git panel's tools are ✓ and ⟳, glyphs of the font. | CONSISTENCY stage 5 |
 | T2 | The stylesheet has the sizes 0.8, 0.85, 0.9, 0.92, 0.95 and 1.2em, and some sizes in pixels. | When touched (T2) |
 | S1 | Paddings and gaps are chosen one by one: 0.2, 0.3, 0.4, 0.6, 0.7, 0.75 and 0.8em, and others. | When touched (S1) |
 | SH1 | The stylesheet has the radii 2, 3, 4, 5, 6 and 8px. | When touched (SH1) |

@@ -82,8 +82,10 @@ class Workspace:
 
 
 def _editors_own(buffer: Buffer) -> bool:
-    """Whether BUFFER is one the editor writes itself, which belongs to no project."""
-    return buffer.file is None and buffer.name.startswith("*")
+    """Whether BUFFER is one the editor writes itself, which belongs to no
+    project.  One that `assign` gave a project, such as the conversation of
+    a session with an agent, is that project's."""
+    return buffer.file is None and buffer.name.startswith("*") and _OWNER not in buffer.locals
 
 
 @provisional("0.1")
@@ -155,6 +157,16 @@ class Workspaces:
     def buffers(self, workspace: Workspace) -> list[Buffer]:
         """The buffers that belong to WORKSPACE, oldest first."""
         return [b for b in self.editor.buffers if self.of(b) is workspace]
+
+    @provisional("0.1")
+    def showable(self, workspace: Workspace) -> list[Buffer]:
+        """WORKSPACE's buffers that a window may show when it has to show
+        something else, oldest first.  Not one whose name is in stars, such
+        as the conversation of a session with an agent, which is shown when
+        it is asked for: to show it would be to say that it was seen."""
+        return [
+            b for b in self.buffers(workspace) if b.file is not None or not b.name.startswith("*")
+        ]
 
     @provisional("0.1")
     def listed(self, workspace: Workspace) -> list[Buffer]:
@@ -290,7 +302,7 @@ class Workspaces:
                 held = [b for b in getattr(view, "tabs", ()) if b in mine]
                 if view.buffer not in mine and not held:
                     continue
-                others = [b for b in self.buffers(owner) if b not in mine]
+                others = [b for b in self.showable(owner) if b not in mine]
                 replacement = others[-1] if others else scratch
                 if replacement is None:
                     continue
@@ -337,9 +349,10 @@ class Workspaces:
 
     def assign(self, buffer: Buffer, workspace: Workspace) -> None:
         """Say that BUFFER was opened in WORKSPACE, whatever was noted before.
-        (A file under a project's root is that project's all the same.)"""
-        if not _editors_own(buffer):
-            buffer.locals[_OWNER] = workspace
+        (A file under a project's root is that project's all the same.)  A
+        buffer of the editor's own, whose name is in stars, becomes the
+        project's too: it is listed under it, and is one of its tabs."""
+        buffer.locals[_OWNER] = workspace
 
     def _fallback(self, but: Buffer) -> Buffer:
         """A buffer any window can show: the scratch buffer, or another like
@@ -352,7 +365,7 @@ class Workspaces:
 
     def _instead(self, workspace: Workspace, buffer: Buffer) -> Buffer:
         """What a window of WORKSPACE shows when it can no longer show BUFFER."""
-        others = [b for b in self.buffers(workspace) if b is not buffer]
+        others = [b for b in self.showable(workspace) if b is not buffer]
         return others[-1] if others else self._fallback(buffer)
 
     def _stored_away(self, arrangement: Arrangement, workspace: Workspace, buffer: Buffer) -> None:

@@ -59,10 +59,13 @@ def below_rows(sent: Any, width: int) -> list[tuple[list[Cell], int]]:
             continue
         face = block.get("face", 0)
         face = face if isinstance(face, int) else 0
-        for runs in cast("list[list[tuple[Any, Any]]]", block.get("rows", [])):
+        for runs in cast("list[list[list[Any]]]", block.get("rows", [])):
             cells: list[Cell] = []
             col = 0
-            for text, run_face in runs:
+            for run in runs:
+                if len(run) > 2:
+                    continue  # a button, such as the one that copies an answer: not a key
+                text, run_face = run[0], run[1]
                 run_face = run_face if isinstance(run_face, int) else 0
                 for cluster, wide in text_cells(str(text)):
                     if cells and col + wide > width:

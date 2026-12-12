@@ -4,7 +4,7 @@
 // Everything a row does is a command sent to the engine.
 
 import type { WorkspaceInfo } from "./model.ts";
-import { iconElement, iconFor } from "./icons.ts";
+import { iconElement, iconFor, symbolElement } from "./icons.ts";
 import { treeMenuItems } from "./treemenu.ts";
 
 export interface FileEntry {
@@ -31,7 +31,23 @@ interface Row {
   depth: number;
 }
 
-const GIT_MARKS: Record<string, string> = { conflicted: "!", modified: "M", staged: "S", untracked: "U" };
+// What git says of a file, as a letter and as the word that the git panel has
+// for it: the state is never told by colour alone (doc/CONSISTENCY.md stage 2).
+const GIT_MARKS: Record<string, [string, string]> = {
+  conflicted: ["C", "Conflicted"],
+  modified: ["M", "Modified"],
+  staged: ["S", "Staged"],
+  untracked: ["U", "Untracked"],
+};
+
+/** The mark at the right of a row of the tree, and its tooltip: a file's
+ * letter, or a directory's dot before the letter of what it holds. */
+export function gitMark(state: string | null, directory: boolean): { text: string; title: string } {
+  if (!state) return { text: "", title: "" };
+  const [letter, word] = GIT_MARKS[state] ?? ["", state];
+  if (directory) return { text: letter ? `● ${letter}` : "●", title: `Holds files that are ${word.toLowerCase()}` };
+  return { text: letter, title: word };
+}
 const TYPE_AHEAD_MS = 700;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
@@ -69,19 +85,19 @@ export class FileTree {
   constructor(host: FileTreeHost) {
     this.host = host;
     this.tools = el("div", "rig-pane-tools");
-    const tool = (label: string, title: string, run: () => void) => {
+    const tool = (symbol: string, title: string, run: () => void) => {
       const button = el("button", "rig-pane-tool");
       button.type = "button";
-      button.textContent = label;
+      button.append(symbolElement(symbol));
       button.title = title;
       button.setAttribute("aria-label", title);
       button.addEventListener("click", run);
       this.tools.append(button);
     };
-    tool("+", "New file", () => this.newIn("files.new_file"));
-    tool("▣", "New folder", () => this.newIn("files.new_folder"));
-    tool("⟳", "Read the files again", () => host.command("files.refresh"));
-    tool("⊟", "Close every folder", () => this.collapseAll());
+    tool("plus", "New file", () => this.newIn("files.new_file"));
+    tool("new-folder", "New folder", () => this.newIn("files.new_folder"));
+    tool("refresh", "Read the files again", () => host.command("files.refresh"));
+    tool("fold-all", "Close every folder", () => this.collapseAll());
 
     this.element = el("div", "rig-file-tree");
     this.element.setAttribute("role", "tree");
@@ -198,8 +214,9 @@ export class FileTree {
       const name = el("span", "rig-file-name");
       name.textContent = entry.name; // text, never markup
       const mark = el("span", "rig-file-mark");
-      mark.textContent = entry.git ? (directory ? "●" : (GIT_MARKS[entry.git] ?? "")) : "";
-      if (entry.git) mark.title = entry.git;
+      const said = gitMark(entry.git, directory);
+      mark.textContent = said.text;
+      if (said.title) mark.title = said.title;
       item.append(twist, icon, name, mark);
       item.addEventListener("click", () => {
         this.select(path, false);

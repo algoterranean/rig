@@ -67,6 +67,10 @@ class Mode:
     grammar: ClassVar[str | None] = None  # a tree-sitter grammar, if there is one
     # False for modes the editor sets itself, which get no command of their own.
     interactive: ClassVar[bool] = True
+    # Whether the status bar and the modeline say the cursor's line and
+    # column: not for a buffer whose lines nobody goes to, such as a
+    # conversation, a board or an image (doc/CONSISTENCY.md, stage 1).
+    positions: ClassVar[bool] = True
     # Whether strings, comments and keywords are given faces (ENGINE 5.9).
     highlight: ClassVar[bool] = False
     keywords: ClassVar[frozenset[str]] = frozenset()

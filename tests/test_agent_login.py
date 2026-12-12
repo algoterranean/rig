@@ -110,31 +110,33 @@ def test_the_lines_about_billing() -> None:
     assert login.billing("Trial", None, signed_in) == []
     assert login.billing("Trial", launch(missing="trial is not installed"), signed_in) == []
     # An agent that says nothing of its login: only what ACP does not carry.
-    assert login.billing("Trial", launch(), None) == ["Plan limit: not reported"]
-    assert login.billing("Trial", launch(), acp.AuthStatus("unknown")) == [
-        "Plan limit: not reported"
-    ]
+    assert login.billing("Trial", launch(), None) == ["Plan: not reported"]
+    assert login.billing("Trial", launch(), acp.AuthStatus("unknown")) == ["Plan: not reported"]
     assert login.billing("Trial", launch(), signed_in) == [
-        "Signed in: Max plan · Plan limit: not reported"
+        "Signed in: Max plan · Plan: not reported"
     ]
     assert login.billing("Trial", launch(), acp.AuthStatus("authenticated")) == [
-        "Signed in · Plan limit: not reported"
+        "Signed in · Plan: not reported"
     ]
     assert login.billing("Trial", launch(), acp.AuthStatus("unauthenticated")) == [
-        "Not signed in · Plan limit: not reported"
+        "Not signed in · Plan: not reported"
     ]
     # The variables that were not passed are named first (rule R4).
     assert login.billing("Trial", launch(removed=("TRIAL_API_KEY", "TRIAL_TOKEN")), signed_in) == [
         "Not passed to Trial: TRIAL_API_KEY, TRIAL_TOKEN",
-        "Signed in: Max plan · Plan limit: not reported",
+        "Signed in: Max plan · Plan: not reported",
     ]
     # A key that the profile keeps is passed, and the header says so.
     assert login.billing("Trial", launch(kept=("TRIAL_API_KEY",)), None) == [
         "Passed to Trial: TRIAL_API_KEY",
-        "Plan limit: not reported",
+        "Plan: not reported",
     ]
     # A cloud provider has no plan whose limit could be reported.
     assert login.billing("Trial", launch(provider="Bedrock"), None) == ["Billed through Bedrock"]
+    # Where the input cell has the ring of the plan, the header does not say
+    # the plan, and a line with nothing left to say is left out.
+    assert login.billing("Trial", launch(), signed_in, says_plan=False) == ["Signed in: Max plan"]
+    assert login.billing("Trial", launch(), None, "Plan: Weekly 40% used", says_plan=False) == []
 
 
 def test_the_label_of_the_login_that_is_used() -> None:

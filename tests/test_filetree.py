@@ -256,7 +256,9 @@ def answer(ui: HeadlessUI, command: str, args: list[Any], text: str) -> str:
     assert asked is not None, f"{command} asked nothing"
     ui.keys("C-a", "C-k")
     ui.type(text)
-    ui.keys("<return>")
+    ui.idle()
+    if ui.prompt is not None:  # a question of one letter needs no Return
+        ui.keys("<return>")
     return asked
 
 
@@ -331,7 +333,7 @@ def test_deleting_asks_first_and_moves_to_the_trash(
     assert value(ui, "[b.name for b in _f.window.tabs]") == ["b.txt"]
     # One with unsaved changes is kept: its text is all that is left.
     ui.type("precious ")
-    answer(ui, "files.delete", [], "yes")
+    answer(ui, "files.delete", [], "y")
     assert not (project / "b.txt").exists()
     assert ui.message == "Moved to the trash: b.txt; 1 unsaved buffer kept"
     assert value(ui, "ed.buffer.text") == "precious b.txt\n"

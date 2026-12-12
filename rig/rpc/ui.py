@@ -490,7 +490,7 @@ async def tab(conn: Connection, view: int, action: str, index: Any, to: Any = No
         # Closing a tab closes the buffer, which is asked about if it has
         # changes not saved: the command does that, as it does by its key.
         workbench.give_up_questions(frame)
-        await conn.editor.dispatcher.call(frame, "tabs.close", [tabs[index].name])
+        await conn.editor.dispatcher.call(frame, "tabs.close", [tabs[index].name, window.id])
     elif action == "move":
         if not isinstance(to, int) or not 0 <= to < len(tabs):
             raise RpcError(f"window {view} has no place {to}")

@@ -11,6 +11,8 @@
 
 import { type FileEntry, FileTree } from "./filetree.ts";
 import { GitPanel } from "./gitpanel.ts";
+import { symbolElement } from "./icons.ts";
+import { ContextPanel } from "./contextpanel.ts";
 import { Outline } from "./outline.ts";
 import type { FrameModel, RegionState, StatusItem, WorkspaceInfo } from "./model.ts";
 import { waitingText, waitingTitle } from "./projectrows.ts";
@@ -155,6 +157,8 @@ export class Workbench {
   readonly git: GitPanel;
   /** The outline, in the options sidebar. */
   readonly outline: Outline;
+  /** How full the context of the conversation on show is, above the outline. */
+  readonly context: ContextPanel;
   private dragging: Sidebar | null = null;
 
   /** `main` is where the views go; `messages` is the message strip, which sits in the status bar. */
@@ -170,6 +174,11 @@ export class Workbench {
     this.centre.title = "Search everything: projects, files, buffers, commands, settings, help and keys";
     this.centre.setAttribute("aria-label", "Search everything");
     this.centre.addEventListener("click", () => host.command("apropos.search"));
+    // It looks like a field: a magnifier and a placeholder.  The project's name
+    // is in the window's title (doc/CONSISTENCY.md stage 3).
+    const placeholder = el("span", "rig-meta-placeholder");
+    placeholder.textContent = "Search everything";
+    this.centre.append(symbolElement("search", "rig-meta-magnifier"), placeholder);
     const toggles = el("div", "rig-meta-toggles");
     for (const [region, icon, title, command] of TOGGLES) {
       const button = el("button", "rig-meta-toggle", title);
@@ -201,7 +210,7 @@ export class Workbench {
     // The button to add one sits in the heading, at its right, as a pane's buttons do.
     const add = el("button", "rig-pane-tool rig-project-add", "Add a project");
     add.type = "button";
-    add.textContent = "+";
+    add.append(symbolElement("plus"));
     add.title = "Add a project";
     add.addEventListener("click", () => {
       void host.chooseDirectory().then((path) => {
@@ -250,6 +259,8 @@ export class Workbench {
 
     const options = el("div", "rig-sidebar rig-options-sidebar", "Options sidebar");
     options.setAttribute("role", "complementary");
+    // Above the outline, while a conversation is on show: how full its context is (ACP 30.5).
+    this.context = new ContextPanel(this.heading("Context"));
     // It holds the outline: the symbols of the buffer in the focused window (WORKSPACE 5.6).
     this.outline = new Outline({
       choose: (index, name) => host.outline(index, name),
@@ -257,7 +268,7 @@ export class Workbench {
     });
     const outlineBody = el("div", "rig-pane-body rig-outline-body");
     outlineBody.append(this.outline.element);
-    options.append(this.heading("Outline"), outlineBody);
+    options.append(this.context.element, this.heading("Outline"), outlineBody);
 
     this.sidebars.set("project", project).set("details", details).set("options", options);
     for (const name of SIDEBARS) this.resizers.set(name, this.resizer(name));
@@ -357,6 +368,7 @@ export class Workbench {
     // The row that holds the cursor is marked from the cursor's line in the outlined window.
     const outlined = frame.outline === null ? undefined : frame.views.get(frame.outline.view);
     this.outline.update(frame.outline, outlined?.selections[outlined.primary]?.[2] ?? 0);
+    this.context.update(frame.context);
   }
 
   /** The file tree shows the current project, and reads it again when told it is stale. */
@@ -414,8 +426,6 @@ export class Workbench {
     const key = JSON.stringify(workspaces);
     if (key === this.drawn.workspaces) return;
     this.drawn.workspaces = key;
-    const current = workspaces.find((w) => w.current);
-    this.centre.textContent = current ? current.name : "Rig"; // text, never markup
     // A project's place among those that can be moved: meta, at the top, is not one of them.
     const movable = workspaces.filter((w) => !w.meta);
     const rows = workspaces.map((workspace) => {
@@ -480,16 +490,19 @@ export class Workbench {
       group.append(row);
       for (const buffer of workspace.buffers ?? []) {
         // Its name is styled by its state, as its tab is: not saved, and what git says of its file.
-        const item = el("div", "rig-project-buffer" + (buffer.active ? " rig-active" : "") + (buffer.modified ? " rig-unsaved" : "") + (buffer.git ? ` rig-git-${buffer.git}` : ""));
+        const item = el("div", "rig-project-buffer" + (buffer.active ? " rig-active" : "") + (buffer.modified ? " rig-unsaved" : "") + (buffer.git ? ` rig-git-${buffer.git}` : "") + (buffer.kind === "agent" ? " rig-agent-buffer" : ""));
         item.setAttribute("role", "option");
         item.setAttribute("aria-selected", buffer.active ? "true" : "false");
         item.dataset["buffer"] = buffer.name;
         item.title = buffer.path ?? buffer.name;
         const label = el("span", "rig-project-buffer-name rig-buffer-name");
-        label.textContent = buffer.name; // text, never markup
+        // What its tab says (a conversation's title); its own name is the tooltip.
+        label.textContent = buffer.title ?? buffer.name; // text, never markup
         const dot = el("span", "rig-project-unsaved");
         dot.textContent = buffer.modified ? "●" : "";
         if (buffer.modified) dot.title = "Not saved";
+        // A conversation has the agent's sign before its name, and keeps the accent's colour.
+        if (buffer.kind === "agent") item.append(symbolElement("conversation", "rig-agent-icon"));
         item.append(label, dot);
         // Buffer names are the engine's own and distinct; it shows the buffer in its project.
         item.addEventListener("click", () => this.host.command("buffers.switch", [buffer.name]));
@@ -565,6 +578,7 @@ export class Workbench {
       tree: this.files.snapshot(),
       gitPanel: this.git.snapshot(),
       outline: this.outline.snapshot(),
+      context: this.context.snapshot(),
       centre: this.centre.textContent,
       toggles: Object.fromEntries([...this.toggles].map(([name, button]) => [name, button.classList.contains("rig-on")])),
       projects: [...this.projectList.querySelectorAll(".rig-project")].map((row) => ({

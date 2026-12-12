@@ -34,6 +34,7 @@ from rig.std import (
     keymenus,
     killring,
     lines,
+    links,
     lsp,
     macros,
     media,
@@ -94,6 +95,7 @@ __all__ = [
     "keymenus",
     "killring",
     "lines",
+    "links",
     "lsp",
     "macros",
     "media",
@@ -191,6 +193,7 @@ _BINDINGS = {
     # windows and panels
     "C-x 2": "split_window_below", "C-x 3": "split_window_right",
     "C-x 0": "delete_window", "C-x 1": "delete_other_windows", "C-x o": "other_view",
+    "C-x +": "balance_windows",
     "<f6>": "other_view", "C-<return>": "other_view", "C-<tab>": "other_view",
     "C-x p p": "panel.toggle", "C-x p o": "panel.focus",
     "C-x p n": "panel.next_tab", "C-x p k": "panel.close_tab", "C-x p d": "panel.dock",

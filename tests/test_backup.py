@@ -214,7 +214,6 @@ def test_the_first_save_keeps_what_the_file_held(
     ui.type("z")
     ui.keys("C-x", "C-s")
     ui.type("o")
-    ui.keys("<return>")
     assert file.read_text() == "xyzone\n" and kept(data) == ["one\n", "theirs\n"]
     # A file that is not there yet has nothing to keep.
     ui.open(tmp_path / "new.txt")

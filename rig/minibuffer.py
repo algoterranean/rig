@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -21,6 +21,17 @@ if TYPE_CHECKING:
     from rig.editor import Editor
 
 MAX_CANDIDATES = 50
+
+
+# A side of the row of information of an embedded field: a text, or a list of
+# items, each a `text` and maybe a `command` that a click on it runs.
+InfoSide = str | list[dict[str, Any]]
+
+
+def _side(side: InfoSide) -> InfoSide:
+    if isinstance(side, str):
+        return side
+    return [dict(item) for item in side]
 
 
 class MinibufferMode(Mode):
@@ -94,6 +105,9 @@ class Minibuffer:
         initial: str = "",
         submit_selects: bool = False,
         mode: type[Mode] | None = None,
+        width: int | None = None,
+        info: tuple[InfoSide, InfoSide] = ("", ""),
+        below: InfoSide = "",
     ) -> None:
         self.frame = frame
         self.label = label
@@ -101,6 +115,17 @@ class Minibuffer:
         self.min_lines = min_lines
         self.max_lines = max_lines
         self.placeholder = placeholder
+        # For a field of several lines that is embedded in a buffer's text
+        # (`View.embed`).  WIDTH is the most columns that it takes: the
+        # frontend then draws it narrower than its line, in the middle.
+        # INFO is what a row inside the field says, under what is typed: the
+        # first at the left, the second at the right.  Each is a short text,
+        # or a list of items, each a `text` and maybe a `command`, a list of
+        # its name and its arguments, which a click on the item runs.
+        self.width = width
+        self._info = (_side(info[0]), _side(info[1]))
+        # What is under the field's border, at its right: items, as a side of INFO.
+        self._below = _side(below)
         self.masked = masked
         self.completer = completer
         self.history = history
@@ -167,6 +192,57 @@ class Minibuffer:
     def text(self, value: str) -> None:
         self.buffer.replace(0, len(self.buffer), value)
         self.view.selections.set([(len(self.buffer), len(self.buffer))])
+
+    @property
+    @provisional("0.1")
+    def info(self) -> tuple[InfoSide, InfoSide]:
+        """What the row under what is typed says, in a field of several
+        lines that is embedded in a buffer's text: the first at the left,
+        the second at the right, each a text or a list of items.  Setting
+        it draws the row again."""
+        return self._info
+
+    @info.setter
+    def info(self, value: tuple[InfoSide, InfoSide]) -> None:
+        value = (_side(value[0]), _side(value[1]))
+        if value == self._info:
+            return
+        self._info = value
+        if self.host[:1] == ("inline",) and not self.closed:
+            self.host[2].set(display=self.display())
+
+    @property
+    def below(self) -> InfoSide:
+        """What is under the border of a field of several lines that is
+        embedded in a buffer's text, at its right: a text or a list of
+        items, as a side of `info` is.  Setting it draws it again."""
+        return self._below
+
+    @below.setter
+    def below(self, value: InfoSide) -> None:
+        value = _side(value)
+        if value == self._below:
+            return
+        self._below = value
+        if self.host[:1] == ("inline",) and not self.closed:
+            self.host[2].set(display=self.display())
+
+    def display(self) -> dict[str, Any]:
+        """What the line that this is embedded in says of it to a frontend
+        (ENGINE 4.3)."""
+        display: dict[str, Any] = {"minibuffer": self.view.id}
+        if self.multiline:
+            # A frontend is told how many lines a prompt may have when the
+            # prompt is shown.  An embedded minibuffer is shown by the line
+            # that it is in, so that line says it.
+            display["lines"] = [self.min_lines, self.max_lines]
+            if self.width is not None:
+                display["width"] = self.width
+            if any(self._info):
+                display["info"] = list(self._info)
+            if self._below:
+                display["below"] = self._below
+        return display
 
     def options(self) -> dict[str, Any]:
         return {
@@ -404,8 +480,13 @@ class MinibufferAPI:
         multiline: bool = False,
         masked: bool = False,
         submit_selects: bool = False,
+        keys: Collection[str] = (),
     ) -> str:
         """Ask the user for text in the frame's prompt area.
+
+        KEYS are answers of one letter, such as `y` and `n`: typing one of
+        them, in either case, answers the prompt with no Return.  Other text,
+        such as `yes`, is still answered with Return.
 
         Gives up the command lane while waiting, so the keys that answer can
         run their own commands.  Raises Quit if the prompt is cancelled.
@@ -423,6 +504,14 @@ class MinibufferAPI:
             initial=initial,
             submit_selects=submit_selects,
         )
+        if keys:
+            letters = {key.lower() for key in keys}
+
+            def typed(text: str) -> None:
+                if text.strip().lower() in letters and not minibuffer.closed:
+                    minibuffer.submit()
+
+            minibuffer.on_change.add(typed)
         frame.prompt(minibuffer)
         minibuffer.refresh_candidates()
         answer = minibuffer.answer()

@@ -31,7 +31,7 @@ MENUS: dict[str, tuple[str, bool, dict[str, list[Any]]]] = {
                 {"key": "p", "menu": "projects"},
                 {"key": "s", "menu": "search"},
                 {"key": "g", "menu": "git"},
-                {"key": "i", "menu": "agents"},
+                {"key": "a", "menu": "agents"},
                 {"key": "c", "menu": "code"},
                 {"key": "t", "menu": "toggle"},
                 {"key": "h", "menu": "help"},

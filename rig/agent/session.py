@@ -22,13 +22,15 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, attention, find, lines, login
+from rig.agent import acp, attention, find, lines, login, quota, status, usage
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.review import Review
 from rig.agent.transcript import (
+    FACE_CLICKABLE,
     FINISHED,
+    LINK,
     NO_APPROVALS,
     PLAN_SERIAL,
     Entry,
@@ -62,6 +64,7 @@ MIN_PIECE = 4_096  # the least of a long text that a write begins with
 GRACE = 2.0  # seconds that an agent is given to stop, at each step of stopping it
 LOG_LINES = 8  # of the agent's error output that a conversation shows when it stops
 AUTH_LIMIT = 5.0  # seconds that an agent is given to say whether it is signed in
+QUOTA_LIMIT = 30.0  # seconds that an agent is given to say what is left of its plan
 LIST_PAGES = 20  # of an agent's list of sessions that are asked for
 # What a conversation says of a session that is continued without being sent again.
 NOT_SHOWN = "Earlier messages are kept by {title} and are not shown here."
@@ -96,6 +99,11 @@ agent_session_changed = Hook(
 
 # A notice's severity, as the kind of a message.
 SEVERITIES = {"info": "info", "warning": "warning", "error": "error"}
+
+
+# The category of the option that says how much an agent thinks (ACP's
+# `thought_level`), which the input cell calls its effort.
+EFFORT = "thought_level"
 
 
 @dataclass(eq=False)
@@ -216,6 +224,7 @@ class Session:
         self._loading: str | None = None
         self.state = "starting"
         self.transcript = Transcript(profile.title)
+        self.transcript.owner = self.label  # which the button that copies an answer names
         self.log: Buffer | None = None
         self.launch: find.Launch | None = None
         self.initialized: acp.Initialized | None = None
@@ -261,6 +270,7 @@ class Session:
         # to end, oldest first (doc/ACP.md 9.3).
         self.queued: list[Prompt] = []
         self._turns = 0  # the prompts that the agent has not answered yet
+        self._turn_began: float | None = None  # when the turn that runs began (time.monotonic)
         # The snapshots of the turns, the files that were restored and the
         # comments that wait to be sent (doc/ACP.md 27).
         self.review = Review(root, profile.title)
@@ -275,6 +285,9 @@ class Session:
         self._drawn: list[Entry] = []  # the entries that the buffer holds, in order
         self._length: dict[int, int] = {}  # by an entry's serial number
         self._spans: dict[int, list[Span]] = {}
+        # What each of those spans was made from: (start, end, properties)
+        # in the entry's text, in the same order.
+        self._marks: dict[int, list[tuple[int, int, Any]]] = {}
         self._timer: asyncio.TimerHandle | None = None
         self._written = 0.0  # when the buffer was last written, on the loop's clock
         # The views that the last write took to the end, each with the
@@ -359,6 +372,7 @@ class Session:
             # The vendors' agents send it under both names (26.1).
             peer.handlers["auth/status_update"] = self._auth_update
             peer.handlers["_auth/status_update"] = self._auth_update
+            peer.handlers["quota/status_update"] = self._quota_update
             transport.start()
             found = self.initialized = await acp.initialize(
                 peer,
@@ -372,6 +386,17 @@ class Session:
                 )
                 return
             await self._ask_auth(peer)
+            if found.capabilities.quota or usage.runs(self.profile):
+                known = quota.plan(self.profile.name)
+                # Claude's `/usage` is run for the first of its conversations,
+                # and again only when asked (doc/ACP.md 30.12).
+                first = known is None or not (known.pools or known.asking)
+                quota.offers(self.profile.name)
+                if found.capabilities.quota or first:
+                    # Not waited for: the session opens while the agent finds its figures.
+                    self.editor.start_task(
+                        self.ask_quota(), name=f"agent {self.label} quota", owner="rig.agent"
+                    )
             await self._open(peer)
             # The connection is read until it closes.  `_exited` says why it did.
             await transport.wait()
@@ -520,6 +545,7 @@ class Session:
         self._drawn.clear()
         self._length.clear()
         self._spans.clear()
+        self._marks.clear()
 
         def clear() -> None:
             buffer.delete(0, len(buffer) - len(self.tail))
@@ -528,6 +554,7 @@ class Session:
             self._unlocked(clear)
         old = self.transcript
         self.transcript = Transcript(self.profile.title)
+        self.transcript.owner = self.label
         # What the user saw of the old entries is not seen of the new ones.
         self.transcript.follow(old)
         self.transcript.show_thoughts = old.show_thoughts
@@ -589,6 +616,38 @@ class Session:
         with contextlib.suppress(RemoteError, acp.Malformed, TimeoutError):
             async with asyncio.timeout(AUTH_LIMIT):
                 self._set_auth(await acp.get_auth_status(peer))
+
+    async def ask_quota(self) -> None:
+        """Ask the agent for the limits of its account's plan (doc/ACP.md
+        30.4), if it is one that says: by `quota/status`, or for Claude by
+        its `/usage` in a process of its own (30.12).  An agent that does not
+        answer, or answers with an error, stops nothing: what was known is
+        kept."""
+        peer, found = self._peer, self.initialized
+        if found is not None and found.capabilities.quota:
+            if peer is None or peer.closed:
+                return
+            with contextlib.suppress(RemoteError, acp.Malformed, TimeoutError, Gone):
+                async with asyncio.timeout(QUOTA_LIMIT):
+                    quota.take(self.profile.name, await acp.get_quota(peer))
+            return
+        launch, name = self.launch, self.profile.name
+        known = quota.plan(name)
+        if not usage.runs(self.profile) or launch is None or launch.missing or known is None:
+            return
+        if known.asking:
+            return  # another conversation of the profile is asking
+        known.asking = True
+        try:
+            windows = await usage.ask(self.editor, launch, self.label)
+        finally:
+            known.asking = False
+        if windows:
+            # A full report of Claude's windows: it replaces what was kept.
+            quota.take(name, acp.Quota((acp.Pool(quota.CLAUDE, meters=windows),)))
+
+    def _quota_update(self, params: Any) -> None:
+        quota.take(self.profile.name, acp.quota(params))
 
     def _auth_update(self, params: Any) -> None:
         with contextlib.suppress(acp.Malformed):
@@ -851,6 +910,8 @@ class Session:
         # A prompt that is sent while a turn runs steers that turn, and
         # starts none.
         starts = self._turns == 0
+        if starts:
+            self._turn_began = time.monotonic()
         self._turns += 1
         if self.state == "idle":
             self._set_state("working")
@@ -922,8 +983,12 @@ class Session:
                 self.transcript.cancel_tools()
             for asked in list(self._forms):
                 asked.cancel()  # a form that outlived its turn has nobody to answer to
-            # The last entry keeps that a turn ended at it (doc/SUPERVISION.md 4).
-            self.transcript.end_turn()
+            # The last entry keeps that a turn ended at it (doc/SUPERVISION.md
+            # 4), and below it is said how long the turn took (doc/ACP.md 10.2).
+            began = self._turn_began
+            self._turn_began = None
+            took = None if began is None else (time.monotonic() - began, time.time())
+            self.transcript.end_turn(took)
         self.flush()
         # What the turn wrote is seen now, and not at the next poll (12.3).
         self._look()
@@ -982,6 +1047,10 @@ class Session:
                 self._name(update.title)
         elif isinstance(update, acp.Usage):
             self.usage = update
+            for meter in update.rate_limits:
+                quota.note(self.profile.name, meter)
+            if self.cell is not None:
+                self.cell.info = self.cell_info  # its ring of the context
             self.editor.update_frames()  # the status bar says it
         elif isinstance(update, (acp.ToolCall, acp.ToolCallUpdate)):
             before = self.transcript.tool(update.id)
@@ -1188,7 +1257,7 @@ class Session:
 
     def option(self, category: str) -> acp.ConfigOption | None:
         """The option of the session that chooses among the values of
-        CATEGORY, which is `mode` or `model`."""
+        CATEGORY, which is `mode`, `model` or `thought_level`."""
         return next(
             (o for o in self.options if o.category == category and o.kind == "select"), None
         )
@@ -1209,6 +1278,81 @@ class Session:
     def model(self) -> tuple[str, str] | None:
         option = self.option("model")
         return _chosen(option) if option is not None else None
+
+    @property
+    def effort(self) -> tuple[str, str] | None:
+        """How much the agent thinks, where its model offers a choice: the
+        option of the category `thought_level`."""
+        option = self.option(EFFORT)
+        return _chosen(option) if option is not None else None
+
+    def context_info(self) -> dict[str, Any]:
+        """What the context panel of the options sidebar shows of this
+        conversation (doc/ACP.md 30.5): the agent's title, the tokens in the
+        context and its size, the parts of it that the agent reports, and
+        the cost that it reports.  `used` and `size` are None until the
+        agent has said them.  No agent reports parts yet, so `parts` is
+        empty (U6)."""
+        usage = self.usage
+        found: dict[str, Any] = {
+            "title": self.title,
+            "used": usage.used if usage is not None else None,
+            "size": usage.size if usage is not None else None,
+            "parts": [],
+            "cost": status.money(usage.cost) if usage and usage.cost else None,
+            "cost_title": status.COST_TITLE,
+        }
+        # The numbers as every part of the interface writes them.
+        if usage is not None:
+            found["used_text"] = status.short(usage.used)
+            found["size_text"] = status.short(usage.size)
+            found["free_text"] = status.short(max(0, usage.size - usage.used))
+        return found
+
+    @property
+    def cell_below(self) -> list[dict[str, Any]]:
+        """What is under the input cell's border: nothing, since the ring of
+        the plan moved into its row (doc/CONSISTENCY.md stage 4)."""
+        return []
+
+    def plan_changed(self) -> None:
+        """The figures of the plan of this session's account changed: the
+        ring in the cell's row and the header say them again."""
+        if self.cell is not None:
+            self.cell.info = self.cell_info
+        self._write_header()
+
+    @property
+    def cell_info(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """What the input cell says in the row under what is typed
+        (doc/ACP.md 10.4).  At the left is the mode, where the agent has
+        modes.  At the right is the model, or the agent's name where it
+        names no model, and the effort, where the model offers a choice.
+        A click on each chooses another (`agent.choose`).  Then a ring that
+        fills as the context does, once the agent has said how full it is:
+        an item with a `meter`, the share from 0 to 1, its percentage as its
+        text, and a `title`.  Last is the ring of the plan's limits
+        (doc/ACP.md 30.4), so that nothing is under the cell's border
+        (doc/CONSISTENCY.md stage 4)."""
+        mode, model, effort, usage = self.mode, self.model, self.effort, self.usage
+
+        def item(text: str, what: str) -> dict[str, Any]:
+            return {"text": text, "command": ["agent.choose", what]}
+
+        left = [item(mode[1], "mode")] if mode is not None else []
+        right = [item(model[1], "model") if model is not None else {"text": self.title}]
+        if effort is not None:
+            right.append(item(effort[1], "effort"))
+        if usage is not None and usage.size > 0:
+            share = min(1.0, max(0.0, usage.used / usage.size))
+            said = f"{status.short(usage.used)} of {status.short(usage.size)} tokens"
+            # Down to a whole percent, as the context panel says it.
+            percent = f"{usage.used * 100 // usage.size}%"
+            right.append(
+                {"text": percent, "meter": round(share, 4), "title": f"Context: {said} ({percent})"}
+            )
+        right.append(quota.ring(self.profile.name))
+        return left, right
 
     def mode_choices(self) -> list[tuple[str, str, str]]:
         """The modes that the session can be put in: for each its
@@ -1258,6 +1402,25 @@ class Session:
         )
         self._write_header()
 
+    def toggle_group(self, entry: Entry) -> None:
+        """Open the group of the tool call ENTRY, or close it (doc/ACP.md 10.9)."""
+        self.transcript.toggle_group(entry)
+        self._dirty()
+
+    def toggle_details(self, entry: Entry) -> None:
+        """Show the details of the tool call ENTRY, or hide them."""
+        self.transcript.toggle_details(entry)
+        self._dirty()
+
+    def open_output(self, entry: Entry, opened: bool = True) -> None:
+        """Show all of the output of the tool call ENTRY in the conversation,
+        or, if not OPENED, only its first lines."""
+        if entry.kind != "tool" or entry.expanded == opened:
+            return
+        entry.expanded = opened
+        self.transcript.touch(entry)
+        self._dirty()
+
     def style(self, *, show_thoughts: bool, output_lines: int) -> None:
         """What the options say of how a conversation is drawn."""
         transcript = self.transcript
@@ -1268,22 +1431,35 @@ class Session:
         self._dirty()
 
     def _write_header(self) -> None:
+        """The header says what does not change in a turn: the agent, the
+        session's title, the directory and the sign-in.  The mode, the
+        model and the plan are the input cell's to say, and the header says
+        them only where there is no cell (doc/CONSISTENCY.md, stage 1)."""
         first = [self.title]
         if self.named:
             first.append(self.named)
         first.append(paths.abbreviate(self.root))
+        has_cell = bool(self.tail)
         mode, model = self.mode, self.model
-        if mode is not None:
-            first.append(f"mode: {mode[1]}")
-        if model is not None:
-            first.append(f"model: {model[1]}")
+        if mode is not None and not has_cell:
+            first.append(f"Mode: {mode[1]}")
+        if model is not None and not has_cell:
+            first.append(f"Model: {model[1]}")
         unguarded = self.unguarded
         if unguarded:
             first.append(NO_APPROVALS)
         rows = [" · ".join(first)]
         # How the session is billed, as far as Rig knows (rule R4).
-        rows += login.billing(self.title, self.launch, self.auth)
+        rows += login.billing(
+            self.title,
+            self.launch,
+            self.auth,
+            quota.summary(self.profile.name),
+            says_plan=not has_cell,
+        )
         self.transcript.header(rows, unguarded=unguarded)
+        if self.cell is not None:
+            self.cell.info = self.cell_info  # the input cell says the mode and the model too
         self._dirty()
         self.editor.update_frames()  # the status bar says what the mode is
 
@@ -1383,7 +1559,14 @@ class Session:
                 base = self._start(entry)
                 old = buffer[base : base + length]
             start, stop, text = difference(old, drawn.text)
-            if start == stop and not text:
+            marks: list[tuple[int, int, Any]] = [
+                *((a, b, {"face": face}) for a, b, face in drawn.spans),
+                *drawn.links,
+                # The pointer over what a click follows is a hand.
+                *((a, b, {"face": FACE_CLICKABLE}) for a, b, p in drawn.links if LINK in p),
+                *drawn.marks,
+            ]
+            if start == stop and not text and self._marks.get(entry.serial) == marks:
                 continue
             whole = len(text) <= budget
             if not whole and budget < MIN_PIECE:
@@ -1392,7 +1575,8 @@ class Session:
             if not whole:
                 # At the end of a line, if a line ends in the part that fits.
                 text = text[: text.rfind("\n", 0, budget) + 1 or budget]
-            buffer.replace(base + start, base + stop, text)
+            if start != stop or text:
+                buffer.replace(base + start, base + stop, text)
             budget -= len(text)
             if length is None:
                 if not entry.serial:
@@ -1402,24 +1586,49 @@ class Session:
                 else:
                     self._drawn.append(entry)
             written = self._length[entry.serial] = len(old) - (stop - start) + len(text)
-            spans = self._spans.get(entry.serial)
-            marks: list[tuple[int, int, Any]] = [
-                *((a, b, {"face": face}) for a, b, face in drawn.spans),
-                *drawn.links,
-            ]
-            if spans is None or len(spans) != len(marks) or any(b > start for _, b, _ in marks):
-                # A face is put again only where the text under it was written.
-                for span in spans or ():
-                    span.remove()
-                self._spans[entry.serial] = [
-                    layer.add(base + a, base + min(b, written), **props)
-                    for a, b, props in marks
-                    if a < written
-                ]
+            self._mark(entry.serial, layer, base, start, written, marks)
             if not whole:
                 self._later(changed[index:])
                 break
         self._trim()
+
+    def _mark(
+        self,
+        serial: int,
+        layer: Any,
+        base: int,
+        start: int,
+        written: int,
+        marks: list[tuple[int, int, Any]],
+    ) -> None:
+        """Put the spans of MARKS over an entry at BASE whose text was
+        written from START, and of which WRITTEN characters are there.  A
+        span that ends before START, where nothing was written, and that
+        the entry has again is kept as it is: a message that grows at its
+        end would otherwise have every span of its Markdown made again, and
+        every line of it drawn again, each time that a piece arrived."""
+        kept: dict[tuple[int, int, str], list[Span]] = {}
+        for span, (a, b, props) in zip(
+            self._spans.get(serial, ()), self._marks.get(serial, ()), strict=False
+        ):
+            if a < start and b <= start:
+                kept.setdefault((a, b, repr(props)), []).append(span)
+        spans: list[Span] = []
+        made: list[tuple[int, int, Any]] = []
+        for a, b, props in marks:
+            if a >= written:
+                continue
+            same = kept.get((a, b, repr(props)))
+            spans.append(
+                same.pop() if same else layer.add(base + a, base + min(b, written), **props)
+            )
+            made.append((a, b, props))
+        now = {id(span) for span in spans}
+        for span in self._spans.get(serial, ()):
+            if id(span) not in now:
+                span.remove()
+        self._spans[serial] = spans
+        self._marks[serial] = made
 
     def _later(self, entries: list[Entry]) -> None:
         """Have ENTRIES, which this write had no room for, written by the next."""
@@ -1471,7 +1680,7 @@ class Session:
         every = self.transcript.outline()
         rows = [row for row in every if row[0].serial in places]
         last = len(self.buffer) - len(self.tail)
-        turns = [places[entry.serial][0] for entry, _, kind, _ in rows if kind != "function"]
+        turns = [places[e.serial][0] for e, _, kind, _ in rows if not kind.startswith("tool-")]
         index = {id(entry): number for number, (entry, _, _, _) in enumerate(rows)}
         found: list[Symbol] = []
         for entry, name, kind, parent in rows:
@@ -1506,6 +1715,7 @@ class Session:
             del self._length[entry.serial]
             for span in self._spans.pop(entry.serial, ()):
                 span.remove()
+            self._marks.pop(entry.serial, None)
         del self._drawn[first : first + count]
         self.transcript.drop(count)
         buffer.delete(base, base + gone)

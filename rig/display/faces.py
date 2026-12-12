@@ -11,7 +11,19 @@ Attrs = dict[str, Any]
 
 # Attribute names a face may have (ENGINE 4.3).
 ATTRIBUTES = frozenset(
-    {"family", "size", "weight", "slant", "fg", "bg", "underline", "strike", "box", "line_height"}
+    {
+        "family",
+        "size",
+        "weight",
+        "slant",
+        "fg",
+        "bg",
+        "underline",
+        "strike",
+        "box",
+        "line_height",
+        "pointer",
+    }
 )
 
 # Faces that say what text is, not how a theme colours it.  Under every theme.
@@ -20,6 +32,9 @@ BASE: dict[str, Attrs] = {
     "bold": {"weight": "bold"},
     "italic": {"slant": "italic"},
     "underline": {"underline": True},
+    # Text that a click follows, such as a link in an agent's message: the
+    # pointer over it is a hand.
+    "clickable": {"pointer": True},
 }
 
 # The themes made in code, by name: what `define_theme` was given, as a

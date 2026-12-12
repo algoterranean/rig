@@ -27,6 +27,7 @@ import {
   unstageAction,
   visibleLines,
 } from "./gitlines.ts";
+import { symbolElement } from "./icons.ts";
 
 export type { GitInfo, GitRow } from "./gitlines.ts";
 
@@ -86,11 +87,11 @@ export class GitPanel {
   constructor(host: GitPanelHost) {
     this.host = host;
     this.tools = el("div", "rig-pane-tools");
-    this.commitButton = this.tool("✓", "Commit what is staged", () => this.run({ command: "git.commit", args: [] }));
+    this.commitButton = this.tool("check", "Commit what is staged", () => this.run({ command: "git.commit", args: [] }));
     this.commitButton.classList.add("rig-git-commit-button");
     this.tools.append(
       this.commitButton,
-      this.tool("⟳", "Ask git again", () => host.command("git.refresh")),
+      this.tool("refresh", "Ask git again", () => host.command("git.refresh")),
     );
 
     this.element = el("div", "rig-git-panel");
@@ -121,8 +122,9 @@ export class GitPanel {
     this.update(null, null);
   }
 
-  private tool(text: string, title: string, run: () => void): HTMLButtonElement {
-    const button = el("button", "rig-pane-tool", text);
+  private tool(symbol: string, title: string, run: () => void): HTMLButtonElement {
+    const button = el("button", "rig-pane-tool");
+    button.append(symbolElement(symbol));
     button.type = "button";
     button.title = title;
     button.setAttribute("aria-label", title);
@@ -210,10 +212,15 @@ export class GitPanel {
     row.dataset["section"] = line.section;
     row.setAttribute("role", "treeitem");
     if (first) row.setAttribute("aria-expanded", String(!closed));
-    // A file with hunks to show has a twist of its own.
+    // A file with hunks to show has a twist of its own, and so has a directory of files.
     const unfolds = line.kind === "file" && (line.section === "changes" || line.section === "staged");
     if (unfolds) row.setAttribute("aria-expanded", String(line.unfolded));
-    const twist = el("span", "rig-git-twist", first ? (closed ? "▸" : "▾") : unfolds ? (line.unfolded ? "▾" : "▸") : "");
+    const shut = line.kind === "dir" && this.folded.has(line.id);
+    if (line.kind === "dir") row.setAttribute("aria-expanded", String(!shut));
+    const twist = el("span", "rig-git-twist", first ? (closed ? "▸" : "▾") : unfolds ? (line.unfolded ? "▾" : "▸") : line.kind === "dir" ? (shut ? "▸" : "▾") : "");
+    // In a tree of files, each is as deep as the directories that it is in (doc/CONSISTENCY.md stage 5).
+    const depth = line.kind === "dir" ? line.depth : line.kind === "file" ? (line.depth ?? 0) : 0;
+    if (depth > 0) row.style.setProperty("--rig-git-depth", String(depth));
     row.append(twist);
     switch (line.kind) {
       case "heading":
@@ -225,12 +232,19 @@ export class GitPanel {
         break;
       case "head":
         row.append(el("span", "rig-git-label", "Head:"));
-        if (line.branch !== null) row.append(el("span", "rig-git-ref rig-git-ref-local", line.branch));
+        // The branch, after its sign, in the text's colour: the accent is for focus
+        // and selection only (doc/CONSISTENCY.md stage 2).
+        if (line.branch !== null) row.append(el("span", "rig-git-ref rig-git-head-branch", `\u2387 ${line.branch}`));
         else if (line.hash !== null) row.append(el("span", "rig-git-hash", line.hash));
         row.append(el("span", "rig-git-subject", line.hash === null ? " (no commits yet)" : ` ${line.subject}`));
         break;
       case "merge":
         row.append(el("span", "rig-git-label", "Merge:"), el("span", "rig-git-ref rig-git-ref-remote", line.upstream), el("span", "rig-git-subject", ` ${line.subject}`));
+        break;
+      case "dir":
+        row.dataset["path"] = line.path;
+        row.title = line.path;
+        row.append(cutInTheMiddle(`${line.path.split("/").pop() ?? line.path}/`));
         break;
       case "file": {
         row.classList.add(`rig-git-is-${line.state}`);
@@ -238,7 +252,8 @@ export class GitPanel {
         row.title = `${line.path} (${line.state})`;
         // An untracked file has no state to say beyond the section it is in.
         if (line.section !== "untracked") row.append(el("span", "rig-git-state", line.state));
-        row.append(el("span", "rig-git-path", line.path));
+        // Under its directory's line, a file is its name; a name too long is cut in the middle.
+        row.append(cutInTheMiddle((line.depth ?? 0) > 0 ? (line.path.split("/").pop() ?? line.path) : line.path));
         if (line.section === "staged") {
           row.append(this.actions(["−", "Unstage", "unstage", unstageAction(line)]));
         } else {
@@ -328,13 +343,18 @@ export class GitPanel {
   }
 
   /** Fold or unfold a section, and tell the engine, which keeps the folds. */
-  private toggle(name: SectionName): void {
+  /** Fold a section, by its name, or a directory, by its line's id, or open it again. */
+  private toggle(name: string): void {
     const folded = this.folded;
     if (folded.has(name)) folded.delete(name);
     else folded.add(name);
-    // A line that is folded away cannot hold the point: its section's first line takes it.
+    // A line that is folded away cannot hold the point: its section's first line takes it,
+    // or the line of the directory that was folded.
     const section = this.sections.find((candidate) => candidate.name === name);
     if (section && section.rest.some((line) => line.id === this.point)) this.point = section.first.id;
+    const dir = this.sections.flatMap((candidate) => candidate.rest).find((line) => line.id === name);
+    const at = this.lines.find((line) => line.id === this.point);
+    if (dir?.kind === "dir" && folded.has(name) && at && (at.kind === "file" || at.kind === "hunk" || at.kind === "dir") && at.path.startsWith(`${dir.path}/`)) this.point = dir.id;
     if (this.project !== null) this.host.folded(this.project.id, SECTIONS.filter((candidate) => folded.has(candidate)));
     this.update(this.info, this.project);
   }
@@ -495,4 +515,16 @@ export class GitPanel {
       })),
     };
   }
+}
+
+/**
+ * A path or a name, as two spans: what is cut short is the start, so that
+ * its end, the name and its extension, shows (doc/CONSISTENCY.md stage 5).
+ * The text of the two is the whole, as a test reads it.
+ */
+function cutInTheMiddle(text: string): HTMLSpanElement {
+  const span = el("span", "rig-git-path");
+  const keep = Math.min(text.length, 10);
+  span.append(el("span", "rig-git-path-start", text.slice(0, text.length - keep)), el("span", "rig-git-path-end", text.slice(text.length - keep)));
+  return span;
 }

@@ -219,3 +219,52 @@ export function iconElement(icon: Icon): SVGSVGElement {
   svg.append(...(Object.hasOwn(DRAWINGS, icon.shape) ? DRAWINGS[icon.shape] : DRAWINGS.file)());
   return svg;
 }
+
+/**
+ * The symbols of the chrome (doc/CONSISTENCY.md stage 5): the tools of the
+ * sidebars and the panels, a tab's close button, the copy button, the field
+ * that searches, and the sign of a conversation.  One set, drawn for Rig as
+ * strokes in a 16 by 16 box, all of one width, so that no glyph of a font
+ * stands among them.  Each is a list of SVG paths.
+ */
+export const SYMBOLS: Record<string, string[]> = {
+  plus: ["M8 3.5v9", "M3.5 8h9"],
+  minus: ["M3.5 8h9"],
+  close: ["M4.5 4.5l7 7", "M11.5 4.5l-7 7"],
+  check: ["M3.5 8.5l3 3 6-7"],
+  // An arrow that comes round.
+  refresh: ["M12.5 8a4.5 4.5 0 1 1-1.4-3.3", "M12.8 2.8v2.6h-2.6"],
+  // A folder with a plus at its corner.
+  "new-folder": ["M2 4h4l1.5 1.5H14v7H2z", "M10.5 7.5v3", "M9 9h3"],
+  // A box with a bar: everything folded.
+  "fold-all": ["M3 3.5h10v9H3z", "M5.5 8h5"],
+  // A window over another: float the panel.
+  float: ["M2.5 6.5h7.5v6.5H2.5z", "M6 6.5V3h7.5v6.5H10"],
+  // A frame with its bottom part marked off: dock the panel at the bottom.
+  "dock-bottom": ["M2.5 3h11v10h-11z", "M2.5 10h11"],
+  // Two sheets, one over the other.
+  copy: ["M5.5 5.5h7v8h-7z", "M3.5 10.5v-8h7"],
+  // A magnifier.
+  search: ["M11 6.8a4.2 4.2 0 1 1-8.4 0a4.2 4.2 0 1 1 8.4 0", "M10 10l3.8 3.8"],
+  // The kinds of a conversation's tool calls, in its outline.
+  "tool-read": ["M4 1.8h5.2L12.5 5v9.2H4z", "M6.2 8h4", "M6.2 10.5h4"],
+  "tool-edit": ["M3 13l.6-2.6L10.5 3.5l2 2-6.9 6.9z", "M9 5l2 2"],
+  "tool-delete": ["M3.5 4.5h9", "M6.5 4.5V3h3v1.5", "M4.5 4.5l.7 9h5.6l.7-9"],
+  "tool-move": ["M2.5 8h10", "M9.5 5l3 3-3 3"],
+  "tool-search": ["M10 6.5a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0", "M9 9l4.5 4.5"],
+  "tool-execute": ["M2.5 3h11v10h-11z", "M4.8 6.2l2 1.8-2 1.8", "M8.2 10h3"],
+  "tool-think": ["M8 2.5a4 4 0 0 1 2.3 7.3V11.5H5.7V9.8A4 4 0 0 1 8 2.5z", "M6 13.5h4"],
+  "tool-fetch": ["M14 8a6 6 0 1 1-12 0a6 6 0 1 1 12 0", "M2 8h12", "M8 2c-2.2 2.2-2.2 9.8 0 12", "M8 2c2.2 2.2 2.2 9.8 0 12"],
+  "tool-switch_mode": ["M3 5.5h9", "M10 3.5l2 2-2 2", "M13 10.5H4", "M6 8.5l-2 2 2 2"],
+  "tool-other": ["M10.5 8a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0"],
+  // A speech bubble: a conversation with an agent.
+  conversation: ["M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7.5L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z"],
+};
+
+/** The symbol NAME, drawn in the colour of the text around it; CLASSNAME is added to `rig-symbol`. */
+export function symbolElement(name: string, className = ""): SVGSVGElement {
+  const svg = make("svg", { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": "true", class: `rig-symbol ${className}`.trim() }) as SVGSVGElement;
+  svg.dataset["symbol"] = name;
+  for (const d of SYMBOLS[name] ?? []) svg.append(make("path", { d }));
+  return svg;
+}

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 from rig.display.faces import FaceTable
 
@@ -68,17 +68,26 @@ def below_blocks(blocks: Iterable[dict[str, Any]], faces: FaceTable) -> list[dic
     def face_id(name: Any) -> int:
         return faces.id_for(name) if name else 0
 
+    def run(piece: Sequence[Any]) -> list[Any]:
+        # `[text, face]`, or `[text, face, action]` for a piece that a click
+        # runs a command on: its `command`, `title` and `icon`.
+        made: list[Any] = [piece[0], face_id(piece[1])]
+        if len(piece) > 2 and isinstance(piece[2], dict):
+            action = cast("dict[str, Any]", piece[2])
+            made.append({k: action[k] for k in ("command", "title", "icon") if k in action})
+        return made
+
     sent: list[dict[str, Any]] = []
     for block in blocks:
         if block.get("t") == "text":
             made: dict[str, Any] = {
                 "t": "text",
-                "rows": [
-                    [[text, face_id(face)] for text, face in row] for row in block.get("rows", ())
-                ],
+                "rows": [[run(piece) for piece in row] for row in block.get("rows", ())],
             }
             if block.get("face"):
                 made["face"] = face_id(block["face"])
+            if block.get("space"):
+                made["space"] = block["space"]
             sent.append(made)
         elif block.get("t") == "image":
             sent.append(dict(block))

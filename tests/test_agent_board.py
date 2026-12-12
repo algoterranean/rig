@@ -165,7 +165,7 @@ def test_return_shows_the_first_entry_that_was_not_seen(ui: HeadlessUI) -> None:
     assert value(ui, f"_f.focus.buffer is {A}.buffer and _f.focus is not {A}.cell.view")
     at = value(ui, "_f.focus.cursor.pos")
     shown = kit.text(ui, A)
-    assert shown[at:].startswith("▍You\nsay one\n") and shown.count("▍You\nsay one\n") == 1
+    assert shown[at:].startswith("say one\n") and shown.count("say one\n") == 1
     # It has been looked at now.  The board is not on screen in this
     # project.  Shown again, its line has nothing new, and no mark.
     assert value(ui, f"{A}.attention.serial == {A}.transcript.serial")

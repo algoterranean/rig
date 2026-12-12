@@ -111,7 +111,9 @@ def answer(ui: HeadlessUI, command: str, args: list[Any], text: str) -> str:
     asked = ui.prompt
     assert asked is not None
     ui.type(text)
-    ui.keys("<return>")
+    ui.idle()
+    if ui.prompt is not None:  # a question of one letter needs no Return
+        ui.keys("<return>")
     return asked
 
 

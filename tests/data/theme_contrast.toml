@@ -17,33 +17,19 @@
 [doom-monokai-classic]
 "gutter" = "line-number's foreground in the package (base5)"
 "placeholder" = "the package's shadow colour (base5) on widget-field's base3"
-"dim" = "the package's shadow colour (base5)"
 "comment" = "font-lock-comment-face is the package's `comments` colour"
-"tab" = "tab-line-tab-inactive is fg-alt on bg-alt in the package"
 "git-hash" = "magit-hash is the package's `comments` colour, on bg-alt"
-"hue-grey" = "the package's shadow colour (base5) on bg-alt"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [doom-nord]
 "gutter" = "line-number's foreground in the package (lighten(base5, 0.2))"
 "placeholder" = "the package's shadow colour (base5) on widget-field's base3"
-"dim" = "the package's shadow colour (base5)"
 "comment" = "font-lock-comment-face is the package's `comments` colour"
-"hue-grey" = "the package's shadow colour (base5) on bg-alt"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [doom-one]
 "gutter" = "line-number's foreground in the package (base4)"
 "placeholder" = "the package's shadow colour (base5) on widget-field's base3"
-"dim" = "the package's shadow colour (base5)"
 "comment" = "font-lock-comment-face is the package's `comments` colour"
-"tab" = "tab-line-tab-inactive is fg-alt on bg-alt in the package"
 "git-hash" = "magit-hash is the package's `comments` colour, on bg-alt"
-"hue-grey" = "the package's shadow colour (base5) on bg-alt"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [doom-solarized-dark]
 "gutter" = "line-number's foreground in the package (base4)"
@@ -52,19 +38,18 @@
 "agent-comment" = "the same face as match"
 "match-current" = "isearch inherits lazy-highlight: base0 on darken(highlight, 0.3)"
 "bracket-match" = "paren-face-match is red on base0 in the package"
-"dim" = "the package's shadow colour (base5)"
 "comment" = "font-lock-comment-face is the package's `comments` colour"
 "git-hash" = "magit-hash is the package's `comments` colour, on bg-alt"
-"hue-grey" = "the package's shadow colour (base5) on bg-alt"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
+"input" = "text to read, raised as far as the theme's text colour, which is 4.00:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 4.00:1 on this ground"
 
 [doom-tokyo-night]
 "gutter" = "line-number's foreground in the package (the `comments` colour, on darken(bg, 0.025))"
 "placeholder" = "the package's shadow colour (base5) on widget-field's base3"
 "comment" = "font-lock-comment-face is the package's `comments` colour"
 "git-hash" = "magit-hash is the package's `comments` colour, on bg-alt"
-"agent-thought" = "the same face as comment"
+"input" = "text to read, raised as far as the theme's text colour, which is 2.02:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 2.02:1 on this ground"
 
 [doom-gruvbox-light]
 "cursor" = "the package's cursor is base4 on bg"
@@ -72,45 +57,34 @@
 "link" = "link is the package's `highlight` colour, which is base4 in this theme"
 "comment" = "font-lock-comment-face is the package's `comments` colour"
 "prompt" = "minibuffer-prompt is the package's `highlight` colour, on the tooltip's bg-alt"
-"agent-thought" = "the same face as comment"
 
 [doom-nord-light]
 "gutter" = "line-number's foreground in the package (lighten(base5, 0.2))"
 "placeholder" = "the package's shadow colour (base5) on widget-field's base3"
-"dim" = "the package's shadow colour (base5)"
 "comment" = "font-lock-comment-face is the package's `comments` colour"
 "comment.doc" = "font-lock-doc-face is the package's `doc-comments` colour"
 "git-untracked" = "treemacs-git-untracked-face inherits font-lock-doc-face, the package's `doc-comments`, on bg-alt"
 "git-hash" = "magit-hash is the package's `comments` colour, on bg-alt"
 "git-branch-local" = "magit-branch-local is the package's cyan, on bg-alt"
 "hue-cyan" = "ansi-color-cyan is the package's cyan, on bg-alt"
-"hue-grey" = "the package's shadow colour (base5) on bg-alt"
 "prompt" = "minibuffer-prompt is the package's `highlight` colour, blend(blue, bg, 0.8), on the tooltip's bg-alt"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [doom-one-light]
 "gutter" = "line-number's foreground in the package (lighten(base4, 0.15))"
 "placeholder" = "the package's shadow colour (base4) on widget-field's base3"
-"dim" = "the package's shadow colour (base4)"
 "comment" = "font-lock-comment-face is the package's `comments` colour"
 "number" = "font-lock-number-face is the package's orange"
-"tab" = "tab-line-tab-inactive is fg-alt on bg-alt in the package"
 "git-staged" = "treemacs-git-added-face is the package's vc-added (green) on bg-alt"
 "git-hash" = "magit-hash is the package's `comments` colour, on bg-alt"
 "git-branch-remote" = "magit-branch-remote is the package's green, on bg-alt"
 "hue-orange" = "the package's orange on bg-alt"
 "hue-green" = "ansi-color-green is the package's green, on bg-alt"
-"hue-grey" = "the package's shadow colour (base4) on bg-alt"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [doom-solarized-light]
 "gutter" = "line-number's foreground in the package (base6)"
 "placeholder" = "the package's shadow colour (base5) on widget-field's base3"
 "warning" = "the package's warning colour is its yellow"
 "added" = "the package's success colour is its green"
-"dim" = "the package's shadow colour (base5)"
 "keyword" = "font-lock-keyword-face is the package's green"
 "string" = "font-lock-string-face is the package's cyan"
 "comment" = "font-lock-comment-face is the package's `comments` colour"
@@ -129,11 +103,8 @@
 "hue-yellow" = "ansi-color-yellow is the package's yellow, on bg-alt"
 "hue-green" = "ansi-color-green is the package's green, on bg-alt"
 "hue-cyan" = "ansi-color-cyan is the package's cyan, on bg-alt"
-"hue-grey" = "the package's shadow colour (base5) on bg-alt"
 "popup-selected" = "company-tooltip-selection is base3 on blue in the package"
 "agent-user" = "the same face as keyword"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
 
@@ -142,7 +113,6 @@
 "placeholder" = "the package's shadow (dracula-comment) on a field of dracula-region, its tooltip's ground; it sets no widget-field"
 "git-ignored" = "base's fg-faint is the package's shadow (dracula-comment), on solaire-default-face's dracula-current"
 "git-hash" = "magit-hash is dracula-comment, on solaire-default-face's dracula-current"
-"hue-grey" = "the package's shadow (dracula-comment) on solaire-default-face's dracula-current"
 
 [gruvbox]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
@@ -152,66 +122,47 @@
 "git-modified" = "diff-hl-change is gruvbox-faded_blue, on solaire-default-face's gruvbox-dark0_soft"
 "git-staged" = "diff-hl-insert is gruvbox-faded_green, on solaire-default-face's gruvbox-dark0_soft"
 "git-deleted" = "diff-hl-delete is gruvbox-faded_red, on solaire-default-face's gruvbox-dark0_soft"
-"hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
 
 [gruvbox-dark-hard]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
 "placeholder" = "shadow is gruvbox-dark4, measured on widget-field's gruvbox-dark2"
 "bracket-match" = "show-paren-match is gruvbox-bright_blue on gruvbox-dark3 in the package"
 "git-deleted" = "diff-hl-delete is gruvbox-faded_red, on solaire-default-face's gruvbox-dark0_soft"
-"hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
 
 [gruvbox-dark-medium]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
 "placeholder" = "shadow is gruvbox-dark4, measured on widget-field's gruvbox-dark2"
 "bracket-match" = "show-paren-match is gruvbox-bright_blue on gruvbox-dark3 in the package"
 "git-deleted" = "diff-hl-delete is gruvbox-faded_red, on solaire-default-face's gruvbox-dark0_soft"
-"hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
 
 [gruvbox-dark-soft]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
 "placeholder" = "shadow is gruvbox-dark4, measured on widget-field's gruvbox-dark2"
 "bracket-match" = "show-paren-match is gruvbox-bright_blue on gruvbox-dark3 in the package"
-"dim" = "shadow is gruvbox-dark4 in the package"
 "comment" = "font-lock-comment-face is gruvbox-dark4 in the package"
 "comment.doc" = "follows comment: font-lock-comment-face is gruvbox-dark4 and the package sets no font-lock-doc-face"
 "git-deleted" = "diff-hl-delete is gruvbox-faded_red, on solaire-default-face's gruvbox-dark0_soft"
-"hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [gruvbox-light-hard]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
 "placeholder" = "shadow is gruvbox-dark4, measured on widget-field's gruvbox-dark2"
-"dim" = "shadow is gruvbox-dark4 in the package"
 "comment" = "font-lock-comment-face is gruvbox-dark4 in the package"
 "comment.doc" = "follows comment: font-lock-comment-face is gruvbox-dark4 and the package sets no font-lock-doc-face"
 "git-staged" = "diff-hl-insert is gruvbox-faded_green, on solaire-default-face's gruvbox-dark0_soft"
-"hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [gruvbox-light-medium]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
 "placeholder" = "shadow is gruvbox-dark4, measured on widget-field's gruvbox-dark2"
-"dim" = "shadow is gruvbox-dark4 in the package"
 "comment" = "font-lock-comment-face is gruvbox-dark4 in the package"
 "comment.doc" = "follows comment: font-lock-comment-face is gruvbox-dark4 and the package sets no font-lock-doc-face"
 "git-staged" = "diff-hl-insert is gruvbox-faded_green, on solaire-default-face's gruvbox-dark0_soft"
-"hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [gruvbox-light-soft]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
 "placeholder" = "shadow is gruvbox-dark4, measured on widget-field's gruvbox-dark2"
-"dim" = "shadow is gruvbox-dark4 in the package"
 "comment" = "font-lock-comment-face is gruvbox-dark4 in the package"
 "comment.doc" = "follows comment: font-lock-comment-face is gruvbox-dark4 and the package sets no font-lock-doc-face"
 "git-staged" = "diff-hl-insert is gruvbox-faded_green, on solaire-default-face's gruvbox-dark0_soft"
-"hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [leuven-dark]
 "gutter" = "linum is #6a656f on #35303a in the package"
@@ -220,6 +171,7 @@
 "git-renamed" = "the role warning is the package's warning, #065aff, and it has no other colour for a warning that reads better"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
+"statusbar" = "text to read, raised as far as the theme's text colour, which is 3.65:1 on this ground"
 
 [leuven]
 "cursor" = "the package's cursor is #21BDFF, under default's white"
@@ -232,7 +184,6 @@
 "hue-orange" = "the role orange is outline-4's #EA6300, the package's nearest orange, on header-line's #F0F0F0"
 "hue-yellow" = "the package's ansi-color-yellow is yellow3"
 "hue-cyan" = "the package's ansi-color-cyan is deep sky blue"
-"agent-thought" = "the same face as comment"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
 
@@ -268,8 +219,7 @@
 "match-current" = "isearch is white-1 on orange-3 in the package"
 "comment" = "font-lock-comment-face is black-2-5 in the package"
 "git-deleted" = "the background of diff-hl-delete, red-1, on hl-line's black-4"
-"popup-note" = "company-tooltip-annotation is red-1 on black-4 in the package"
-"agent-thought" = "the same face as comment"
+"statusbar" = "text to read, raised as far as the theme's text colour, which is 3.07:1 on this ground"
 
 [moe-light]
 "selection" = "region is white-0 on blue-1 in the package"
@@ -304,29 +254,32 @@
 "hue-cyan" = "the package's ansi-color-cyan is blue-0"
 "hue-blue" = "the package's ansi-color-blue is blue-1"
 "hue-magenta" = "the package's ansi-color-magenta is purple-1"
-"popup-note" = "company-tooltip-annotation is red-1 on black-4 in the package"
 "agent-user" = "the same face as keyword"
 "agent-agent" = "the same face as heading"
-"agent-thought" = "the same face as comment"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
+"agent-heading" = "base's, the same as heading"
+"sidebar" = "text to read, raised as far as the theme's text colour, which is 4.33:1 on this ground"
+"sidebar-heading" = "text to read, raised as far as the theme's text colour, which is 4.33:1 on this ground"
+"hue-grey" = "text to read, raised as far as the theme's text colour, which is 4.33:1 on this ground"
 
 [monokai]
 "placeholder" = "shadow is monokai-comments, and widget-field's background is monokai-gray-d"
 "git-ignored" = "treemacs-git-ignored-face is monokai-gray-l; the sidebar's ground is monokai-gray-d, chosen by the port for bg-alt"
 "git-hash" = "magit-hash is monokai-comments; the sidebar's ground is monokai-gray-d, chosen by the port for bg-alt"
-"hue-grey" = "shadow is monokai-comments; the sidebar's ground is monokai-gray-d, chosen by the port for bg-alt"
 
 [solarized-dark]
 "gutter" = "line-number is base01 (s-fringe-fg) on base03 in the package"
 "placeholder" = "shadow is base01 in the package; drawn on widget-field's base02"
-"dim" = "shadow is base01 in the package"
 "comment" = "font-lock-comment-face is base01 in the package"
 "tab" = "tab-line-tab-inactive is base01 on base02 in the package"
 "git-hash" = "magit-hash is base01 in the package"
 "hue-grey" = "shadow is base01 in the package"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
+"modeline-dim" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
+"sidebar" = "text to read, raised as far as the theme's text colour, which is 4.45:1 on this ground"
+"sidebar-heading" = "text to read, raised as far as the theme's text colour, which is 4.45:1 on this ground"
+"popup-note" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
 
 [solarized-light]
 "default" = "default is base00 (#657b83) on base3 (#fdf6e3) in the package: Solarized Light's own text"
@@ -363,22 +316,32 @@
 "agent-tool" = "the same face as dim"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
+"agent-mark" = "base's, the same as dim"
+"info" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
+"notebook-marker" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
+"notebook-count" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
+"notebook-note" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
+"modeline-name" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"modeline-dim" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"metabar" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
+"sidebar" = "text to read, raised as far as the theme's text colour, which is 3.88:1 on this ground"
+"sidebar-heading" = "text to read, raised as far as the theme's text colour, which is 3.88:1 on this ground"
+"statusbar" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
+"tabbar" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
+"agent-quote" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
+"popup" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"toast" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
 
 [solarized-light-high-contrast]
 "gutter" = "line-number is base1 (s-fringe-fg) on base3 in the package"
 "placeholder" = "shadow is base1 in the package; drawn on widget-field's base2"
-"dim" = "shadow is base1 in the package"
 "comment" = "font-lock-comment-face is base1 in the package"
-"tab" = "tab-line-tab-inactive is base1 on base2 in the package"
 "git-hash" = "magit-hash is base1 in the package"
-"hue-grey" = "shadow is base1 in the package"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 
 [sanityinc-solarized-dark]
 "gutter" = "line-number is faintest on alt-background"
 "placeholder" = "shadow is faintest, on widget-field's alt-background"
-"dim" = "shadow is faintest"
 "comment" = "font-lock-comment-face is faintest"
 "modeline-name" = "mode-line-buffer-id is magenta on mode-line's alt-background"
 "sidebar-heading" = "base's, from the role fg-dim: faint, the package's tone next to shadow, on alt-background"
@@ -391,11 +354,12 @@
 "hue-orange" = "the package's orange on alt-background"
 "hue-magenta" = "the package's magenta (term-color-magenta) on alt-background"
 "hue-grey" = "shadow is faintest, on alt-background"
-"popup" = "company-tooltip gives only a background, contrast-background, under the default text"
-"popup-note" = "company-tooltip-annotation is green on company-tooltip's contrast-background"
-"toast" = "company-tooltip gives only a background, contrast-background, under the default text"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
+"modeline-dim" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
+"metabar" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
+"sidebar" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
+"statusbar" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
+"input" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
 
 [sanityinc-solarized-light]
 "default" = "the default face is base00 on base3 (normal on background)"
@@ -434,17 +398,23 @@
 "agent-user" = "the same face as keyword"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
+"agent-quote" = "base's: fg-dim, the colour of dim text in base"
+"info" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
+"modeline-name" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"modeline-dim" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"sidebar" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"statusbar" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"tab-active" = "text to read, raised as far as the theme's text colour, which is 1.00:1 on this ground"
+"input" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
 
 [spacemacs-dark]
 "gutter" = "line-number is lnum on bg2 in the package"
 "placeholder" = "shadow is base-dim, here on base's input ground (the package sets no widget-field)"
 "error" = "the package's err (#e0211d), the error face"
-"dim" = "shadow is base-dim"
 "breakpoint" = "from the error face, the package's err"
-"tab" = "tab-line-tab-inactive is base-dim on bg2 in the package"
 "hue-magenta" = "the package's magenta (ansi-color-magenta, term-color-magenta) on bg2"
-"hue-grey" = "shadow is base-dim, on the sidebar's bg2"
-"agent-tool" = "the same face as dim"
 "agent-unguarded" = "the same face as error"
 
 [spacemacs-light]
@@ -452,10 +422,8 @@
 "placeholder" = "shadow is base-dim, here on base's input ground (the package sets no widget-field)"
 "warning" = "the package's war, the warning face"
 "added" = "the package's suc, the success face"
-"dim" = "shadow is base-dim"
 "comment" = "font-lock-comment-face is comment on comment-bg in the package"
 "comment.doc" = "font-lock-doc-face is meta in the package"
-"tab" = "tab-line-tab-inactive is base-dim on bg2 in the package"
 "git-staged" = "treemacs-git-added-face is green on green-bg in the package"
 "git-renamed" = "base's, from the role warning, which is the package's warning face (war), on bg2"
 "git-ignored" = "treemacs-git-ignored-face is yellow, on the sidebar's bg2"
@@ -464,9 +432,6 @@
 "hue-yellow" = "the package's yellow (ansi-color-yellow) on bg2"
 "hue-green" = "the package's green (ansi-color-green) on bg2"
 "hue-cyan" = "the package's cyan (ansi-color-cyan) on bg2"
-"hue-grey" = "shadow is base-dim, on the sidebar's bg2"
-"agent-thought" = "the same face as comment"
-"agent-tool" = "the same face as dim"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
 
@@ -490,15 +455,12 @@
 "attribute" = "web-mode-html-attr-name-face inherits font-lock-variable-name-face (yellow)"
 "tag" = "web-mode-html-tag-face inherits font-lock-function-name-face (orange)"
 "string.escape" = "font-lock-escape-face is yellow"
-"tabbar" = "tab-line is comment on current-line"
-"tab" = "tab-line-tab-inactive is inverse-video, comment on current-line"
 "git-renamed" = "base's, from the role warning, which is the package's warning face (orange)"
 "git-heading" = "magit-section-heading is yellow"
 "git-tag" = "magit-tag is yellow"
 "hue-orange" = "the package's orange on alt-background"
 "hue-yellow" = "the package's yellow (ansi-color-yellow) on alt-background"
 "popup-selected" = "company-tooltip-selection is inverse-video comment over company-tooltip's selection"
-"popup-note" = "company-tooltip-annotation is green on company-tooltip's selection"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
 
@@ -507,6 +469,7 @@
 "placeholder" = "shadow is zenburn-fg-05, and widget-field's background is zenburn-bg+3"
 "git-ignored" = "treemacs-git-ignored-face is zenburn-fg-1, on solaire-default-face's zenburn-bg-08"
 "git-hash" = "magit-hash is zenburn-bg+3, on solaire-default-face's zenburn-bg-08"
+"input" = "text to read, raised as far as the theme's text colour, which is 3.63:1 on this ground"
 
 [zenburn-high-contrast]
 "gutter" = "line-number is zenburn-bg+3 on zenburn-bg-05 in the package"
@@ -518,6 +481,7 @@
 "placeholder" = "shadow is zenburn-fg-05, and widget-field's background is zenburn-bg+3"
 "git-ignored" = "treemacs-git-ignored-face is zenburn-fg-1, on solaire-default-face's zenburn-bg-08"
 "git-hash" = "magit-hash is zenburn-bg+3, on solaire-default-face's zenburn-bg-08"
+"input" = "text to read, raised as far as the theme's text colour, which is 3.77:1 on this ground"
 
 [vscode-light-2026]
 "placeholder" = "VS Code's own pair: input.placeholderForeground (the theme), on input.background (the theme)"
@@ -554,7 +518,6 @@
 "git-tag" = "base draws it in the role orange, which is charts.orange (the default of VS Code); on sideBar.background (the theme)"
 "hue-orange" = "VS Code's own pair: charts.orange (the default of VS Code), on sideBar.background (the theme)"
 "hue-yellow" = "VS Code's own pair: charts.yellow (the default of VS Code), on sideBar.background (the theme)"
-"agent-thought" = "the same face as comment"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
 
@@ -583,7 +546,7 @@
 "tag" = "VS Code's own pair: the theme's colour for the scope entity.name.tag, on editor.background (the theme)"
 "comment.doc" = "VS Code's own pair: the theme's colour for the scope comment.block.documentation, on editor.background (the theme)"
 "agent-user" = "the same face as keyword"
-"agent-thought" = "the same face as comment"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 4.15:1 on this ground"
 
 [vscode-kimbie-dark]
 "placeholder" = "VS Code's own pair: input.placeholderForeground (the default of VS Code), on input.background (the theme)"
@@ -610,7 +573,8 @@
 "placeholder" = "VS Code's own pair: input.placeholderForeground (the theme), on input.background (the theme)"
 "comment" = "VS Code's own pair: the theme's colour for the scope comment, on editor.background (the theme)"
 "comment.doc" = "VS Code's own pair: the theme's colour for the scope comment.block.documentation, on editor.background (the theme)"
-"agent-thought" = "the same face as comment"
+"tabbar" = "text to read, raised as far as the theme's text colour, which is 3.58:1 on this ground"
+"tab" = "text to read, raised as far as the theme's text colour, which is 3.58:1 on this ground"
 
 [vscode-solarized-light]
 "default" = "VS Code's own pair: editor.foreground (the theme), on editor.background (the theme)"
@@ -635,6 +599,14 @@
 "agent-thought" = "the same face as comment"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
+"modeline-dim" = "text to read, raised as far as the theme's text colour, which is 2.96:1 on this ground"
+"sidebar-heading" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"statusbar" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"tabbar" = "text to read, raised as far as the theme's text colour, which is 2.96:1 on this ground"
+"tab" = "text to read, raised as far as the theme's text colour, which is 2.76:1 on this ground"
+"input" = "text to read, raised as far as the theme's text colour, which is 3.07:1 on this ground"
+"popup-note" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
 
 [vscode-hc-dark]
 "breakpoint" = "VS Code's own pair: debugIcon.breakpointForeground (the default of VS Code), on editor.background (the theme)"
@@ -679,3 +651,5 @@
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
 "agent-unguarded" = "the same face as error"
+"agent-mark" = "base's, the same as dim"
+"agent-quote" = "base's: fg-dim, the colour of dim text in base"

@@ -5,17 +5,24 @@ from __future__ import annotations
 
 import random
 import time
+from datetime import datetime
+from typing import Any
 
 from rig.agent import acp
 from rig.agent.transcript import (
     LINK,
+    OPEN_LINES,
+    PREVIEW_WIDTH,
     Transcript,
     counts,
     difference,
     draw,
+    elapsed,
     option_keys,
     stop_reason,
+    summary,
     tool_line,
+    turn_took,
 )
 
 
@@ -33,21 +40,46 @@ def faces(transcript: Transcript, index: int) -> list[tuple[str, str]]:
     return [(drawn.text[start:end], face) for start, end, face in drawn.spans]
 
 
-def test_a_prompt_and_an_answer_are_each_under_a_heading() -> None:
+def test_a_prompt_and_an_answer_each_begin_with_a_dot() -> None:
     transcript = Transcript("Scripted agent")
     transcript.header(["Scripted agent · /work"])
     transcript.user("Why does it fail?")
     transcript.apply(chunk("Because of the "))
     transcript.apply(chunk("marker line.\n"))
     assert whole(transcript) == (
-        "Scripted agent · /work\n"
-        "\n▍You\nWhy does it fail?\n"
-        "\n▍Scripted agent\nBecause of the marker line.\n"
+        "Scripted agent · /work\n\nWhy does it fail?\n\nBecause of the marker line.\n"
     )
     assert faces(transcript, 0) == [("Scripted agent · /work", "dim")]
-    assert faces(transcript, 1) == [("▍You", "agent-user")]
-    assert faces(transcript, 2) == [("▍Scripted agent", "agent-agent")]
-    assert [entry.kind for entry in transcript.take_changed()] == ["header", "user", "agent"]
+    # No heading names who said what, and no dot begins a message: what the
+    # user said is on a ground of its own, with room above and below.
+    user = transcript.draw(transcript.entries[1])
+    # The ground fits the message's text: `fit`.
+    ground = {"face": "agent-user-message", "indent": 0.5, "indent_right": 0.5, "fit": True}
+    assert user.spans == () and user.marks == (
+        (
+            1,
+            1,
+            {"line": {**ground, "spacing_before": 0.25, "spacing_after": 0.25, "corners": "all"}},
+        ),
+    )
+    agent = transcript.draw(transcript.entries[2])
+    # The agent's message begins with no dot: the user's ground sets them apart.
+    assert not any("before_text" in m for _, _, m in agent.marks)
+    # Each line of a message of several has the ground.
+    transcript.user("one\ntwo\nthree")
+    rows = [m for m in transcript.draw(transcript.entries[-1]).marks if "line" in m[2]]
+    # It is one box: rounded at the top of its first line and the bottom of its last.
+    assert [(a, m["line"]) for a, _, m in rows] == [
+        (1, {**ground, "spacing_before": 0.25, "corners": "top"}),
+        (5, ground),
+        (9, {**ground, "spacing_after": 0.25, "corners": "bottom"}),
+    ]
+    assert [entry.kind for entry in transcript.take_changed()] == [
+        "header",
+        "user",
+        "agent",
+        "user",
+    ]
     assert transcript.take_changed() == []
 
 
@@ -72,55 +104,59 @@ def test_the_agents_copy_of_a_prompt_is_passed_over_unless_loading() -> None:
     mine = acp.UserMessageChunk(acp.Text("hello"))
     assert transcript.apply(mine) is None and transcript.entries == []
     entry = transcript.apply(mine, loading=True)
-    assert entry is not None and entry.kind == "user" and whole(transcript) == "▍You\nhello\n"
+    assert entry is not None and entry.kind == "user" and whole(transcript) == "hello\n"
 
 
 def test_a_tool_call_is_one_line_that_is_drawn_again_when_it_changes() -> None:
     transcript = Transcript("A")
     transcript.apply(chunk("I will look."))
     call = transcript.apply(acp.ToolCall("t1", "rig/git.py", kind="read"))
-    assert call is not None and tool_line(call) == "  ○ Read   rig/git.py  waiting"
-    transcript.apply(acp.ToolCall("t2", "python -m pytest\n -q", kind="execute"))
+    assert call is not None and tool_line(call) == "Read rig/git.py  waiting"
+    second = transcript.apply(acp.ToolCall("t2", "python -m pytest\n -q", kind="execute"))
     transcript.take_changed()
     # A field that the change does not carry keeps its value.
     assert transcript.apply(acp.ToolCallUpdate("t1", status="in_progress")) is call
-    assert tool_line(call) == "  ● Read   rig/git.py  running"
-    assert transcript.take_changed() == [call]  # and nothing else changed
+    assert tool_line(call) == "Read rig/git.py  running"
+    # A group is drawn from all of its tool calls, so all are drawn again.
+    assert transcript.take_changed() == [call, second]
     transcript.apply(acp.ToolCallUpdate("t1", status="completed", title="rig/git.py:12"))
     transcript.apply(acp.ToolCallUpdate("t2", status="failed"))
-    assert whole(transcript) == (
-        "▍A\nI will look.\n"
-        "\n  ● Read   rig/git.py:12  done\n"
-        "  ✗ Run    python -m pytest -q  failed\n"
-    )
+    # Tool calls that follow one another are a group, which is one line
+    # that says what they did, and what of them wants the user's eye.
+    assert whole(transcript) == "I will look.\n\nRead git.py:12, ran a command  failed\n"
     drawn = transcript.draw(call)
-    assert [(drawn.text[a:b], face) for a, b, face in drawn.spans] == [
-        ("  ● Read   rig/git.py:12  done", "agent-tool")
-    ]
+    # The words that a click opens are in the text's colour; the status is
+    # only said, and is dim (doc/CONSISTENCY.md stage 2).
+    assert [(drawn.text[a:b], face) for a, b, face in drawn.spans] == [("failed", "agent-tool")]
     assert [entry.ident for entry in transcript.take_changed()] == ["t1", "t2"]
 
 
 def test_a_change_to_a_tool_call_that_was_not_announced_makes_it() -> None:
     transcript = Transcript("A")
     entry = transcript.apply(acp.ToolCallUpdate("t9", title="Edit a file", kind="edit"))
-    assert entry is not None and tool_line(entry) == "  ○ Edit   Edit a file  waiting"
+    # The word for its kind that the title begins with is not said twice.
+    assert entry is not None and tool_line(entry) == "Edit a file  waiting"
     # A kind and a status that are not known are shown as they came.
     transcript.apply(acp.ToolCallUpdate("t9", kind="dance", status="odd", title=""))
-    assert tool_line(entry) == "  ● dance  odd"
+    assert tool_line(entry) == "dance  odd"
 
 
 def test_cancelling_marks_the_tool_calls_that_have_not_finished() -> None:
     transcript = Transcript("A")
-    transcript.apply(acp.ToolCall("t1", "one", status="completed"))
+    first = transcript.apply(acp.ToolCall("t1", "one", status="completed"))
     running = transcript.apply(acp.ToolCall("t2", "two", status="in_progress"))
     waiting = transcript.apply(acp.ToolCall("t3", "three"))
+    assert first is not None
     transcript.take_changed()
     assert transcript.cancel_tools() == [running, waiting]
-    assert transcript.take_changed() == [running, waiting]
+    assert transcript.take_changed() == [first, running, waiting]
+    assert whole(transcript).splitlines() == ["Used 3 tools  cancelled"]
+    transcript.toggle_group(first)
     assert whole(transcript).splitlines() == [
-        "  ● Tool   one  done",
-        "  ⊘ Tool   two  cancelled",
-        "  ⊘ Tool   three  cancelled",
+        "Used 3 tools  cancelled",
+        "Used one",
+        "Tool two  cancelled",
+        "Tool three  cancelled",
     ]
 
 
@@ -128,7 +164,7 @@ def test_a_note_and_the_reason_that_a_turn_stopped() -> None:
     transcript = Transcript("A")
     transcript.user("go")
     transcript.note(stop_reason("cancelled"), "warning")
-    assert whole(transcript) == "▍You\ngo\n\nstopped: cancelled\n"
+    assert whole(transcript) == "go\n\nstopped: cancelled\n"
     assert faces(transcript, 1) == [("stopped: cancelled", "agent-notice")]
     assert stop_reason("end_turn") == ""
     assert stop_reason("refusal") == "stopped: refused"
@@ -144,7 +180,7 @@ def test_content_that_is_not_text() -> None:
     transcript.apply(acp.AgentMessageChunk(link))
     transcript.apply(acp.AgentMessageChunk(acp.Image("AAAA", "image/png")))
     assert transcript.apply(acp.AgentMessageChunk(acp.Unknown({"type": "new"}))) is None
-    assert whole(transcript) == "▍A\nSee [a.py](file:///work/a.py)[image]\n"
+    assert whole(transcript) == "See [a.py](file:///work/a.py)[image]\n"
     # What the text shows nothing for changes nothing.
     assert transcript.apply(acp.AvailableCommands(())) is None
     assert transcript.apply(acp.Usage(1, 2)) is None
@@ -155,15 +191,15 @@ def test_content_that_is_not_text() -> None:
 def test_the_header_is_first_whenever_it_is_written() -> None:
     transcript = Transcript("A")
     first = transcript.user("early")
-    assert transcript.draw(first).text == "▍You\nearly\n"
+    assert transcript.draw(first).text == "early\n"
     transcript.take_changed()
     transcript.header(["A · /work", "Not passed to A: KEY"])
     # What was first has the header above it now, so it is drawn again.
     assert [entry.kind for entry in transcript.take_changed()] == ["header", "user"]
-    assert whole(transcript) == "A · /work\nNot passed to A: KEY\n\n▍You\nearly\n"
+    assert whole(transcript) == "A · /work\nNot passed to A: KEY\n\nearly\n"
     transcript.header(["A · /elsewhere"])
     assert [entry.kind for entry in transcript.entries] == ["header", "user"]
-    assert whole(transcript).startswith("A · /elsewhere\n\n▍You")
+    assert whole(transcript).startswith("A · /elsewhere\n\n")
 
 
 def test_the_oldest_entries_are_dropped_and_the_header_stays() -> None:
@@ -176,7 +212,7 @@ def test_the_oldest_entries_are_dropped_and_the_header_stays() -> None:
     transcript.take_changed()
     gone = transcript.drop(3)
     assert [entry.kind for entry in gone] == ["user", "agent", "tool"]
-    assert whole(transcript) == "A\n\n▍You\ntwo\n"
+    assert whole(transcript) == "A\n\ntwo\n"
     # What is first now comes after the header and not after a tool call,
     # so it is drawn again.
     assert transcript.take_changed() == [last]
@@ -188,22 +224,26 @@ def test_the_oldest_entries_are_dropped_and_the_header_stays() -> None:
 
 def test_an_entry_is_drawn_from_itself_and_what_it_comes_after() -> None:
     transcript = Transcript("A")
-    transcript.apply(acp.ToolCall("t1", "one"))
+    first = transcript.apply(acp.ToolCall("t1", "one"))
     second = transcript.apply(acp.ToolCall("t2", "two"))
     message = transcript.apply(chunk("words"))
     third = transcript.apply(acp.ToolCall("t3", "three"))
-    assert second is not None and message is not None and third is not None
-    assert draw(second, "A").text == "  ○ Tool   two  waiting\n"  # no blank line between two
-    assert draw(message, "A").text == "\n▍A\nwords\n"
-    assert draw(third, "A").text == "\n  ○ Tool   three  waiting\n"
-    # A message that has no text yet is its heading alone.
+    assert first is not None and second is not None and message is not None
+    assert third is not None
+    # Two tool calls are a group, which the first draws, as one line while
+    # it is closed: the second is nothing then.
+    assert draw(first, "A").text == "Used 2 tools  waiting\n"
+    assert draw(second, "A").text == ""
+    assert draw(message, "A").text == "\nwords\n"
+    assert draw(third, "A").text == "\nTool three  waiting\n"  # a group of its own
+    # A message that has no text yet is a line for its dot.
     empty = transcript.user("")
-    assert draw(empty, "A").text == "\n▍You\n"
+    assert draw(empty, "A").text == "\n\n"
 
 
 def test_the_difference_of_two_texts_is_the_part_that_changed() -> None:
     assert difference("same", "same") == (4, 4, "")
-    assert difference("▍A\nhello\n", "▍A\nhello there\n") == (8, 8, " there")
+    assert difference("hello\n", "hello there\n") == (5, 5, " there")
     assert difference("abcXdef", "abcYYdef") == (3, 4, "YY")
     assert difference("aaa", "aa") == (2, 3, "")
     assert difference("", "new") == (0, 0, "new")
@@ -232,7 +272,11 @@ OPTIONS = (
 def links(transcript: Transcript, index: int) -> list[tuple[str, object]]:
     """Each link of the entry INDEX, as its text and what it does."""
     drawn = transcript.draw(transcript.entries[index])
-    return [(drawn.text[a:b], props.get(LINK) or props.get("jump")) for a, b, props in drawn.links]
+    # A line's link goes to its end, where the sign that it opens is drawn.
+    return [
+        (drawn.text[a:b].rstrip("\n"), props.get(LINK) or props.get("jump"))
+        for a, b, props in drawn.links
+    ]
 
 
 def test_the_options_of_a_request_are_under_its_tool_call() -> None:
@@ -241,21 +285,20 @@ def test_the_options_of_a_request_are_under_its_tool_call() -> None:
     transcript.take_changed()
     entry = transcript.ask(acp.ToolCallUpdate("t1"), OPTIONS)
     assert transcript.take_changed() == [entry]
-    # The first option of each kind has a key.  Any other is a link alone.
+    # A request opens the tool call's group and its details, whatever the
+    # user chose.  The first option of each kind has a key.  Any other is a
+    # link alone.
     assert whole(transcript) == (
-        "  ○ Edit   notes.txt  needs you\n"
-        "      a Allow   A Always allow   r Reject   Allow for this file\n"
+        "Edit notes.txt  needs you\n    a Allow   A Always allow   r Reject   Allow for this file\n"
     )
     assert links(transcript, 0) == [
+        ("Edit notes.txt  needs you", ("group",)),
         ("a Allow", ("answer", "allow")),
         ("A Always allow", ("answer", "always")),
         ("r Reject", ("answer", "reject")),
         ("Allow for this file", ("answer", "file")),
     ]
-    assert faces(transcript, 0) == [
-        ("  ○ Edit   notes.txt  ", "agent-tool"),
-        ("needs you", "agent-asking"),
-    ]
+    assert faces(transcript, 0) == [("Edit", "agent-tool"), ("needs you", "agent-asking")]
     assert {key: option.id for key, option in option_keys(OPTIONS).items()} == {
         "a": "allow",
         "A": "always",
@@ -264,14 +307,19 @@ def test_the_options_of_a_request_are_under_its_tool_call() -> None:
     }
     # An answer takes the options away, and so does the end of the turn.
     transcript.answered(entry)
-    assert whole(transcript) == "  ○ Edit   notes.txt  waiting\n"
+    assert whole(transcript) == "Edit notes.txt  waiting\n"
     assert transcript.take_changed() == [entry]
     transcript.ask(acp.ToolCallUpdate("t1"), OPTIONS)
     transcript.cancel_tools()
-    assert whole(transcript) == "  ⊘ Edit   notes.txt  cancelled\n"
+    assert whole(transcript) == "Edit notes.txt  cancelled\n"
     # A request for a tool call that was never announced shows the tool call.
     transcript.ask(acp.ToolCallUpdate("t2", title="Trust this folder?"), OPTIONS[:1])
-    assert whole(transcript).endswith("  ○ Tool   Trust this folder?  needs you\n      a Allow\n")
+    assert whole(transcript) == (
+        "Edited notes.txt, used a tool  needs you\n"
+        "Edit notes.txt  cancelled\n"
+        "Tool Trust this folder?  needs you\n"
+        "    a Allow\n"
+    )
 
 
 def test_a_comparison_shows_as_its_counts() -> None:
@@ -287,12 +335,34 @@ def test_a_comparison_shows_as_its_counts() -> None:
         )  # fmt: skip
     )
     assert entry is not None and entry.counts == (3, 1) and entry.diff is change
-    assert tool_line(entry) == "  ○ Edit   rig/git.py  +3 -1  waiting"
-    # The line is a link to the file and the line, and a request offers the comparison.
-    assert links(transcript, 0) == [("  ○ Edit   rig/git.py  +3 -1  waiting", ("rig/git.py", 12))]
+    assert tool_line(entry) == "Edit rig/git.py  +3 -1  waiting"
+    assert faces(transcript, 0)[-3:] == [
+        ("+3", "added"),
+        ("-1", "error"),
+        ("waiting", "agent-tool"),
+    ]
+    # Its details are the file, which a click opens, and the lines that the
+    # change adds and removes, with the number of each.
+    transcript.toggle_group(entry)
+    assert whole(transcript).split("\n") == [
+        "Edit rig/git.py  +3 -1  waiting",
+        "    rig/git.py",
+        "    1   one",
+        "    2 - two",
+        "    2 + TWO",
+        "    3   three",
+        "    4 + four",
+        "    5 + five",
+        "",
+    ]
+    assert ("rig/git.py", ("open",)) in links(transcript, 0)
+    assert ("TWO", "diff-added") in faces(transcript, 0) and ("two", "diff-removed") in faces(
+        transcript, 0
+    )
+    # A request offers the comparison.
     transcript.ask(acp.ToolCallUpdate("t1"), OPTIONS[:1])
-    assert whole(transcript).endswith("      a Allow   d diff\n")
-    assert links(transcript, 0)[-1] == ("d diff", ("diff",))
+    assert "\n    a Allow   d diff\n" in whole(transcript)
+    assert ("d diff", ("diff",)) in links(transcript, 0)
     # A file that is new has nothing before it, and a change of nothing counts nothing.
     assert counts("", "a\nb\n") == (2, 0) and counts("a\n", "a\n") == (0, 0)
     assert counts("a\nb\nc\n", "a\nc\n") == (0, 1)
@@ -317,16 +387,125 @@ def test_the_output_of_a_tool_is_cut_to_its_first_lines() -> None:
         acp.ToolCall("t1", "seq 12", kind="execute", status="completed", content=(acp.Text(said),))
     )
     assert entry is not None and len(entry.output) == 12
+    # Closed, a tool call is its line.  Open, its details are its output.
+    assert whole(transcript) == "Ran seq 12\n"
+    transcript.toggle_group(entry)
     assert whole(transcript) == (
-        "  ● Run    seq 12  done\n      line 1\n      line 2\n      line 3\n      … 9 more lines\n"
+        "Ran seq 12\n    line 1\n    line 2\n    line 3\n    … 9 more lines\n"
     )
-    assert links(transcript, 0) == [("… 9 more lines", ("output",))]
+    # A click on the lines, on the sign before them, or on the line under
+    # them, opens the output.  The sign is drawn over the end of the indent.
+    assert links(transcript, 0) == [
+        ("Ran seq 12", ("group",)),
+        ("line 1", ("expand",)),
+        ("line 2", ("expand",)),
+        ("line 3", ("expand",)),
+        ("  ", ("expand",)),
+        ("… 9 more lines", ("expand",)),
+    ]
+    drawn = draw(entry, "A")
+    signs = [(drawn.text[a:b], m) for a, b, m in drawn.marks if "before_text" in m]
+    assert signs == [
+        ("", {"before_text": "▾ ", "face": "clickable"}),  # the open group's
+        ("  ", {"invisible": True, "before_text": "▸ ", "face": "clickable"}),
+    ]
     # With no lines to show, the line says how many there are.
-    assert draw(entry, "A", output_lines=0).text.endswith("      … 12 lines\n")
+    assert draw(entry, "A", output_lines=0).text.endswith("    … 12 lines\n")
     assert "more" not in draw(entry, "A", output_lines=12).text
-    # A change to a file is not output: its counts say what it is.
+    # Open, all of it is shown, as text, and a link folds it again.
+    entry.expanded = True
+    shown = draw(entry, "A").text
+    assert shown.endswith("    line 11\n    line 12\n    show less\n")
+    assert [what for _, _, what in draw(entry, "A").links] == [
+        {LINK: ("group",)},
+        {LINK: ("collapse",)},
+        {"face": "link", LINK: ("collapse",)},
+    ]
+    assert [m["before_text"] for _, _, m in draw(entry, "A").marks if "before_text" in m] == [
+        "▾ ",
+        "▾ ",
+    ]
+    entry.expanded = False
+    # A change to a file is not output: its counts say what it is, and its
+    # details are its lines.
     transcript.apply(acp.ToolCallUpdate("t1", content=(acp.Diff("a.py", "new\n"),)))
-    assert whole(transcript) == "  ● Run    seq 12  +1 -0  done\n"
+    assert whole(transcript) == "Ran seq 12  +1\n    a.py\n    1 + new\n"
+
+
+def test_what_is_literal_in_a_tool_call_is_in_a_face_of_fixed_widths() -> None:
+    transcript = Transcript("A")
+    first = transcript.apply(
+        acp.ToolCall("t1", "ls -l", kind="execute", status="completed", content=(acp.Text("a\nb"),))
+    )
+    transcript.apply(acp.ToolCall("t2", 'Search "games today" in `notes`', kind="fetch"))
+    assert first is not None
+    transcript.toggle_group(first)
+    transcript.toggle_details(first)
+    # The command that is run, and the output.
+    assert faces(transcript, 0) == [
+        ("waiting", "agent-tool"),
+        ("Ran", "agent-tool"),
+        ("ls -l", "agent-literal"),
+        ("a", "agent-tool"),
+        ("a", "agent-literal"),
+        ("b", "agent-tool"),
+        ("b", "agent-literal"),
+    ]
+    # In another title, the words in quotes.
+    assert [pair for pair in faces(transcript, 1) if pair[1] == "agent-literal"] == [
+        ('"games today"', "agent-literal"),
+        ("`notes`", "agent-literal"),
+    ]
+
+
+def test_a_folded_output_is_short_and_an_open_one_is_whole() -> None:
+    rows = ["", "Links: " + "x" * 300, "", "", "found it", "", "then", "last"]
+    entry = Transcript("A").apply(
+        acp.ToolCall(
+            "t1", "search", kind="fetch", status="completed", content=(acp.Text("\n".join(rows)),)
+        )
+    )
+    assert entry is not None
+    entry.group_open = True
+    # Folded: the first three lines that are not blank, each cut short.  The
+    # lines after the last of them are counted.
+    folded = draw(entry, "A", output_lines=3).text.split("\n")[1:-1]
+    assert folded == [
+        "    Links: " + "x" * (PREVIEW_WIDTH - 8) + "…",
+        "    found it",
+        "    then",
+        "    … 1 more line",
+    ]
+    # Lines cut short and none left out: the link still opens the output.
+    short = Transcript("A").apply(
+        acp.ToolCall("t2", "s", kind="fetch", status="completed", content=(acp.Text("y" * 300),))
+    )
+    assert short is not None
+    short.group_open = True
+    assert draw(short, "A").text.endswith("…\n    … show all\n")
+    # Open: every line, blank ones too, each whole, up to OPEN_LINES of them.
+    entry.expanded = True
+    assert draw(entry, "A").text.split("\n")[1:-1] == [
+        *(f"    {row}".rstrip() for row in rows[1:]),
+        "    show less",
+    ]
+    many = Transcript("A").apply(
+        acp.ToolCall(
+            "t3",
+            "seq",
+            kind="execute",
+            status="completed",
+            content=(acp.Text("\n".join(map(str, range(OPEN_LINES + 5)))),),
+        )
+    )
+    assert many is not None
+    many.group_open = many.expanded = True
+    tail = draw(many, "A").text.split("\n")[-4:-1]
+    assert tail == [
+        f"    {OPEN_LINES - 1}",
+        "    … 5 more lines, in a buffer",
+        "    show less",
+    ]
 
 
 def test_the_plan_is_always_the_last_entry() -> None:
@@ -340,15 +519,13 @@ def test_the_plan_is_always_the_last_entry() -> None:
     transcript.apply(acp.ToolCall("t1", "a.py", kind="read"))
     assert [entry.kind for entry in transcript.entries] == ["user", "agent", "tool", "plan"]
     assert whole(transcript) == (
-        "▍You\ngo\n\n▍A\nWorking.\n\n  ○ Read   a.py  waiting\n"
-        "\n▍Plan\n  ✓ Find it\n  · Change it\n"
+        "go\n\nWorking.\n\nRead a.py  waiting\n\n▍Plan\n  ✓ Find it\n  · Change it\n"
     )
     # A message that arrives in pieces is still one message, with the plan after it.
     transcript.apply(chunk("One "))
     assert transcript.apply(chunk("message.")) is transcript.entries[-2]
-    assert whole(transcript).count("▍A\n") == 2 and "\n▍A\nOne message.\n\n▍Plan\n" in whole(
-        transcript
-    )
+    assert sum(entry.kind == "agent" for entry in transcript.entries) == 2
+    assert "\nOne message.\n\n▍Plan\n" in whole(transcript)
     transcript.drop(1)
     assert [entry.kind for entry in transcript.entries] == ["agent", "tool", "agent", "plan"]
     transcript.drop(1)
@@ -361,7 +538,7 @@ def test_the_plan_is_always_the_last_entry() -> None:
     transcript.apply(acp.Plan(()))
     transcript.note("stopped: cancelled")
     assert [entry.kind for entry in transcript.take_changed()] == ["note", "plan"]
-    assert whole(transcript).endswith("\n▍A\nOne message.\n\nstopped: cancelled\n")
+    assert whole(transcript).endswith("\nOne message.\n\nstopped: cancelled\n")
     # The oldest entries can be dropped, and the plan stays.
     transcript.drop(1)
     assert [entry.kind for entry in transcript.entries] == ["agent", "note", "plan"]
@@ -374,11 +551,11 @@ def test_a_thought_is_folded_to_one_line() -> None:
         transcript.apply(acp.AgentThoughtChunk(acp.Text("an answer.\nI will give one."))) is first
     )
     transcript.apply(chunk("Here it is."))
-    assert whole(transcript) == "Thinking\n\n▍A\nHere it is.\n"
+    assert whole(transcript) == "Thinking\n\nHere it is.\n"
     assert faces(transcript, 0) == [("Thinking", "agent-thought")]
     transcript.show_thoughts = True
     assert whole(transcript) == (
-        "Thinking\nThe user wants an answer.\nI will give one.\n\n▍A\nHere it is.\n"
+        "Thinking\nThe user wants an answer.\nI will give one.\n\nHere it is.\n"
     )
     assert faces(transcript, 0) == [
         ("Thinking\nThe user wants an answer.\nI will give one.", "agent-thought")
@@ -427,14 +604,34 @@ def test_the_outline_of_a_conversation() -> None:
     transcript.apply(acp.ToolCall("t1", "rig/git.py", kind="read"))
     transcript.apply(acp.ToolCall("t2", "python -m pytest", kind="execute"))
     transcript.apply(acp.Plan((acp.PlanEntry("Fix it"),)))
+    transcript.apply(acp.ToolCall("t3", "Read notes.txt", kind="read", status="completed"))
     transcript.user("thanks")
     named = [(name, kind, parent) for _, name, kind, parent in transcript.outline()]
+    # A tool call is the words of its line, its verb said once, and its kind
+    # is its tool's, which a frontend draws as a symbol (doc/CONSISTENCY.md stage 5).
     assert named == [
         ("Fix the marker line", "heading", None),
-        ("Read rig/git.py", "function", 0),
-        ("Run python -m pytest", "function", 0),
+        ("Read rig/git.py", "tool-read", 0),
+        ("Run python -m pytest", "tool-execute", 0),
+        ("Read notes.txt", "tool-read", 0),
         ("thanks", "heading", None),
         ("Plan", "section", None),
+    ]
+
+
+def test_turns_that_begin_alike_say_when_each_was_sent() -> None:
+    transcript = Transcript("A")
+    eight = datetime(2026, 12, 12, 20, 10).timestamp()
+    transcript.user("run the tests", sent=eight)
+    transcript.user("run the tests\nagain", sent=eight + 3600)
+    transcript.user("something else", sent=eight + 7200)
+    names = [name for _, name, _, _ in transcript.outline()]
+    assert names == ["run the tests · 8:10 PM", "run the tests · 9:10 PM", "something else"]
+    # One whose time is not known, replayed from the agent's history, has none.
+    transcript.user("something else", sent=0)
+    assert [name for _, name, _, _ in transcript.outline()][2:] == [
+        "something else · 10:10 PM",
+        "something else",
     ]
 
 
@@ -445,29 +642,27 @@ def test_queued_prompts_are_after_the_plan_and_after_what_arrives_later() -> Non
     transcript.apply(chunk("Working"))
     foot = transcript.queue(["second\n", "third"])
     assert foot is not None and foot.kind == "plan"
-    assert transcript.draw(foot).text == "\n▍You · queued\nsecond\n\n▍You · queued\nthird\n"
-    assert faces(transcript, -1) == [
-        ("▍You", "agent-user"),
-        (" · queued", "dim"),
-        ("▍You", "agent-user"),
-        (" · queued", "dim"),
+    assert transcript.draw(foot).text == "\nsecond\n\nthird\n"
+    # Each is drawn as what the user said is, and says that it waits.
+    marks = transcript.draw(foot).marks
+    assert [(a, m) for a, _, m in marks if "after_text" in m] == [
+        (7, {"after_text": "  · queued", "face": "dim"}),
+        (14, {"after_text": "  · queued", "face": "dim"}),
     ]
+    assert not any("before_text" in m for _, _, m in marks)  # and no dot
     # What the turn still says goes above them, and so does the plan.
     transcript.apply(acp.ToolCall("t1", "notes.txt", "read", "pending"))
     transcript.apply(acp.Plan((acp.PlanEntry("Read the file", "high", "pending"),)))
     assert [entry.kind for entry in transcript.entries] == ["user", "agent", "tool", "plan"]
     assert whole(transcript).endswith(
-        "notes.txt  waiting\n\n▍Plan\n  · Read the file\n\n▍You · queued\nsecond\n"
-        "\n▍You · queued\nthird\n"
+        "notes.txt  waiting\n\n▍Plan\n  · Read the file\n\nsecond\n\nthird\n"
     )
     # A prompt that is sent is queued no longer, and is in its place among the turns.
     transcript.queue(["third"])
     transcript.user("second")
-    assert whole(transcript).endswith(
-        "\n▍You\nsecond\n\n▍Plan\n  · Read the file\n\n▍You · queued\nthird\n"
-    )
+    assert whole(transcript).endswith("\nsecond\n\n▍Plan\n  · Read the file\n\nthird\n")
     transcript.queue([])
-    assert whole(transcript).endswith("\n▍You\nsecond\n\n▍Plan\n  · Read the file\n")
+    assert whole(transcript).endswith("\nsecond\n\n▍Plan\n  · Read the file\n")
     # The plan alone is in the outline.
     assert [name for _, name, _, _ in transcript.outline()][-1] == "Plan"
 
@@ -479,9 +674,11 @@ def test_an_edit_under_unsaved_text_is_said_under_the_tool_call() -> None:
     entry.collides = ("notes.txt",)
     drawn = transcript.draw(entry)
     line = "differs from your unsaved text: notes.txt"
-    assert drawn.text == f"  ● Edit   notes.txt  done\n      {line}\n"
+    # It wants the user, so it is shown, whether or not its group was opened.
+    assert drawn.text == f"Edited notes.txt\n    {line}\n"
     assert [(drawn.text[a:b], props[LINK]) for a, b, props in drawn.links] == [
-        (line, ("unsaved", "notes.txt"))
+        ("Edited notes.txt\n", ("group",)),  # to the end of the line, where its sign is
+        (line, ("unsaved", "notes.txt")),
     ]
 
 
@@ -502,3 +699,272 @@ def test_a_transcript_that_takes_the_place_of_another_is_numbered_after_it() -> 
     empty = Transcript("Scripted agent")
     empty.header(["Scripted agent"])
     assert empty.end_turn() is None and empty.serial == 0
+
+
+def test_an_agents_message_is_drawn_as_markdown_as_it_arrives() -> None:
+    transcript = Transcript("A")
+    transcript.user("say **this** as it is")
+    user = transcript.entries[0]
+    # What the user wrote is not drawn as Markdown: it has its ground only.
+    drawn = transcript.draw(user).marks
+    assert not [m for _, _, m in drawn if "invisible" in m or m.get("face") is not None]
+    entry = transcript.apply(chunk("Here is **bo", "m1"))
+    assert entry is not None and entry.streaming
+
+    def hidden() -> list[str]:
+        drawn = transcript.draw(entry)
+        return [drawn.text[a:b] for a, b, props in drawn.marks if props.get("invisible")]
+
+    # The marks are in the entry's text, after its heading.  What is open at
+    # the end of a message that is arriving is drawn as if it were closed.
+    drawn = transcript.draw(entry)
+    assert drawn.text == "\nHere is **bo\n"
+    assert hidden() == ["**"]
+    assert [drawn.text[a:b] for a, b, p in drawn.marks if p.get("face") == "bold"] == ["bo"]
+    transcript.apply(chunk("ld** and `co", "m1"))
+    assert hidden() == ["**", "**", "`"]
+    transcript.take_changed()
+    # When the turn ends, what is open is text, and the message is drawn again.
+    assert transcript.end_turn() is entry and not entry.streaming
+    assert transcript.take_changed() == [entry]
+    assert hidden() == ["**", "**"]
+
+
+def test_a_message_that_another_entry_follows_has_ended() -> None:
+    transcript = Transcript("A")
+    first = transcript.apply(chunk("Done **now**."))
+    assert first is not None and first.streaming
+    transcript.take_changed()
+    transcript.apply(acp.ToolCall("t1", "a.py", kind="read"))
+    # It has ended, and as nothing was open at its end it is not drawn again.
+    assert not first.streaming
+    assert first not in transcript.take_changed()
+    second = transcript.apply(chunk("Then **mo"))
+    assert second is not None and second.streaming
+    transcript.take_changed()
+    transcript.note("A note.")
+    assert not second.streaming and second in transcript.take_changed()
+
+
+def test_below_a_turn_that_ended_is_how_long_it_took() -> None:
+    assert [elapsed(n) for n in (0, 0.4, 4, 59.6, 65, 3600, 7385)] == [
+        "0s",
+        "0s",
+        "4s",
+        "1m 0s",
+        "1m 5s",
+        "1h 0m",
+        "2h 3m",
+    ]
+    ended = datetime(2026, 12, 12, 20, 10, 30).timestamp()
+    assert turn_took(1.2, ended) == "✻ Worked for 1s · done 8:10 PM"
+    assert turn_took(65, datetime(2026, 12, 12, 0, 5).timestamp()).endswith("done 12:05 AM")
+    transcript = Transcript("A")
+    transcript.user("go")
+    transcript.apply(chunk("Line one.\nLine two."))
+    transcript.take_changed()
+    entry = transcript.end_turn((65, ended))
+    # The entry is drawn again, with the line under its last line, and its text is as it was.
+    assert entry is not None and transcript.take_changed() == [entry]
+    drawn = transcript.draw(entry)
+    assert drawn.text == "\nLine one.\nLine two.\n"
+    below = [(a, m["line"]["below"]) for a, _, m in drawn.marks if "below" in m.get("line", {})]
+    assert below == [
+        (
+            11,
+            [{"t": "text", "rows": [[["✻ Worked for 1m 5s · done 8:10 PM", "dim"]]], "space": 0.5}],
+        )
+    ]
+    # A turn that ended with nothing to say how long it took has no line.
+    assert transcript.end_turn() is entry and transcript.take_changed() == []
+
+
+def test_the_line_of_a_turn_has_a_button_that_copies_its_answer() -> None:
+    transcript = Transcript("A")
+    transcript.owner = "kit"
+    transcript.user("go")
+    transcript.apply(chunk("First, **this**.", "m1"))
+    transcript.apply(acp.ToolCall("t1", "date", kind="execute", status="completed"))
+    transcript.apply(chunk("Then that.\n", "m2"))
+    entry = transcript.end_turn((4, datetime(2026, 12, 12, 20, 10).timestamp()))
+    assert entry is not None
+    # The answer is what the agent said in the turn, as it sent it.
+    assert transcript.answer(entry.serial) == "First, **this**.\n\nThen that."
+    below = next(m["line"]["below"] for _, _, m in transcript.draw(entry).marks if "line" in m)
+    action = {
+        "command": ["agent.copy_answer", "kit", str(entry.serial)],
+        "title": "Copy this answer",
+        "icon": "copy",
+    }
+    assert below[0]["rows"] == [
+        [["✻ Worked for 4s · done 8:10 PM", "dim"], ["Copy", "dim", action]]
+    ]
+    # The turn before it is a turn of its own.
+    transcript.user("again")
+    transcript.apply(chunk("Second.", "m3"))
+    second = transcript.end_turn((1, datetime(2026, 12, 12, 20, 11).timestamp()))
+    assert second is not None and transcript.answer(second.serial) == "Second."
+    assert transcript.answer(entry.serial) == "First, **this**.\n\nThen that."
+    # A turn in which the agent said nothing has no button.
+    transcript.user("quiet")
+    tool = transcript.apply(acp.ToolCall("t2", "ls", kind="execute", status="completed"))
+    assert tool is not None and transcript.answer(tool.serial) == ""
+    ended = transcript.end_turn((1, datetime(2026, 12, 12, 20, 12).timestamp()))
+    assert ended is not None
+    rows = [
+        m["line"]["below"][0]["rows"]
+        for _, _, m in transcript.draw(ended).marks
+        if "line" in m and "below" in m["line"]
+    ]
+    assert all(len(row) == 1 for found in rows for row in found)
+
+
+def test_tool_calls_that_follow_one_another_are_a_group_that_opens() -> None:
+    transcript = Transcript("A")
+    transcript.user("go")
+    calls = [
+        acp.ToolCall("t1", "date", kind="execute", status="completed"),
+        acp.ToolCall("t2", "uname -m", kind="execute", status="completed"),
+        acp.ToolCall(
+            "t3", "demo.txt", kind="edit", status="completed",
+            content=(acp.Diff("/s/demo.txt", "a\nb\n", None),),
+        ),
+        acp.ToolCall("t4", "Read demo.txt", kind="read", status="completed"),
+        acp.ToolCall(
+            "t5", "Edit demo.txt", kind="edit", status="completed",
+            content=(acp.Diff("/s/demo.txt", "a\nb\nc\n", "a\nb\n"),),
+        ),
+    ]  # fmt: skip
+    tools = [transcript.apply(call) for call in calls]
+    assert all(tool is not None and tool.group is tools[0] for tool in tools)
+    # Closed: one line, which says what the group did, and the counts of all
+    # its changes, with a sign that it opens.
+    assert whole(transcript) == "go\n\nCreated, read, and edited demo.txt, ran 2 commands  +3\n"
+    head = transcript.draw(transcript.entries[1])
+    # The sign is before the line, as the file tree has it.
+    assert head.marks == ((1, 1, {"before_text": "▸ ", "face": "clickable"}),)
+    # Open: a line for each, in a box with a rule between them.  The box is
+    # rounded at its top and its bottom.
+    transcript.toggle_group(transcript.entries[3])  # any of them opens it
+    assert whole(transcript).split("\n")[2:-1] == [
+        "Created, read, and edited demo.txt, ran 2 commands  +3",
+        "Ran date",
+        "Ran uname -m",
+        "Created demo.txt  +2",
+        "Read demo.txt",
+        "Edited demo.txt  +1",
+    ]
+    rows = [
+        m["line"]
+        for e in transcript.entries[1:]
+        for _, _, m in transcript.draw(e).marks
+        if "line" in m
+    ]
+    assert [(row.get("corners"), row.get("rule")) for row in rows] == [
+        ("top", None),
+        (None, "top"),
+        (None, "top"),
+        (None, "top"),
+        ("bottom", "top"),
+    ]
+    assert all(row["face"] == "agent-tool-box" for row in rows)
+    # A tool call's line opens its details, under it in the box.
+    transcript.toggle_details(transcript.entries[5])
+    assert whole(transcript).endswith(
+        "Edited demo.txt  +1\n    /s/demo.txt\n    1   a\n    2   b\n    3 + c\n"
+    )
+    rows = [m["line"] for _, _, m in transcript.draw(transcript.entries[5]).marks if "line" in m]
+    assert rows[0].get("corners") is None and rows[-1]["corners"] == "bottom"
+    # Closed again, the duration of a turn that ended at its last tool call
+    # is under the group's line.
+    transcript.toggle_group(transcript.entries[1])
+    transcript.end_turn((4, datetime(2026, 12, 12, 9, 0).timestamp()))
+    head = transcript.draw(transcript.entries[1])
+    assert transcript.draw(transcript.entries[5]).text == ""
+    assert any("below" in m.get("line", {}) for _, _, m in head.marks)
+
+
+def test_what_a_group_of_tool_calls_says_that_it_did() -> None:
+    def tool(kind: str, title: str = "", path: str | None = None, new: bool = False) -> Any:
+        found = (acp.Diff(path, "x\n", None if new else ""),) if path and kind == "edit" else ()
+        where = (acp.Location(path),) if path and kind != "edit" else ()
+        return Transcript("A").apply(
+            acp.ToolCall("t", title, kind=kind, status="completed", content=found, locations=where)
+        )
+
+    assert (
+        summary([tool("read", path="/a/x.py"), tool("edit", path="/a/x.py")])
+        == "Read and edited x.py"
+    )
+    assert summary([tool("read", path="/a/x.py"), tool("read", path="/a/y.py")]) == "Read 2 files"
+    assert (
+        summary(
+            [tool("read", path="/a/x.py"), tool("edit", path="/a/y.py", new=True), tool("execute")]
+        )
+        == "Read x.py, created y.py, ran a command"
+    )
+    assert summary([tool("search"), tool("search"), tool("fetch"), tool("other")]) == (
+        "Searched 2 times, fetched a page, used a tool"
+    )
+    assert summary([tool("think")]) == "Thought"
+
+
+def test_a_group_whose_leader_was_dropped_is_led_by_the_next() -> None:
+    transcript = Transcript("A")
+    transcript.user("go")
+    first = transcript.apply(acp.ToolCall("t1", "a", kind="execute", status="completed"))
+    second = transcript.apply(acp.ToolCall("t2", "b", kind="execute", status="completed"))
+    assert first is not None and second is not None
+    transcript.drop(2)  # the prompt and the first tool call
+    assert second.group is second and second.members == [second]
+    assert whole(transcript) == "Ran b\n"
+
+
+def test_a_commands_output_that_codex_sends_in_meta_is_the_tool_calls_output() -> None:
+    """`codex-acp` 2.14.1 names its command's terminal in the content, and
+    sends what the command writes in the updates' `_meta`, as it did on
+    2026-12-12 for `date`."""
+    call = {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "exec-1",
+        "name": "exec_command",
+        "kind": "execute",
+        "title": "date",
+        "status": "in_progress",
+        "content": [{"type": "terminal", "terminalId": "exec-1"}],
+        "rawInput": {"command": "date", "cwd": "/w"},
+        "_meta": {"terminal_info": {"cwd": "/w", "terminal_id": "exec-1"}},
+    }
+    done = {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "exec-1",
+        "status": "completed",
+        "_meta": {
+            "terminal_output_delta": {
+                "data": "Sat Dec 12 14:16:11 CST 2026\n",
+                "terminal_id": "exec-1",
+            },
+            "terminal_exit": {"exit_code": 0, "signal": None, "terminal_id": "exec-1"},
+        },
+    }
+    transcript = Transcript("Codex")
+    transcript.user("run date")
+    entry = transcript.apply(acp.session_update({"sessionId": "s", "update": call}).update)
+    # Before it has written anything, there is no output, and no name of a terminal.
+    assert entry is not None and entry.output == []
+    transcript.apply(acp.session_update({"sessionId": "s", "update": done}).update)
+    assert entry.output == ["Sat Dec 12 14:16:11 CST 2026"]
+    # It is shown when the call is opened, under its line, and not when it is closed.
+    assert transcript.draw(entry).text == "\nRan date\n"
+    entry.group_open = entry.open = True
+    assert transcript.draw(entry).text == "\nRan date\n    Sat Dec 12 14:16:11 CST 2026\n"
+    # What comes in pieces is put together, and an exit status that is not 0 is said.
+    more = {"sessionUpdate": "tool_call_update", "toolCallId": "exec-1", "status": "failed"}
+    for piece, code in (("one\n", None), ("two\n", 2)):
+        meta: dict[str, Any] = {"terminal_output_delta": {"data": piece}}
+        if code is not None:
+            meta["terminal_exit"] = {"exit_code": code}
+        transcript.apply(
+            acp.session_update({"sessionId": "s", "update": {**more, "_meta": meta}}).update
+        )
+    assert entry.output == ["Sat Dec 12 14:16:11 CST 2026", "one", "two", "Exit status 2"]

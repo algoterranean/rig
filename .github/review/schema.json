@@ -7,7 +7,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 5,
-      "description": "Confidence that the pull request is safe to merge as it is. 5: no fault found after a full investigation. 4: only small faults. 3: a fault that should be fixed first. 2: several, or one serious. 1: it must not be merged."
+      "description": "Confidence that the pull request is safe to merge as it is. A finding of severity `nit` does not lower it. 5: no `bug` and no `risk` found after a full investigation. 4: only small faults of severity `risk`. 3: a fault that should be fixed first. 2: several, or one serious. 1: it must not be merged."
     },
     "summary": {
       "type": "string",

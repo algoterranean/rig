@@ -221,13 +221,7 @@ class View:
     @provisional("0.1")
     def embed(self, minibuffer: Minibuffer, pos: int) -> None:
         """Show MINIBUFFER inline in this view's buffer at POS; it moves with the text."""
-        display: dict[str, Any] = {"minibuffer": minibuffer.view.id}
-        if minibuffer.multiline:
-            # A frontend is told how many lines a prompt may have when the
-            # prompt is shown.  An embedded minibuffer is shown by the line
-            # that it is in, so that line says it.
-            display["lines"] = [minibuffer.min_lines, minibuffer.max_lines]
-        span = self.buffer.layer("minibuffers").add(pos, pos, display=display)
+        span = self.buffer.layer("minibuffers").add(pos, pos, display=minibuffer.display())
         minibuffer.host = ("inline", self, span)
         self.frame.minibuffers[minibuffer.view.id] = minibuffer
 
@@ -455,8 +449,18 @@ class View:
             "gutter": gutter,
             "margins": self.buffer.locals.get("margins", {"left": 0, "right": 0}),
             "max_width": self.buffer.locals.get("max_width"),
+            # The same cap, in columns of the window's face (`ch`), which a font
+            # of varying widths needs (doc/CONSISTENCY.md stage 4).
+            "max_columns": self.buffer.locals.get("max_columns"),
             "tab_width": int(options.tab_width),
         }
+        face = self.buffer.locals.get("face")
+        if isinstance(face, str) and face:
+            # A face for all of the text, under the faces of its runs: what a
+            # conversation is drawn in, which is not the editor's font.
+            face_id = self.frame.editor.faces.id_for(face)
+            self.frame.use_face(face_id)
+            info["face"] = face_id
         pinned = sticky.limit(self)
         if pinned:
             info["sticky"] = pinned  # the most rows that sticky scroll pins (ENGINE 4.3)
@@ -762,18 +766,43 @@ class Window(View):
     """A view in the frame's window tree.  It has a modeline, and tabs: the
     buffers of the project it is in, of which it shows one (WORKSPACE 7)."""
 
+    def __init__(self, frame: Frame, buffer: Buffer) -> None:
+        super().__init__(frame, buffer)
+        # The buffers whose tabs were closed in this window alone, while
+        # another window still had them (`close_tab`).
+        self.closed_tabs: list[Buffer] = []
+
     @property
     @provisional("0.1")
     def tabs(self) -> list[Buffer]:
         """This window's tabs: the buffers listed under its project in the
-        project sidebar, in the same order, so that the two never differ.  A
-        buffer it shows that is not among them (one of the editor's own, in a
-        project's window) comes last."""
+        project sidebar, in the same order, but for those whose tabs were
+        closed in this window alone.  A buffer it shows that is not among
+        them (one of the editor's own, in a project's window) comes last."""
         frame = self.frame
-        found = frame.editor.workspaces.listed(frame.workspace_of(self))
+        listed = frame.editor.workspaces.listed(frame.workspace_of(self))
+        found = [b for b in listed if b not in self.closed_tabs]
         if self.buffer not in found:
             found.append(self.buffer)
         return found
+
+    def show(self, buffer: Buffer) -> None:
+        """Display BUFFER here.  A tab of it that was closed in this window
+        is a tab again."""
+        if buffer in self.closed_tabs:
+            self.closed_tabs.remove(buffer)
+        super().show(buffer)
+
+    @provisional("0.1")
+    def close_tab(self, buffer: Buffer, instead: Buffer) -> None:
+        """Take BUFFER's tab from this window alone: the buffer stays open,
+        and is a tab of the other windows that have it.  If this window
+        shows it, it shows the tab to the left, or to the right, or INSTEAD
+        when there is no other."""
+        self.forget(buffer, instead)
+        if buffer not in self.closed_tabs:
+            self.closed_tabs.append(buffer)
+        self.frame.schedule_update()
 
     def forget(self, buffer: Buffer, instead: Buffer) -> None:
         """BUFFER is going (killed, or gone to another project).  If this
@@ -818,7 +847,10 @@ class Window(View):
             tabs: list[dict[str, Any]] = []
             for buffer in self.tabs:
                 tab: dict[str, Any] = {
-                    "title": buffer.name,
+                    # What it says of itself, and its own name for the tooltip
+                    # (doc/CONSISTENCY.md stage 3).
+                    "title": tab_title(buffer),
+                    "name": buffer.name,
                     "modified": bool(buffer.modified),
                     "active": buffer is self.buffer,
                 }
@@ -866,8 +898,9 @@ class Window(View):
         items.append([None, buf.name, faces.id_for("modeline-name")])
         if buf.read_only:
             items.append([None, "Read-only", faces.id_for("modeline-dim")])
-        line, _ = buf.line_offset(self.cursor.pos)
-        items.append([None, f"Ln {line}, Col {self.cursor.column + 1}", plain])
+        if buf.mode is None or buf.mode.positions:
+            line, _ = buf.line_offset(self.cursor.pos)
+            items.append([None, f"Ln {line}, Col {self.cursor.column + 1}", plain])
         count = len(self.selections)
         if count > 1:
             items.append([None, f"{count} selections", plain])
@@ -982,7 +1015,8 @@ class Frame:
         self.places: list[str] = []
         self.last_clipboard: str | None = None
         self._sent_minibuffers: dict[int, Any] = {}
-        self._messages: list[tuple[str, str]] = []
+        # (text, kind, buttons): a button is [its label, the command it runs].
+        self._messages: list[tuple[str, str, list[list[str]]]] = []
         self._bell = False  # whether the frontend is to be told to ring
         self._keys_text: str | None = None
         self._sent_keys: str | None = None
@@ -1050,6 +1084,12 @@ class Frame:
         return "preview" in self.capabilities
 
     @property
+    def draws_menus(self) -> bool:
+        """Whether the frontend said it shows a menu at the pointer when it is
+        asked to, with `ui.context_menu`."""
+        return "context_menu" in self.capabilities
+
+    @property
     def draws_panels(self) -> bool:
         """Whether the frontend said it draws panels and splits when it attached."""
         return "panels" in self.capabilities
@@ -1104,7 +1144,7 @@ class Frame:
         self.views.clear()
         found = workspace.arrangements.pop(self.id, None)
         if found is None:
-            mine = self.editor.workspaces.buffers(workspace)
+            mine = self.editor.workspaces.showable(workspace)
             scratch = self.editor.buffers.get("*scratch*")
             buffer = mine[-1] if mine else scratch
             if buffer is None:
@@ -1157,6 +1197,7 @@ class Frame:
         if direction not in ("h", "v"):
             raise ValueError(f"not a direction: {direction}")
         new = Window(self, window.buffer)
+        new.closed_tabs = list(window.closed_tabs)  # the same tabs as the window it came from
         new.selections.set(window.selections.ranges(), window.selections.primary_index)
         new.viewport = window.viewport
         parent = self._parent_of(window)
@@ -1201,6 +1242,30 @@ class Frame:
             self.focus = neighbour
             self._popup_dirty = True
         window.close()
+        self.schedule_update()
+
+    @provisional("0.1")
+    def balance(self) -> None:
+        """Share the main area evenly: each window of a row has the same
+        width, and each of a column the same height, however the splits
+        that hold them are nested."""
+
+        def span(node: Any, direction: str) -> int:
+            # How many windows NODE has one after another in DIRECTION.
+            if not isinstance(node, Split):
+                return 1
+            spans = [span(child, direction) for child in node.children]
+            return sum(spans) if node.direction == direction else max(spans)
+
+        def even(node: Any) -> None:
+            if not isinstance(node, Split):
+                return
+            spans = [span(child, node.direction) for child in node.children]
+            node.ratios = [s / sum(spans) for s in spans]
+            for child in node.children:
+                even(child)
+
+        even(self.root)
         self.schedule_update()
 
     @provisional("0.1")
@@ -1280,9 +1345,14 @@ class Frame:
         self.schedule_update()
 
     @provisional("0.1")
-    def show_message(self, text: str, kind: str = "info") -> None:
-        """Send a transient message to this frame's frontend."""
-        self._messages.append((text, kind))
+    def show_message(
+        self, text: str, kind: str = "info", buttons: list[tuple[str, str]] | None = None
+    ) -> None:
+        """Send a transient message to this frame's frontend.  With BUTTONS,
+        each a label and the name of a command, a frontend that draws the
+        workbench shows it as a notice that stays until it is dismissed or a
+        button is pressed (doc/CONSISTENCY.md stage 3)."""
+        self._messages.append((text, kind, [[label, name] for label, name in buttons or ()]))
         del self._messages[:-20]
         self.schedule_update()
 
@@ -1419,8 +1489,11 @@ class Frame:
             elif self._popup_shown:
                 body.append(["popup_hide"])
                 self._popup_shown = False
-        for text, kind in self._messages:
-            body.append(["message", [[None, text, 0]], kind])
+        for text, kind, buttons in self._messages:
+            message: list[Any] = ["message", [[None, text, 0]], kind]
+            if buttons:
+                message.append(buttons)
+            body.append(message)
         self._messages = []
         if self._bell:
             self._bell = False
@@ -1650,3 +1723,14 @@ class Frame:
     def __repr__(self) -> str:
         state = "attached" if self.attached else "detached"
         return f"<Frame {self.id} {state}>"
+
+
+def tab_title(buffer: Buffer) -> str:
+    """What a tab of BUFFER, and its row in the project sidebar, say: the
+    buffer's name, unless it has something better to say of itself in its
+    local `tab_title`, a text or a function of the buffer (a conversation
+    says its session's title, a terminal its command)."""
+    title: Any = buffer.locals.get("tab_title")
+    if callable(title):
+        return str(title(buffer))
+    return str(title) if title else buffer.name

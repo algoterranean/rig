@@ -468,10 +468,12 @@ stage 1 is merged by then.
     closes the tab, as in every terminal. An ordinary terminal has no
     such keymap: `C-c` is its program's, and the keys for agents do not
     work in it.
-  - The prefix is `C-c i`, as S15 decides, and the key menu `agents` is
-    at `i` in the main menu. The design had `C-c a`, which the debugger's
-    keymap binds to `debug.abort` (`rig/debug/ui.py`). That keymap is ahead
-    of the others in every buffer while the debugger has paused.
+  - The prefix is `C-c i`, as S15 decides. The design had `C-c a`, which
+    the debugger's keymap binds to `debug.abort` (`rig/debug/ui.py`). That
+    keymap is ahead of the others in every buffer while the debugger has
+    paused. The key menu `agents` is at `a` in the main menu. An open menu
+    takes its keys before any keymap does, so the debugger does not take
+    that `a`.
   - A form is answered where it is asked, which is the prompt area of the
     frame that had the keyboard, in whatever project that frame shows.
     `agent.next_waiting` therefore gives the keyboard to the form's

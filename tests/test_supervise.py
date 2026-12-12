@@ -493,7 +493,8 @@ def test_a_rehearsal_and_its_report(ui: HeadlessUI) -> None:
     assert "rehearsal-4" in git(directory / "rehearsal-1", "worktree", "list")
     assert "rehearsal-5" in git(directory / "rehearsal-2", "worktree", "list")
     for number in (4, 5):
-        home = directory / f"rehearsal-{1 + (number - 1) % 3}.worktrees" / f"rehearsal-{number}"
+        project = directory / f"rehearsal-{1 + (number - 1) % 3}"
+        home = project / ".rig" / "worktrees" / f"rehearsal-{number}"
         assert (home / "README.txt").is_file()
     ui.idle()
     assert ui.message == f"The rehearsal is taken away. Its files are in {directory}"

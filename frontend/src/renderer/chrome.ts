@@ -245,16 +245,44 @@ export class Chrome {
   }
 
   /** The latest message.  Warnings and errors also appear as a toast for a while. */
-  setMessage(text: string, kind: string): void {
+  setMessage(text: string, kind: string, buttons: [string, string][] = []): void {
     this.messageEl.textContent = text;
     this.messageEl.dataset["kind"] = kind;
-    if (kind === "warning" || kind === "error") {
+    if (kind === "warning" || kind === "error" || buttons.length > 0) {
       const toast = document.createElement("div");
       toast.className = `rig-toast rig-toast-${kind}`;
       // Shown as well as the message strip, which is what is read out; an
       // error is said at once.
       toast.setAttribute("role", kind === "error" ? "alert" : "note");
-      toast.textContent = text;
+      const said = document.createElement("span");
+      said.className = "rig-toast-text";
+      said.textContent = text;
+      toast.append(said);
+      if (buttons.length > 0) {
+        // A notice: it stays until a button is pressed or it is dismissed
+        // (doc/CONSISTENCY.md stage 3).  Each button runs its command.
+        toast.classList.add("rig-notice");
+        const row = document.createElement("div");
+        row.className = "rig-notice-buttons";
+        for (const [label, command] of buttons) {
+          const button = document.createElement("button");
+          button.className = "rig-notice-button";
+          button.textContent = label;
+          button.addEventListener("click", () => {
+            toast.remove();
+            this.onCommand(command);
+          });
+          row.append(button);
+        }
+        const dismiss = document.createElement("button");
+        dismiss.className = "rig-notice-button rig-notice-dismiss";
+        dismiss.textContent = "Dismiss";
+        dismiss.addEventListener("click", () => toast.remove());
+        row.append(dismiss);
+        toast.append(row);
+        this.toasts.append(toast);
+        return;
+      }
       this.toasts.append(toast);
       setTimeout(() => toast.remove(), 6000);
       while (this.toasts.childElementCount > 4) this.toasts.firstElementChild?.remove();

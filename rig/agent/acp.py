@@ -13,8 +13,11 @@ The names of the fields are those of the protocol's schema, which is
 
 from __future__ import annotations
 
+import contextlib
+import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from rig.agent.jsonrpc import Peer
@@ -214,6 +217,7 @@ class Capabilities:
     close_session: bool = False
     logout: bool = False
     auth_status: bool = False  # the extension `auth/status`
+    quota: bool = False  # `quota/status`, the plan's limits (doc/ACP.md 30)
     image: bool = False
     audio: bool = False
     embedded_context: bool = False
@@ -263,6 +267,7 @@ def capabilities(raw: Any) -> Capabilities:
         close_session=_offered(sessions, "close"),
         logout=_offered(auth, "logout"),
         auth_status=_offered(auth, "status"),
+        quota=_offered(found, "quota"),
         image=prompt.get("image") is True,
         audio=prompt.get("audio") is True,
         embedded_context=prompt.get("embeddedContext") is True,
@@ -553,8 +558,9 @@ class Diff:
 
 @dataclass(frozen=True)
 class TerminalOutput:
-    """The output of a terminal that the client runs.  Rig offers no
-    terminal, so no agent should send this."""
+    """The output of a terminal.  Rig offers no terminal of its own, but
+    `codex-acp` names its own command's terminal so, and sends what the
+    command writes in the tool call's `_meta` (`terminal_output`)."""
 
     terminal_id: str
 
@@ -583,6 +589,10 @@ class ToolCall:
     raw_input: Any = None
     raw_output: Any = None
     name: str | None = None
+    # What the command wrote since the last update, which `codex-acp` sends
+    # in `_meta.terminal_output_delta`, and its exit status.
+    terminal_output: str = ""
+    exit_code: int | None = None
 
 
 @dataclass(frozen=True)
@@ -599,6 +609,8 @@ class ToolCallUpdate:
     raw_input: Any = None
     raw_output: Any = None
     name: str | None = None
+    terminal_output: str = ""  # as `ToolCall` has it
+    exit_code: int | None = None
 
 
 @dataclass(frozen=True)
@@ -660,11 +672,51 @@ class Cost:
 
 @dataclass(frozen=True)
 class Usage:
-    """How much of the context window is used, in tokens."""
+    """How much of the context window is used, in tokens.  RATE_LIMITS are
+    the windows of the plan's limits in Claude's last rate-limit event,
+    which its adapter puts in `_meta["_claude/rateLimit"]` (doc/ACP.md
+    30.2)."""
 
     used: int
     size: int
     cost: Cost | None = None
+    rate_limits: tuple[Meter, ...] = ()
+
+
+@dataclass(frozen=True)
+class Meter:
+    """One window of a limit of the plan, such as five hours or a week, or
+    a balance of credits.  `used` is the share used, from 0 to 1, when the
+    agent says it.  `window` is a length of ISO 8601, such as `PT5H` or
+    `P7D`, and `resets` the time of ISO 8601 at which the window starts
+    again."""
+
+    id: str
+    label: str | None = None
+    used: float | None = None
+    remaining: float | None = None
+    unit: str | None = None
+    window: str | None = None
+    resets: str | None = None
+    status: str | None = None  # ok, warning or exceeded
+
+
+@dataclass(frozen=True)
+class Pool:
+    """One limit of the plan, such as the plan's own or a model's, with
+    its windows.  `state` is available, exhausted or unavailable."""
+
+    id: str
+    label: str | None = None
+    state: str | None = None
+    meters: tuple[Meter, ...] = ()
+
+
+@dataclass(frozen=True)
+class Quota:
+    """The answer to `quota/status`, and what `quota/status_update` carries."""
+
+    pools: tuple[Pool, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -749,7 +801,21 @@ def _locations(raw: Mapping[str, Any]) -> tuple[Location, ...] | None:
     )
 
 
+def _terminal(raw: Mapping[str, Any]) -> tuple[str, int | None]:
+    """What a command wrote and its exit status, as `codex-acp` sends them
+    in a tool call's `_meta`: `terminal_output_delta.data`, which is what
+    is new, and `terminal_exit.exit_code`."""
+    meta = _table(raw.get("_meta"))
+    data = _table(meta.get("terminal_output_delta")).get("data")
+    code = _table(meta.get("terminal_exit")).get("exit_code")
+    return (
+        data if isinstance(data, str) else "",
+        code if isinstance(code, int) and not isinstance(code, bool) else None,
+    )
+
+
 def _tool_call(raw: dict[str, Any]) -> ToolCall:
+    written, code = _terminal(raw)
     return ToolCall(
         id=_need(raw, "toolCallId"),
         title=_text(raw, "title"),
@@ -760,12 +826,15 @@ def _tool_call(raw: dict[str, Any]) -> ToolCall:
         raw_input=raw.get("rawInput"),
         raw_output=raw.get("rawOutput"),
         name=_maybe(raw, "name"),
+        terminal_output=written,
+        exit_code=code,
     )
 
 
 def tool_call_update(raw: Any) -> ToolCallUpdate:
     """The record of a change to a tool call.  A permission request carries one too."""
     found = _table(raw)
+    written, code = _terminal(found)
     return ToolCallUpdate(
         id=_need(found, "toolCallId"),
         title=_maybe(found, "title"),
@@ -776,6 +845,8 @@ def tool_call_update(raw: Any) -> ToolCallUpdate:
         raw_input=found.get("rawInput"),
         raw_output=found.get("rawOutput"),
         name=_maybe(found, "name"),
+        terminal_output=written,
+        exit_code=code,
     )
 
 
@@ -843,7 +914,98 @@ def _usage(raw: dict[str, Any]) -> Usage:
     cost = None
     if isinstance(amount, (int, float)) and not isinstance(amount, bool):
         cost = Cost(float(amount), _text(price, "currency"))
-    return Usage(used, size, cost)
+    limit = _table(_table(raw.get("_meta")).get("_claude/rateLimit"))
+    return Usage(used, size, cost, _claude_meters(limit))
+
+
+def _real(raw: Mapping[str, Any], key: str) -> float | None:
+    value = raw.get(key)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value) if math.isfinite(value) else None
+    return None
+
+
+def _share(percent: float | None) -> float | None:
+    return None if percent is None else min(1.0, max(0.0, percent / 100))
+
+
+def _claude_meters(raw: Mapping[str, Any]) -> tuple[Meter, ...]:
+    """The windows in Claude Code's last rate-limit event, each a meter
+    named by its window.  The event names one window, `rateLimitType`, and
+    lists the windows whose use it knows in `unifiedWindows`, each with its
+    `utilization` from 0 to 1 (doc/ACP.md 30.7, F24).  A window whose use
+    is not said is left out unless it is over its limit.  `resetsAt` is in
+    seconds since the epoch."""
+    windows = _table(raw.get("unifiedWindows"))
+    found: dict[str, Meter] = {}
+    for kind, window in windows.items():
+        if isinstance(window, Mapping):
+            found[kind] = _claude_meter(kind, cast("Mapping[str, Any]", window))
+    kind = _maybe(raw, "rateLimitType")
+    if kind is not None:
+        named = _claude_meter(kind, raw)
+        known = found.get(kind)
+        if known is not None:
+            named = replace(
+                known,
+                used=named.used if named.used is not None else known.used,
+                status=named.status or known.status,
+            )
+        found[kind] = named
+    return tuple(m for m in found.values() if m.used is not None or m.status == "exceeded")
+
+
+def _claude_meter(kind: str, raw: Mapping[str, Any]) -> Meter:
+    """One window of a rate-limit event.  A `utilization` past 1 is taken
+    for a percentage."""
+    used = _real(raw, "utilization")
+    if used is not None:
+        used = min(1.0, max(0.0, used / 100 if used > 1 else used))
+    resets = _real(raw, "resetsAt")
+    status = {"allowed": "ok", "allowed_warning": "warning", "rejected": "exceeded"}.get(
+        _text(raw, "status")
+    )
+    return Meter(
+        id=kind,
+        used=used,
+        resets=datetime.fromtimestamp(resets, UTC).isoformat() if resets is not None else None,
+        status=status,
+    )
+
+
+def _meter(raw: Mapping[str, Any]) -> Meter:
+    return Meter(
+        id=_need(raw, "meterId"),
+        label=_maybe(raw, "label"),
+        used=_share(_real(raw, "usedPercent")),
+        remaining=_real(raw, "remaining"),
+        unit=_maybe(raw, "unit"),
+        window=_maybe(raw, "window"),
+        resets=_maybe(raw, "resetsAt"),
+        status=_maybe(raw, "status"),
+    )
+
+
+def quota(raw: Any) -> Quota:
+    """The record of the answer to `quota/status`, or of what the
+    notification `quota/status_update` carries.  A pool or a meter that
+    lacks its identifier is left out, as the protocol's own reader does."""
+    pools: list[Pool] = []
+    for item in _tables(_table(raw), "pools"):
+        meters: list[Meter] = []
+        for one in _tables(item, "meters"):
+            with contextlib.suppress(Malformed):
+                meters.append(_meter(one))
+        with contextlib.suppress(Malformed):
+            pools.append(
+                Pool(
+                    _need(item, "poolId"),
+                    _maybe(item, "label"),
+                    _maybe(item, "state"),
+                    tuple(meters),
+                )
+            )
+    return Quota(tuple(pools))
 
 
 def _compaction(raw: dict[str, Any]) -> Compaction:
@@ -1067,6 +1229,12 @@ async def logout(peer: Peer) -> None:
     """Have the agent sign the user out.  Only an agent that advertises
     `auth.logout` has this."""
     await peer.request("logout", {})
+
+
+async def get_quota(peer: Peer) -> Quota:
+    """Ask the agent for the plan's limits.  Only an agent that advertises
+    `quota` has this."""
+    return quota(await peer.request("quota/status", {}))
 
 
 async def get_auth_status(peer: Peer) -> AuthStatus:

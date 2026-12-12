@@ -50,6 +50,7 @@ What is missing, found by reading the code for this design:
 | T5 | Every theme extends `base`, directly or through what it extends. `base` is abstract. It names a standard palette (section 4.2) and gives every face in terms of it. | One place lists the faces. A theme that gives twelve colours and no face is complete and coherent, because the chrome is worked out from its own background and foreground and not from another theme's. |
 | T6 | The colours of the standard palette that a theme does not give come from `base`, which has a set for dark themes and a set for light ones. The theme's `appearance` chooses. | The ticket: what is unset comes from `dark` or `light`. |
 | T7 | After a theme is worked out, each face that has a foreground from one source and a background from another is measured. If the contrast is under 3 to 1, the attribute that came from `base` is replaced. What the theme itself wrote is never changed. | The ticket: never an unreadable pair. A theme's own low contrast (comments in Solarized) is its author's choice and is reported, not repaired. |
+| T7a | A face that draws text to read in the interface, listed in `[check] text` (`dim`, `sidebar-heading`, `modeline-dim`, `agent-tool` and the others of `base`), is held to 4.5 to 1 on its ground, in every theme, ported or not. One under it has its foreground blended toward the theme's text colour by the least amount, in hundredths, that reaches 4.5 to 1. Where the text colour itself is under 4.5 on that ground, the face is raised to the text colour and no further, and the check reports it. This is the one exception to a port keeping its package's colours. | Decided by the owner, 2026-12-12 (doc/CONSISTENCY.md Q7, "up to 4.5:1"). WCAG 2.2 asks 4.5 of text. A secondary face is never made stronger than the body text, so that the order of what is read first stays the theme's. |
 | T8 | The faces a theme is expected to set are the faces of `base` (section 5). There is no second list. | A face added to `base` is at once expected of every theme, checked for every theme, and has a value in every theme. |
 | T9 | New faces are added for every surface that has none (section 5), and the stylesheet's literal colours and opacities are replaced by them. | The ticket: every surface. |
 | T10 | A syntax capture may have dots in it (`function.method`). The face is the longest prefix that is a face (`function.method`, then `function`). `base` adds a small set of finer faces. | It is what tree-sitter's queries do elsewhere, and it gives the faces of Emacs's font-lock somewhere to go. The queries are not rewritten in this ticket. |
@@ -134,6 +135,8 @@ selection = { bg = "zenburn-bg-1" }
 - **`[check]`** has `not-text`, a list of faces whose colour is a line or a
   fill and not text. They are not repaired (T7) and not held to a contrast
   (10.1). `base` lists them; a theme with such faces of its own adds them.
+  `text` is a list of faces that draw text to read in the interface: they
+  are held and repaired to 4.5 to 1 (T7a). `base` lists them.
   `floor` is a contrast that every text of the theme is held to, where
   that is more than the usual: a high contrast theme has 7.
   It also has `[check.on]`, which says of a face that it is drawn on the
@@ -205,6 +208,7 @@ a number from 0 to 1.
    `base`: a foreground from `base` becomes whichever of the theme's `fg`
    and `bg` contrasts more with the background, and a background from
    `base` is dropped.
+   Then each face of `[check] text` under 4.5 to 1 is raised (T7a).
 5. The faces of `BASE` in `faces.py` (`bold`, `italic`, `underline`,
    `heading-1`), which say what text is, are put under the result as now.
 
@@ -634,9 +638,11 @@ for a theme:
 - each face of `base` that it does not set itself, and whether the value
   came from what it extends or from `base`;
 - each face it sets that `base` does not have;
-- each pair that was repaired (T7), with the contrast before and after;
+- each pair that was repaired (T7), and each face of text that was raised
+  (T7a), with the contrast before and after;
 - each face whose text is under the floor against its background: 4.5 to 1
-  for `default`, 3 to 1 for every other face with a foreground. Contrast is
+  for `default` and for the faces of `[check] text`, 3 to 1 for every other
+  face with a foreground. Contrast is
   that of WCAG 2.
 
 `list` prints the catalogue: name, family, appearance, where it is from.
