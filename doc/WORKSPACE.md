@@ -168,7 +168,12 @@ Decided by the user, 2026-11-28.
   in the project sidebar, the editor's own buffers (`*scratch*`,
   `*messages*`, help), which are always listed under it. Those still
   belong to no project in the sense that matters when one is shown: it is
-  shown in whatever project the frame is in, with no switch.
+  shown in whatever project the frame is in, with no switch. The
+  conversation of a session with an agent has a name in stars too, but it
+  is the project's that the session works for (`Workspaces.assign`): it is
+  listed under that project and is one of its tabs. It is never what a
+  window falls back to when its buffer goes (`Workspaces.showable`),
+  because to show it would be to say that it was seen.
 - **The application's settings** are `~/.rig/settings.toml`: options
   for everything, as data, in the form of a project's settings file. Its
   `[options]` table gives each option its global value; a

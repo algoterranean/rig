@@ -186,7 +186,7 @@ def kill(buffer: Any) -> None:
         raise RigError("This is the only buffer")
     for frame in list(ed.frames.values()):
         # What a window shows instead is another buffer of the same project.
-        others = [b for b in ed.workspaces.buffers(frame.workspace) if b is not buffer]
+        others = [b for b in ed.workspaces.showable(frame.workspace) if b is not buffer]
         replacement = others[-1] if others else scratch
         if replacement is None or replacement is buffer:
             replacement = ed.buffers.new("*scratch*")

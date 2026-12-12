@@ -3418,6 +3418,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.workspace.Workspaces.showable",
+   "kind": "method",
+   "signature": "(self, workspace: 'Workspace') -> 'list[Buffer]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.workspace.Workspaces.unsaved",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace') -> 'list[Buffer]'",

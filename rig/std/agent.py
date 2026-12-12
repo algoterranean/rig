@@ -555,6 +555,9 @@ def make_session(
         output_lines=int(ed.options.agent_tool_output_lines),
     )
     buffer.locals["agent_session"] = session
+    # The conversation is its project's: listed under it in the project
+    # sidebar, and one of the tabs of its windows.
+    ed.workspaces.assign(buffer, session.workspace)
     # The session file keeps what continues the session, and no text (14).
     buffer.locals[session_file.KIND] = KIND
     buffer.locals[session_file.STATE] = session.kept

@@ -1111,7 +1111,7 @@ class Frame:
         self.views.clear()
         found = workspace.arrangements.pop(self.id, None)
         if found is None:
-            mine = self.editor.workspaces.buffers(workspace)
+            mine = self.editor.workspaces.showable(workspace)
             scratch = self.editor.buffers.get("*scratch*")
             buffer = mine[-1] if mine else scratch
             if buffer is None:

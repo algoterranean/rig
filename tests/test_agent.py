@@ -231,6 +231,26 @@ def test_a_turn_streams_into_the_conversation(
     assert [row["face"] for row in rows if "face" in row] == ["agent-user-message"]
 
 
+def test_a_conversation_is_its_projects_and_a_new_project_shows_none(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    start(ui, project)
+    listed = "[(w.name, [b.name for b in ed.workspaces.listed(w)]) for w in ed.workspaces]"
+    # Listed under the project it was started in, and not the default one,
+    # although its name is in stars as the editor's own buffers' are.
+    assert value(ui, listed)[1] == ("alpha", ["*agent: kit*"])
+    assert "*agent: kit*" not in value(ui, listed)[0][1]
+    assert value(ui, "[b.name for b in _f.window.tabs]") == ["*agent: kit*"]
+    # A project that is added has nothing of alpha's on show: one window, on
+    # the scratch buffer.
+    ui.call("project.add", str(make_project(tmp_path, "beta")))
+    ui.idle()
+    assert value(ui, "(_f.workspace.name, [w.buffer.name for w in _f.windows()])") == (
+        "beta",
+        ["*scratch*"],
+    )
+
+
 def test_the_hook_of_a_session_that_is_ready(ui: HeadlessUI, project: Path) -> None:
     ui.eval(
         "from rig.agent.session import agent_session_started as _started; _begun = []\n"
