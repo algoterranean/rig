@@ -1,6 +1,6 @@
 # The consistency of the interface
 
-Status: being built. Stage 1 is built (section 9). It was written on 2026-12-12 from a review of
+Status: being built. Stages 1 and 6 are built (section 9). It was written on 2026-12-12 from a review of
 a screenshot of the Electron frontend: two conversations side by side, with
 all three sidebars shown, in a light theme. Section 3 lists what the review
 found. Section 5 is the plan, in six stages, each of which ends in
@@ -421,3 +421,255 @@ one of them uses the word as it is here.
   `frontend/test/contextpanel.test.ts` has the engine's words and the
   tooltips.
 
+### Stage 6
+
+- `base.toml` has `[check] text`: the faces that draw text to read in the
+  interface. They are `dim`, `info`, `sidebar-heading`, `modeline-name`,
+  `modeline-dim`, the text of the bars and the popups (`metabar`,
+  `sidebar`, `statusbar`, `tabbar`, `tab`, `tab-active`, `popup`,
+  `popup-note`, `toast`, `input`), `hue-grey`, the conversation's
+  `agent-tool`, `agent-thought`, `agent-quote` and `agent-mark`, and the
+  notebook's notes, markers and counts. The faces of the code, such as
+  `comment`, and the gutter are left to the theme.
+- A face of that list under 4.5 to 1 is blended toward the theme's text
+  colour by the least amount, in hundredths, that reaches 4.5
+  (`themes.toward_legible`; THEMES T7a). A face is raised no further than
+  the text colour, so where that is itself under 4.5 on the face's ground
+  (Solarized's body text is 4.13), the face stops there and the check
+  reports it. Such a repair has `kind == "text"` in `Report.repairs`; a
+  shipped theme still needs no repair of a pair (T7).
+- In doom-nord-light, `dim` is #60687a (4.59 to 1), in place of #aebacf
+  (1.61 to 1), as the plan said.
+- `tests/data/theme_contrast.toml` no longer lists the faces that are now
+  raised. It lists 48 faces that are text and could be raised only as far
+  as the theme's text colour.
+- Every control that a click hits takes a click over a box of at least 24
+  by 24 pixels, centred on it: the copy button, the rings and the menus of
+  the cell, a tab's × and its tools, the meta bar's toggles, the sidebars'
+  tools, the media tools and the settings' ×. The box is a `::before` that
+  draws nothing and takes no room. A control looks as it did, and a line
+  with a button in it is no taller, which the view's fixed line height
+  needs. Two things did change, where a box alone was not enough: the
+  sidebars' tools and a panel's tab tools, which stand side by side, are
+  each at least 24 pixels wide, so that one's box is not under the next;
+  a tab's × and tools are 24 pixels tall themselves, because a strip of
+  tabs clips what is outside it, so both strips of tabs are a few pixels
+  taller; and a panel at the bottom has 3 pixels of padding at the top of
+  its strip, where the grip that resizes it lies.
+- Tests: `tests/test_theme_format.py` has the raise and its limit;
+  `tests/test_theme_files.py` allows the text repairs in shipped themes;
+  three smoke checks (`a11y.the_cells_controls_are_24_by_24`,
+  `a11y.a_tabs_close_button_is_24_by_24` and
+  `a11y.the_meta_bars_toggles_are_24_by_24`) hit each control that is
+  shown 11.5 pixels from its middle, in each of the four directions.
+
+The faces that were raised, with the contrast before and after on the
+ground that each is drawn on. 19 themes needed none:
+modus-operandi, modus-operandi-deuteranopia, modus-operandi-tinted, modus-operandi-tritanopia, modus-vivendi, modus-vivendi-deuteranopia, modus-vivendi-tinted, modus-vivendi-tritanopia, vscode-cpp-dark, vscode-cpp-dark-2017, vscode-dark-2026, vscode-dark-modern, vscode-dark-plus, vscode-dark-vs, vscode-hc-dark, vscode-hc-light, vscode-light-2026, vscode-monokai-dimmed, vscode-red.
+
+| Theme | Faces | Before | After |
+|---|---|---|---|
+| cyberpunk | `hue-grey`, `sidebar-heading`, `tab`, `tabbar` | #898989 (4.05) | #929292 (4.55) |
+| cyberpunk | `modeline-dim`, `modeline-name` | #4c83ff (3.61) | #7099f3 (4.54) |
+| cyberpunk | `popup`, `toast` | #ffff00 (3.24) | #242400 (4.55) |
+| dark | `modeline-dim` | #8c8c8c (3.75) | #9b9b9b (4.54) |
+| doom-dracula | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #6272a4 (3.03) | #8491b6 (4.55) |
+| doom-dracula | `hue-grey` | #6272a4 (3.45) | #7886b0 (4.51) |
+| doom-dracula | `statusbar` | #6272a4 (3.15) | #808db4 (4.51) |
+| doom-gruvbox | `agent-mark`, `agent-tool`, `dim` | #7c6f64 (3.03) | #9b8d7a (4.55) |
+| doom-gruvbox | `agent-quote`, `agent-thought`, `notebook-count`, `notebook-marker`, `notebook-note` | #928374 (4.02) | #9b8c7a (4.51) |
+| doom-gruvbox | `hue-grey` | #7c6f64 (3.37) | #928574 (4.55) |
+| doom-gruvbox | `sidebar-heading` | #928374 (4.47) | #938475 (4.53) |
+| doom-gruvbox-light | `agent-thought` | #a89984 (2.45) | #756c5f (4.55) |
+| doom-gruvbox-light | `popup-note` | #79740e (3.87) | #6e6912 (4.53) |
+| doom-monokai-classic | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #555556 (2.00) | #8e8e8d (4.53) |
+| doom-monokai-classic | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #767679 (3.28) | #8f8f90 (4.60) |
+| doom-monokai-classic | `hue-grey` | #555556 (2.25) | #868685 (4.60) |
+| doom-monokai-classic | `sidebar-heading` | #767679 (3.70) | #868688 (4.62) |
+| doom-monokai-classic | `tab` | #556172 (2.67) | #7e8792 (4.61) |
+| doom-nord | `agent-mark`, `agent-tool`, `dim` | #4c566a (1.69) | #969ca9 (4.53) |
+| doom-nord | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #9099ab (4.36) | #939cad (4.52) |
+| doom-nord | `agent-thought` | #707888 (2.81) | #959ca8 (4.52) |
+| doom-nord | `hue-grey` | #4c566a (1.90) | #8c93a1 (4.54) |
+| doom-nord | `popup-note` | #5d80ae (3.44) | #7895bb (4.54) |
+| doom-nord | `tab` | #5e81ac (3.47) | #7895b9 (4.53) |
+| doom-nord-light | `agent-mark`, `agent-tool`, `dim` | #aebacf (1.61) | #60687a (4.59) |
+| doom-nord-light | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #60728c (4.03) | #5a6a83 (4.51) |
+| doom-nord-light | `agent-thought` | #8b95a6 (2.48) | #616979 (4.53) |
+| doom-nord-light | `hue-grey` | #aebacf (1.45) | #5a6274 (4.53) |
+| doom-nord-light | `modeline-dim` | #6d7380 (3.73) | #606674 (4.51) |
+| doom-nord-light | `sidebar-heading` | #60728c (3.63) | #55637a (4.50) |
+| doom-one | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #5b6268 (2.26) | #8c939d (4.52) |
+| doom-one | `hue-grey`, `tab` | #5b6268 (2.51) | #848b94 (4.51) |
+| doom-one-light | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #9ca0a4 (2.52) | #707379 (4.55) |
+| doom-one-light | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #85888b (3.41) | #707377 (4.56) |
+| doom-one-light | `hue-grey` | #9ca0a4 (2.31) | #6a6d73 (4.55) |
+| doom-one-light | `modeline-dim` | #6c6e74 (4.12) | #66686e (4.50) |
+| doom-one-light | `popup-note` | #b751b6 (3.49) | #964b98 (4.52) |
+| doom-one-light | `sidebar-heading` | #85888b (3.13) | #6b6d72 (4.54) |
+| doom-one-light | `tab` | #c6c7c7 (1.49) | #6b6d72 (4.54) |
+| doom-solarized-dark | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #405a61 (2.04) | #7f9193 (4.56) |
+| doom-solarized-dark | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #788484 (3.88) | #809091 (4.52) |
+| doom-solarized-dark | `hue-grey` | #405a61 (2.28) | #75888b (4.51) |
+| doom-solarized-dark | `modeline-dim` | #5c7378 (3.13) | #7a8d8f (4.52) |
+| doom-solarized-dark | `popup-note` | #6c71c4 (3.83) | #7883ad (4.51) |
+| doom-solarized-dark | `sidebar-heading` | #788484 (4.34) | #7a8787 (4.51) |
+| doom-solarized-dark | `tab` | #657b83 (3.76) | #74888c (4.51) |
+| doom-solarized-light | `agent-mark`, `agent-tool`, `dim` | #d6d6d6 (1.35) | #5f747a (4.56) |
+| doom-solarized-light | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #788484 (3.58) | #627479 (4.53) |
+| doom-solarized-light | `agent-thought` | #96a7a9 (2.32) | #5f757b (4.51) |
+| doom-solarized-light | `hue-grey` | #d6d6d6 (1.19) | #566c73 (4.52) |
+| doom-solarized-light | `popup-note` | #6c71c4 (3.57) | #576b79 (4.53) |
+| doom-solarized-light | `sidebar-heading` | #788484 (3.15) | #576c73 (4.51) |
+| doom-solarized-light | `tab` | #7b8787 (3.03) | #576c73 (4.51) |
+| doom-tokyo-night | `agent-thought` | #51587a (2.46) | #7a82a5 (4.53) |
+| dracula | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #6272a4 (3.03) | #8491b6 (4.55) |
+| dracula | `hue-grey` | #6272a4 (2.49) | #95a0bf (4.50) |
+| dracula | `tabbar` | #bd93f9 (3.79) | #c9a7f8 (4.52) |
+| gruvbox | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #7c6f64 (3.03) | #9b8d7a (4.55) |
+| gruvbox | `hue-grey` | #7c6f64 (2.70) | #a49680 (4.53) |
+| gruvbox | `modeline-dim`, `modeline-name` | #d5c4a1 (3.80) | #e6d6ae (4.53) |
+| gruvbox | `statusbar` | #a89984 (4.17) | #afa089 (4.53) |
+| gruvbox-dark-hard | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #7c6f64 (3.37) | #928574 (4.55) |
+| gruvbox-dark-hard | `hue-grey` | #7c6f64 (2.70) | #a49680 (4.53) |
+| gruvbox-dark-hard | `modeline-dim`, `modeline-name` | #d5c4a1 (3.80) | #e6d6ae (4.53) |
+| gruvbox-dark-hard | `statusbar` | #a89984 (4.17) | #afa089 (4.53) |
+| gruvbox-dark-medium | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #7c6f64 (3.03) | #9b8d7a (4.55) |
+| gruvbox-dark-medium | `hue-grey` | #7c6f64 (2.70) | #a49680 (4.53) |
+| gruvbox-dark-medium | `modeline-dim`, `modeline-name` | #d5c4a1 (3.80) | #e6d6ae (4.53) |
+| gruvbox-dark-medium | `statusbar` | #a89984 (4.17) | #afa089 (4.53) |
+| gruvbox-dark-soft | `agent-mark`, `agent-thought`, `agent-tool`, `dim`, `hue-grey` | #7c6f64 (2.70) | #a49680 (4.53) |
+| gruvbox-dark-soft | `modeline-dim`, `modeline-name` | #d5c4a1 (3.80) | #e6d6ae (4.53) |
+| gruvbox-dark-soft | `statusbar` | #a89984 (4.17) | #afa089 (4.53) |
+| gruvbox-light-hard | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #a89984 (2.52) | #786e62 (4.53) |
+| gruvbox-light-hard | `hue-grey` | #a89984 (2.21) | #6e655a (4.55) |
+| gruvbox-light-hard | `modeline-dim`, `modeline-name` | #504945 (4.05) | #48423f (4.53) |
+| gruvbox-light-hard | `popup-note` | #79740e (3.55) | #686319 (4.52) |
+| gruvbox-light-hard | `statusbar` | #7c6f64 (3.55) | #695f57 (4.54) |
+| gruvbox-light-medium | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #a89984 (2.45) | #766c60 (4.53) |
+| gruvbox-light-medium | `hue-grey` | #a89984 (2.21) | #6e655a (4.55) |
+| gruvbox-light-medium | `modeline-dim`, `modeline-name` | #504945 (4.05) | #48423f (4.53) |
+| gruvbox-light-medium | `popup-note` | #79740e (3.55) | #686319 (4.52) |
+| gruvbox-light-medium | `statusbar` | #7c6f64 (3.55) | #695f57 (4.54) |
+| gruvbox-light-soft | `agent-mark`, `agent-thought`, `agent-tool`, `dim`, `hue-grey` | #a89984 (2.21) | #6e655a (4.55) |
+| gruvbox-light-soft | `modeline-dim`, `modeline-name` | #504945 (4.05) | #48423f (4.53) |
+| gruvbox-light-soft | `popup-note` | #79740e (3.55) | #686319 (4.52) |
+| gruvbox-light-soft | `statusbar` | #7c6f64 (3.55) | #695f57 (4.54) |
+| leuven | `agent-thought` | #a0a1a7 (2.58) | #75767a (4.54) |
+| leuven | `modeline-dim` | #85ceeb (3.64) | #b3e1f3 (4.53) |
+| leuven | `popup-note` | #818181 (3.64) | #717171 (4.56) |
+| leuven-dark | `agent-mark`, `agent-quote`, `agent-tool`, `dim`, `notebook-count`, `notebook-marker`, `notebook-note` | #848088 (4.11) | #8b878f (4.52) |
+| leuven-dark | `agent-thought` | #767283 (3.42) | #8a8795 (4.53) |
+| leuven-dark | `hue-grey`, `sidebar-heading`, `tab`, `tabbar` | #848088 (3.46) | #98959c (4.54) |
+| leuven-dark | `modeline-dim` | #7e311e (3.81) | #672d21 (4.52) |
+| light | `hue-grey`, `sidebar-heading` | #6e7781 (4.13) | #68717b (4.50) |
+| light | `modeline-dim` | #6e7781 (3.53) | #5e666f (4.52) |
+| light | `popup-note`, `tabbar` | #6e7781 (4.27) | #6a737d (4.52) |
+| material | `popup-note` | #b0bec5 (1.76) | #263238 (3.93) |
+| material-light | `agent-mark`, `agent-quote`, `agent-thought`, `agent-tool`, `dim`, `notebook-count`, `notebook-marker`, `notebook-note` | #607d8b (4.19) | #5c7785 (4.54) |
+| material-light | `hue-grey`, `sidebar-heading`, `tab`, `tabbar` | #607d8b (3.92) | #59737f (4.51) |
+| material-light | `popup`, `popup-note`, `toast` | #607d8b (3.02) | #4c606a (4.55) |
+| moe-dark | `agent-mark`, `agent-quote`, `agent-tool`, `dim`, `notebook-count`, `notebook-marker`, `notebook-note` | #929292 (4.24) | #979797 (4.52) |
+| moe-dark | `agent-thought` | #6c6c6c (2.51) | #979797 (4.52) |
+| moe-dark | `hue-grey`, `sidebar-heading` | #929292 (3.66) | #a3a3a3 (4.51) |
+| moe-dark | `popup`, `toast` | #5fafd7 (3.41) | #b2c2c9 (4.54) |
+| moe-dark | `popup-note` | #ef2929 (2.72) | #d49292 (4.51) |
+| moe-dark | `tab` | #b2b2b2 (3.92) | #bfbfbf (4.53) |
+| moe-light | `agent-mark`, `agent-quote`, `agent-tool`, `dim`, `notebook-count`, `notebook-marker`, `notebook-note` | #767676 (4.45) | #757575 (4.51) |
+| moe-light | `agent-thought` | #b2b2b2 (2.08) | #757575 (4.51) |
+| moe-light | `hue-grey`, `sidebar-heading` | #767676 (3.08) | #5f5f5f (4.33) |
+| moe-light | `modeline-dim` | #ffffff (2.44) | #5f5f5f (2.61) |
+| moe-light | `popup-note` | #ef2929 (1.46) | #fad7d1 (4.56) |
+| moe-light | `tab` | #8a8a8a (2.34) | #5f5f5f (4.33) |
+| moe-light | `tabbar` | #87875f (2.51) | #5f5f5f (4.33) |
+| monokai | `agent-mark`, `agent-thought`, `agent-tool`, `dim`, `statusbar` | #75715e (3.03) | #928f7f (4.57) |
+| monokai | `hue-grey` | #75715e (2.61) | #9c9a8a (4.51) |
+| monokai | `sidebar-heading`, `tab`, `tabbar` | #8f908a (3.97) | #9a9a94 (4.52) |
+| sanityinc-solarized-dark | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #586e75 (2.79) | #7f9093 (4.51) |
+| sanityinc-solarized-dark | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note`, `tab` | #657b83 (3.37) | #7e9093 (4.50) |
+| sanityinc-solarized-dark | `hue-grey`, `tabbar` | #586e75 (2.42) | #839496 (4.11) |
+| sanityinc-solarized-dark | `modeline-dim` | #698184 (3.14) | #839496 (4.11) |
+| sanityinc-solarized-dark | `modeline-name` | #d33682 (2.86) | #839496 (4.11) |
+| sanityinc-solarized-dark | `popup`, `toast` | #839496 (2.93) | #5c7479 (4.60) |
+| sanityinc-solarized-dark | `popup-note` | #859900 (2.97) | #607a0f (4.54) |
+| sanityinc-solarized-dark | `sidebar-heading` | #657b83 (2.92) | #839496 (4.11) |
+| sanityinc-solarized-light | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #93a1a1 (2.48) | #657b83 (4.13) |
+| sanityinc-solarized-light | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note`, `tab` | #839496 (2.93) | #657b83 (4.13) |
+| sanityinc-solarized-light | `hue-grey`, `tabbar` | #93a1a1 (2.18) | #657b83 (3.64) |
+| sanityinc-solarized-light | `metabar` | #2aa198 (2.58) | #657b83 (3.64) |
+| sanityinc-solarized-light | `popup`, `toast` | #657b83 (3.37) | #7f9093 (4.51) |
+| sanityinc-solarized-light | `sidebar-heading` | #839496 (2.58) | #657b83 (3.64) |
+| sanityinc-tomorrow-blue | `agent-mark`, `agent-quote`, `agent-thought`, `agent-tool`, `dim`, `notebook-count`, `notebook-marker`, `notebook-note` | #7285b7 (4.20) | #798bbb (4.54) |
+| sanityinc-tomorrow-blue | `hue-grey`, `sidebar-heading` | #7285b7 (3.77) | #8394c0 (4.56) |
+| sanityinc-tomorrow-blue | `statusbar`, `tab`, `tabbar` | #7285b7 (3.35) | #8e9dc5 (4.53) |
+| sanityinc-tomorrow-bright | `modeline-name`, `tab-active` | #c397d8 (4.18) | #c7a0da (4.53) |
+| sanityinc-tomorrow-day | `agent-mark`, `agent-quote`, `agent-thought`, `agent-tool`, `dim`, `notebook-count`, `notebook-marker`, `notebook-note` | #8e908c (3.22) | #767774 (4.51) |
+| sanityinc-tomorrow-day | `hue-grey`, `sidebar-heading` | #8e908c (3.01) | #71726f (4.52) |
+| sanityinc-tomorrow-day | `metabar` | #3e999f (3.13) | #447a7d (4.53) |
+| sanityinc-tomorrow-day | `modeline-dim` | #767675 (3.13) | #5d5d5c (4.54) |
+| sanityinc-tomorrow-day | `modeline-name`, `tab-active` | #8959a8 (3.56) | #6d537e (4.53) |
+| sanityinc-tomorrow-day | `popup-note` | #718c00 (2.65) | #596134 (4.54) |
+| sanityinc-tomorrow-day | `tab`, `tabbar` | #8e908c (2.80) | #6c6d6b (4.52) |
+| sanityinc-tomorrow-eighties | `hue-grey`, `sidebar-heading` | #999999 (4.43) | #9b9b9b (4.55) |
+| sanityinc-tomorrow-eighties | `modeline-dim` | #a7a7a7 (3.30) | #c3c3c3 (4.50) |
+| sanityinc-tomorrow-eighties | `modeline-name`, `tab-active` | #cc99cc (3.40) | #ccc0cc (4.53) |
+| sanityinc-tomorrow-eighties | `popup-note` | #99cc99 (4.33) | #aaccaa (4.51) |
+| sanityinc-tomorrow-eighties | `statusbar`, `tab`, `tabbar` | #999999 (4.05) | #a2a2a2 (4.52) |
+| sanityinc-tomorrow-night | `modeline-dim` | #9a9e9e (4.16) | #a1a5a4 (4.52) |
+| sanityinc-tomorrow-night | `modeline-name`, `tab-active` | #b294bb (4.21) | #b59cbd (4.54) |
+| solarized-dark | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #586e75 (2.79) | #7f9093 (4.51) |
+| solarized-dark | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #657b83 (3.37) | #7e9093 (4.50) |
+| solarized-dark | `hue-grey` | #586e75 (2.62) | #839496 (4.45) |
+| solarized-dark | `sidebar-heading` | #657b83 (3.16) | #839496 (4.45) |
+| solarized-dark | `tab` | #586e75 (2.42) | #839496 (4.11) |
+| solarized-dark-high-contrast | `agent-mark`, `agent-thought`, `agent-tool`, `dim`, `statusbar` | #637a81 (3.50) | #788c91 (4.51) |
+| solarized-dark-high-contrast | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #5f757d (3.27) | #788c91 (4.51) |
+| solarized-dark-high-contrast | `hue-grey` | #637a81 (3.31) | #7d9195 (4.54) |
+| solarized-dark-high-contrast | `modeline-dim` | #647f84 (3.26) | #839699 (4.50) |
+| solarized-dark-high-contrast | `sidebar-heading` | #5f757d (3.09) | #7e9195 (4.55) |
+| solarized-dark-high-contrast | `tab` | #637a81 (3.07) | #839699 (4.50) |
+| solarized-light | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #93a1a1 (2.48) | #657b83 (4.13) |
+| solarized-light | `hue-grey` | #93a1a1 (2.33) | #657b83 (3.88) |
+| solarized-light | `popup-note` | #2aa198 (2.58) | #657b83 (3.64) |
+| solarized-light | `tab` | #93a1a1 (2.18) | #657b83 (3.64) |
+| solarized-light-high-contrast | `agent-mark`, `agent-thought`, `agent-tool`, `dim` | #99a7a7 (2.43) | #65787f (4.51) |
+| solarized-light-high-contrast | `hue-grey` | #99a7a7 (2.29) | #60747b (4.52) |
+| solarized-light-high-contrast | `modeline-name`, `popup`, `toast` | #5e747b (4.29) | #5b7078 (4.53) |
+| solarized-light-high-contrast | `popup-note` | #0a9189 (3.37) | #467479 (4.53) |
+| solarized-light-high-contrast | `tab` | #99a7a7 (2.16) | #5c7078 (4.52) |
+| spacemacs-dark | `agent-mark`, `agent-tool`, `dim` | #686868 (2.55) | #919191 (4.50) |
+| spacemacs-dark | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #909091 (4.45) | #919192 (4.51) |
+| spacemacs-dark | `agent-thought` | #2aa1ae (4.44) | #31a2ae (4.50) |
+| spacemacs-dark | `hue-grey`, `tab` | #686868 (2.90) | #888888 (4.56) |
+| spacemacs-dark | `modeline-dim` | #878788 (4.42) | #89898a (4.54) |
+| spacemacs-dark | `popup-note` | #ce537a (3.08) | #bc8f9d (4.52) |
+| spacemacs-light | `agent-mark`, `agent-tool`, `dim` | #a094a2 (2.73) | #7d6d84 (4.50) |
+| spacemacs-light | `agent-quote`, `notebook-count`, `notebook-marker`, `notebook-note` | #8a7c90 (3.68) | #7d6d84 (4.50) |
+| spacemacs-light | `agent-thought` | #2aa1ae (2.73) | #4d7389 (4.50) |
+| spacemacs-light | `hue-grey`, `tab` | #a094a2 (2.43) | #74647d (4.56) |
+| spacemacs-light | `modeline-dim` | #8c7f95 (3.01) | #71617c (4.54) |
+| spacemacs-light | `popup`, `toast` | #8c799f (3.01) | #705d7d (4.53) |
+| spacemacs-light | `popup-note` | #ba2f59 (4.42) | #b5315a (4.53) |
+| spacemacs-light | `sidebar-heading` | #8a7c90 (3.28) | #75647d (4.55) |
+| vscode-abyss | `agent-thought` | #384887 (2.29) | #5a78bb (4.54) |
+| vscode-cpp-light | `popup-note` | #717171 (4.40) | #6f6f6f (4.53) |
+| vscode-cpp-light-2017 | `popup-note` | #717171 (4.40) | #6f6f6f (4.53) |
+| vscode-kimbie-dark | `agent-thought` | #a57a4c (4.49) | #a57b4d (4.53) |
+| vscode-light-modern | `modeline-dim` | #747474 (4.40) | #727272 (4.53) |
+| vscode-light-plus | `popup-note` | #717171 (4.40) | #6f6f6f (4.53) |
+| vscode-light-vs | `popup-note` | #717171 (4.40) | #6f6f6f (4.53) |
+| vscode-monokai | `agent-thought` | #88846f (3.95) | #928e7b (4.51) |
+| vscode-quiet-light | `agent-mark`, `agent-quote`, `agent-tool`, `dim`, `notebook-count`, `notebook-marker`, `notebook-note` | #717171 (4.48) | #707070 (4.54) |
+| vscode-quiet-light | `agent-thought` | #aaaaaa (2.13) | #707070 (4.54) |
+| vscode-quiet-light | `popup-note` | #717171 (4.40) | #6f6f6f (4.53) |
+| vscode-solarized-dark | `agent-thought` | #586e75 (2.79) | #7f9093 (4.51) |
+| vscode-solarized-light | `agent-thought` | #93a1a1 (2.48) | #657b83 (4.13) |
+| vscode-tomorrow-night-blue | `agent-thought` | #7285b7 (4.20) | #798bbb (4.54) |
+| zenburn | `agent-mark`, `agent-quote`, `agent-tool`, `dim`, `notebook-count`, `notebook-marker`, `notebook-note` | #989890 (3.63) | #ababa1 (4.55) |
+| zenburn | `agent-thought` | #7f9f7f (3.59) | #99b095 (4.51) |
+| zenburn | `modeline-dim` | #718a71 (3.76) | #829780 (4.51) |
+| zenburn | `popup-note` | #dfaf8f (4.16) | #deba9e (4.53) |
+| zenburn-high-contrast | `statusbar` | #5f7f5f (4.04) | #6a8769 (4.55) |
+| zenburn-light | `agent-thought` | #487549 (4.06) | #466d45 (4.50) |
+| zenburn-light | `modeline-dim` | #718f6c (3.09) | #5e7157 (4.55) |
+| zenburn-light | `popup-note` | #93421c (4.08) | #85401f (4.51) |

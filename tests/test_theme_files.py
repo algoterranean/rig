@@ -35,8 +35,9 @@ def test_a_shipped_theme_is_whole_and_can_be_read(name: str) -> None:
     for face, attrs in theme.faces.items():
         for which in ("fg", "bg"):
             assert which not in attrs or themes.is_colour(attrs[which]), (face, which)
-    # One that comes with the editor gives all its own hues and needs no repair.
-    assert theme.repairs == []
+    # One that comes with the editor gives all its own hues and needs no
+    # repair of a pair (T7); its faces of text to read may be raised to 4.5:1.
+    assert [repair for repair in theme.repairs if repair.kind != "text"] == []
     low = {face: round(ratio, 2) for face, ratio, _ in report.low}
     allowed = EXCEPTIONS.get(name, {})
     assert set(low) == set(allowed), f"{name}: under the floor {low}, listed {sorted(allowed)}"
@@ -62,5 +63,12 @@ def test_a_shipped_theme_says_its_licence_and_the_text_is_shipped(name: str) -> 
 def test_dark_and_light_are_what_they_were_before_they_were_files() -> None:
     before = json.loads((DATA / "themes_before_files.json").read_text())
     for name, faces in before.items():
-        now = themes.resolve(name).faces
-        assert {face: now[face] for face in faces} == faces
+        theme = themes.resolve(name)
+        # A face of text to read that was under 4.5:1 has been raised to it since.
+        raised = {repair.face for repair in theme.repairs if repair.kind == "text"}
+        for face in raised & set(faces):
+            assert faces[face]["fg"] == next(r.before for r in theme.repairs if r.face == face)
+        now = theme.faces
+        assert {face: now[face] for face in faces if face not in raised} == {
+            face: attrs for face, attrs in faces.items() if face not in raised
+        }

@@ -99,6 +99,30 @@ export async function runSmoke(
   const control = limitedControl(engineControl);
   const pageJs = <T>(code: string) => state.window.webContents.executeJavaScript(code, true) as Promise<T>;
   const js = <T>(code: string) => limited(`page ${code}`, () => pageJs<T>(code));
+  // The controls that a click hits, of those named, that are shown: each must take a click
+  // 11.5 pixels from its middle, each way, so that its target is 24 by 24 (WCAG 2.2, 2.5.8;
+  // doc/CONSISTENCY.md stage 6).  Each says which of the classes it has, and where it missed.
+  const TARGETS = [".rig-below-button", ".rig-inline-info-button", ".rig-tab-close", ".rig-tab-tool", ".rig-meta-toggle", ".rig-pane-tool", ".rig-media-tool", ".rig-settings-close"];
+  const targetsShown = () =>
+    js<{ kind: string; width: number; height: number; missed: string[] }[]>(
+      `(() => { const kinds = ${JSON.stringify(TARGETS)};
+        return [...document.querySelectorAll(kinds.join(', '))]
+          .filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
+          .map((el) => { const r = el.getBoundingClientRect(); const x = (r.left + r.right) / 2; const y = (r.top + r.bottom) / 2;
+            const points = { left: [x - 11.5, y], right: [x + 11.5, y], up: [x, y - 11.5], down: [x, y + 11.5] };
+            // A miss says what was hit in its place, and how tall the element's parent is.
+            const missed = Object.entries(points).filter(([, [px, py]]) => !el.contains(document.elementFromPoint(px, py)))
+              .map(([way, [px, py]]) => way + ': ' + (document.elementFromPoint(px, py)?.className ?? 'nothing') + ' in ' + Math.round(el.parentElement?.getBoundingClientRect().height ?? 0));
+            return { kind: kinds.find((k) => el.matches(k)), width: Math.round(r.width), height: Math.round(r.height), missed }; }); })()`,
+    );
+  const targetsCheck = async (name: string, wanted: string[]) => {
+    const targets = await targetsShown();
+    const kinds = new Set(targets.map((t) => t.kind));
+    check(name, wanted.every((k) => kinds.has(k)) && targets.every((t) => t.missed.length === 0), {
+      short: targets.filter((t) => t.missed.length > 0),
+      kinds: [...kinds],
+    });
+  };
   const snap = () => js<Snapshot>("window.rigDebug.snapshot()");
   const frames = (n: number) => js<void>(`window.rigDebug.frames(${n})`);
   // Keys pressed through Chromium take a while to reach the page.  `settle`
@@ -1422,6 +1446,8 @@ export async function runSmoke(
         (side.rect[1] as number) > (ws[1] as number) + (ws[3] as number) / 2,
       { side },
     );
+    // A tab's × takes a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
+    await targetsCheck("a11y.a_tabs_close_button_is_24_by_24", [".rig-tab-close"]);
     const closePoint = await js<number[]>(
       "(() => { const r = document.querySelector('.rig-tab-active .rig-tab-close').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()",
     );
@@ -1889,6 +1915,8 @@ export async function runSmoke(
           copy.icon && copied === "'one\\ntwo\\nthree'",
         { copy, copied },
       );
+      // The copy button and the rings take a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
+      await targetsCheck("a11y.the_cells_controls_are_24_by_24", [".rig-below-button", ".rig-inline-info-button"]);
       // The agent's Markdown is drawn: its markup is hidden, and a list has bullets (doc/ACP.md 10.7).
       await control.eval(
         `from rig.agent import acp as _a\n_as.transcript.apply(_a.AgentMessageChunk(_a.Text(` +
@@ -2456,6 +2484,8 @@ export async function runSmoke(
       const below = my + mh - ((commandField[1] as number) + (commandField[3] as number));
       check("workbench.the_command_field_has_room_around_it", above >= 5 && below >= 5 && Math.abs(above - below) <= 1.5, { commandField, meta: [mx, my, mw, mh], above, below });
 
+      // The toggles of the meta bar take a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
+      await targetsCheck("a11y.the_meta_bars_toggles_are_24_by_24", [".rig-meta-toggle"]);
       // The toggles at the right of the meta bar are drawn icons, filled for a region that is shown.
       const icons = await js<{ region: string; drawn: boolean; filled: boolean; width: number }[]>(
         `[...document.querySelectorAll('.rig-meta-toggle')].map((b) => ({ region: b.dataset.region, drawn: b.querySelector('svg.rig-toggle-icon rect.rig-toggle-frame') !== null && b.textContent === '',

@@ -2961,3 +2961,60 @@ body {
     animation: none;
   }
 }
+
+/* Every control that a click hits takes a click over a box of at least 24 by
+   24 pixels, centred on it (WCAG 2.2, 2.5.8; doc/CONSISTENCY.md stage 6).  The
+   box is drawn by nothing and takes no room, so a control looks and sits as it
+   did, and a line with a button in it is no taller. */
+.rig-below-button,
+.rig-inline-info-button,
+.rig-tab-close,
+.rig-tab-tool,
+.rig-meta-toggle,
+.rig-pane-tool,
+.rig-media-tool,
+.rig-settings-close {
+  position: relative;
+}
+
+.rig-below-button::before,
+.rig-inline-info-button::before,
+.rig-tab-close::before,
+.rig-tab-tool::before,
+.rig-meta-toggle::before,
+.rig-pane-tool::before,
+.rig-media-tool::before,
+.rig-settings-close::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 24px);
+  height: max(100%, 24px);
+  transform: translate(-50%, -50%);
+}
+
+/* Tools that stand side by side would share their boxes: each is as wide
+   as its box, its icon in the middle. */
+.rig-pane-tool,
+.rig-tab-tool {
+  min-width: 24px;
+  text-align: center;
+}
+
+/* A strip of tabs clips what is outside it, so a tab's controls are as tall
+   as their box themselves, which makes the strip a few pixels taller.  The
+   grip that resizes a panel at the bottom lies over the top 3 pixels of its
+   strip: they are padding, so that the grip does not cover the controls. */
+.rig-tab-close,
+.rig-tab-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 24px;
+}
+
+.rig-panel-bottom > .rig-tabs {
+  padding-top: 3px;
+}

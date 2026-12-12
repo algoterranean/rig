@@ -65,6 +65,16 @@ not-text = [
     "accent", "chrome-border", "divider", "scrollbar", "shadow", "hover",
     "list-selected", "media-backdrop",
 ]
+# Faces that draw text to read in the interface: each is held to 4.5:1 on
+# its ground, and one under it is blended toward the theme's text colour
+# until it reaches 4.5:1, in every theme (doc/CONSISTENCY.md, stage 6).
+text = [
+    "dim", "info", "sidebar-heading", "modeline-name", "modeline-dim",
+    "metabar", "sidebar", "statusbar", "tabbar", "tab", "tab-active",
+    "popup", "popup-note", "toast", "input", "hue-grey",
+    "agent-tool", "agent-thought", "agent-quote", "agent-mark",
+    "notebook-note", "notebook-marker", "notebook-count",
+]
 
 # Faces that are drawn on the ground of another face and not on the text's:
 # the contrast of each is taken against that ground.
