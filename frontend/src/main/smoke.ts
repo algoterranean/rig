@@ -3413,7 +3413,7 @@ export async function runSmoke(
       check("settings.put_back", (await pyText("(ed.options.tab_width, ed.options.wrap, ed.options.line_numbers, len(ed.workspaces.all()) if hasattr(ed.workspaces, 'all') else 1)")).startsWith("(8, True, 'absolute'"), await pyText("(ed.options.tab_width, ed.options.wrap, ed.options.line_numbers)"));
     }
 
-    // -- a key menu: a panel of keys over the bottom of the main area (doc/KEYMENUS.md) --
+    // -- a key menu: a panel of keys that floats over the main area (doc/KEYMENUS.md) --
     {
       interface KeyMenuItem { keys: string; label: string; value: string | null; stay: boolean; rect: number[] }
       interface KeyMenu { open: boolean; rect: number[]; main: number[]; title: string; back: string[]; headings: string[]; items: KeyMenuItem[] }
@@ -3441,14 +3441,16 @@ export async function runSmoke(
       const main = await keyMenu();
       await shot("15a-key-menu");
       check(
-        "keymenu.a_key_opens_a_panel_over_the_bottom_of_the_main_area",
+        "keymenu.a_key_opens_a_panel_that_floats_over_the_main_area",
         !closedAtFirst.open && main.open && main.title === "Main" && main.back.length === 0 && main.headings.includes("Menus") &&
           main.items.some((i) => i.keys === "t" && i.label === "toggle") &&
-          // Across the main area, at its bottom, and no more than half of it.
-          main.rect[0] === main.main[0] && main.rect[2] === main.main[2] &&
-          // (Each number was rounded on its own, so the two bottoms may differ by one.)
-          Math.abs((main.rect[1] as number) + (main.rect[3] as number) - (main.main[1] as number) - (main.main[3] as number)) <= 1 &&
-          (main.rect[3] as number) > 40 && (main.rect[3] as number) <= (main.main[3] as number) / 2 + 1 &&
+          // Where the palette is: in the middle of the main area's width, and 12% of its height from its top.
+          // (Each number was rounded on its own, so twice a middle may differ by two.)
+          Math.abs(2 * (main.rect[0] as number) + (main.rect[2] as number) - 2 * (main.main[0] as number) - (main.main[2] as number)) <= 2 &&
+          Math.abs((main.rect[1] as number) - (main.main[1] as number) - 0.12 * (main.main[3] as number)) <= 1.5 &&
+          // It floats: narrower than the main area, and its bottom is above the main area's.
+          (main.rect[2] as number) > 40 && (main.rect[2] as number) < (main.main[2] as number) &&
+          (main.rect[3] as number) > 40 && (main.rect[1] as number) + (main.rect[3] as number) < (main.main[1] as number) + (main.main[3] as number) &&
           // The windows under it are as they were, and the keyboard is still the text's.
           JSON.stringify((await arrangement()).views) === windowsBefore && (await ui()).activeIsRoot,
         { closedAtFirst: closedAtFirst.open, open: main.open, title: main.title, headings: main.headings, rect: main.rect, main: main.main },

@@ -149,7 +149,7 @@ const settingsView = new SettingsView({
 });
 chrome.main.append(settingsView.root);
 
-// The key menu, docked at the bottom of the main area while one is open
+// The key menu, floating over the main area like the palette while one is open
 // (doc/KEYMENUS.md 6).  A click on an item is that item's keys.
 const keyMenuView = new KeyMenuView((keys) => {
   for (const key of keys) rpc.notify("input.key", key);

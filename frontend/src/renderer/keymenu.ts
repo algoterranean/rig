@@ -1,5 +1,5 @@
-// The key menu: a panel of keys, docked at the bottom of the main area while
-// the engine has a menu open (doc/KEYMENUS.md 6).  The engine handles the
+// The key menu: a panel of keys that floats over the main area, where the
+// prompt palette is, while the engine has a menu open (doc/KEYMENUS.md 6).  The engine handles the
 // keys.  This draws what it describes, and a click on an item sends that
 // item's keys.
 

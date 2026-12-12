@@ -246,12 +246,14 @@ that do not fit the height are cut with an ellipsis. The rows use the popup
 faces, with the accent face for keys. The cursor is not shown while it is
 under the menu.
 
-**The Electron frontend** draws a panel docked at the bottom of the main
-area, over the windows. The panel is not a region (`CLAUDE.md`), and the
-windows keep their size under it. `frontend/src/renderer/keymenu.ts` holds
-the panel. The columns are laid out by CSS and wrap when the main area is
-narrow, and the panel scrolls when it would be taller than half of the main
-area. An item that opens a menu has `›` after its label, and the key of an
+**The Electron frontend** draws a panel that floats over the main area and
+the windows, where the palette of a prompt such as `C-x C-f` is: in the
+middle of the main area's width, and 12% of its height from its top. The
+panel is not a region (`CLAUDE.md`), and the windows keep their size under
+it. `frontend/src/renderer/keymenu.ts` holds the panel. The panel is as wide
+as the palette, and wider when its columns need it, up to 86% of the main
+area. The columns are laid out by CSS and wrap when the main area is narrow,
+and the panel scrolls when it would be taller than 80% of the main area. An item that opens a menu has `›` after its label, and the key of an
 item that stays open has a dotted line under it. An item is dimmed when it
 cannot run, or when the keys typed so far no longer lead to it. A
 click on an item sends its keys.

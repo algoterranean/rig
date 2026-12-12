@@ -1268,22 +1268,32 @@ body {
   color: var(--rig-selected-fg, var(--rig-popup-note));
 }
 
-/* -- the key menu: a panel of keys over the bottom of the main area
-   (doc/KEYMENUS.md 6).  It is over the windows, which keep their size. ------- */
+/* -- the key menu: a panel of keys that floats over the main area, where the
+   prompt palette is (doc/KEYMENUS.md 6).  It is over the windows, which keep
+   their size. ---------------------------------------------------------------- */
 
 .rig-keymenu {
+  /* As the palette: in the middle of the width, 12% from the top, and as
+     wide, or wider when the columns need it.  The automatic margins put it
+     in the middle with no transform, so its text stays on whole pixels. */
   position: absolute;
+  top: 12%;
   left: 0;
   right: 0;
-  bottom: 0;
+  margin: 0 auto;
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: min(720px, 86%);
+  max-width: 86%;
+  max-height: 80%;
   z-index: 19;
-  max-height: 50%;
   overflow-y: auto;
-  padding: 0.5em 1em 0.7em;
+  padding: 0.6em 1.2em 0.8em;
   color: var(--rig-surface-fg);
   background: var(--rig-surface);
-  border-top: 1px solid var(--rig-border);
-  box-shadow: 0 -4px 14px color-mix(in srgb, var(--rig-shadow) 35%, transparent);
+  border: 1px solid var(--rig-border);
+  border-radius: 6px;
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--rig-shadow) 50%, transparent);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 13px;
   line-height: 1.5;
