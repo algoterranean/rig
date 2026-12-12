@@ -193,6 +193,16 @@ Two limits are not complete, and the document should not claim more:
 The severities are `bug` (the code does the wrong thing), `risk` (it works,
 but a stated case is unhandled or untested) and `nit`.
 
+A `nit` does not lower the score. The owner decided this on 2026-12-09, after
+the trial gave 4/5 to a pull request for a single `nit` (section 11). The
+prompt and the schema say that only a `bug` or a `risk` lowers the score, and
+that a pull request whose only findings are `nit`s gets the score that it
+would get with no findings. They also say that a fault that lowers the
+reviewer's confidence is not a `nit`: the reviewer reports it as a `bug` or
+as a `risk`, however small the fix. `gate` does not enforce the rule. It only
+lowers a score (R10), so a score below 5 beside nothing but `nit`s stands as
+the model gave it.
+
 `review.py post --dry-run` prints the inline comments and the summary and
 writes nothing. It needs `GITHUB_EVENT_PATH` and `GITHUB_REPOSITORY`.
 
@@ -430,7 +440,8 @@ that Greptile gave 5/5, once for a single `nit`. Under `rig` neither would
 have merged without another push and another review. The prompt says that the
 score is the confidence that the pull request is safe to merge as it is, and
 a pull request with one `nit` is safe to merge. Whether a `nit` should keep a
-pull request from 5 is the owner's choice, and no rule was added for it.
+pull request from 5 was the owner's choice, and no rule was added for it at
+the time. The owner has since decided that it should not (section 6).
 
 ### What neither reviewer found
 
@@ -552,13 +563,15 @@ command for it in a session of Claude Code, and it runs
 
 | Command | What it does |
 |---|---|
-| `/rig-review 43` | Reviews pull request 43 and writes the review on it. |
+| `/rig-review 43` | Reviews pull request 43 and writes the review on it. When the score is below 5/5 it fixes the findings, pushes the fixes and reviews again, until the score is 5/5. |
 | `/rig-review` | Does the same for the pull request of the current branch. |
-| `/rig-review --dry-run 43` | Prints the review and writes nothing. It also reviews a pull request that is merged or closed. |
+| `/rig-review --dry-run 43` | Prints one review and writes nothing. It fixes nothing and does not review again. It also reviews a pull request that is merged or closed. |
 
 The script can be run without a session: `.claude/scripts/rig-review.sh 43`.
 It prints the score, each finding in one line, and the address of the pull
-request.
+request. The script reviews once and fixes nothing: the rounds are the
+command's ("The command fixes what the review finds", at the end of this
+section).
 
 The script does the steps of the workflow (section 4) in a temporary
 directory, with the same flags of `claude -p`. A test compares the flags in
@@ -568,7 +581,7 @@ conversation. These things differ from a run on GitHub.
 
 | | On GitHub | On the owner's machine |
 |---|---|---|
-| What starts a review | The opening of a pull request, and each push to it. | The owner, with the command. Nothing reviews a later push until the owner runs the command again. |
+| What starts a review | The opening of a pull request, and each push to it. | The owner, with the command, which then reviews each commit that it pushes. Nothing reviews any other push until the owner runs the command again. |
 | The login of Claude Code | The secret `CLAUDE_CODE_OAUTH_TOKEN`. | The login of the machine. |
 | `trusted/` | A checkout of `.github` of the default branch. | `.github` of the default branch as `git fetch` has just brought it. |
 | `pr/` | A checkout of the head. | A clone of the repository on the machine, with the base and the head fetched from GitHub. |
@@ -607,6 +620,41 @@ marker is neither rewritten nor counted.
 
 The three reviews of the trial (section 11) took one to three minutes each,
 and each would have cost between one and two dollars at API prices.
+
+### The command fixes what the review finds
+
+The owner decided on 2026-12-09 that `/rig-review` goes on until the score is
+5/5. A round is one review, the fixes for its findings, and one push. The
+session that runs the command makes the fixes. A new reviewer, which is given
+none of the conversation, reviews each new head. The session still takes no
+part in a review, and it never writes a score.
+
+In a round the session reads the code that each finding names and decides
+whether the finding is right. It fixes each `bug` and each `risk` that is
+right, and each `nit` too, because the round pushes a commit anyway. It runs
+the related tests before it pushes. It leaves correct code as it is when a
+finding is wrong. It leaves the `nit`s of a 5/5 review alone, because a push
+after that review would make the 5/5 the score of an older commit.
+
+The command stops below 5/5 in these cases, and its report says which one.
+
+- The script failed, or the pull request was merged or closed.
+- A finding needs a decision that is the owner's: a change of design, a
+  change outside the purpose of the pull request, or a choice between fixes
+  that behave differently.
+- The round would push nothing, because the session judges every finding
+  wrong. The command does not review the same commit again in the hope of a
+  better score. It does so once when the score was lowered only because a
+  changed file was not examined.
+- A finding came back after its fix, or after the session judged it wrong.
+  The report then holds the sentence of a rule for `rules.md` (section 7),
+  when a rule would have prevented the finding.
+
+No number limits the rounds, and each round costs one review. The session
+must not write text for the reviewer, in the code or in the description of
+the pull request: the prompt makes such text a fault. It must not change
+`.github/review/` to get a better score. The reviewer comes from the default
+branch (R1), so that change would have no effect on the review.
 
 ## 13. Not built
 

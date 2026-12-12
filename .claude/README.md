@@ -45,8 +45,10 @@ every session in this repository.
 `/rig-review PR` runs `scripts/rig-review.sh`, which reviews a pull request
 on this machine with the rig review and writes the review on it. A review
 spends the Claude subscription of this machine's login, so nothing starts one
-but this command. The command tells the session to report what the review
-found and not to add to it.
+but this command. When the score is below 5/5 the command tells the session
+to fix the findings, push the fixes and review again, until the score is 5/5
+(`doc/REVIEW.md`, section 12). Each round spends one review. The session
+never adds to a review and never writes a score.
 
 ## `scripts/`
 

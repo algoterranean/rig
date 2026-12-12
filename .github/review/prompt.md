@@ -70,7 +70,12 @@ commit), and what to change. Use these severities:
 
 - `bug`: the code does the wrong thing, loses data, fails, or breaks a caller.
 - `risk`: it works now, but a stated case is unhandled or untested.
-- `nit`: a small improvement that is worth one line.
+- `nit`: a small improvement that is worth one line, and that leaves the pull
+  request as safe to merge as it would be with the improvement made.
+
+A `nit` never lowers the score. When a fault lowers your confidence that the
+pull request is safe to merge, it is not a `nit`: report it as a `bug` or as
+a `risk`, whichever it is, however small the fix.
 
 List in `examined` every changed file whose change you read. The list is
 checked against your calls: a changed file counts as examined when you read
@@ -79,8 +84,10 @@ it with `Read`, or ran a git command that names its path, such as
 diff of the whole pull request does not count for any file.
 
 The score is your confidence that the pull request is safe to merge as it
-is. A pull request with a `bug` cannot have 5, and neither can one with a
-changed file that you did not examine.
+is. Only a `bug` or a `risk` lowers it. A pull request whose only findings
+are of severity `nit` gets the score that it would get with no findings. A
+pull request with a `bug` cannot have 5, and neither can one with a changed
+file that you did not examine.
 
 ## What the rig reviewer has been taught
 
