@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import hashlib
 import json
 import os
 import re
@@ -49,7 +48,10 @@ NO_LOCK = -1  # what `lock` gives where nothing can be held
 # happens once for each refused lock, which is when another process holds it.
 PROBE = 0.02
 FORMAT = 1
-SUFFIX = ".worktrees"  # after the name of the repository's top directory
+HOME = Path(".rig", "worktrees")  # in the project's root: where its worktrees are
+# In HOME: it tells git that nothing there is the project's, so that the
+# worktrees are not in its status, its searches or the snapshots of a session.
+IGNORE = ".gitignore"
 _TIMEOUT = 10.0
 # A checkout writes every tracked file, which takes as long as the repository is large.
 _ADD_TIMEOUT = 300.0
@@ -66,7 +68,7 @@ class Place:
 
     project: Path  # the project's root
     top: Path  # the top directory of the tree that the project is in
-    home: Path  # the directory that holds the worktrees: `TOP.worktrees` beside the repository
+    home: Path  # the directory that holds the worktrees: `.rig/worktrees` in the project
     head: str  # the commit that the project's tree had checked out when this was asked
 
     def path(self, name: str) -> Path:
@@ -399,11 +401,9 @@ async def head_of(directory: Path) -> str | None:
         return None
 
 
-async def place(project: Path, directory: Path | None = None) -> Place:
-    """Where the worktrees of the project in PROJECT go: `TOP.worktrees` in
-    the directory that holds the repository.  With DIRECTORY they go in
-    `TOP-MARK.worktrees` in that directory, where the mark stands for the
-    repository's path.  `Failed` says why the project can have none."""
+async def place(project: Path) -> Place:
+    """Where the worktrees of the project in PROJECT go: `.rig/worktrees` in
+    its root.  `Failed` says why the project can have none."""
     project = project.resolve()
     try:
         found = (await _git(project, "rev-parse", "--show-toplevel")).strip()
@@ -413,18 +413,27 @@ async def place(project: Path, directory: Path | None = None) -> Place:
     if not project.is_relative_to(top):
         raise Failed(f"{project.name} is not inside {top}")
     head = await _start(project, top)
-    if directory is None:
-        return Place(project, top, top.parent / f"{top.name}{SUFFIX}", head)
-    parent = directory.expanduser()
-    if not parent.is_absolute():
-        # Not made relative to the directory that the engine was started in,
-        # which has nothing to do with the project.
-        raise Failed(f"the directory for the worktrees, {directory}, is not an absolute path")
-    # Beside a repository, its name is its own.  In a directory for the
-    # worktrees of many, two repositories of one name would share a directory,
-    # and each would find the other's names taken: the path tells them apart.
-    mark = hashlib.sha256(str(top).encode()).hexdigest()[:8]
-    return Place(project, top, parent.resolve() / f"{top.name}-{mark}{SUFFIX}", head)
+    return Place(project, top, project / HOME, head)
+
+
+def _make_home(home: Path) -> None:
+    """Make HOME, with the file in it that has git ignore all that it holds,
+    the file itself included."""
+    home.mkdir(parents=True, exist_ok=True)
+    ignore = home / IGNORE
+    if not ignore.exists():
+        ignore.write_text("# Rig's worktrees of this project (doc/ACP.md 29.2)\n*\n", "utf-8")
+
+
+def _tidy(home: Path) -> None:
+    """Take away HOME when no worktree is left in it, and the `.rig` that
+    holds it when that is then empty: a project that had none has none."""
+    with contextlib.suppress(OSError):
+        if [entry.name for entry in home.iterdir()] == [IGNORE]:
+            (home / IGNORE).unlink()
+        home.rmdir()
+        if home.parent.name == HOME.parts[0]:
+            home.parent.rmdir()
 
 
 async def _holds(top: Path, commit: str, inside: str) -> bool:
@@ -504,7 +513,7 @@ async def add(
     # one makes it and the other is refused.  Git accepts a directory that is
     # empty.  What is at the path from here on is this worktree's.
     try:
-        where.home.mkdir(parents=True, exist_ok=True)
+        _make_home(where.home)
         path.mkdir()
     except FileExistsError:
         raise Failed(f"{path} is there already") from None
@@ -587,8 +596,7 @@ async def _undo(where: Place, path: Path, ref: str, *, branch: bool) -> None:
         with contextlib.suppress(Failed):
             # Only at the commit that it was made at: it holds nothing of its own.
             await _git(where.top, "update-ref", "-d", ref, where.head)
-    with contextlib.suppress(OSError):
-        where.home.rmdir()
+    _tidy(where.home)
 
 
 async def records(directory: Path) -> list[Record]:
@@ -664,6 +672,5 @@ async def remove(record: Record, *, force: bool = False) -> bool:
                 # With the commit that was checked: a branch that moved meanwhile stays.
                 await _git(common, "update-ref", "-d", ref, tip)
                 deleted = True
-    with contextlib.suppress(OSError):
-        path.parent.rmdir()  # `TOP.worktrees`, when this was the last one in it
+    _tidy(path.parent)  # when this was the last one in it
     return deleted

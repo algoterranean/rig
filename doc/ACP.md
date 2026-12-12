@@ -1151,7 +1151,6 @@ status bar's items are items, and the bell is the bell.
 | `agent_buffer_tools` | on | Gives the agent of an ACP session the tools that read and edit buffers (section 28). Not a project option. |
 | `agent_worktree` | `ask` | When a session gets a git worktree of its own: `ask`, `always` or `never` (section 29.2). A project option. |
 | `agent_worktree_setup` | `""` | The command line that prepares a new worktree (section 29.3). A project option, whose line is asked about. |
-| `agent_worktree_directory` | `""` | Where the worktrees are made, when not beside the repository (section 29.2). Not a project option. |
 
 ## 20. Stages
 
@@ -3117,7 +3116,7 @@ default, and the owner has not confirmed them.
 
 | # | Decision | Reason |
 |---|---|---|
-| W1 | A worktree is the directory `NAME` inside `TOP.worktrees`, which is beside the top directory `TOP` of the repository. For `~/projects/rig` it is `~/projects/rig.worktrees/NAME`. | A worktree inside the project would be in the file tree, in every search and in what a language server reads. Beside the repository, it adds one entry to that directory, and a shell finds it. |
+| W1 | A worktree is the directory `NAME` inside `.rig/worktrees` in the project's root, and there is no other place for one. For `~/projects/rig` it is `~/projects/rig/.rig/worktrees/NAME`. A file `.gitignore` there, which says `*`, has git ignore all of it. | The owner's decision (2026-12-12): a project's worktrees are with the project. Git's ignoring keeps them out of the project's status, its searches and a session's snapshots, which all ask git which files there are. (It replaced `TOP.worktrees` beside the repository, with an option for another directory.) |
 | W2 | A worktree has a branch of the same name, which starts at the commit that the project's tree has checked out. The user is asked for the name, and the default is the agent's name and a number, such as `claude-2`. | The owner pushes a branch that is named for its ticket. Accepting the default costs one key. |
 | W3 | The option `agent_worktree` says when a session gets a worktree: `ask`, `always` or `never`. With `ask`, which is the default, `agent.new` asks when another session of the project is alive. | The ticket's proposal. The first session of a project works in the project's own tree, as it does today. |
 | W4 | The session's `workspace` is still the project. Its `root` is the directory of the worktree that corresponds to the project's root. The agreement to start an agent (9.2) is kept for the project's root, and covers the project's worktrees. | The views count a session for the project that it was started from. A worktree holds the project's own files, so the question about them is the same question. |
@@ -3187,17 +3186,12 @@ COMMIT`. These rules decide its details.
   session, and it counts as working nowhere: the directory at its root, if
   there is one, is another session's.
 
-The option `agent_worktree_directory` names another directory to make the
-worktrees in, for a repository whose own directory cannot hold them. The
-worktrees are then in `TOP-MARK.worktrees` in that directory. `MARK` is the
-first 8 characters of the SHA-256 of the path of the repository's top
-directory, so that two repositories of one name, such as `~/a/api` and
-`~/b/api`, do not share a directory and find each other's names taken. The
-option's value is an absolute path, or one that starts with `~`. No worktree is made
-with a relative path, because it would be read from the directory that the
-engine was started in, which has nothing to do with the project. A
-project's settings file cannot set that option, because a repository must
-not choose where on the disk Rig writes.
+The directory `.rig/worktrees` is made with the first worktree, with the
+file `.gitignore` in it, and it is taken away when the last one is removed.
+So is `.rig`, when Rig made it for the worktrees alone and it is then empty.
+For a project whose root is a directory inside its repository, the
+worktree is of the whole repository, and the session works in the
+directory of the worktree that corresponds to the project's root.
 
 ### 29.3 What a new worktree lacks
 
@@ -3266,7 +3260,7 @@ the worktrees that Rig made for the frame's project. It reads the records
 under `.git/worktrees`, so it also lists a worktree whose session is gone.
 
 ```
-Worktrees of rig, in ~/projects/rig.worktrees
+Worktrees of rig, in ~/projects/rig/.rig/worktrees
 
   claude-2      claude<2>  working     2 commits, 3 files not committed
   alg-61-board             no session  5 commits, pushed
@@ -3393,7 +3387,8 @@ yes. These points follow.
   moved meanwhile is not deleted.
 - **The buffers of the worktree's files are killed**, and so is its project
   if it was made one.
-- **`TOP.worktrees` is removed when it is empty.**
+- **`.rig/worktrees` is removed when it is empty**, and `.rig` with it
+  when nothing else is in it (29.2).
 - **A worktree that another engine uses is left alone.** That engine holds
   the worktree's lock (29.4), and Rig neither removes such a worktree nor
   starts or continues a session in it. An engine takes the lock itself
@@ -3427,7 +3422,6 @@ yes. These points follow.
 |---|---|---|
 | `agent_worktree` | `ask` | When a session gets a worktree of its own: `ask`, `always` or `never`. A project's settings file may set it. |
 | `agent_worktree_setup` | empty | The command line that prepares a new worktree (29.3). A project's settings file may set it, and its line is asked about. |
-| `agent_worktree_directory` | empty | The directory in which `TOP-MARK.worktrees` is made (29.2): an absolute path, or one that starts with `~`. Empty for the directory that holds the repository, where the worktrees are in `TOP.worktrees`. A project's settings file cannot set it. |
 
 The commands are `agent.worktrees`, `agent.worktree_show`,
 `agent.worktree_new`, `agent.worktree_project` and `agent.worktree_remove`,
@@ -3463,10 +3457,15 @@ of `doc/SUPERVISION.md`.
   (W6).
 - **The file tree and the git panel do not follow a conversation** into its
   worktree (W7).
-- **A worktree under the root of another project** gives its files to that
-  project (WORKSPACE 4.5). This happens when the directory that holds the
-  repository is itself a project. `agent_worktree_directory` moves the
-  worktrees out of it.
+- **A worktree is under its project's root**, so a file of it that is
+  opened is the project's (WORKSPACE 4.5), unless `agent.worktree_project`
+  made the worktree a project of its own: a nested root wins. The file
+  tree lists `.rig/worktrees`, as ignored.
+- **An agent that reads instructions from the directories above its own**
+  reads the project's as well as the worktree's. Claude Code reads every
+  `CLAUDE.md` from its directory up, so a session in a worktree has the
+  project's `CLAUDE.md` twice: the worktree's copy and the project's, which
+  may differ by the commits since the worktree was made.
 - **A branch that was merged by squashing** has commits that the project's
   branch lacks, so its worktree is not removed by itself. `k` removes it.
 - **A system with no file locks** cannot say that another engine uses a
@@ -3592,7 +3591,9 @@ decided while building.
   repository has its own.** The rig review found that two repositories of
   one name shared `NAME.worktrees` under `agent_worktree_directory`, so
   that a name which one used was refused for the other. The directory's
-  name there holds a mark of the repository's path (29.2).
+  name there held a mark of the repository's path. (Since W1 changed,
+  each project's worktrees are in its own `.rig/worktrees`, and the
+  option is gone.)
 - **Asking about a lock keeps no session out.** The rig review found that
   the question took the lock that a session takes, so a session that was
   started during the question of another engine was refused. The question
