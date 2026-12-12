@@ -67,10 +67,14 @@ from rig.workspace import Workspace, workspaces_changed
 
 ROLE = "agent"
 HISTORY = "agent"  # of prompts: kept in memory only (decision A10)
+# How many columns of its font a conversation's text takes at most, centred
+# in its window: the column that it is read in (doc/CONSISTENCY.md stage 4).
+COLUMN = 90
 # The input cell (doc/ACP.md 10.4): how many lines it has while it holds
-# fewer, and the most columns that it takes in the middle of its line.
+# fewer, and the most columns that it takes: the column's, so that its left
+# edge is the text's.
 CELL_LINES = 2
-CELL_WIDTH = 80
+CELL_WIDTH = COLUMN
 TRUSTED = "trusted-agents.json"  # in the data directory (rig/trust.py)
 # What stays at the end of a conversation that has an input cell: a blank
 # line, and the line that the cell is in.  The cell has a border of its own,
@@ -239,10 +243,13 @@ class AgentMode(MarkdownMode):
         buffer.locals["face"] = FACE_PROSE
         # Room at either side, so that the text does not touch the window's edges.
         buffer.locals["margins"] = {"left": MARGIN, "right": MARGIN}
+        # One column, centred, that a line of an answer is at most as wide as.
+        buffer.locals["max_columns"] = COLUMN
 
     def disable(self, buffer: Buffer) -> None:
         buffer.locals.pop("face", None)
         buffer.locals.pop("margins", None)
+        buffer.locals.pop("max_columns", None)
         super().disable(buffer)
 
     def note(self) -> str:

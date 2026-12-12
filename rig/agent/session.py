@@ -1311,15 +1311,15 @@ class Session:
 
     @property
     def cell_below(self) -> list[dict[str, Any]]:
-        """What is under the input cell, at its right: the ring of the
-        plan's limits (doc/ACP.md 30.4)."""
-        return [quota.ring(self.profile.name)]
+        """What is under the input cell's border: nothing, since the ring of
+        the plan moved into its row (doc/CONSISTENCY.md stage 4)."""
+        return []
 
     def plan_changed(self) -> None:
         """The figures of the plan of this session's account changed: the
-        ring under the cell and the header say them again."""
+        ring in the cell's row and the header say them again."""
         if self.cell is not None:
-            self.cell.below = self.cell_below
+            self.cell.info = self.cell_info
         self._write_header()
 
     @property
@@ -1328,9 +1328,12 @@ class Session:
         (doc/ACP.md 10.4).  At the left is the mode, where the agent has
         modes.  At the right is the model, or the agent's name where it
         names no model, and the effort, where the model offers a choice.
-        A click on each chooses another (`agent.choose`).  Last is a ring
-        that fills as the context does, once the agent has said how full it
-        is: an item with a `meter`, the share from 0 to 1, and a `title`."""
+        A click on each chooses another (`agent.choose`).  Then a ring that
+        fills as the context does, once the agent has said how full it is:
+        an item with a `meter`, the share from 0 to 1, its percentage as its
+        text, and a `title`.  Last is the ring of the plan's limits
+        (doc/ACP.md 30.4), so that nothing is under the cell's border
+        (doc/CONSISTENCY.md stage 4)."""
         mode, model, effort, usage = self.mode, self.model, self.effort, self.usage
 
         def item(text: str, what: str) -> dict[str, Any]:
@@ -1343,14 +1346,12 @@ class Session:
         if usage is not None and usage.size > 0:
             share = min(1.0, max(0.0, usage.used / usage.size))
             said = f"{status.short(usage.used)} of {status.short(usage.size)} tokens"
+            # Down to a whole percent, as the context panel says it.
+            percent = f"{usage.used * 100 // usage.size}%"
             right.append(
-                {
-                    "text": "",
-                    "meter": round(share, 4),
-                    # Down to a whole percent, as the context panel says it.
-                    "title": f"Context: {said} ({usage.used * 100 // usage.size}%)",
-                }
+                {"text": percent, "meter": round(share, 4), "title": f"Context: {said} ({percent})"}
             )
+        right.append(quota.ring(self.profile.name))
         return left, right
 
     def mode_choices(self) -> list[tuple[str, str, str]]:

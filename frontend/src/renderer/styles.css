@@ -1968,6 +1968,15 @@ body {
   border-radius: 8px;
 }
 
+/* In a view whose text is a column, such as a conversation, the field is the
+   column: its left edge is the text's (doc/CONSISTENCY.md stage 4). */
+.rig-capped .rig-inline-centred {
+  width: 100%;
+  max-width: 100%;
+  margin-left: 0;
+  margin-right: 0;
+}
+
 /* The row of information of such a field, under what is typed: one text at
    the left and one at the right. */
 .rig-inline-info {
@@ -1989,6 +1998,10 @@ body {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* What it clips is 6 pixels larger than it on each side, so that a ring's
+     box of 24 by 24 pixels is not cut (doc/CONSISTENCY.md stage 6). */
+  padding: 6px;
+  margin: -6px;
 }
 
 /* The items of a side, such as the model and the effort, apart. */
@@ -2020,6 +2033,8 @@ body {
 .rig-inline-info-meter {
   display: inline-flex;
   align-items: center;
+  gap: 0.25em;
+  font-variant-numeric: tabular-nums;
 }
 
 .rig-meter-ring {

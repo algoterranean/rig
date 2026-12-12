@@ -1,6 +1,6 @@
 # The consistency of the interface
 
-Status: being built. Stages 1, 6, 2 and 3 are built (section 9). It was written on 2026-12-12 from a review of
+Status: being built. Stages 1, 6, 2, 3 and 4 are built (section 9). It was written on 2026-12-12 from a review of
 a screenshot of the Electron frontend: two conversations side by side, with
 all three sidebars shown, in a light theme. Section 3 lists what the review
 found. Section 5 is the plan, in six stages, each of which ends in
@@ -499,6 +499,40 @@ one of them uses the word as it is here.
   `step11.unsaved_text_is_offered_after_the_engine_dies` now expects the
   notice. No smoke check found a view by its tab's text, so none needed
   changing.
+
+### Stage 4
+
+- **The column.** `COLUMN = 90` in `rig/std/agent.py`. A conversation's
+  buffer has the local `max_columns`, which `win_info` sends beside
+  `max_width`: the same cap, in `ch` of the window's face, since `max_width`
+  is in ems and a conversation's font has varying widths. `CELL_WIDTH` is
+  `COLUMN`, for the terminal frontend; in the Electron frontend the cell,
+  in a view whose text is capped, is as wide as the column and has its
+  left edge (`.rig-capped .rig-inline-centred`).
+- **The user's messages** are `{ fg = "fg", bg = "bg-raised" }`, and the
+  face is one of `[check] text`. In eight themes the theme's own text
+  colour is under 4.5:1 on that ground (the Solarized ports, Tokyo Night,
+  Abyss), and `tests/data/theme_contrast.toml` lists them with the figure.
+- **The room** is `ROOM_SMALL, ROOM, ROOM_LARGE = 0.25, 0.5, 1.0` in
+  `rig/agent/transcript.py`. The values moved to the nearest step: the
+  box's indent 0.7 and the message's 0.6 to 0.5; the room inside the box,
+  0.3, and inside a message, 0.35, to 0.25; "Worked for", 0.6, to 0.5.
+  `ROOM_LARGE` is not used yet.
+- **The rings.** Each has its percentage as its text, drawn after the ring
+  ("◔ 26%"). The plan's ring is the last item of the cell's row, and the
+  cell's `below` is empty in a conversation. A grey ring has no figure.
+- Tests: `tests/test_agent.py` (the cell's row and width, and the plan's
+  ring in the row, in three tests), `tests/test_agent_quota.py` (the
+  percentage), `tests/test_agent_transcript.py` (the room); the smoke
+  checks `agent.a_grey_ring_of_the_plan_is_last_in_the_cells_row` (in
+  place of the one under the cell) and
+  `agent.the_conversation_is_a_column_of_90_and_the_cell_is_its_width`.
+  The smoke's window is narrower than 90 columns, so the check measures
+  the cap that is set, not a line that it stops. `agent.input_cell_is_in_the_middle_of_its_line` is
+  now `agent.input_cell_is_as_wide_as_its_line`. A side of the cell's row
+  clips what it holds, for its ellipsis; it clips 6 pixels outside its box,
+  with padding and a margin that cancel, so that the plan's ring, at the
+  row's right edge, keeps its box of 24 by 24 pixels.
 
 ### Stage 6
 

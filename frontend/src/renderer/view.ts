@@ -174,7 +174,8 @@ function infoPiece(item: InfoItem, host: ViewHost | null): HTMLSpanElement {
   const command = item.command;
   if (item.meter !== null) {
     piece.className = "rig-inline-info-meter";
-    piece.append(meterRing(item.meter, item.tone));
+    // The ring, then its percentage beside it (doc/CONSISTENCY.md stage 4).
+    piece.prepend(meterRing(item.meter, item.tone));
     // A meter that a click opens a menu of, such as the plan's limits: no mark, but a hand.
     if (command) piece.classList.add("rig-inline-info-button");
   } else if (command) {
@@ -721,7 +722,10 @@ export class ViewElement {
     const em = (value: unknown) => (typeof value === "number" && value > 0 && value < 500 ? `${value}em` : "0");
     const left = em(info.margins?.left);
     const right = em(info.margins?.right);
-    const max = typeof info.max_width === "number" && info.max_width > 0 ? `${Math.min(2000, info.max_width)}em` : "";
+    // A cap in columns is in `ch` of the text's face, which `.rig-content` is in
+    // (doc/CONSISTENCY.md stage 4); one in ems is the older form.
+    const columns = typeof info.max_columns === "number" && info.max_columns > 0 ? `${Math.min(2000, info.max_columns)}ch` : "";
+    const max = columns || (typeof info.max_width === "number" && info.max_width > 0 ? `${Math.min(2000, info.max_width)}em` : "");
     // A face for all of the text, under the faces of its runs, such as the
     // font of varying widths that a conversation is in (doc/ACP.md 10.8).
     const face = typeof info.face === "number" && info.face > 0 ? `f${info.face}` : "";

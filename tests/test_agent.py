@@ -1604,7 +1604,7 @@ def test_below_a_turn_is_how_long_it_took_and_when_it_ended(ui: HeadlessUI, proj
     assert "Worked for" not in text(ui)
     # With room above it, and a button at its right that copies the answer.
     block = next(line[0]["below"][0] for line in view.lines if line[0].get("below"))
-    assert block["space"] == 0.6
+    assert block["space"] == 0.5
     button = block["rows"][0][1]
     assert button[0] == "Copy" and button[2]["icon"] == "copy"
     assert button[2]["command"][:2] == ["agent.copy_answer", "kit"]
@@ -1699,30 +1699,31 @@ def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> N
         assert view is not None
         return view.lines[-1][1][-1][1]  # the object of the line that the cell is in
 
+    # The plan's ring, last in the row: grey, with no figure, until the plan is known.
+    plan = {
+        "text": "",
+        "command": ["agent.quota"],
+        "meter": 0.0,
+        "title": "Plan: not reported",
+        "tone": "unknown",
+    }
+
     def row(mode: str, model: str, effort: str) -> list[Any]:
         def item(text: str, what: str) -> dict[str, Any]:
             return {"text": text, "command": ["agent.choose", what]}
 
-        return [[item(mode, "mode")], [item(model, "model"), item(effort, "effort")]]
+        return [[item(mode, "mode")], [item(model, "model"), item(effort, "effort"), plan]]
 
-    # Two lines while it holds fewer, 80 columns at most in the middle of its
-    # line, and a row under what is typed: the mode at the left, and the
-    # model and the effort at the right, each of which a click chooses.
+    # Two lines while it holds fewer, as wide as the conversation's column, and
+    # a row under what is typed: the mode at the left, and the model and the
+    # effort at the right, each of which a click chooses, and the plan's ring.
+    # Nothing is under the cell's border (doc/CONSISTENCY.md stage 4).
     cell = value(ui, f"{S}.cell.view.id")
     assert told() == {
         "minibuffer": cell,
         "lines": [2, 12],
-        "width": 80,
+        "width": 90,  # the column (doc/CONSISTENCY.md stage 4)
         "info": row("Default", "Large", "Medium"),
-        "below": [
-            {
-                "text": "",
-                "command": ["agent.quota"],
-                "meter": 0.0,
-                "title": "Plan: not reported",
-                "tone": "unknown",
-            }
-        ],
         "covers": 0,
     }
     # The row follows the session, as the header does.
@@ -1732,12 +1733,14 @@ def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> N
     # Once the agent says how full the context is, a ring at the right shows it.
     send(ui, "usage free")
     wait_for(ui, "idle")
-    ring = {"text": "", "meter": 0.265, "title": "Context: 53k of 200k tokens (26%)"}
-    until(ui, lambda: told()["info"][1][-1] == ring)
-    assert told()["info"][1][:-1] == row("Plan", "Large", "Medium")[1]
+    # Its percentage is beside it, and the plan's ring stays last.
+    ring = {"text": "26%", "meter": 0.265, "title": "Context: 53k of 200k tokens (26%)"}
+    until(ui, lambda: told()["info"][1][-2] == ring)
+    mine = row("Plan", "Large", "Medium")[1]
+    assert told()["info"][1][:-2] == mine[:-1] and told()["info"][1][-1] == plan
 
 
-def test_the_plan_ring_under_the_cell_shows_what_is_left_of_the_plan(
+def test_the_plan_ring_in_the_cells_row_shows_what_is_left_of_the_plan(
     engine: Any, project: Path
 ) -> None:
     drawing = {"capabilities": [*WORKBENCH["capabilities"], "context_menu"]}
@@ -1749,19 +1752,20 @@ def test_the_plan_ring_under_the_cell_shows_what_is_left_of_the_plan(
             ui.idle()
             view = ui.view_showing("*agent: kit*")
             assert view is not None
-            return view.lines[-1][1][-1][1]["below"][0]
+            return view.lines[-1][1][-1][1]["info"][1][-1]  # last in the cell's row
 
         # The agent offers `quota`: Rig asks it, and the ring shows the window
         # that is closest to being used up, which is the weekly one.
         start(ui, project, "quota")
         until(ui, lambda: ring().get("meter") == 0.4)
         assert ring()["title"] == "Plan: Weekly: 40% used" and ring()["command"] == ["agent.quota"]
+        assert ring()["text"] == "40%"  # beside the ring (doc/CONSISTENCY.md stage 4)
         assert "Plan:" not in text(ui)  # the cell's ring says it, and the header does not
         # The agent says that the figures changed.
         send(ui, "quota 85")
         wait_for(ui, "idle")
         until(ui, lambda: ring().get("meter") == 0.85)
-        assert ring()["tone"] == "warning"
+        assert ring()["tone"] == "warning" and ring()["text"] == "85%"
         # A click shows every window that is known, and "Ask again" asks.
         asked: list[Any] = []
         answers = iter(["again", None])
@@ -1785,7 +1789,7 @@ def test_the_plan_ring_is_grey_until_the_agent_says_and_claude_says_one_window(
         ui.idle()
         view = ui.view_showing("*agent: kit*")
         assert view is not None
-        return view.lines[-1][1][-1][1]["below"][0]
+        return view.lines[-1][1][-1][1]["info"][1][-1]  # last in the cell's row
 
     assert ring() == {
         "text": "",
@@ -1824,7 +1828,7 @@ def test_claudes_usage_fills_the_plan_ring_when_its_first_conversation_starts(
         ui.idle()
         view = ui.view_showing("*agent: kit*")
         assert view is not None
-        return view.lines[-1][1][-1][1]["below"][0]
+        return view.lines[-1][1][-1][1]["info"][1][-1]  # last in the cell's row
 
     def asked() -> list[str]:
         """Each time that `/usage` was sent."""

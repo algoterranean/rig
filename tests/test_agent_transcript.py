@@ -53,12 +53,12 @@ def test_a_prompt_and_an_answer_each_begin_with_a_dot() -> None:
     # No heading names who said what, and no dot begins a message: what the
     # user said is on a ground of its own, with room above and below.
     user = transcript.draw(transcript.entries[1])
-    ground = {"face": "agent-user-message", "indent": 0.6, "indent_right": 0.6}
+    ground = {"face": "agent-user-message", "indent": 0.5, "indent_right": 0.5}
     assert user.spans == () and user.marks == (
         (
             1,
             1,
-            {"line": {**ground, "spacing_before": 0.35, "spacing_after": 0.35, "corners": "all"}},
+            {"line": {**ground, "spacing_before": 0.25, "spacing_after": 0.25, "corners": "all"}},
         ),
     )
     agent = transcript.draw(transcript.entries[2])
@@ -69,9 +69,9 @@ def test_a_prompt_and_an_answer_each_begin_with_a_dot() -> None:
     rows = [m for m in transcript.draw(transcript.entries[-1]).marks if "line" in m[2]]
     # It is one box: rounded at the top of its first line and the bottom of its last.
     assert [(a, m["line"]) for a, _, m in rows] == [
-        (1, {**ground, "spacing_before": 0.35, "corners": "top"}),
+        (1, {**ground, "spacing_before": 0.25, "corners": "top"}),
         (5, ground),
-        (9, {**ground, "spacing_after": 0.35, "corners": "bottom"}),
+        (9, {**ground, "spacing_after": 0.25, "corners": "bottom"}),
     ]
     assert [entry.kind for entry in transcript.take_changed()] == [
         "header",
@@ -751,7 +751,7 @@ def test_below_a_turn_that_ended_is_how_long_it_took() -> None:
     assert below == [
         (
             11,
-            [{"t": "text", "rows": [[["✻ Worked for 1m 5s · done 8:10 PM", "dim"]]], "space": 0.6}],
+            [{"t": "text", "rows": [[["✻ Worked for 1m 5s · done 8:10 PM", "dim"]]], "space": 0.5}],
         )
     ]
     # A turn that ended with nothing to say how long it took has no line.

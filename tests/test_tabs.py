@@ -73,9 +73,27 @@ def test_a_windows_tabs_are_its_projects_open_buffers(ui: HeadlessUI, files: lis
     ui.open(files[0])  # shown again: the same tab, in the same place
     assert tabs(ui) == ["[a.txt]", "b.txt", "c.txt"] and sidebar(ui) == tabs(ui)
     assert sent(ui) == [
-        {"title": "a.txt", "name": "a.txt", "modified": False, "active": True, "path": str(files[0].resolve())},
-        {"title": "b.txt", "name": "b.txt", "modified": False, "active": False, "path": str(files[1].resolve())},
-        {"title": "c.txt", "name": "c.txt", "modified": False, "active": False, "path": str(files[2].resolve())},
+        {
+            "title": "a.txt",
+            "name": "a.txt",
+            "modified": False,
+            "active": True,
+            "path": str(files[0].resolve()),
+        },
+        {
+            "title": "b.txt",
+            "name": "b.txt",
+            "modified": False,
+            "active": False,
+            "path": str(files[1].resolve()),
+        },
+        {
+            "title": "c.txt",
+            "name": "c.txt",
+            "modified": False,
+            "active": False,
+            "path": str(files[2].resolve()),
+        },
     ]
     ui.type("x")
     assert [tab["modified"] for tab in sent(ui)] == [True, False, False]

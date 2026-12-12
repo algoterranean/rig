@@ -178,10 +178,11 @@ def _exhausted(pool: Pool, meter: Meter) -> bool:
 
 
 def ring(profile: str, now: float | None = None) -> dict[str, object]:
-    """The item of the plan ring under the input cell (doc/ACP.md 30.4): a
-    `meter` of the share used of the window closest to being used up, a
-    `title` that says which, a `tone` for its colour, and the command that
-    a click runs.  Grey, with the tone `unknown`, when nothing is known."""
+    """The item of the plan ring in the input cell's row (doc/ACP.md 30.4):
+    a `meter` of the share used of the window closest to being used up, its
+    percentage as the `text`, a `title` that says which, a `tone` for its
+    colour, and the command that a click runs.  Grey, with the tone
+    `unknown` and no text, when nothing is known."""
     now = time.time() if now is None else now
     found = _plans.get(profile)
     top = closest(found) if found is not None else None
@@ -197,7 +198,9 @@ def ring(profile: str, now: float | None = None) -> dict[str, object]:
             f" (as of {when(datetime.fromtimestamp(found.when).astimezone().isoformat(), now)})"
         )
     tone = "error" if _exhausted(pool, meter) else "warning" if used >= WARNING else None
-    item.update(meter=round(used, 4), title=f"Plan: {title}")
+    # Its percentage beside it, so that it is read without a tooltip
+    # (doc/CONSISTENCY.md stage 4, Q5).
+    item.update(text=f"{used:.0%}", meter=round(used, 4), title=f"Plan: {title}")
     if tone is not None:
         item["tone"] = tone
     return item

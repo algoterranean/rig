@@ -190,6 +190,7 @@ def test_the_ring_shows_the_window_closest_to_being_used_up() -> None:
     quota.take("codex", acp.quota(CODEX), now=NOW)
     ring = quota.ring("codex", NOW)
     assert ring["meter"] == 0.01 and "tone" not in ring
+    assert ring["text"] == "1%"  # beside the ring (doc/CONSISTENCY.md stage 4)
     assert str(ring["title"]).startswith("Plan: 5-hour: 1% used, resets ")
     found = quota.plan("codex")
     assert found is not None

@@ -574,8 +574,9 @@ undo history, and what the session writes above it cannot disturb what is
 being typed.
 
 - The cell is two lines tall while it holds fewer, and grows to twelve. It
-  is 80 columns wide at most and never more than 86% of its line, and it is
-  in the middle of the line, as the palette is in the main area.
+  is as wide as the conversation's column, 90 columns of its font at most
+  (`COLUMN`, sent as the window's `max_columns`), and its left edge is the
+  text's (doc/CONSISTENCY.md stage 4).
 - A row inside the cell, under what is typed, has the mode at the left, and
   the model and the effort at the right. An agent that has no modes has
   nothing at the left, one that names no model has its own name at the
@@ -719,13 +720,18 @@ for by the user, after the Markdown of 10.7.
   dot; the owner decided on 2026-12-12 that the dot was "no longer
   needed", first before the agent's messages and then before the user's.
 - **The user's messages** are on the ground of the face
-  `agent-user-message`, which turns the theme's colours round: light on a
-  dark theme and dark on a light one. Each of their lines has it, edge to
-  edge, with a little room above the first and below the last.
+  `agent-user-message`, a light tint (`bg-raised`) with the text in the
+  text's colour, so that a message weighs as much as an answer. The owner
+  chose "lighter than the dark bar" (doc/CONSISTENCY.md Q4); the ground
+  turned the theme's colours round before. The face is one of
+  `[check] text`, held to 4.5:1. Each of their lines has it, edge to edge
+  of the column, with a little room above the first and below the last.
+- **The room** of a conversation is a step of one scale, in ems:
+  `ROOM_SMALL` 0.25, `ROOM` 0.5 and `ROOM_LARGE` 1 (`rig/agent/transcript.py`).
 - **The end of a turn.** Below the last line of a turn that ended, a line
   in the face `dim` says how long it took and when it ended: "✻ Worked for
   1m 5s · done 8:10 PM". It is drawn below the line, as a block of ENGINE
-  4.3, and is not in the text. It has 0.6 of a line of room above it. At
+  4.3, and is not in the text. It has `ROOM`, half a line, of room above it. At
   its right is a button with the icon of a copy, which the owner asked for
   on 2026-12-12. A click runs `agent.copy_answer`, which puts what the
   agent said in the turn on the clipboard and the kill ring: its messages,
@@ -3738,10 +3744,13 @@ This part is built.
 - `Session.cell_info` adds the item, and the session sets the cell's
   information again when a `usage_update` arrives.
 
-### 30.4 The ring of the plan, under the input cell
+### 30.4 The ring of the plan, in the input cell's row
 
-The ring is under the cell's border, at the right edge of the cell. It
-shows the share used of the limit that is closest to being used up (U3).
+The ring is last in the cell's row, after the ring of the context, with
+its percentage beside it ("17%"); it was under the cell's border until
+doc/CONSISTENCY.md stage 4, where it could be cut off. It shows the share
+used of the limit that is closest to being used up (U3). A grey ring has no
+figure beside it.
 
 - Its arc is the share used, as the context ring's is. At 80% it has the
   colour of a warning, and when a limit is used up it has the colour of an
@@ -3781,10 +3790,10 @@ reads `auth/status`. The labels are the agent's when it sends them. When
 it sends none, Rig names a window by its length, "5-hour" or "Weekly", and
 a Claude window by its type, "Weekly, Opus".
 
-The cell gets the ring through a second row of items, `below`, which the
-frontend draws under the cell's border and aligns with the cell's right
-edge. The ring item has the same shape as the context ring's item, with a
-`command` that opens the menu (`agent.quota`).
+The ring is the last item of the right side of the cell's `info`. It has
+the same shape as the context ring's item, its percentage as its `text`,
+with a `command` that opens the menu (`agent.quota`). The cell's `below`
+is empty in a conversation; it stays in the protocol.
 
 ### 30.5 The context panel, in the options sidebar
 
@@ -3894,7 +3903,8 @@ The owner answered three questions on 2026-12-12.
   to the same store, under its profile's name.
 - The cell's `below` row holds the ring. The frontend positions the row
   under the cell's border, out of the flow of the text, and the cell has a
-  margin under it to make room.
+  margin under it to make room. (Since doc/CONSISTENCY.md stage 4 the ring is in
+  the cell's row instead, with its percentage, and `below` is empty.)
 - The header says "Plan: Weekly 40% used", the window closest to being
   used up, once a figure is known.
 - Tests: `tests/test_agent_quota.py` (the reading of the reports, the

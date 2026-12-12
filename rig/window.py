@@ -449,6 +449,9 @@ class View:
             "gutter": gutter,
             "margins": self.buffer.locals.get("margins", {"left": 0, "right": 0}),
             "max_width": self.buffer.locals.get("max_width"),
+            # The same cap, in columns of the window's face (`ch`), which a font
+            # of varying widths needs (doc/CONSISTENCY.md stage 4).
+            "max_columns": self.buffer.locals.get("max_columns"),
             "tab_width": int(options.tab_width),
         }
         face = self.buffer.locals.get("face")

@@ -1737,12 +1737,13 @@ export async function runSmoke(
       if (field) await mouseAt(...centre(field.infoBox));
       const backInCell = await pyText(`${fr}.focus is _as.cell.view`);
       check(
-        "agent.input_cell_is_in_the_middle_of_its_line",
+        "agent.input_cell_is_as_wide_as_its_line",
+        // A conversation is a column, and the cell is as wide as it (doc/CONSISTENCY.md stage 4).
         field !== null &&
-          (field.box[2] as number) <= 0.86 * (field.line[2] as number) + 1 && (field.box[2] as number) > 0.3 * (field.line[2] as number) &&
-          Math.abs(2 * (field.box[0] as number) + (field.box[2] as number) - 2 * (field.line[0] as number) - (field.line[2] as number)) <= 2 &&
+          Math.abs((field.box[2] as number) - (field.line[2] as number)) <= 1 && Math.abs((field.box[0] as number) - (field.line[0] as number)) <= 1 &&
           Math.abs(field.scroller - 2 * field.row) <= 1 &&
-          field.info.join("|") === "Default|Large,Medium" &&
+          // Last is the plan's grey ring, which has no figure (doc/CONSISTENCY.md stage 4).
+          field.info.join("|") === "Default|Large,Medium," &&
           // The row is inside the cell's box, under what is typed.
           (field.infoBox[1] as number) + (field.infoBox[3] as number) <= (field.box[1] as number) + (field.box[3] as number) &&
           (field.infoBox[1] as number) >= (field.box[1] as number) + field.scroller &&
@@ -1782,36 +1783,53 @@ export async function runSmoke(
       );
       await settle();
       await frames(2);
-      const ring = await js<{ now: string | null; title: string; after: string; width: number; dash: string | null } | null>(
+      const ring = await js<{ now: string | null; title: string; text: string; after: string; width: number; dash: string | null } | null>(
         `(() => { const item = document.querySelector('.rig-inline-info-meter'); if (!item) return null;
           const svg = item.querySelector('svg'); const fill = item.querySelector('.rig-meter-fill');
-          return { now: svg && svg.getAttribute('aria-valuenow'), title: item.title,
+          return { now: svg && svg.getAttribute('aria-valuenow'), title: item.title, text: item.textContent,
             after: item.previousElementSibling ? item.previousElementSibling.textContent : '',
             width: svg ? svg.getBoundingClientRect().width : 0, dash: fill && fill.getAttribute('stroke-dasharray') }; })()`,
       );
       await shot("agent-context-ring");
       check(
         "agent.a_ring_beside_the_effort_fills_as_the_context_does",
-        ring !== null && ring.now === "27" && ring.title === "Context: 53k of 200k tokens (26%)" && ring.after === "Medium" &&
+        // Its percentage beside it (doc/CONSISTENCY.md stage 4).
+        ring !== null && ring.now === "27" && ring.title === "Context: 53k of 200k tokens (26%)" && ring.text === "26%" && ring.after === "Medium" &&
           ring.width > 8 && ring.width < 30 && ring.dash === "26.50 100",
         ring,
       );
-      // Under the cell, at its right, a grey ring of the plan's limits: the scripted agent says none.
-      const plan = await js<{ grey: boolean; title: string; cursor: string; offCentre: number; gapBelow: number } | null>(
-        `(() => { const item = document.querySelector('.rig-inline-below .rig-inline-info-meter svg'); if (!item) return null;
-          const button = item.closest('.rig-inline-info-meter');
-          const context = item.closest('.rig-inline-minibuffer').querySelector('.rig-inline-info .rig-inline-info-meter svg');
-          const cell = item.closest('.rig-inline-minibuffer').getBoundingClientRect(); const r = item.getBoundingClientRect();
-          const c = context ? context.getBoundingClientRect() : null;
-          return { grey: item.classList.contains('rig-meter-unknown'), title: button.title, cursor: getComputedStyle(button).cursor,
-            offCentre: c ? Math.round(Math.abs((r.left + r.right) / 2 - (c.left + c.right) / 2)) : 99,
-            gapBelow: Math.round(r.top - cell.bottom) }; })()`,
+      // Last in the cell's row, after the context's, a grey ring of the plan's limits: the scripted
+      // agent says none.  Nothing is under the cell's border (doc/CONSISTENCY.md stage 4).
+      const plan = await js<{ grey: boolean; title: string; text: string; cursor: string; after: boolean; inside: boolean; below: number } | null>(
+        `(() => { const item = [...document.querySelectorAll('.rig-inline-info .rig-inline-info-meter')].pop(); if (!item) return null;
+          const svg = item.querySelector('svg'); const field = item.closest('.rig-inline-minibuffer');
+          const context = field.querySelector('.rig-inline-info .rig-inline-info-meter');
+          const cell = field.getBoundingClientRect(); const r = item.getBoundingClientRect(); const c = context.getBoundingClientRect();
+          return { grey: svg.classList.contains('rig-meter-unknown'), title: item.title, text: item.textContent, cursor: getComputedStyle(item).cursor,
+            after: context !== item && r.left >= c.right, inside: r.left >= cell.left && r.right <= cell.right && r.top >= cell.top && r.bottom <= cell.bottom,
+            below: field.querySelectorAll('.rig-inline-below').length }; })()`,
       );
       check(
-        "agent.a_grey_ring_of_the_plan_is_under_the_cell_and_under_the_context_ring",
-        plan !== null && plan.grey && plan.title === "Plan: not reported" && plan.cursor === "pointer" &&
-          plan.offCentre <= 1 && plan.gapBelow >= 0 && plan.gapBelow < 20,
+        "agent.a_grey_ring_of_the_plan_is_last_in_the_cells_row",
+        plan !== null && plan.grey && plan.title === "Plan: not reported" && plan.text === "" && plan.cursor === "pointer" &&
+          plan.after && plan.inside && plan.below === 0,
         plan,
+      );
+      // The conversation is one column, at most 90 characters of its font wide, and the cell is as
+      // wide as the column and has its left edge (doc/CONSISTENCY.md stage 4).
+      const column = await js<{ cap: number; ninety: number; textLeft: number; cellLeft: number; textWidth: number; cellWidth: number } | null>(
+        `(() => { const field = document.querySelector('.rig-inline-minibuffer.rig-inline-centred'); if (!field) return null;
+          const view = field.closest('.rig-view'); const content = view.querySelector('.rig-line .rig-content'); if (!content) return null;
+          const probe = document.createElement('span'); probe.style.cssText = 'display:inline-block;width:90ch'; content.append(probe);
+          const ninety = probe.getBoundingClientRect().width; probe.remove();
+          const t = content.getBoundingClientRect(); const f = field.getBoundingClientRect();
+          return { cap: parseFloat(getComputedStyle(content).maxWidth), ninety, textLeft: t.left, cellLeft: f.left, textWidth: t.width, cellWidth: f.width }; })()`,
+      );
+      check(
+        "agent.the_conversation_is_a_column_of_90_and_the_cell_is_its_width",
+        column !== null && Math.abs(column.cap - column.ninety) <= 1 && Math.abs(column.textLeft - column.cellLeft) <= 1 &&
+          Math.abs(column.textWidth - column.cellWidth) <= 1,
+        column,
       );
       // With the options sidebar shown, the context panel is above the outline and says the same figures.
       await control.call("engine.call", "view.toggle_options_sidebar", []);

@@ -41,6 +41,7 @@
 "comment" = "font-lock-comment-face is the package's `comments` colour"
 "git-hash" = "magit-hash is the package's `comments` colour, on bg-alt"
 "input" = "text to read, raised as far as the theme's text colour, which is 4.00:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 4.00:1 on this ground"
 
 [doom-tokyo-night]
 "gutter" = "line-number's foreground in the package (the `comments` colour, on darken(bg, 0.025))"
@@ -48,6 +49,7 @@
 "comment" = "font-lock-comment-face is the package's `comments` colour"
 "git-hash" = "magit-hash is the package's `comments` colour, on bg-alt"
 "input" = "text to read, raised as far as the theme's text colour, which is 2.02:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 2.02:1 on this ground"
 
 [doom-gruvbox-light]
 "cursor" = "the package's cursor is base4 on bg"
@@ -277,6 +279,7 @@
 "sidebar" = "text to read, raised as far as the theme's text colour, which is 4.45:1 on this ground"
 "sidebar-heading" = "text to read, raised as far as the theme's text colour, which is 4.45:1 on this ground"
 "popup-note" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
 
 [solarized-light]
 "default" = "default is base00 (#657b83) on base3 (#fdf6e3) in the package: Solarized Light's own text"
@@ -328,6 +331,7 @@
 "agent-quote" = "text to read, raised as far as the theme's text colour, which is 4.13:1 on this ground"
 "popup" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
 "toast" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
 
 [solarized-light-high-contrast]
 "gutter" = "line-number is base1 (s-fringe-fg) on base3 in the package"
@@ -355,6 +359,7 @@
 "sidebar" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
 "statusbar" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
 "input" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 4.11:1 on this ground"
 
 [sanityinc-solarized-light]
 "default" = "the default face is base00 on base3 (normal on background)"
@@ -402,6 +407,7 @@
 "statusbar" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
 "tab-active" = "text to read, raised as far as the theme's text colour, which is 1.00:1 on this ground"
 "input" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
 
 [spacemacs-dark]
 "gutter" = "line-number is lnum on bg2 in the package"
@@ -540,6 +546,7 @@
 "tag" = "VS Code's own pair: the theme's colour for the scope entity.name.tag, on editor.background (the theme)"
 "comment.doc" = "VS Code's own pair: the theme's colour for the scope comment.block.documentation, on editor.background (the theme)"
 "agent-user" = "the same face as keyword"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 4.15:1 on this ground"
 
 [vscode-kimbie-dark]
 "placeholder" = "VS Code's own pair: input.placeholderForeground (the default of VS Code), on input.background (the theme)"
@@ -599,6 +606,7 @@
 "tab" = "text to read, raised as far as the theme's text colour, which is 2.76:1 on this ground"
 "input" = "text to read, raised as far as the theme's text colour, which is 3.07:1 on this ground"
 "popup-note" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
+"agent-user-message" = "text to read, raised as far as the theme's text colour, which is 3.64:1 on this ground"
 
 [vscode-hc-dark]
 "breakpoint" = "VS Code's own pair: debugIcon.breakpointForeground (the default of VS Code), on editor.background (the theme)"

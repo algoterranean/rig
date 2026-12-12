@@ -72,7 +72,7 @@ text = [
     "dim", "info", "sidebar-heading", "modeline-name", "modeline-dim",
     "metabar", "sidebar", "statusbar", "tabbar", "tab", "tab-active",
     "popup", "popup-note", "toast", "input", "hue-grey",
-    "agent-tool", "agent-thought", "agent-quote", "agent-mark",
+    "agent-tool", "agent-thought", "agent-quote", "agent-mark", "agent-user-message",
     "notebook-note", "notebook-marker", "notebook-count",
 ]
 
@@ -233,7 +233,9 @@ scrollbar = { fg = "border" }
 "agent-user" = "keyword"
 # What the user said, on the theme's colours turned round: light on a dark
 # theme, dark on a light one (ACP 10.2).
-"agent-user-message" = { fg = "bg", bg = "blend(fg, bg, 0.85)" }
+# A light tint, not the theme's colours turned round: a message of the user's
+# weighs as much as an answer (doc/CONSISTENCY.md stage 4, Q4).
+"agent-user-message" = { fg = "fg", bg = "bg-raised" }
 "agent-agent" = "heading"
 "agent-thought" = "comment"
 "agent-tool" = "dim"

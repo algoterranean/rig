@@ -70,8 +70,11 @@ COLLIDES = "differs from your unsaved text"
 # Words in quotes, or in backquotes, in a tool's title.
 _QUOTED = re.compile(r'"[^"\n]+"|`[^`\n]+`')
 
-# The room above the line below a turn that ended, in ems.
-TOOK_SPACE = 0.6
+# One scale of room, in ems, that every space of a conversation is a step of
+# (doc/CONSISTENCY.md stage 4): inside a small thing, between things, apart.
+ROOM_SMALL, ROOM, ROOM_LARGE = 0.25, 0.5, 1.0
+# The room above the line below a turn that ended.
+TOOK_SPACE = ROOM
 # The button at the right of that line, which copies the turn's answer.
 COPY = "Copy"
 COPY_TITLE = "Copy this answer"
@@ -100,7 +103,7 @@ CLOSED, OPENED = "▸ ", "▾ "
 # The most lines of a change that a tool call's details show.
 DIFF_LINES = 40
 # The row attributes of the box of a group: a ground, with the text inside it.
-BOX = {"face": FACE_BOX, "indent": 0.7, "indent_right": 0.7}
+BOX = {"face": FACE_BOX, "indent": ROOM, "indent_right": ROOM}
 
 # The sign of an entry of the plan, by its status.
 PLAN_SIGNS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
@@ -1033,7 +1036,7 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
     # The box: a line for each tool call, and the details of those that are open.
     before = len(rows.marks)
     if len(members) > 1:
-        line: dict[str, Any] = dict(BOX, spacing_before=0.3, spacing_after=0.3)
+        line: dict[str, Any] = dict(BOX, spacing_before=ROOM_SMALL, spacing_after=ROOM_SMALL)
         if not leads:
             line["rule"] = "top"
         sign = OPENED if details_open(entry) else CLOSED
@@ -1046,10 +1049,10 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
     if box:
         if members[0] is entry:
             box[0]["corners"] = "top"
-            box[0]["spacing_before"] = 0.3
+            box[0]["spacing_before"] = ROOM_SMALL
         if members[-1] is entry:
             box[-1]["corners"] = "all" if box[-1].get("corners") == "top" else "bottom"
-            box[-1]["spacing_after"] = 0.3
+            box[-1]["spacing_after"] = ROOM_SMALL
     return rows.drawn()
 
 
@@ -1260,11 +1263,11 @@ def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, M
     last = len(starts) - 1
     for number, start in enumerate(starts):
         # The ground is a box with rounded corners, and the text is inside it.
-        row: dict[str, Any] = {"face": FACE_USER_MESSAGE, "indent": 0.6, "indent_right": 0.6}
+        row: dict[str, Any] = {"face": FACE_USER_MESSAGE, "indent": ROOM, "indent_right": ROOM}
         if number == 0:
-            row["spacing_before"] = 0.35
+            row["spacing_before"] = ROOM_SMALL
         if number == last:
-            row["spacing_after"] = 0.35
+            row["spacing_after"] = ROOM_SMALL
         if last == 0:
             row["corners"] = "all"
         elif number in (0, last):
