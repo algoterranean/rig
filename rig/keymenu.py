@@ -284,6 +284,10 @@ class Open:
     back: list[str] = field(default_factory=list[str])  # the menus that led to this one
     pending: list[str] = field(default_factory=list[str])  # keys typed of a longer sequence
     timer: asyncio.TimerHandle | None = None
+    # The minibuffer that had the keyboard when the menu was opened, such as
+    # a prompt or the input cell of a conversation, or None: in that one the
+    # keys are the menu's, and in any other they are not (doc/KEYMENUS.md K7).
+    over: int | None = None
 
 
 class _Pass:
@@ -419,13 +423,24 @@ class KeyMenus:
         the back key leads."""
         if self.resolved(name) is None:
             raise RigError(f"There is no key menu called {name}")
-        if frame.focus.id in frame.minibuffers:
-            raise RigError("A key menu cannot be opened while a prompt has the keyboard")
         current = frame.key_menu
         back = [*current.back, current.name] if current is not None else []
         if name in back:
             back = back[: back.index(name)]  # gone round in a circle: back to where it was
-        self._set(frame, Open(name, back))
+        over = frame.focus.id if frame.focus.id in frame.minibuffers else None
+        self._set(frame, Open(name, back, over=over))
+
+    @provisional("0.1")
+    def takes_keys(self, frame: Frame) -> bool:
+        """Whether FRAME's open menu has the keys: one is open, no command
+        waits for a key, and the focused view is no minibuffer, or is the one
+        the menu was opened from.  A prompt that a command of the menu asked
+        has them instead, with the menu put away until it is over."""
+        state = frame.key_menu
+        if state is None or frame.key_waiters:
+            return False
+        focus = frame.focus.id
+        return focus not in frame.minibuffers or focus == state.over
 
     @provisional("0.1")
     def close(self, frame: Frame) -> None:
@@ -464,7 +479,7 @@ class KeyMenus:
         state.timer = None
         if frame.key_menu is not state or frame.id not in frame.editor.frames:
             return  # closed meanwhile; or the frame is gone, and nothing is owed to it
-        if frame.key_waiters or frame.focus.id in frame.minibuffers:
+        if not self.takes_keys(frame):
             # A question has the keyboard, so the keys are not the menu's and
             # neither is a count or a key hint: the time starts again, and
             # the menu is not dismissed under the question.
@@ -522,7 +537,7 @@ class KeyMenus:
             if alone and key == CLOSE_KEY:
                 self.dismiss(frame)
             elif alone and key == BACK_KEY and state.back:
-                self._set(frame, Open(state.back[-1], state.back[:-1]))
+                self._set(frame, Open(state.back[-1], state.back[:-1], over=state.over))
             elif alone:
                 return self._foreign(frame, typed)
             else:
@@ -550,7 +565,7 @@ class KeyMenus:
         menu is open, or the keys are not the menu's for now, because a prompt
         has the keyboard or a command is waiting for one key."""
         state = frame.key_menu
-        if state is None or frame.key_waiters or frame.focus.id in frame.minibuffers:
+        if state is None or not self.takes_keys(frame):
             return None
         menu = self.resolved(state.name)
         if menu is None:

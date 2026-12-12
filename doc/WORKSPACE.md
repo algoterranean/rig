@@ -605,8 +605,11 @@ what it had shown (W5); they are now the project's open buffers.
   project's order, so its other windows and the sidebar follow.
 - `tabs.close` (`s-w`) closes the buffer, in every window, since a tab is
   the buffer's being open. One with changes that are not saved is asked
-  about first. The window then shows the tab to the left. Closing never
-  removes a window: one with nothing left to show shows the scratch buffer.
+  about first. The window then shows the tab to the left. When it was the
+  window's last tab and there are other windows, the window is closed and
+  the rest share the main area evenly (`Frame.balance`, `balance_windows`,
+  `C-x +`). The only window is never closed: with nothing left to show, it
+  shows the scratch buffer, as any other window that showed the tab does.
 - `tabs.close_others` closes the rest, keeping any with unsaved changes.
 - `tabs.next`, `tabs.previous` (`s-}`, `s-{`).
 - A buffer made for a moment's use (a side of a diff) is not listed: it is

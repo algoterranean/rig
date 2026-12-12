@@ -160,8 +160,9 @@ def test_closing_a_tab_closes_the_buffer(ui: HeadlessUI, files: list[Path]) -> N
     assert len(value(ui, "[w.id for w in _f.windows()]")) == 2  # the window is not closed
     ui.keys("s-{", "s-w")  # the first tab: the one that takes its place is shown
     assert tabs(ui, 1) == ["[b.txt]"]
-    ui.keys("s-w")  # the last: the window shows the scratch buffer
-    assert tabs(ui, 1) == ["[*scratch*]"] and sidebar(ui) == []
+    ui.keys("s-w")  # the last: that window closes, and the other shows the scratch buffer
+    assert value(ui, "len(_f.windows())") == 1
+    assert tabs(ui, 0) == ["[*scratch*]"] and sidebar(ui) == []
 
 
 def test_closing_a_tab_with_unsaved_changes_asks_first(ui: HeadlessUI, files: list[Path]) -> None:
@@ -172,13 +173,11 @@ def test_closing_a_tab_with_unsaved_changes_asks_first(ui: HeadlessUI, files: li
     ui.idle()
     assert ui.prompt == "b.txt has changes that are not saved. Close it anyway? (y or n) "
     ui.type("n")
-    ui.keys("<return>")
     assert tabs(ui) == ["a.txt", "[b.txt]"] and ui.message == "Nothing was closed"
     assert value(ui, "ed.buffer.text") == "precious b.txt\n"
     ui.client.notify("input.key", "s-w")
     ui.idle()
     ui.type("y")
-    ui.keys("<return>")
     assert tabs(ui) == ["[a.txt]"] and files[1].read_text() == "b.txt\n"
     # Closing the others keeps one that has changes, and says so.
     ui.open(files[2])
@@ -187,6 +186,36 @@ def test_closing_a_tab_with_unsaved_changes_asks_first(ui: HeadlessUI, files: li
     ui.open(files[0])
     ui.call("tabs.close_others")
     assert tabs(ui) == ["[a.txt]", "d.txt"] and "1 with unsaved changes was kept" in ui.message
+
+
+def test_closing_the_last_tab_of_a_window_closes_the_window(
+    ui: HeadlessUI, files: list[Path]
+) -> None:
+    ui.open(files[0])
+    # Four windows: one at the left, and at the right one above two.
+    ui.eval(
+        "_w0 = _f.window\n_w1 = _f.split(_w0, 'h')\n"
+        "_w2 = _f.split(_w1, 'v')\n_w3 = _f.split(_w2, 'h')"
+    )
+    assert tabs(ui, 1) == ["[a.txt]"]
+    top_right = value(ui, "_w1.id")
+    ui.client.notify("ui.tab", top_right, "close", 0)  # its only tab
+    ui.idle()
+    assert value(ui, "_w1 in _f.windows()") is False and value(ui, "len(_f.windows())") == 3
+    # The three left share the width evenly, though two are in a split of their own.
+    assert value(ui, "[round(r, 4) for r in _f.root.ratios]") == [0.3333, 0.6667]
+    assert value(ui, "[round(r, 4) for r in _f.root.children[1].ratios]") == [0.5, 0.5]
+    # A window with another tab stays, and so does the only window.
+    ui.open(files[1])
+    ui.open(files[2])
+    ui.keys("s-w")
+    ui.idle()
+    assert value(ui, "len(_f.windows())") == 3
+    ui.keys("C-x", "1")
+    ui.keys("s-w")
+    ui.keys("s-w")
+    ui.idle()
+    assert value(ui, "len(_f.windows())") == 1
 
 
 def test_killing_a_buffer_takes_its_tab_from_every_window(
@@ -250,7 +279,6 @@ def test_a_click_on_a_tab(ui: HeadlessUI, files: list[Path]) -> None:
     ui.idle()
     assert (ui.prompt or "").startswith("b.txt has changes that are not saved.")
     ui.type("y")
-    ui.keys("<return>")
     assert tabs(ui, 0) == ["[c.txt]"]
     for params in (
         (first, "close", 5),

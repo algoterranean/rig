@@ -199,7 +199,7 @@ async def discard(path: str = "") -> None:
         question = f"Move {target} to the trash?" if has_trash else f"Delete {target} for good?"
     else:
         question = f"Discard the changes to {target}? They cannot be got back."
-    answer = await ed.minibuffer.read(f"{question} (y or n) ")
+    answer = await ed.minibuffer.read(f"{question} (y or n) ", keys="yn")
     if answer.strip().lower() not in ("y", "yes"):
         ed.message("Nothing was discarded")
         return
@@ -383,7 +383,7 @@ async def discard_hunk(path: str = "", hunk: str = "") -> None:
         raise RigError(f"Save {target} first: git changes the file, not the buffer")
     found, picked = await _hunk(repository, target, hunk, False, shown)
     question = f"Discard {_lines(picked)} of the changes to {target}? They cannot be got back."
-    answer = await ed.minibuffer.read(f"{question} (y or n) ")
+    answer = await ed.minibuffer.read(f"{question} (y or n) ", keys="yn")
     if answer.strip().lower() not in ("y", "yes"):
         ed.message("Nothing was discarded")
         return

@@ -140,7 +140,7 @@ async def delete(path: str = "") -> None:
     has_trash = trash.trash_dir() is not None
     what = f"{_shown(target)}/ and everything in it" if target.is_dir() else _shown(target)
     question = f"Move {what} to the trash?" if has_trash else f"Delete {what} for good?"
-    answer = await ed.minibuffer.read(f"{question} (y or n) ")
+    answer = await ed.minibuffer.read(f"{question} (y or n) ", keys="yn")
     if answer.strip().lower() not in ("y", "yes"):
         ed.message("Nothing was deleted")
         return

@@ -45,6 +45,7 @@ _VALUES: dict[str, tuple[type, ...]] = {
     "underline": (bool, str),
     "strike": (bool,),
     "box": (bool, str),
+    "pointer": (bool,),
 }
 _KINDS: dict[type, str] = {str: "text", int: "a number", float: "a number", bool: "true or false"}
 

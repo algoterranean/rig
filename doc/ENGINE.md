@@ -310,7 +310,7 @@ decides how it looks on screen.
 
 | Event | Meaning |
 |---|---|
-| `["face_define", id, attrs]` | `attrs` may have `family` (names separated by commas; a generic family such as `system-ui` or `monospace` is the system's font of that kind), `size` (a multiple of the base size, or points), `weight`, `slant`, `fg`, `bg`, `underline`, `strike`, `box`, `line_height`. Ids are small integers; 0 is the default face. |
+| `["face_define", id, attrs]` | `attrs` may have `family` (names separated by commas; a generic family such as `system-ui` or `monospace` is the system's font of that kind), `size` (a multiple of the base size, or points), `weight`, `slant`, `fg`, `bg`, `underline`, `strike`, `box`, `line_height`, and `pointer` (true: the mouse pointer over the text is a hand, for text that a click follows). Ids are small integers; 0 is the default face. |
 | `["resource_define", id, kind, source]` | An image or other binary resource. `source` is `{"path": ...}` when the UI can read the file itself, otherwise `{"mime": ..., "data": base64}`. Local frontends should always get a path. |
 | `["resource_forget", id]` | The resource is no longer defined: the UI lets go of what it kept for it. The id is not used again. A notebook sends this for the pictures of a cell that was run again (doc/NOTEBOOKS.md). |
 | `["layout", {"main": tree, "panels": panels}]` | `tree` is the window tree: `["split", id, "h" or "v", ratios, children]` and `["win", id]`. The UI turns ratios into pixels. `panels` is described below. |
@@ -334,7 +334,8 @@ decides how it looks on screen.
 A line is `[attrs, runs]`. `attrs` holds paragraph-level properties
 (`align`, `indent`, `indent_right`, `spacing_before`, `spacing_after`, and
 `corners`, which is `top`, `bottom` or `all` and rounds those corners of
-the ground of a row's face) and the line's gutter
+the ground of a row's face, and `rule`, which is `top` and draws a rule
+across the top of the row) and the line's gutter
 marks (`gutter`, below). Each run is one of:
 
 - `[offset, text, face_id]`: text. `offset` is where the run's text starts
@@ -348,8 +349,10 @@ marks (`gutter`, below). Each run is one of:
   `"lines": [fewest, most]`, which is how many lines of it are shown. It
   may have `"width": columns`, the most columns that it takes: the frontend
   then draws it narrower than its line, in the middle of it. It may have
-  `"info": [left, right]`, two texts for a row inside the field under what
-  is typed.
+  `"info": [left, right]`, what a row inside the field under what is typed
+  says at its left and its right. Each side is a text, or a list of items,
+  each `{"text": ..., "command": [name, ...args]}`: the command is optional,
+  and a click on an item that has one runs it (`engine.call`).
 
 The engine keeps every selection end on a grapheme cluster boundary (5.8),
 so a cursor is never placed inside a cluster.
@@ -1903,6 +1906,12 @@ Two parameter annotations exist so that more answers are arguments.
 register is named. `Ask.choice` accepts a function in place of a list, which
 is called when the question is asked: the names of the bookmarks are not
 known when the command is defined.
+
+A question whose answers are letters, such as `(y or n)`, takes the letter
+with no Return. `ed.minibuffer.read(label, keys="yn")` answers the prompt as
+soon as its text is one of KEYS, in either case. `rig.std.files.choice`, which
+asks the questions of the form `(y yes, n no)`, does so for every letter and
+digit: one with no answer is the answer that does nothing.
 
 #### Repeating a command
 

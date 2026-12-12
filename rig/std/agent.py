@@ -29,7 +29,7 @@ from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
-from rig.agent.session import Asking, Session, agent_session_changed
+from rig.agent.session import EFFORT, Asking, Session, agent_session_changed
 from rig.agent.transcript import LINK, Entry, one_line, option_keys
 from rig.commands import Ask, command
 from rig.completion import Candidate, Part
@@ -174,8 +174,8 @@ Option(
 Option(
     "agent_tool_output_lines",
     int,
-    3,
-    "How many lines of a tool's output a conversation shows under the tool call. "
+    10,
+    "How many lines of a tool's output the details of a tool call show. "
     'A click on them, or <return>, shows all of it there; "show less" below it folds it again.',
     validate=lambda value: 0 <= value <= 1000,
     group="Agents",
@@ -258,6 +258,7 @@ for _key, _name in {
     # buffer as a preview, which a conversation is not drawn as.
     "<double-mouse-1>": "mouse.select_word",
     "<mouse-3>": "agent.context_menu",
+    "S-<tab>": "agent.next_mode",
     "C-c C-c": "agent.cancel",
     "C-c C-u": "agent.unqueue",
     "a": "agent.allow",
@@ -290,6 +291,7 @@ for _key, _name in {
     "C-c C-r": "agent.reject",
     "C-c C-d": "agent.diff",
     "s-w": "agent.close",
+    "S-<tab>": "agent.next_mode",
 }.items():
     _keys.bind(_key, _name)
 
@@ -1468,6 +1470,12 @@ def _follow(session: Session, pos: int) -> bool:
         _show_output(session, entry)
     elif what[0] in ("expand", "collapse"):
         session.open_output(entry, what[0] == "expand")
+    elif what[0] == "group":
+        session.toggle_group(entry)
+    elif what[0] == "tool":
+        session.toggle_details(entry)
+    elif what[0] == "open":
+        _open_tool(session, entry)
     elif what[0] == "unsaved":
         _compare_unsaved(session, what[1])
     return True
@@ -1838,6 +1846,81 @@ async def agent_model(model: str = "") -> None:
     await _told(session, session.set_option(option.id, chosen))
     now = session.model
     ed.message(f"{session.title}: model {now[1] if now else chosen}")
+
+
+@command(name="agent.effort")
+async def agent_effort(level: str = "") -> None:
+    """Choose how much this conversation's agent thinks, among the levels
+    that it offers for its model."""
+    session = _here()
+    option = session.option(EFFORT)
+    if option is None:
+        raise RigError(f"{session.title} offers no choice of effort")
+    offered = [(c.value, c.name, c.description or "") for c in option.choices]
+    chosen = await _pick("Effort: ", offered, level, ordered=True)
+    await _told(session, session.set_option(option.id, chosen))
+    now = session.effort
+    ed.message(f"{session.title}: effort {now[1] if now else chosen}")
+
+
+def _values(session: Session, what: str) -> tuple[list[tuple[str, str, str]], str | None]:
+    """The values that WHAT, `mode`, `model` or `effort`, can be set to,
+    each a value, its name and what is said of it, and the one it is."""
+    if what == "mode":
+        mode = session.mode
+        return session.mode_choices(), mode[0] if mode is not None else None
+    option = session.option("model" if what == "model" else EFFORT)
+    if option is None:
+        return [], None
+    return [(c.value, c.name, c.description or "") for c in option.choices], _chosen_value(option)
+
+
+def _chosen_value(option: Any) -> str | None:
+    current = option.current
+    return current if isinstance(current, str) else None
+
+
+@command(name="agent.choose")
+async def agent_choose(what: str) -> None:
+    """Choose the mode, the model or the effort of this conversation's
+    agent (WHAT is `mode`, `model` or `effort`) from a menu at the pointer,
+    which a click on it in the input cell shows (doc/ACP.md 10.4).  Where
+    the frontend shows no such menu, it is asked in the prompt area."""
+    choose = {"mode": agent_mode, "model": agent_model, "effort": agent_effort}.get(what)
+    if choose is None:
+        raise RigError(f"There is nothing called {what!r} to choose: mode, model or effort")
+    session = _here()
+    offered, current = _values(session, what)
+    if not offered:
+        raise RigError(f"{session.title} offers no choice of {what}")
+    frame = _frame()
+    if not frame.draws_menus:
+        await choose()
+        return
+    items = [
+        {"id": value, "label": f"{'✓' if value == current else '   '}  {name}"}
+        for value, name, _ in offered
+    ]
+    chosen = await links.menu(frame, items)
+    if chosen is not None and chosen != current:
+        await choose(chosen)
+
+
+@command(name="agent.next_mode")
+async def agent_next_mode() -> None:
+    """Put this conversation's agent in its next mode, and after the last in
+    the first.  A mode in which the agent does not ask before it acts is
+    passed over: `agent.mode` chooses it, after it asks."""
+    session = _here()
+    offered = [m for m in session.mode_choices() if m[0] not in session.profile.unguarded]
+    if not offered:
+        raise RigError(f"{session.title} offers no modes")
+    mode = session.mode
+    values = [value for value, _, _ in offered]
+    at = values.index(mode[0]) + 1 if mode is not None and mode[0] in values else 0
+    chosen = offered[at % len(offered)]
+    await _told(session, session.set_mode(chosen[0]))
+    ed.message(f"{session.title}: mode {chosen[1]}")
 
 
 @command(name="agent.set")

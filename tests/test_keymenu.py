@@ -450,12 +450,25 @@ def test_a_menu_that_stays_is_put_away_while_a_prompt_has_the_keys(ui: HeadlessU
     assert ui.prompt is None
     menu = shown(ui)
     assert menu is not None and menu["name"] == "t"
-    # And one cannot be opened from a prompt.
-    ui.keys("q", "M-x")
-    ui.keys("C-;")
-    assert "cannot be opened while a prompt has the keyboard" in ui.message
-    ui.keys("C-g")
+
+
+def test_a_menu_opens_from_a_prompt_and_has_its_keys(ui: HeadlessUI) -> None:
+    ui.keys("M-x")
+    ui.type("wr")
+    ui.keys("C-;")  # C-; works wherever the keyboard is
+    menu = shown(ui)
+    assert menu is not None and menu["name"] == "main"
+    ui.keys("t")  # a key of the menu, and not typed into the prompt
+    menu = shown(ui)
+    assert menu is not None and menu["name"] == "toggle" and menu["back"] == ["Main"]
+    ui.keys("<backspace>")  # back to the first menu, which still has the keys
+    menu = shown(ui)
+    assert menu is not None and menu["name"] == "main"
+    ui.keys("C-g")  # the menu closes; the prompt is as it was
     assert shown(ui) is None
+    assert ui.prompt is not None and ui.prompt.endswith("wr")
+    ui.keys("C-g")
+    assert ui.prompt is None
 
 
 def test_the_value_of_an_option_is_beside_its_item(ui: HeadlessUI) -> None:

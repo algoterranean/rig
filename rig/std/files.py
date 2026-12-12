@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import string
 from pathlib import Path
 from typing import Annotated, Any, cast
 
@@ -24,11 +25,17 @@ Option(
 )
 
 
+# What answers a question of `choice` at once.
+_ONE_KEY = frozenset(string.ascii_lowercase + string.digits)
+
+
 async def choice(question: str, answers: dict[str, str]) -> str:
     """Ask QUESTION in the prompt area.  ANSWERS has a letter for each answer
     and the word that it stands for; either may be typed.  Returns the word,
-    or "" for anything else, which every caller takes as "do nothing"."""
-    typed = (await ed.minibuffer.read(question)).strip().lower()
+    or "" for anything else, which every caller takes as "do nothing".  One
+    letter or digit answers as soon as it is typed, with no Return: one with
+    no answer, such as the `n` of "(y yes, n no)", is the "" of doing nothing."""
+    typed = (await ed.minibuffer.read(question, keys=_ONE_KEY)).strip().lower()
     if typed in answers:
         return answers[typed]
     return typed if typed in answers.values() else ""

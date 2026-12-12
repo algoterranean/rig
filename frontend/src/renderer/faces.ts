@@ -51,6 +51,8 @@ export function declarations(attrs: FaceAttrs): string {
   if (underline) out.push(`text-decoration-color: ${underline}`);
   const box = colour(attrs["box"]);
   if (attrs["box"]) out.push(`outline: 1px solid ${box ?? "currentColor"}`, "outline-offset: -1px");
+  // Text that a click follows: the pointer over it is a hand.
+  if (attrs["pointer"] === true) out.push("cursor: pointer");
   const lineHeight = attrs["line_height"];
   if (typeof lineHeight === "number" && lineHeight > 0 && lineHeight < 10) out.push(`line-height: ${lineHeight}`);
   return out.join("; ");

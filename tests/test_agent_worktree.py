@@ -916,13 +916,11 @@ def test_a_second_session_is_offered_a_worktree_and_neither_sees_the_others_edit
         "kit is at work in this project. Give the new session a worktree of its own? (y yes, n no) ",
     )
     ui.type("q")
-    ui.keys("<return>")
     assert "No session was started" in ui.message
     assert value(ui, "len(_agent.sessions())") == 1
     ask_for(ui, "kit")
     until(ui, lambda: bool(ui.prompt_label()))
     ui.type("y")
-    ui.keys("<return>")
     asked(ui, "Branch of the worktree (default kit-1): ")
     ui.keys("<return>")
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 2)
@@ -973,7 +971,6 @@ def test_a_shared_tree_is_said_in_the_review(ui: HeadlessUI, repo: Path) -> None
     ask_for(ui, "kit")
     until(ui, lambda: bool(ui.prompt_label()))
     ui.type("n")
-    ui.keys("<return>")
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 2)
     wait_for(ui, "idle")
     assert value(ui, f"(str({S}.root), {S}.worktree)") == (str(repo), None)
@@ -1050,7 +1047,6 @@ def test_the_setup_line_of_a_project_is_asked_about_and_run(ui: HeadlessUI, repo
     assert line in shown and "/.rig/settings.toml names this command line" in shown
     # A line that is refused is not run, and the session starts in the bare worktree.
     ui.type("n")
-    ui.keys("<return>")
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 1)
     wait_for(ui, "idle")
     first = home(repo) / "kit-1"
@@ -1059,7 +1055,6 @@ def test_the_setup_line_of_a_project_is_asked_about_and_run(ui: HeadlessUI, repo
     # It is asked again, and a yes is kept for the project and the line.
     ask_with_default_branch()
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: value(ui, "len(_agent.sessions())") == 2)
     wait_for(ui, "idle")
     second = home(repo) / "kit-2"
@@ -1148,12 +1143,10 @@ def test_a_session_that_did_nothing_leaves_no_worktree_and_one_with_work_leaves_
         "The changes will be lost. (y yes, n no) "
     )
     ui.type("n")
-    ui.keys("<return>")
     assert "The worktree kit-2 was not removed" in ui.message and tree.is_dir()
     on_row(ui, "kit-2")
     ui.keys("k")
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: not home(repo).exists())
     assert branches(repo) == ["main"]
     until(ui, lambda: "Rig has made no worktree for this project." in value(ui, f"{LIST}.text"))
@@ -1359,7 +1352,6 @@ def test_a_worktree_that_git_will_not_remove_is_kept_and_asked_about(
         f"Git did not remove the worktree kit-1: {said}. Remove it all the same? (y yes, n no) ",
     )
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: not home(repo).exists())
     assert branches(repo) == ["main"]
 
@@ -1387,7 +1379,6 @@ def test_removing_from_a_conversation_whose_session_has_ended(ui: HeadlessUI, re
         "The changes will be lost. (y yes, n no) ",
     )
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: not home(repo).exists())
     # The conversation of the session went with its directory.
     until(ui, lambda: value(ui, "_agent.sessions()") == [])

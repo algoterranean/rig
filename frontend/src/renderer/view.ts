@@ -33,6 +33,8 @@ export interface ViewHost {
   gridSized(view: number, cols: number, rows: number): void;
   /** The wheel was turned over a view whose wheel is its program's: up (4) or down (5), at a place in the text. */
   wheel(view: number, button: number, line: number, offset: number): void;
+  /** Run a command of the engine, as a click on a choice in a field's row of information does. */
+  command(name: string, args: string[]): void;
 }
 
 /** What is under a point in a view: where in the text, or which part of the view. */
@@ -97,9 +99,20 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
       // The row of information, inside the field's border and under what is typed.
       const row = document.createElement("div");
       row.className = "rig-inline-info";
-      for (const text of info) {
+      for (const items of info) {
         const part = document.createElement("span");
-        part.textContent = text; // text, never markup
+        part.className = "rig-inline-info-side";
+        for (const item of items) {
+          const piece = document.createElement("span");
+          piece.textContent = item.text; // text, never markup
+          const command = item.command;
+          if (command) {
+            // A choice, such as the model of a conversation: a click shows a menu of them.
+            piece.className = "rig-inline-info-choice";
+            piece.addEventListener("click", () => host?.command(command[0], command.slice(1)));
+          }
+          part.append(piece);
+        }
         row.append(part);
       }
       span.append(row);
@@ -381,6 +394,10 @@ export class ViewElement {
         // Not a line of the text: nothing that looks for those is to find it.
         el.classList.replace("rig-line", "rig-sticky-row");
         el.setAttribute("aria-hidden", "true"); // the line itself is in the text
+        // One row high: the room that a row has above or below its text in
+        // the text is left out, or the text would be pushed out of the row.
+        const content = el.querySelector<HTMLElement>(".rig-content");
+        if (content) content.style.paddingTop = content.style.paddingBottom = "";
         this.stickyEls.set(line, el);
       }
       el.dataset["stickyLine"] = String(row.scope.first);
@@ -391,8 +408,10 @@ export class ViewElement {
       // A row that is pushed out slides under the rows above it.
       el.style.zIndex = String(rows.length - index);
       // The margins of the text (FRONTEND 5.3) are those of the rows over it.
-      el.style.paddingLeft = this.linesEl.style.paddingLeft;
-      el.style.paddingRight = this.linesEl.style.paddingRight;
+      // They are outside the row, as they are outside a line of the text, so
+      // that a row's ground (a user's message in a conversation) is no wider.
+      el.style.left = this.linesEl.style.paddingLeft || "0";
+      el.style.right = this.linesEl.style.paddingRight || "0";
       el.classList.toggle("rig-sticky-last", index === rows.length - 1);
       ordered.push(el);
     });
@@ -508,6 +527,8 @@ export class ViewElement {
     // its top, the last at its bottom, and a block of one row at all four.
     const radius = CORNERS[String(attrs["corners"])];
     if (radius) el.style.borderRadius = radius;
+    // A rule across the top of a row: between the rows of a box.
+    if (attrs["rule"] === "top") el.classList.add("rig-rule-top");
     if (em(attrs["spacing_before"])) content.style.paddingTop = em(attrs["spacing_before"]);
     if (em(attrs["spacing_after"])) content.style.paddingBottom = em(attrs["spacing_after"]);
     for (const run of line[1]) content.append(runSpan(run, ViewElement.host));

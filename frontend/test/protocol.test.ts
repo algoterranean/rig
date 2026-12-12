@@ -74,6 +74,8 @@ test("face declarations", () => {
   assert.equal(declarations({ family: "Inter, Helvetica Neue", size: "12pt" }), 'font-family: "Inter", "Helvetica Neue", sans-serif; font-size: 12pt');
   // A generic family is unquoted, and a list that ends in one needs no other.
   assert.equal(declarations({ family: "system-ui" }), "font-family: system-ui");
+  // A face that a click follows makes the pointer a hand.
+  assert.equal(declarations({ fg: "#3366ff", pointer: true }), "color: #3366ff; cursor: pointer");
   assert.equal(declarations({ family: "ui-monospace, Menlo, monospace" }), 'font-family: ui-monospace, "Menlo", monospace');
 });
 

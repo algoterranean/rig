@@ -40,7 +40,9 @@ async def install_grammar(name: str = "") -> None:
     pin = _pin(name)
     if grammars.compiler() is None:
         raise RigError("A C compiler is needed to build a grammar, and none was found")
-    answer = await ed.minibuffer.read(f"Fetch {pin.url} and compile it on this machine? (y or n) ")
+    answer = await ed.minibuffer.read(
+        f"Fetch {pin.url} and compile it on this machine? (y or n) ", keys="yn"
+    )
     if answer.strip().lower() not in ("y", "yes"):
         ed.message("Nothing was fetched")
         return
@@ -103,7 +105,8 @@ async def toggle_tree_sitter() -> None:
         # the whole editor and lasts until it is restarted, so it is asked.
         answer = await ed.minibuffer.read(
             "Loading tree-sitter turns the global interpreter lock back on "
-            "until the editor is restarted. Load it? (y or n) "
+            "until the editor is restarted. Load it? (y or n) ",
+            keys="yn",
         )
         if answer.strip().lower() not in ("y", "yes"):
             ed.message("Tree-sitter was not loaded")

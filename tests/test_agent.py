@@ -251,7 +251,7 @@ def test_a_tool_call_is_drawn_again_in_place(ui: HeadlessUI, project: Path) -> N
     send(ui, "tool")
     wait_for(ui, "idle")
     assert text(ui).split("\n\n", 1)[1] == (
-        "tool\n\nI will read it.\n\n  ● Read   notes.txt  done\n\nIt says hello.\n\n"
+        "tool\n\nI will read it.\n\nRead notes.txt\n\nIt says hello.\n\n"
     )
     # A second turn goes after the first.
     send(ui, "again")
@@ -322,7 +322,7 @@ def test_cancelling_a_turn(ui: HeadlessUI, project: Path, tmp_path: Path) -> Non
     ui.keys("C-c", "C-c")
     wait_for(ui, "idle")
     assert text(ui).split("\n\n", 1)[1] == (
-        "wait\n\nWorking on it.\n\n  ⊘ Run    sleep 600  cancelled\n\nstopped: cancelled\n\n"
+        "wait\n\nWorking on it.\n\nRun sleep 600  cancelled\n\nstopped: cancelled\n\n"
     )
     assert any(m.get("method") == "session/cancel" for m in recorded(record))
     # With no turn to stop, the command says so.
@@ -330,7 +330,7 @@ def test_cancelling_a_turn(ui: HeadlessUI, project: Path, tmp_path: Path) -> Non
     assert "is not working" in ui.message
 
 
-OPTIONS_LINE = "      a Allow   A Always allow   r Reject   Allow for this file\n"
+OPTIONS_LINE = "    a Allow   A Always allow   r Reject   Allow for this file\n"
 
 
 def test_a_permission_request_is_drawn_under_its_tool_call(
@@ -342,7 +342,7 @@ def test_a_permission_request_is_drawn_under_its_tool_call(
     wait_for(ui, "asking")
     # The options are under the tool call, and nothing is asked in the
     # prompt area: what is typed next is text.
-    assert f"  ○ Edit   Edit notes.txt  needs you\n{OPTIONS_LINE}" in text(ui)
+    assert f"Edit notes.txt  needs you\n{OPTIONS_LINE}" in text(ui)
     assert asked(ui) == "" and value(ui, "_f.key_waiters") == []
     assert "Scripted agent asks: Edit notes.txt" in ui.message
     ui.type("a")
@@ -351,7 +351,7 @@ def test_a_permission_request_is_drawn_under_its_tool_call(
     ui.keys("C-c", "C-a")
     wait_for(ui, "idle")
     assert "The answer was allow." in text(ui) and value(ui, f"{S}.cell.text") == "a"
-    assert "  ● Edit   Edit notes.txt  done\n\nThe answer was allow." in text(ui)
+    assert "\nEdited notes.txt\n\nThe answer was allow." in text(ui)
     assert OPTIONS_LINE not in text(ui)
     assert answers(record)[-1] == {"outcome": {"outcome": "selected", "optionId": "allow"}}
     # In the conversation a plain key is a command: A always allows, r rejects.
@@ -404,7 +404,9 @@ def test_each_option_is_a_link(ui: HeadlessUI, project: Path, tmp_path: Path) ->
     # The spans of the options went with them.
     assert (
         value(
-            ui, f"[s.get('agent_link') for s in {S}.buffer.layer('agent') if s.get('agent_link')]"
+            ui,
+            f"[s.get('agent_link') for s in {S}.buffer.layer('agent') "
+            "if s.get('agent_link') and s.get('agent_link')[0] == 'answer']",
         )
         == []
     )
@@ -421,18 +423,19 @@ def test_two_requests_at_once_are_answered_oldest_first(
     # Each is under its own tool call.
     assert text(ui).count(OPTIONS_LINE) == 2
     assert (
-        f"  ○ Edit   Edit notes.txt  needs you\n{OPTIONS_LINE}"
-        f"  ○ Edit   Edit other.txt  needs you\n{OPTIONS_LINE}"
+        f"Edited 2 files  needs you\nEdit notes.txt  needs you\n{OPTIONS_LINE}"
+        f"Edit other.txt  needs you\n{OPTIONS_LINE}"
     ) in text(ui)
     ui.keys("C-c", "C-a")
     until(ui, lambda: value(ui, f"len({S}.requests)") == 1)
     ui.eval(f"{S}.flush()")
     assert state(ui) == "asking" and text(ui).count(OPTIONS_LINE) == 1
-    assert "  ○ Edit   Edit notes.txt  waiting\n  ○ Edit   Edit other.txt  needs you\n" in text(ui)
+    assert "Edit notes.txt  waiting\nEdit other.txt  needs you\n" in text(ui)
     ui.keys("C-c", "C-r")
     wait_for(ui, "idle")
     assert "The answers were allow and reject." in text(ui)
-    assert "  ● Edit   Edit notes.txt  done\n  ✗ Edit   Edit other.txt  failed\n" in text(ui)
+    # Nothing wants the user now: the group is closed again, as one line.
+    assert "\nEdited 2 files  failed\n" in text(ui) and "Edit other.txt" not in text(ui)
     assert [a["outcome"]["optionId"] for a in answers(record)] == ["allow", "reject"]
     # The second may be answered first, by its own link.
     send_from(ui, "asktwo")
@@ -458,10 +461,7 @@ def test_cancelling_answers_every_waiting_request(
     ui.call("agent.cancel")
     wait_for(ui, "idle")
     assert value(ui, f"{S}.requests") == [] and OPTIONS_LINE not in text(ui)
-    assert text(ui).endswith(
-        "\n  ⊘ Edit   Edit notes.txt  cancelled\n  ⊘ Edit   Edit other.txt  cancelled\n"
-        "\nstopped: cancelled\n\n"
-    )
+    assert text(ui).endswith("\nEdited 2 files  cancelled\n\nstopped: cancelled\n\n")
     assert answers(record) == [{"outcome": {"outcome": "cancelled"}}] * 2
     # The next key is a key again.
     ui.type("ok")
@@ -483,7 +483,7 @@ def test_a_request_is_never_answered_without_a_person(ui: HeadlessUI, project: P
     os.kill(pid, 9)
     wait_for(ui, "failed")
     assert value(ui, f"{S}.requests") == [] and OPTIONS_LINE not in text(ui)
-    assert "  ⊘ Edit   Edit notes.txt  cancelled\n" in text(ui)
+    assert "\nEdit notes.txt  cancelled\n" in text(ui)
 
 
 def test_a_request_for_a_conversation_that_is_not_on_screen(
@@ -546,9 +546,7 @@ def test_a_request_for_a_conversation_that_is_not_on_screen(
 
 def test_a_request_before_the_session_has_started(ui: HeadlessUI, project: Path) -> None:
     start(ui, project, "asks", wanted="asking")
-    assert "  ○ Tool   Trust the files in" in text(
-        ui
-    ) and "      A Trust   r Do not trust\n" in text(ui)
+    assert "\nTool Trust the files in" in text(ui) and "    A Trust   r Do not trust\n" in text(ui)
     ui.keys("C-c", "C-r")
     wait_for(ui, "idle")
 
@@ -627,7 +625,7 @@ def test_a_process_that_dies_in_the_middle_of_a_turn(ui: HeadlessUI, project: Pa
     assert text(ui).split("\n\n", 1)[1] == (
         "die\n"
         "\nBefore it broke.\n"
-        "\n  ⊘ Run    make  cancelled\n"
+        "\nRun make  cancelled\n"
         "\nScripted agent stopped: its process exited with status 3.\n"
         "The last of what it wrote:\n"
         "acpkit: it broke\n"
@@ -950,14 +948,12 @@ def test_the_first_start_in_a_project_is_asked_about_once(ui: HeadlessUI, projec
     assert "It follows the instructions in this project's files." in question
     # No: no session, no process, and nothing is kept.
     ui.type("n")
-    ui.keys("<return>")
     assert value(ui, "_agent.sessions()") == [] and "was not started" in ui.message
     assert not (Path(value(ui, "str(paths.data_dir())")) / "trusted-agents.json").exists()
     # It is asked again, and a yes is kept.
     ask_for("kit")
     assert ui.prompt_label().startswith("Start Scripted agent in ")
     ui.type("y")
-    ui.keys("<return>")
     wait_for(ui, "idle")
     # A second conversation of the same agent in the same project is not asked about.
     ask_for("kit")
@@ -1043,7 +1039,7 @@ def test_a_long_conversation_loses_its_oldest_entries(ui: HeadlessUI, project: P
     # What is left is what the session thinks is there: a later change lands in its place.
     send(ui, "tool")
     wait_for(ui, "idle")
-    assert text(ui).endswith("\n  ● Read   notes.txt  done\n\nIt says hello.\n\n")
+    assert text(ui).endswith("\nRead notes.txt\n\nIt says hello.\n\n")
 
 
 def test_a_message_of_megabytes_is_written_in_pieces(ui: HeadlessUI, project: Path) -> None:
@@ -1201,8 +1197,7 @@ def test_a_change_is_seen_before_it_is_allowed(
     wait_for(ui, "asking")
     # The counts of the lines added and removed are on the tool call's line.
     assert (
-        "  ○ Edit   notes.txt  +2 -0  needs you\n"
-        "      a Allow   A Always allow   r Reject   d diff\n"
+        "Edit notes.txt  +2  needs you\n    a Allow   A Always allow   r Reject   d diff\n"
     ) in text(ui)
     # C-c C-d in the cell compares what the file holds with what it would hold.
     ui.keys("C-c", "C-d")
@@ -1238,7 +1233,7 @@ def test_a_change_is_seen_before_it_is_allowed(
     assert value(ui, "(_f.focus.buffer.file.name, _f.focus is _f.window)") == ("notes.txt", True)
     ui.call("agent.show")
     # `d` on the tool call, and the link, do the same; a second comparison takes the first's place.
-    go_to(ui, "  ○ Edit   notes.txt")
+    go_to(ui, "Edit notes.txt")
     ui.keys("d")
     assert value(ui, "_f.diff.new_buffer.name") == "*notes.txt: after*"
     ui.eval(f"_agent._follow({S}, {text(ui).index('d diff')})")
@@ -1248,12 +1243,12 @@ def test_a_change_is_seen_before_it_is_allowed(
     in_conversation(ui)
     ui.keys("a")
     wait_for(ui, "idle")
-    assert "  ● Edit   notes.txt  +2 -0  done\n" in text(ui)
+    assert "\nEdited notes.txt  +2\n" in text(ui)
     assert answers(record)[-1]["outcome"]["optionId"] == "allow"
     # A tool call that carries no change has nothing to compare.
     send_from(ui, "tool")
     wait_for(ui, "idle")
-    go_to(ui, "  ● Read   notes.txt")
+    go_to(ui, "Read notes.txt")
     ui.keys("d")
     assert "no change to compare" in ui.message
 
@@ -1266,7 +1261,7 @@ def test_moving_among_tool_calls_and_opening_one(ui: HeadlessUI, project: Path) 
     ui.eval(f"{S}.cancel()")
     wait_for(ui, "idle")
     shown = text(ui)
-    places = [shown.index(line) for line in ("  ● Read ", "  ● Run ", "  ⊘ Edit ")]
+    places = [shown.index(line) + 1 for line in ("\nRead notes.txt", "\nRan ", "\nEdit notes.txt")]
     # n and p go from one tool call to the next, from wherever the cursor is.
     in_conversation(ui)
     ui.eval("_f.focus.selections.set([(0, 0)])")
@@ -1279,29 +1274,40 @@ def test_moving_among_tool_calls_and_opening_one(ui: HeadlessUI, project: Path) 
     assert "No more tool calls" in ui.message
     ui.keys("p")
     assert value(ui, "_f.focus.cursor.pos") == places[1]
-    # From inside the lines of a tool call, p goes to the one before it.
-    ui.eval(f"_f.focus.selections.set([({shown.index('line 3')}, ) * 2])")
+    # From inside the line of a tool call, p goes to the one before it.
+    ui.eval(f"_f.focus.selections.set([({places[1] + 2}, ) * 2])")
     ui.keys("p")
     assert value(ui, "_f.focus.cursor.pos") == places[0]
     ui.keys("p")
     assert "No earlier tool calls" in ui.message
-    # <return> on a tool call opens its file at its line, in the other window.
+    # <return> on a tool call opens it.  Its details say where it worked, and
+    # <return> there opens the file at its line, in the other window.
+    ui.keys("<return>")
+    ui.eval(f"{S}.flush()")
+    shown = text(ui)
+    assert shown.index("\n    ", places[0]) < shown.index("\nRan ")
+    ui.eval(f"_f.focus.selections.set([({shown.index(chr(10) + '    ', places[0]) + 5}, ) * 2])")
     ui.keys("<return>")
     assert value(ui, "_f.focus.buffer.file.name") == "notes.txt"
     assert value(ui, f"any(w.buffer is {S}.buffer for w in _f.windows())") is True
-    # The output of a tool shows its first lines, and <return> below them
-    # shows all of it, there.
-    assert "      line 3\n      … 9 more lines\n" in shown and "line 4" not in shown
+    # The output of an open tool call shows its first lines, and <return>
+    # below them shows all of it, there.
+    ui.eval("ed.options.agent_tool_output_lines = 3")
+    in_conversation(ui)
+    click(ui, "\nRan "[1:])
+    ui.eval(f"{S}.flush()")
+    shown = text(ui)
+    assert "    line 3\n    … 9 more lines\n" in shown and "line 4" not in shown
     go_to(ui, "… 9 more lines")
     ui.keys("<return>")
     ui.eval(f"{S}.flush()")
-    opened = "".join(f"      line {n}\n" for n in range(1, 13)) + "      show less\n"
+    opened = "".join(f"    line {n}\n" for n in range(1, 13)) + "    show less\n"
     assert opened in text(ui) and "more lines" not in text(ui)
     # "show less" folds it again.
     go_to(ui, "show less")
     ui.keys("<return>")
     ui.eval(f"{S}.flush()")
-    assert "      line 3\n      … 9 more lines\n" in text(ui) and "line 4" not in text(ui)
+    assert "    line 3\n    … 9 more lines\n" in text(ui) and "line 4" not in text(ui)
     # A click on one of its lines opens it too.
     click(ui, "line 2")
     ui.eval(f"{S}.flush()")
@@ -1324,7 +1330,7 @@ def test_moving_among_tool_calls_and_opening_one(ui: HeadlessUI, project: Path) 
     # The option says how many lines, for every conversation.
     ui.eval("ed.options.agent_tool_output_lines = 2")
     ui.eval(f"{S}.flush()")
-    assert "      line 2\n      … 10 more lines\n" in text(ui) and "line 3" not in text(ui)
+    assert "    line 2\n    … 10 more lines\n" in text(ui) and "line 3" not in text(ui)
     # <return> anywhere else moves to the input cell.
     go_to(ui, text(ui).split("\n", 1)[0])  # the header
     ui.keys("<return>")
@@ -1479,6 +1485,17 @@ def test_a_link_in_an_agents_message_opens_in_the_browser(engine: Any, project: 
             f"{S}.flush()"
         )
         in_conversation(ui)
+        # The pointer over a link is a hand: its face says so to the frontend.
+        ui.idle()
+        view = ui.view_showing("*agent: kit*")
+        assert view is not None
+        runs = [run for line in view.lines for run in line[1] if isinstance(run[1], str)]
+        assert ui.model.faces[next(run[2] for run in runs if run[1].startswith("the "))].get(
+            "pointer"
+        )
+        assert not ui.model.faces[next(run[2] for run in runs if run[1].startswith("See "))].get(
+            "pointer"
+        )
         # A click on a link opens its address.
         click(ui, "the **docs**")
         assert value(ui, "_opened") == ["https://example.com/d"]
@@ -1546,6 +1563,36 @@ def test_below_a_turn_is_how_long_it_took_and_when_it_ended(ui: HeadlessUI, proj
     assert "Worked for" not in text(ui)
 
 
+def test_a_click_on_the_sign_after_a_group_opens_it(ui: HeadlessUI, project: Path) -> None:
+    start(ui, project)
+    ui.eval(
+        f"_t = {S}.transcript\n"
+        "for _gi, _gtitle in enumerate(('date', 'uname -m')):\n"
+        "    _t.apply(_acp.ToolCall(f'g{_gi}', _gtitle, kind='execute', status='completed'))\n"
+        f"{S}.flush()"
+    )
+    in_conversation(ui)
+
+    def press_after(words: str) -> None:
+        """Press the mouse just after the text of the line that WORDS
+        begins, where the sign that it opens is drawn."""
+        shown = text(ui)
+        at = shown.index(words)
+        line = shown.count("\n", 0, at) + 1
+        length = len(shown[at : shown.index("\n", at)])
+        view = value(ui, f"next(w.id for w in _f.windows() if w.buffer is {S}.buffer)")
+        ui.client.notify("input.mouse", 1, "press", 1, "", view, "text", line, length)
+        ui.idle()
+        ui.eval(f"{S}.flush()")
+
+    press_after("Ran 2 commands")
+    assert "\nRan date\nRan uname -m\n" in text(ui)
+    press_after("Ran date")  # a tool call's sign opens its details
+    assert value(ui, f"{S}.transcript.entries[-2].open") is True
+    press_after("Ran 2 commands")
+    assert "Ran date" not in text(ui)
+
+
 def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
 
@@ -1555,21 +1602,69 @@ def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> N
         assert view is not None
         return view.lines[-1][1][-1][1]  # the object of the line that the cell is in
 
+    def row(mode: str, model: str, effort: str) -> list[Any]:
+        def item(text: str, what: str) -> dict[str, Any]:
+            return {"text": text, "command": ["agent.choose", what]}
+
+        return [[item(mode, "mode")], [item(model, "model"), item(effort, "effort")]]
+
     # Two lines while it holds fewer, 80 columns at most in the middle of its
-    # line, and a row under what is typed for the mode and the model.
+    # line, and a row under what is typed: the mode at the left, and the
+    # model and the effort at the right, each of which a click chooses.
     cell = value(ui, f"{S}.cell.view.id")
     assert told() == {
         "minibuffer": cell,
         "lines": [2, 12],
         "width": 80,
-        "info": ["Default", "Large"],
+        "info": row("Default", "Large", "Medium"),
         "covers": 0,
     }
     # The row follows the session, as the header does.
     ui.call("agent.mode", "plan")
-    until(ui, lambda: value(ui, f"{S}.cell.info") == ("Plan", "Large"))
-    assert told()["info"] == ["Plan", "Large"]
+    until(ui, lambda: told()["info"] == row("Plan", "Large", "Medium"))
     assert value(ui, f"_f.focus is {S}.cell.view") is True
+
+
+def test_the_mode_model_and_effort_are_chosen_from_a_menu(engine: Any, project: Path) -> None:
+    drawing = {"capabilities": [*WORKBENCH["capabilities"], "context_menu"]}
+    with HeadlessUI(engine, rows=24, cols=90, attach=drawing) as ui:
+        prepare(ui)
+        ui.call("project.add", str(project))
+        start(ui, project)
+        asked: list[Any] = []
+        answers = iter(["small", "high", "large", None, "plan"])
+
+        def answer(items: Any) -> Any:
+            asked.append(items)
+            return next(answers)
+
+        ui.client.request_handlers["ui.context_menu"] = answer
+        # A click on the model shows its choices, with a mark at the one it is.
+        ui.call("agent.choose", "model")
+        until(ui, lambda: value(ui, f"{S}.model") == ("small", "Small"))
+        assert [item["label"] for item in asked[0]] == ["✓  Large", "     Small"]
+        assert "Scripted agent: model Small" in ui.message
+        # The effort is the agent's option of the category `thought_level`.
+        ui.call("agent.choose", "effort")
+        until(ui, lambda: value(ui, f"{S}.effort") == ("high", "High"))
+        assert [item["id"] for item in asked[1]] == ["low", "medium", "high"]
+        ui.call("agent.choose", "model")
+        until(ui, lambda: value(ui, f"{S}.model") == ("large", "Large"))
+        # Nothing chosen: nothing changes.
+        ui.call("agent.choose", "model")
+        ui.idle()
+        assert value(ui, f"{S}.model") == ("large", "Large") and len(asked) == 4
+        ui.call("agent.choose", "mode")
+        until(ui, lambda: value(ui, f"{S}.mode") == ("plan", "Plan"))
+        # Shift+Tab goes to the next mode, and after the last to the first.  A
+        # mode in which the agent does not ask is passed over.
+        in_conversation(ui)
+        ui.eval(f"_f.focus_view({S}.cell.view)")
+        ui.keys("S-<tab>")
+        until(ui, lambda: value(ui, f"{S}.mode") == ("default", "Default"))
+        ui.keys("S-<tab>")
+        until(ui, lambda: value(ui, f"{S}.mode") == ("plan", "Plan"))
+        assert "Scripted agent: mode Plan" in ui.message
 
 
 def test_modes_and_options(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
@@ -1600,6 +1695,7 @@ def test_modes_and_options(ui: HeadlessUI, project: Path, tmp_path: Path) -> Non
     ]
     assert value(ui, f"[(o.id, o.current) for o in {S}.options]") == [
         ("model", "small"),
+        ("effort", "medium"),
         ("fast", True),
     ]
     # What the agent refuses is said, and nothing changes.
@@ -1642,14 +1738,12 @@ def test_modes_that_are_an_option(ui: HeadlessUI, project: Path, tmp_path: Path)
         ui.client.notify("engine.call", command[0], list(command[1:]))
         until(ui, lambda: "will not ask before it acts. Use this mode?" in ui.prompt_label())
         ui.type("n")
-        ui.keys("<return>")
         until(ui, lambda: "The mode was not changed" in ui.message)
         assert value(ui, f"{S}.unguarded") is False
         ui.eval("ed.message('')")
     ui.client.notify("engine.call", "agent.set", ["Mode", "No questions"])
     until(ui, lambda: "Use this mode?" in ui.prompt_label())
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: value(ui, f"{S}.unguarded") is True)
     # Any other option is set with no question.
     ui.call("agent.set", "Fast", "on")
@@ -1669,7 +1763,6 @@ def test_a_mode_that_does_not_ask(ui: HeadlessUI, project: Path, tmp_path: Path)
     ui.keys("<return>")
     until(ui, lambda: "will not ask before it acts. Use this mode?" in ui.prompt_label())
     ui.type("n")
-    ui.keys("<return>")
     assert "The mode was not changed" in ui.message and value(ui, f"{S}.unguarded") is False
     assert not [m for m in recorded(record) if m.get("method") == "session/set_mode"]
     ui.keys("m")
@@ -1677,7 +1770,6 @@ def test_a_mode_that_does_not_ask(ui: HeadlessUI, project: Path, tmp_path: Path)
     ui.keys("<return>")
     until(ui, lambda: "Use this mode?" in ui.prompt_label())
     ui.type("y")
-    ui.keys("<return>")
     until(ui, lambda: value(ui, f"{S}.unguarded") is True)
     ui.eval(f"{S}.flush()")
     # The header says so, in a face of its own.
@@ -1901,7 +1993,7 @@ def test_the_outline_of_a_conversation(ui: HeadlessUI, project: Path) -> None:
     shown = text(ui)
     assert [shown[at:].split("\n", 1)[0] for _, _, at in found] == [
         "plan",
-        "  ● Read   notes.txt  done",
+        "Read notes.txt",
         "▍Plan",
     ]
     assert found[0][0] <= found[1][0] and found[1][1] <= found[0][1] <= found[2][0]
@@ -2039,7 +2131,9 @@ def type_in_notes(ui: HeadlessUI, project: Path) -> None:
 
 def answer(ui: HeadlessUI, key: str) -> None:
     ui.type(key)
-    ui.keys("<return>")
+    ui.idle()
+    if ui.prompt is not None:  # a question of one letter needs no Return
+        ui.keys("<return>")
 
 
 def test_unsaved_buffers_are_asked_about(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
@@ -2162,7 +2256,7 @@ def test_a_buffer_comes_up_to_date_when_the_agent_has_written_its_file(
     until(ui, lambda: value(ui, f"{NOTES}.text") == acpkit.NEW_TEXT)
     assert value(ui, f"({S}.state, {NOTES}.modified)") == ("working", False)
     ui.eval(f"{S}.flush()")
-    assert "  ● Edit   notes.txt  +2 -0  done\n" in text(ui)
+    assert "\nEdited notes.txt  +2\n" in text(ui)
     assert "differs from your unsaved text" not in text(ui)
     # The agent's edit is one step to undo (doc/ACP.md 21, item 3).
     ui.eval("_f.focus_view(_f.windows()[0])")
@@ -2193,7 +2287,7 @@ def test_an_edit_that_collides_with_unsaved_text(ui: HeadlessUI, project: Path) 
     # The buffer is left alone, and the conversation says so under the tool call.
     assert value(ui, f"({NOTES}.text, {NOTES}.modified)") == ("new hello\n", True)
     assert (
-        "  ● Edit   notes.txt  +2 -0  done\n      differs from your unsaved text: notes.txt\n"
+        "Edited notes.txt  +2\n    notes.txt\n    differs from your unsaved text: notes.txt\n"
     ) in text(ui)
     # The line is a link to a comparison: the file on disk at the left of the buffer.
     click(ui, "differs from your unsaved text")
@@ -2275,7 +2369,7 @@ def test_a_prompt_that_is_sent_while_a_turn_runs_is_queued(
     assert text(ui).split("\n\n", 1)[1] == (
         "wait\n"
         "\nWorking on it.\n"
-        "\n  ⊘ Run    sleep 600  cancelled\n"
+        "\nRun sleep 600  cancelled\n"
         "\nstopped: cancelled\n"
         "\nsay later\n"
         "\nlater \n"
@@ -2329,12 +2423,7 @@ def methods_sent(record: Path) -> list[str]:
     return [name for name in found if name.startswith("session/") and name != "session/close"]
 
 
-LOADED = (
-    "\nWhat is {0} about?\n"
-    "\n  ● Edit   notes.txt  done\n"
-    "  ⊘ Run    make  cancelled\n"
-    "\nIt is about: {1}.\n"
-)
+LOADED = "\nWhat is {0} about?\n\nEdited notes.txt, ran a command  cancelled\n\nIt is about: {1}.\n"
 
 
 def test_resuming_lists_the_sessions_and_loads_the_one_that_is_chosen(

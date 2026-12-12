@@ -1122,6 +1122,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.keymenu.KeyMenus.takes_keys",
+   "kind": "method",
+   "signature": "(self, frame: 'Frame') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.keys.describe",
    "kind": "function",
    "signature": "(keys: 'tuple[str, ...] | list[str]') -> 'str'",
@@ -1348,7 +1355,7 @@
   {
    "name": "rig.minibuffer.Minibuffer",
    "kind": "class",
-   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[str, str]' = ('', '')) -> 'None'",
+   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[InfoSide, InfoSide]' = ('', '')) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1369,7 +1376,7 @@
   {
    "name": "rig.minibuffer.Minibuffer.info",
    "kind": "property",
-   "signature": "(self) -> 'tuple[str, str]'",
+   "signature": "(self) -> 'tuple[InfoSide, InfoSide]'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1404,7 +1411,7 @@
   {
    "name": "rig.minibuffer.MinibufferAPI.read",
    "kind": "method",
-   "signature": "(self, label: 'str', *, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', multiline: 'bool' = False, masked: 'bool' = False, submit_selects: 'bool' = False) -> 'str'",
+   "signature": "(self, label: 'str', *, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', multiline: 'bool' = False, masked: 'bool' = False, submit_selects: 'bool' = False, keys: 'Collection[str]' = ()) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -3106,6 +3113,13 @@
    "name": "rig.window.Frame",
    "kind": "class",
    "signature": "(editor: 'Editor', conn: 'Connection', capabilities: 'list[str]') -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.window.Frame.balance",
+   "kind": "method",
+   "signature": "(self) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

@@ -60,6 +60,13 @@ def delete_window() -> None:
 
 
 @command
+def balance_windows() -> None:
+    """Make the windows share the main area evenly: those of a row the same
+    width, and those of a column the same height."""
+    ed.window.frame.balance()
+
+
+@command
 def delete_other_windows() -> None:
     """Make this window the only one in the main area."""
     frame = ed.window.frame

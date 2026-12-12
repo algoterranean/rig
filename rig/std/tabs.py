@@ -36,22 +36,36 @@ def previous_tab() -> None:
 
 
 @command(name="tabs.close")
-async def close_tab(name: str = "") -> None:
+async def close_tab(name: str = "", window_id: int = 0) -> None:
     """Close a tab: the window's own, or the one for the buffer called NAME.
     A project's tabs are its open buffers, so this closes the buffer, in
-    every window; one with changes that are not saved is asked about first."""
+    every window; one with changes that are not saved is asked about first.
+    WINDOW_ID is the window whose tab it is, when that is not the current
+    one.  A window whose last tab this was is closed too, when it is not
+    the only one, and the windows left share the main area evenly."""
     window: Window = ed.window
+    if window_id:
+        found = window.frame.views.get(window_id)
+        if not isinstance(found, Window) or found not in found.frame.windows():
+            raise RigError(f"No window {window_id}")
+        window = found
     buffer = ed.buffers.get(name) if name else window.buffer
     if buffer is None:
         raise RigError(f"No buffer called {name}")
     if buffer.modified and (buffer.file is not None or len(buffer) > 0):
         answer = await ed.minibuffer.read(
-            f"{buffer.name} has changes that are not saved. Close it anyway? (y or n) "
+            f"{buffer.name} has changes that are not saved. Close it anyway? (y or n) ",
+            keys="yn",
         )
         if answer.strip().lower() not in ("y", "yes"):
             ed.message("Nothing was closed")
             return
+    frame = window.frame
+    last = window.tabs == [buffer] and len(frame.windows()) > 1
     files.kill(buffer)
+    if last and window in frame.windows():
+        frame.delete_window(window)
+        frame.balance()
 
 
 @command(name="tabs.close_others")

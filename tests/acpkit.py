@@ -274,6 +274,18 @@ OPTIONS = [
         "currentValue": "large",
         "options": [{"value": "large", "name": "Large"}, {"value": "small", "name": "Small"}],
     },
+    {
+        "id": "effort",
+        "name": "Effort",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": "medium",
+        "options": [
+            {"value": "low", "name": "Low"},
+            {"value": "medium", "name": "Medium"},
+            {"value": "high", "name": "High"},
+        ],
+    },
     {"id": "fast", "name": "Fast", "type": "boolean", "currentValue": False},
 ]
 

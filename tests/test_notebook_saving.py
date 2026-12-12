@@ -406,7 +406,6 @@ def test_what_git_puts_back_is_read_as_cells(ui: HeadlessUI, repo: Path) -> None
     ui.client.notify("engine.call", "git.discard", ["n.ipynb"])
     wait_for(lambda: (ui.idle(), ui.prompt is not None)[1], "git.discard asking")
     ui.type("y")
-    ui.keys("<return>")
     wait_for(lambda: value(ui, "ed.buffer.line_text(4)") == "x = 2", "the cell to be put back")
     assert value(ui, "(ed.buffer.mode.name, ed.buffer.modified)") == ("notebook", False)
     assert value(ui, "ed.buffer.encoded()") == (repo / "n.ipynb").read_bytes()

@@ -26,9 +26,28 @@ test("the width is a whole number of columns, or nothing", () => {
 });
 
 test("the row of information has a left and a right, and is not there when both are empty", () => {
-  assert.deepEqual(fieldOf({ lines: [2, 12], info: ["Auto", "Large"] }).info, ["Auto", "Large"]);
-  assert.deepEqual(fieldOf({ lines: [2, 12], info: ["", "Large"] }).info, ["", "Large"]);
-  assert.deepEqual(fieldOf({ lines: [2, 12], info: ["Auto"] }).info, ["Auto", ""]);
-  assert.deepEqual(fieldOf({ lines: [2, 12], info: [7, "Large", "more"] }).info, ["", "Large"]);
-  for (const info of [["", ""], [], "Auto", null]) assert.equal(fieldOf({ lines: [2, 12], info }).info, null);
+  const plain = (text: string) => ({ text, command: null });
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: ["Auto", "Large"] }).info, [[plain("Auto")], [plain("Large")]]);
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: ["", "Large"] }).info, [[], [plain("Large")]]);
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: ["Auto"] }).info, [[plain("Auto")], []]);
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: [7, "Large", "more"] }).info, [[], [plain("Large")]]);
+  for (const info of [["", ""], [], "Auto", null, [[], []]]) assert.equal(fieldOf({ lines: [2, 12], info }).info, null);
+});
+
+test("a side of the row may be items, each a text and the command that a click on it runs", () => {
+  const info = [
+    [{ text: "Default", command: ["agent.choose", "mode"] }],
+    [{ text: "Large", command: ["agent.choose", "model"] }, { text: "High", command: ["agent.choose", "effort"] }, { text: "plain" }],
+  ];
+  assert.deepEqual(fieldOf({ lines: [2, 12], info }).info, [
+    [{ text: "Default", command: ["agent.choose", "mode"] }],
+    [
+      { text: "Large", command: ["agent.choose", "model"] },
+      { text: "High", command: ["agent.choose", "effort"] },
+      { text: "plain", command: null },
+    ],
+  ]);
+  // What is not an item is left out, and a command that is not a list of texts is none.
+  const odd = [[{ text: "" }, { command: ["x"] }, 3], [{ text: "a", command: ["x", 1] }, { text: "b", command: [] }]];
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: odd }).info, [[], [{ text: "a", command: null }, { text: "b", command: null }]]);
 });

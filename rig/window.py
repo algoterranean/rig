@@ -1211,6 +1211,30 @@ class Frame:
         self.schedule_update()
 
     @provisional("0.1")
+    def balance(self) -> None:
+        """Share the main area evenly: each window of a row has the same
+        width, and each of a column the same height, however the splits
+        that hold them are nested."""
+
+        def span(node: Any, direction: str) -> int:
+            # How many windows NODE has one after another in DIRECTION.
+            if not isinstance(node, Split):
+                return 1
+            spans = [span(child, direction) for child in node.children]
+            return sum(spans) if node.direction == direction else max(spans)
+
+        def even(node: Any) -> None:
+            if not isinstance(node, Split):
+                return
+            spans = [span(child, node.direction) for child in node.children]
+            node.ratios = [s / sum(spans) for s in spans]
+            for child in node.children:
+                even(child)
+
+        even(self.root)
+        self.schedule_update()
+
+    @provisional("0.1")
     def views_in_order(self) -> list[View]:
         """The windows, then the active tab of each visible panel, which is
         the order `other_view` steps through."""

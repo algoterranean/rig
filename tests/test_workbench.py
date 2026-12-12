@@ -477,7 +477,6 @@ def test_a_buffer_of_code_has_a_tree_sitter_item_in_the_status_bar(
         # again for the whole editor: that is asked, and "no" loads nothing.
         assert ui.prompt is not None and ui.prompt.startswith("Loading tree-sitter turns")
         ui.type("n")
-        ui.keys("<return>")
         assert ui.message == "Tree-sitter was not loaded"
         item = tree_item(ui)
         assert item is not None and item["on"] is False and "command" in item
@@ -485,7 +484,6 @@ def test_a_buffer_of_code_has_a_tree_sitter_item_in_the_status_bar(
         assert value(ui, "'tree_sitter' in __import__('sys').modules") is False
         click()
         ui.type("y")
-        ui.keys("<return>")
         kept = "always"
     assert ui.prompt is None
     assert value(ui, "_f.window.buffer.option_values") == {"tree_sitter": kept}
@@ -533,7 +531,6 @@ def test_a_parser_loaded_for_a_grammar_that_fails_still_serves_the_other_buffers
     ui.idle()
     assert ui.prompt is not None and ui.prompt.startswith("Loading tree-sitter turns")
     ui.type("y")
-    ui.keys("<return>")
     assert ui.message == "No parse tree for json: LookupError: its grammar is not built"
     if not value(ui, "'tree_sitter' in __import__('sys').modules"):
         pytest.skip("tree-sitter is not installed")

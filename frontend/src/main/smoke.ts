@@ -1701,7 +1701,7 @@ export async function runSmoke(
           if (!span || !row || !scroller || !inner) return null;
           const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
           return { box: box(span), line: box(span.parentElement), scroller: box(scroller)[3], row: box(inner)[3],
-            info: [...row.children].map((el) => el.textContent), infoBox: box(row) };
+            info: [...row.children].map((el) => [...el.children].map((item) => item.textContent).join(",")), infoBox: box(row) };
         })()`,
       );
       // A press on the row is the cell's: it takes the keyboard from the conversation.
@@ -1716,12 +1716,37 @@ export async function runSmoke(
           (field.box[2] as number) <= 0.86 * (field.line[2] as number) + 1 && (field.box[2] as number) > 0.3 * (field.line[2] as number) &&
           Math.abs(2 * (field.box[0] as number) + (field.box[2] as number) - 2 * (field.line[0] as number) - (field.line[2] as number)) <= 2 &&
           Math.abs(field.scroller - 2 * field.row) <= 1 &&
-          field.info.join("|") === "Default|Large" &&
+          field.info.join("|") === "Default|Large,Medium" &&
           // The row is inside the cell's box, under what is typed.
           (field.infoBox[1] as number) + (field.infoBox[3] as number) <= (field.box[1] as number) + (field.box[3] as number) &&
           (field.infoBox[1] as number) >= (field.box[1] as number) + field.scroller &&
           leftCell === "False" && backInCell === "True",
         { field, leftCell, backInCell },
+      );
+      // A click on the model shows a menu of the models, and what is chosen is set (doc/ACP.md 10.4).
+      // The menu is native, so the test answers it in place of the user.
+      const offeredModels: string[][] = [];
+      const chooseModel = async (choose: string) => {
+        shell.answerContextMenu = (items) => {
+          offeredModels.push(items.map((item) => item.label));
+          return choose;
+        };
+        const at = await js<number[] | null>(
+          `(() => { const item = [...document.querySelectorAll('.rig-inline-info-choice')].find((el) => el.textContent === ${JSON.stringify(choose === "small" ? "Large" : "Small")});
+            if (!item) return null; const r = item.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+        );
+        if (at) await mouseAt(Math.round(at[0] ?? 0), Math.round(at[1] ?? 0));
+        await frames(6);
+        await settle();
+        shell.answerContextMenu = null;
+        return pyText("_as.model[0]");
+      };
+      const toSmall = await chooseModel("small");
+      const toLarge = await chooseModel("large");
+      check(
+        "agent.a_click_on_the_model_chooses_it_from_a_menu",
+        toSmall === "'small'" && toLarge === "'large'" && offeredModels[0]?.join("|") === "✓  Large|     Small",
+        { toSmall, toLarge, offeredModels },
       );
       // Three lines: the cell has two while it holds fewer, and grows for the third.
       type("say one");
@@ -1773,7 +1798,7 @@ export async function runSmoke(
       );
       await settle();
       const drawnMarkdown = (await arrangement()).views.find((v) => v.id === talkId)?.text ?? "";
-      const boldRun = await js<{ weight: string; link: string; prose: string; code: string; proseWide: number; codeWide: number } | null>(
+      const boldRun = await js<{ weight: string; link: string; pointer: string; prose: string; code: string; proseWide: number; codeWide: number } | null>(
         `(() => { const lines = [...document.querySelectorAll('.rig-line .rig-content')];
           const line = lines.find((l) => l.textContent.includes('Bold words,'));
           if (!line) return null;
@@ -1787,6 +1812,7 @@ export async function runSmoke(
             el.append(probe); probe.textContent = 'iiiiiiii'; const i = probe.getBoundingClientRect().width;
             probe.textContent = 'MMMMMMMM'; const m = probe.getBoundingClientRect().width; probe.remove(); return m > 0 ? i / m : 0; };
           return { weight: bold ? getComputedStyle(bold).fontWeight : '', link: link ? getComputedStyle(link).textDecorationLine : '',
+            pointer: link ? getComputedStyle(link).cursor : '',
             prose: words ? getComputedStyle(words).fontFamily : '', code: code ? getComputedStyle(code).fontFamily : '',
             proseWide: words ? ratio(words) : 0, codeWide: code ? ratio(code) : 0 };
         })()`,
@@ -1796,7 +1822,7 @@ export async function runSmoke(
         "agent.markdown_is_drawn",
         drawnMarkdown.includes("Bold words, code and a link.") && drawnMarkdown.includes("• one\n• two") &&
           drawnMarkdown.includes("\nA heading") && !drawnMarkdown.includes("**") && !drawnMarkdown.includes("https://example.com") &&
-          boldRun !== null && Number(boldRun.weight) >= 600 && boldRun.link.includes("underline"),
+          boldRun !== null && Number(boldRun.weight) >= 600 && boldRun.link.includes("underline") && boldRun.pointer === "pointer",
         { drawnMarkdown: drawnMarkdown.slice(-400), boldRun },
       );
       // The conversation has room at its sides, and the user's ground has rounded corners (doc/ACP.md 10.8).
@@ -1816,6 +1842,50 @@ export async function runSmoke(
         room !== null && room.left >= 10 && room.right >= 10 && room.top === "8px 8px 0px 0px" && room.bottom === "0px 0px 8px 8px",
         { room },
       );
+      // Tool calls that follow one another are a group: one line, which a click opens into a box (doc/ACP.md 10.9).
+      await control.eval(
+        `from rig.agent import acp as _a\n_t = _as.transcript\n` +
+          `for _gi, (_gkind, _gtitle) in enumerate([('execute', 'date'), ('execute', 'uname -m'), ('read', 'demo.txt')]):\n` +
+          `    _t.apply(_a.ToolCall(f'g{_gi}', _gtitle, kind=_gkind, status='completed'))\n_as.flush()`,
+      );
+      await settle();
+      const groupLines = async () =>
+        js<{ text: string; rule: boolean; radius: string }[]>(
+          `[...document.querySelectorAll('.rig-line')].filter((l) => /Read demo.txt|ran 2 commands|Ran date|Ran uname/.test(l.textContent))
+            .map((l) => ({ text: l.textContent, rule: l.classList.contains('rig-rule-top'), radius: l.style.borderRadius }))`,
+        );
+      const closedGroup = await groupLines();
+      // The pointer over the sign that opens a group, and over its line, is a hand.
+      const signCursor = await js<string[]>(
+        `(() => { const l = [...document.querySelectorAll('.rig-line')].find((l) => l.textContent.includes('ran 2 commands'));
+          if (!l) return [];
+          const spans = [...l.querySelectorAll('.rig-content span')];
+          const sign = spans.find((span) => span.textContent === ' ›');
+          const words = spans.find((span) => span.textContent.includes('ran 2 commands'));
+          return [sign ? getComputedStyle(sign).cursor : '', words ? getComputedStyle(words).cursor : '']; })()`,
+      );
+      const headAt = await js<number[] | null>(
+        `(() => { const l = [...document.querySelectorAll('.rig-line')].find((l) => l.textContent.includes('ran 2 commands'));
+          // The sign that it opens, after the text: a click on it is the one that is checked.
+          const sign = l && [...l.querySelectorAll('.rig-content span')].find((span) => span.textContent === ' ›');
+          if (!sign) return null; const r = sign.getBoundingClientRect(); return [r.right - 2, r.top + r.height / 2]; })()`,
+      );
+      if (headAt) await mouseAt(Math.round(headAt[0] ?? 0), Math.round(headAt[1] ?? 0));
+      await settle();
+      const openGroup = await groupLines();
+      await shot("6-agent-tool-group");
+      check(
+        "agent.a_group_of_tool_calls_opens",
+        closedGroup.length === 1 && closedGroup[0]?.text === "Read demo.txt, ran 2 commands ›" &&
+          openGroup.map((l) => l.text).join("|") === "Read demo.txt, ran 2 commands ⌄|Ran date ›|Ran uname -m ›|Read demo.txt ›" &&
+          openGroup[1]?.radius === "8px 8px 0px 0px" && openGroup[3]?.radius === "0px 0px 8px 8px" &&
+          openGroup[2]?.rule === true && openGroup[1]?.rule === false &&
+          signCursor.join("|") === "pointer|pointer",
+        { closedGroup, openGroup, signCursor },
+      );
+      // The click gave the conversation the keyboard: what is typed next is for the cell.
+      await control.eval(`${fr}.focus_view(_as.cell.view)`);
+      await settle();
       // Below the last line of a turn is how long it took: under the text, which keeps its width (doc/ACP.md 10.8).
       const turnLine = await js<{ said: string; textHeight: number; rowHeight: number; under: boolean } | null>(
         `(() => { const line = [...document.querySelectorAll('.rig-line.rig-has-below')].find((l) => l.textContent.includes('Worked for'));
@@ -3593,6 +3663,34 @@ export async function runSmoke(
       await settle();
       const closed = await keyMenu();
       check("keymenu.q_closes_it", !closed.open && (await pyText(`${fr}.key_menu`)) === "None", { open: closed.open });
+
+      // C-; opens the menu from a prompt too, over the palette, and closing it leaves the prompt.
+      press("x", ["alt"]);
+      await settle();
+      type("wr");
+      await settle();
+      press(";", ["control"]);
+      await settle();
+      const overPrompt = await keyMenu();
+      const onTop = await js<boolean>(`(() => {
+        const r = document.querySelector('.rig-keymenu').getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!hit && !!hit.closest('.rig-keymenu');
+      })()`);
+      await shot("15c-key-menu-over-a-prompt");
+      press("g", ["control"]);
+      await settle();
+      const afterMenu = await ui();
+      const menuGone = await keyMenu();
+      press("g", ["control"]);
+      await settle();
+      check(
+        "keymenu.opens_from_a_prompt_over_its_palette",
+        overPrompt.open && overPrompt.title === "Main" && onTop &&
+          !menuGone.open && afterMenu.chrome.prompt !== null && afterMenu.chrome.promptText === "wr" &&
+          (await ui()).chrome.prompt === null,
+        { open: overPrompt.open, title: overPrompt.title, onTop, prompt: afterMenu.chrome.prompt, text: afterMenu.chrome.promptText },
+      );
     }
 
     // -- the scale of everything (FRONTEND 8.5, ALG-29) --------------------------------------------
@@ -5034,8 +5132,7 @@ export async function runSmoke(
       await new Promise((resolve) => setTimeout(resolve, 50));
       question = state.window.isDestroyed() ? "closed" : (await ui()).chrome.prompt;
     }
-    press("c");
-    press("Enter");
+    press("c"); // a letter answers with no Enter; one with no answer cancels
     await settle();
     const afterCancel = state.window.isDestroyed() ? null : (await ui()).chrome;
     check(

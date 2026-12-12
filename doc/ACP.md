@@ -538,7 +538,7 @@ start and one at its end, so that it can be replaced in place.
 | `tool_call` | One line: a sign for the status, the `kind` as a word, the `title`, and the status. The `locations` make the line a link to a file and a line. |
 | `tool_call_update` | The same entry, drawn again. Fields that are absent keep their value. |
 | a `diff` in a tool call's content | The counts of lines added and removed on the tool call's line. `d` opens the comparison (section 11.2). |
-| other content of a tool call | Folded, a preview under the tool call: its first `agent_tool_output_lines` lines that are not blank, each cut at 100 characters, and a line that says how many more there are. A click on the preview, or `RET` on it, opens the output in place: every line, blank ones too, up to 500 of them, and under them a link, "show less", that folds it again. An open output's lines are not links, so that a press there can start a selection. When there are more than 500 lines, a link above "show less" shows all of them in a buffer. |
+| other content of a tool call | In the tool call's details (section 10.9). Folded, a preview: its first `agent_tool_output_lines` lines that are not blank, each cut at 100 characters, and a line that says how many more there are. A click on the preview, or `RET` on it, opens the output in place: every line, blank ones too, up to 500 of them, and under them a link, "show less", that folds it again. An open output's lines are not links, so that a press there can start a selection. When there are more than 500 lines, a link above "show less" shows all of them in a buffer. |
 | `plan` | The entry `▍Plan`, which is always just above the input cell and is replaced whole by each update. |
 | a prompt that is queued | Its text, drawn as the user's messages are and followed by "· queued", after the plan and in the plan's entry, until it is sent or taken back (section 9.3). |
 | `available_commands_update` | Nothing in the text. The commands are offered when `/` is typed (section 13). |
@@ -570,11 +570,24 @@ being typed.
 - The cell is two lines tall while it holds fewer, and grows to twelve. It
   is 80 columns wide at most and never more than 86% of its line, and it is
   in the middle of the line, as the palette is in the main area.
-- A row inside the cell, under what is typed, has the mode at the left and
-  the model at the right. An agent that has no modes has nothing at the
-  left, and one that names no model has its own name at the right. The row
-  follows the session as the header does. A press on the row gives the
-  keyboard to the cell.
+- A row inside the cell, under what is typed, has the mode at the left, and
+  the model and the effort at the right. An agent that has no modes has
+  nothing at the left, one that names no model has its own name at the
+  right, and one whose model offers no choice of effort (an option of the
+  category `thought_level`) has no effort. The row follows the session as
+  the header does. A press on the row gives the cell the keyboard.
+- The mode, the model and the effort are choices. A click on one shows a
+  menu of what it can be, with a mark at what it is, and what is chosen is
+  set (`agent.choose`; the engine asks the frontend for the menu with
+  `ui.context_menu`). A frontend that shows no menus asks in the prompt
+  area, as `agent.mode`, `agent.model` and `agent.effort` do. A mode in
+  which the agent does not ask before it acts is asked about first, as
+  `agent.mode` asks.
+- Shift+Tab in the conversation or the cell puts the agent in its next
+  mode, and after the last in the first (`agent.next_mode`). A mode in
+  which the agent does not ask before it acts is passed over, so that a
+  key that goes round the modes never lands there: the menu or
+  `agent.mode` chooses it, after asking.
 - `<return>` sends the prompt. `S-<return>` and `C-j` start a new line.
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
@@ -661,7 +674,7 @@ are drawn as they are.
 | M2 | The parser is that of the preview, `rig/markdown.py`. A piece of text that it gives has its line and its offset, so everything on a line of a paragraph or a heading that is not in such a piece is markup, and is hidden. | No second parser to keep. CommonMark's rules for emphasis are not simple, and a parser of its own here would differ from the preview's. |
 | M3 | Bold, italic, struck-out text, code, headings, links, lists, task lists, quotes, rules and code blocks are drawn. A table and HTML are left as they were written. | A table whose pipes were hidden would lose its columns. A table drawn as one needs the frontend's layout, which a buffer's lines do not have. |
 | M4 | A list keeps its indent and its numbers. A bullet `-`, `*` or `+` is drawn as `•`, a task's box as `☐` or `☑`, a quote's `>` as `▎`, and a rule as a line of `─`. A heading's `#`s and the fences of a code block are hidden, but for the name of the block's language. | What is hidden takes no room, and what stands for a mark takes one column, so the text stays where it was written in the line. |
-| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`; any other address is refused with a message. A right click shows a menu: open the link, copy its address, copy its text. | The user asked for both (section 24, question 10). The agent chooses the address, so only a web address is opened: a `file:` address, a `javascript:` one or an application's own scheme is not. |
+| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it is a hand (the face `clickable`, which every theme has, sets `pointer`) and shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`; any other address is refused with a message. A right click shows a menu: open the link, copy its address, copy its text. | The user asked for both (section 24, question 10). The agent chooses the address, so only a web address is opened: a `file:` address, a `javascript:` one or an application's own scheme is not. |
 | M6 | A picture is not drawn. Its description is shown between brackets in the face `link`. | As M5: no address is fetched. |
 | M7 | A message is cut into **chunks** at blank lines, and each chunk is parsed on its own and remembered, by its text. A blank line in a fenced code block does not cut, nor does one before an indented line, which may go on with the list above it. | A message arrives in pieces and is drawn again for each (10.3). A piece changes the last chunk alone, so the cost of drawing is that of the last chunk, and not of the whole message. |
 | M8 | Where a message was cut is kept with its entry (`Entry.chunks`), and only the lines that arrived since are looked at. | A message of megabytes is not looked at whole for each piece (F15). |
@@ -720,6 +733,52 @@ for by the user, after the Markdown of 10.7.
 
 The terminal frontend has one font. It shows the rest as the Electron
 frontend does.
+
+### 10.9 Groups of tool calls
+
+Tool calls that follow one another, with nothing between them, are a
+group. The user asked for this: "a group of tool calls should only show the
+header line, then an arrow that can be clicked to toggle visibility of the
+details. child tool calls should be individually accessible in a similar
+manner, in a section below the parent".
+
+- **Closed**, which a group is at first, it is one line that says what its
+  tool calls did, with the counts of all their changes and a sign, `›`,
+  that it opens: "Created, read, and edited demo.txt, ran 3 commands +9".
+  The verbs are those of the tool calls that have finished. Where a group
+  worked on one file, the line names it; where on several, it counts them.
+  Commands, searches, pages fetched and other tools are counted. A status
+  that is not `done` is after it: what of the group most wants the user,
+  `needs you` before `running`, `waiting`, `failed` and `cancelled`. A
+  group of one tool call is that tool call's own line.
+- **Open**, with a click on its line or `<return>` there, it is the line
+  and under it a box, on the ground of the face `agent-tool-box`, rounded
+  at its top and its bottom, with a rule between its rows. Each tool call is
+  a row of the box: "Edited demo.txt +2 ›". A command is in the font of
+  fixed widths, as are the words in quotes of another title.
+- **A tool call's row opens** its details, under it in the box: the
+  options of a request that waits on it, the file it worked on (a click
+  opens the file at the line), the files it changed under unsaved text,
+  the lines its change adds and removes with their numbers and a few
+  lines around them (at most 40, and then a link to the comparison), and
+  its output, which folds as section 10.2 says. A group of one tool call
+  shows its details when it is opened.
+- **What wants the user is never hidden.** A tool call that a request
+  waits on, or that changed a file under unsaved text, has its group and
+  its details open, whatever the user chose. When it no longer does, they
+  are as the user left them.
+- **The entries.** Each tool call is still an entry of its own. The first
+  of a group leads it: it draws the group's line, and while the group is
+  closed the others draw nothing. A change to any tool call of a group
+  draws all of them again, because the line, the corners of the box and
+  what is open depend on all of them. A turn that ended at a tool call of a
+  closed group says how long it took under the group's line.
+- `n` and `p` go among the lines of tool calls that are shown: a closed
+  group is its one line.
+- The pointer over what a click follows in a conversation is a hand: a
+  group's line and its sign, a tool call's row, an option, a link of the
+  output. The session gives each link the face `clickable` as well as its
+  own, and the sign has it too.
 
 ## 11. Permission requests
 
@@ -1085,7 +1144,7 @@ status bar's items are items, and the bell is the bell.
 | `agent_context` | `none` | `none`, `file` or `selection` (section 12.1). |
 | `agent_follow` | off | Shows each file that the agent touches. |
 | `agent_show_thoughts` | off | Shows the agent's reasoning unfolded. |
-| `agent_tool_output_lines` | 3 | How many lines of a tool's output a folded output shows (section 10.2). |
+| `agent_tool_output_lines` | 10 | How many lines of a tool's output the details of a tool call show while the output is folded (sections 10.2 and 10.9). |
 | `agent_notify` | on | Rings the bell when the user is told of a session that is not on screen. When that is, is in `doc/SUPERVISION.md`, section 7. |
 | `agent_claude_status_line` | on | Section 15.4. |
 | `agent_snapshot` | on | Records the working tree in git when a turn starts (section 27.1). Not a project option. |

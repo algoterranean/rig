@@ -28,7 +28,9 @@ from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.review import Review
 from rig.agent.transcript import (
+    FACE_CLICKABLE,
     FINISHED,
+    LINK,
     NO_APPROVALS,
     PLAN_SERIAL,
     Entry,
@@ -96,6 +98,11 @@ agent_session_changed = Hook(
 
 # A notice's severity, as the kind of a message.
 SEVERITIES = {"info": "info", "warning": "warning", "error": "error"}
+
+
+# The category of the option that says how much an agent thinks (ACP's
+# `thought_level`), which the input cell calls its effort.
+EFFORT = "thought_level"
 
 
 @dataclass(eq=False)
@@ -1199,7 +1206,7 @@ class Session:
 
     def option(self, category: str) -> acp.ConfigOption | None:
         """The option of the session that chooses among the values of
-        CATEGORY, which is `mode` or `model`."""
+        CATEGORY, which is `mode`, `model` or `thought_level`."""
         return next(
             (o for o in self.options if o.category == category and o.kind == "select"), None
         )
@@ -1222,13 +1229,29 @@ class Session:
         return _chosen(option) if option is not None else None
 
     @property
-    def cell_info(self) -> tuple[str, str]:
+    def effort(self) -> tuple[str, str] | None:
+        """How much the agent thinks, where its model offers a choice: the
+        option of the category `thought_level`."""
+        option = self.option(EFFORT)
+        return _chosen(option) if option is not None else None
+
+    @property
+    def cell_info(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """What the input cell says in the row under what is typed
         (doc/ACP.md 10.4).  At the left is the mode, where the agent has
         modes.  At the right is the model, or the agent's name where it
-        names no model."""
-        mode, model = self.mode, self.model
-        return (mode[1] if mode is not None else "", model[1] if model is not None else self.title)
+        names no model, and the effort, where the model offers a choice.
+        A click on each chooses another (`agent.choose`)."""
+        mode, model, effort = self.mode, self.model, self.effort
+
+        def item(text: str, what: str) -> dict[str, Any]:
+            return {"text": text, "command": ["agent.choose", what]}
+
+        left = [item(mode[1], "mode")] if mode is not None else []
+        right = [item(model[1], "model") if model is not None else {"text": self.title}]
+        if effort is not None:
+            right.append(item(effort[1], "effort"))
+        return left, right
 
     def mode_choices(self) -> list[tuple[str, str, str]]:
         """The modes that the session can be put in: for each its
@@ -1277,6 +1300,16 @@ class Session:
             replace(o, current=value) if o.id == ident else o for o in self.options
         )
         self._write_header()
+
+    def toggle_group(self, entry: Entry) -> None:
+        """Open the group of the tool call ENTRY, or close it (doc/ACP.md 10.9)."""
+        self.transcript.toggle_group(entry)
+        self._dirty()
+
+    def toggle_details(self, entry: Entry) -> None:
+        """Show the details of the tool call ENTRY, or hide them."""
+        self.transcript.toggle_details(entry)
+        self._dirty()
 
     def open_output(self, entry: Entry, opened: bool = True) -> None:
         """Show all of the output of the tool call ENTRY in the conversation,
@@ -1417,6 +1450,8 @@ class Session:
             marks: list[tuple[int, int, Any]] = [
                 *((a, b, {"face": face}) for a, b, face in drawn.spans),
                 *drawn.links,
+                # The pointer over what a click follows is a hand.
+                *((a, b, {"face": FACE_CLICKABLE}) for a, b, p in drawn.links if LINK in p),
                 *drawn.marks,
             ]
             if start == stop and not text and self._marks.get(entry.serial) == marks:

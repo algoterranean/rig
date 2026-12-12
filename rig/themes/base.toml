@@ -234,6 +234,8 @@ scrollbar = { fg = "border" }
 # output, and what a tool's line quotes (ACP 10.8).  A generic name, such
 # as `system-ui` or `monospace`, is the font that the system has for it.
 "agent-prose" = { family = "system-ui" }
+# The box of a group of tool calls, when it is open (ACP 10.9).
+"agent-tool-box" = { bg = "blend(fg, bg, 0.04)" }
 "agent-literal" = { family = "ui-monospace, JetBrains Mono, Menlo, Consolas, monospace" }
 "agent-asking" = "warning"
 "agent-notice" = "warning"

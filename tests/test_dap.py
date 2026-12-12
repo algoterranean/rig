@@ -1162,8 +1162,7 @@ adapter = "fake"
 
 
 def answer(ui: HeadlessUI, letter: str) -> None:
-    ui.type(letter)
-    ui.keys("<return>")
+    ui.type(letter)  # one letter answers, with no Return
 
 
 def ask(ui: HeadlessUI, name: str) -> None:

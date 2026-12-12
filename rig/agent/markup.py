@@ -43,6 +43,7 @@ FACE_CODE = "agent-code"
 FACE_CODE_BLOCK = "agent-code-block"
 FACE_HEADING = "agent-heading"
 FACE_LINK = "link"
+FACE_CLICKABLE = "clickable"  # a face of every theme: the pointer is a hand
 FACE_QUOTE = "agent-quote"
 FACE_MARK = "agent-mark"  # a bullet, the bar of a quote, a rule, a code block's language
 # A table and HTML, which are left as written, in a font of fixed widths so
@@ -369,7 +370,8 @@ class _Drawn:
         for face in faces:
             self.marks.append((start, stop, {"face": face}))
         if link is not None:
-            self.marks.append((start, stop, {"help": link}))
+            # The pointer over a link is a hand (doc/ACP.md 10.7, M5).
+            self.marks.append((start, stop, {"help": link, "face": FACE_CLICKABLE}))
 
     # -- what is hidden -------------------------------------------------------------
 

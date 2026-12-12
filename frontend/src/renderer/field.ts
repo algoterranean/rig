@@ -4,13 +4,19 @@
 // drawn narrower than its line and in the middle of it, and two texts for a
 // row of information under what is typed.
 
+/** A piece of the row of information: a text, and the command that a click on it runs, if any. */
+export interface InfoItem {
+  text: string;
+  command: [string, ...string[]] | null;
+}
+
 export interface Field {
   /** The fewest and the most lines shown, for a field of several lines. */
   lines: [number, number] | null;
   /** The most columns that the field takes, when it says so. */
   columns: number | null;
-  /** The text at the left of the row of information and the text at its right, when either is there. */
-  info: [string, string] | null;
+  /** What is at the left of the row of information and what is at its right, when either has anything. */
+  info: [InfoItem[], InfoItem[]] | null;
 }
 
 /** The field that OBJECT describes.  Only a field of several lines has a width or a row. */
@@ -22,7 +28,18 @@ export function fieldOf(object: Record<string, unknown>): Field {
   const width = object["width"];
   const columns = typeof width === "number" && Number.isFinite(width) && width >= 1 ? Math.floor(width) : null;
   const said = Array.isArray(object["info"]) ? (object["info"] as unknown[]) : [];
-  const text = (value: unknown) => (typeof value === "string" ? value : "");
-  const info: [string, string] = [text(said[0]), text(said[1])];
-  return { lines, columns, info: info[0] || info[1] ? info : null };
+  const info: [InfoItem[], InfoItem[]] = [itemsOf(said[0]), itemsOf(said[1])];
+  return { lines, columns, info: info[0].length || info[1].length ? info : null };
+}
+
+/** A side of the row: a text, or a list of items, each a text and a command. */
+function itemsOf(side: unknown): InfoItem[] {
+  if (typeof side === "string") return side ? [{ text: side, command: null }] : [];
+  if (!Array.isArray(side)) return [];
+  return side.flatMap((item): InfoItem[] => {
+    const { text, command } = (item ?? {}) as { text?: unknown; command?: unknown };
+    if (typeof text !== "string" || !text) return [];
+    const run = Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === "string");
+    return [{ text, command: run ? (command as [string, ...string[]]) : null }];
+  });
 }
