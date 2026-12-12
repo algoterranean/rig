@@ -4,8 +4,8 @@ Status: a plan, not started. It was written on 2026-12-12 from a review of
 a screenshot of the Electron frontend: two conversations side by side, with
 all three sidebars shown, in a light theme. Section 3 lists what the review
 found. Section 5 is the plan, in six stages, each of which ends in
-something that runs. Section 6 holds the questions that the owner decides
-before the stages that need the answers.
+something that runs. Section 6 holds the owner's answers to the questions
+that the plan asked, which the stages follow.
 
 ## 1. The aim
 
@@ -141,12 +141,13 @@ item says what is on the screen, and what in the code makes it so.
 
 ## 4. Principles for the work
 
-- **One stage, one pull request**, as the steps of doc/IMPLEMENTATION.md
-  were. The stages are numbered by their subject, and are done in the
-  order 1, 6, 2, 3, 4, 5: stage 6 comes second, because the owner's own
-  theme draws the secondary text of every screen at 1.61:1, and the stages
-  after it are judged on screenshots that must be readable. Each stage is shown to the owner on a screenshot before it is
-  merged, because what it changes is how things look.
+- **One stage, one commit, on the branch `key-menu-floats`**, with no
+  ticket and no worktree (Q6). The stages are numbered by their subject,
+  and are done in the order 1, 6, 2, 3, 4, 5: stage 6 comes second,
+  because the owner's own theme draws the secondary text of every screen
+  at 1.61:1, and the stages after it are judged on screenshots that must be
+  readable. Each stage is shown to the owner on a screenshot before it is
+  committed, because what it changes is how things look.
 - **Tokens before uses.** A colour, a sign, a space or a word is defined
   once, as a face, a CSS variable, a constant or an entry of the glossary,
   and every use refers to it. A stage that adds a use adds no literal.
@@ -180,7 +181,7 @@ item says what is on the screen, and what in the code makes it so.
    - The **context panel** shows the detail of the context and the cost.
    - The **status bar** shows, for a conversation, its state and the cost
      of the session, and not the context, which the cell's ring and the
-     panel show.
+     panel show (Q1: the owner said "no" to keeping it).
 4. "as reported" is said once, in the cost's tooltip, and not after each
    figure.
 5. The status bar's right side depends on the buffer: "Ln, Col" for text
@@ -201,7 +202,9 @@ test of `tokens()` and gains one of the words that it is sent.
    the outline, the active tab of the focused window). Everything else
    that uses it today gets another means:
    - A conversation in the project sidebar gets the agent's icon before
-     its name (section 6, Q2), and its name is in the text's colour.
+     its name, and keeps the accent's colour as well: the owner chose
+     "icon + color" (Q2). It is the one use of the accent that is neither
+     focus nor selection, and it is kept because the owner asked for it.
    - The headings of the git panel are in `sidebar-heading`.
    - The tabs that are not active are in `dim`, and not in the accent.
    - The branch's name is in the text's colour, after the branch's icon.
@@ -236,8 +239,13 @@ group's line (`press_after`) are changed to press on the triangle.
    (`_tab_title` in `rig/panels.py` moves to a function that all three
    use). A conversation's is the session's title, or "Claude 2" before it
    has one. The buffer's own name is the tooltip.
-2. **Internal buffers.** `*scratch*` and `*messages*` are listed under the
-   project only if the owner wants them there (Q3).
+2. **Internal buffers.** `*scratch*` and `*messages*` are listed under a
+   project only while they hold something: a buffer with no text is not
+   listed (Q3). A buffer of the kind that is shown again as soon as it
+   holds text, and leaves the list when it is emptied, so the list is told
+   again when its length goes from 0 or to 0. The rule is for the buffers
+   whose names begin and end with a star and that visit no file; a
+   conversation, a terminal and a board are always listed.
 3. **The recovery.** The message of `rig/journal.py` becomes a notice with
    a button, "Recover…", that runs `recover`, and a button that dismisses
    it. A frontend that draws no notice is told the message as today.
@@ -258,20 +266,23 @@ text ("\*agent: kit\*"); they are changed to find it by its buffer.
    answer has at most about 90 characters. The input cell is as wide as
    the column, and its left edge is the column's: `CELL_WIDTH` becomes the
    same number, in one constant.
-2. **The user's messages.** Their ground is a tint, `bg-raised`, in the
-   text's colour, with the rounded corners that it has, and as wide as the
-   column. This changes a decision of doc/ACP.md 10.8, so it waits for the
-   owner (Q4).
+2. **The user's messages.** Their ground is a tint that is lighter than
+   the dark bar of today, `bg-raised`, with the text in the text's colour,
+   the rounded corners that it has, and as wide as the column. The owner
+   chose "lighter than the dark bar" (Q4). This changes doc/ACP.md 10.8,
+   whose "theme's colours turned round" is rewritten when the stage is
+   done. The ground is held to the floor of stage 6: the text on it at
+   4.5:1.
 3. **The spacing.** One scale of room, in ems, defined once in
    `transcript.py` and used everywhere: 0.25, 0.5, 1. A message has 0.5
    above it; a tool's box 0.25 inside; "Worked for" 0.5 above. The values
    of today map to the nearest step.
-4. **The rings.** Each ring has its figure beside it, in the cell's row:
-   "3%" beside the ring of the context, and the ring of the plan with
-   "17%" moves into the same row, at its right, so that nothing is under
-   the border and nothing is cut off. A tooltip still says the whole. If
-   the owner prefers the rings without figures, the ring of the plan still
-   moves into the row (Q5).
+4. **The rings.** Each ring has its percentage beside it, in the cell's
+   row, as the owner chose ("percent + ring", Q5): "3%" beside the ring of
+   the context, and the ring of the plan, with "17%", moves into the same
+   row at its right, so that nothing is under the border and nothing is
+   cut off. A tooltip still says the whole. The cell's `below` is then
+   unused by a conversation; it stays in the protocol.
 
 Tests: the tests of the cell's `info` and `below` in `tests/test_agent.py`;
 the transcript's tests of spacing (`spacing_before`, `space`); smoke checks
@@ -307,18 +318,24 @@ the focused window's line.
 
 ### Stage 6: accessibility (items 19, 20)
 
-Done second (section 4). How far it goes in a ported theme is the owner's
-choice (Q7).
+Done second (section 4). It repairs a ported theme too, up to 4.5:1, as
+the owner chose (Q7).
 
 1. **Contrast.** The theme checker holds a face that draws text to read to
    4.5:1, and keeps 3:1 for a face that marks or fills (the faces of the
    `[check] not-text` list, and the large text of headings). The faces that
    draw text to read are listed in `base.toml`, as `not-text` is: `dim`,
    `agent-tool`, `sidebar-heading`, `modeline-dim` and the others that the
-   review of the themes finds. A built-in theme that then fails is repaired
-   by its `[check]` rules, as `REPAIR_FLOOR` repairs today, or its face is
-   changed; `rig.tools.themes` (or the check in `tests/test_theme_files.py`)
-   lists every theme that fails, before and after.
+   review of the themes finds. A theme, ported or not, whose face draws
+   text under 4.5:1 is repaired when it is resolved: the face's colour is
+   blended toward the theme's `default` foreground by the least amount that
+   reaches 4.5:1 against the ground that it is drawn on. In
+   `doom-nord-light`, `dim` becomes #60687a (4.59:1) in place of #aebacf
+   (1.61:1). A theme is told the repairs in its `Report.repairs`, as today,
+   and the list of every repaired face of every built-in theme, with the
+   contrast before and after, is written in this document when the stage is
+   done, so that the owner can see what moved. doc/THEMES.md's rule that a
+   ported theme keeps its source's colours gets this exception.
 2. **Targets.** Every control that a click hits has a box of at least 24
    by 24 pixels, made of padding where the icon is smaller: the copy
    button, the rings, the "×" of a tab, the toggles of the meta bar and the
@@ -328,29 +345,20 @@ choice (Q7).
 Tests: `tests/test_theme_files.py` and `tests/test_themes.py` for the
 floor; a smoke check that measures the boxes of the controls listed.
 
-## 6. Questions for the owner
+## 6. The owner's answers
 
-Each is asked before the stage that needs it.
+The plan asked seven questions, and the owner answered them on 2026-12-12.
+The stages follow the answers; the owner's words are quoted.
 
-- **Q1 (stage 1).** Should the status bar keep the context of a
-  conversation ("ctx 37k/1M"), or leave it to the cell's ring and the
-  panel? The plan leaves it out.
-- **Q2 (stage 2).** A conversation in the project sidebar is marked by the
-  agent's icon in place of the accent's colour, which was added on
-  2026-12-12 at the owner's request. Is the icon enough?
-- **Q3 (stage 3).** Should `*scratch*` and `*messages*` be listed under a
-  project, hidden, or shown only when they hold something?
-- **Q4 (stage 4).** The user's messages are on the theme's colours turned
-  round (doc/ACP.md 10.8). Should they become a light tint?
-- **Q5 (stage 4).** Should the rings have their figures beside them ("3%",
-  "17%"), or stay rings alone?
-- **Q7 (stage 6).** A ported theme keeps its source's colours, and
-  `doom-nord-light` draws `dim` at 1.61:1. Should Rig repair a ported
-  theme's faces that draw text to read up to 4.5:1 (its look changes a
-  little: `dim` would be #60687a, 4.59:1, in place of #aebacf), repair them only to
-  3:1, or leave them as the source has them and only report them?
-- **Q6 (all).** Should each stage be a Linear ticket in the project `rig`,
-  done with `/linear` in a worktree of its own, or be done on this branch?
+| # | Question | Answer |
+|---|---|---|
+| Q1 | Should the status bar keep the context of a conversation ("ctx 37k/1M")? | "no" |
+| Q2 | Is the agent's icon enough to mark a conversation in the project sidebar, in place of the accent's colour? | "icon + color": both. |
+| Q3 | Should `*scratch*` and `*messages*` be listed under a project, hidden, or shown only when they hold something? | "only shown when they hold something" |
+| Q4 | Should the user's messages, on the theme's colours turned round, become a light tint? | "lighter than the dark bar" |
+| Q5 | Should the rings have their figures beside them? | "yes, percent + ring" |
+| Q6 | Should each stage be a Linear ticket done in a worktree, or be done on this branch? | "do everything on this branch. no tickets." |
+| Q7 | Should Rig repair a ported theme's faces that draw text up to 4.5:1, only to 3:1, or leave them? | "up to 4.5:1" |
 
 ## 7. The glossary
 
