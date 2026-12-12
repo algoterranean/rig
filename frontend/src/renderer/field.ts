@@ -8,6 +8,10 @@
 export interface InfoItem {
   text: string;
   command: [string, ...string[]] | null;
+  /** A share from 0 to 1 that a ring shows filled, such as how full a conversation's context is. */
+  meter: number | null;
+  /** What the pointer over the item shows. */
+  title: string | null;
 }
 
 export interface Field {
@@ -32,14 +36,15 @@ export function fieldOf(object: Record<string, unknown>): Field {
   return { lines, columns, info: info[0].length || info[1].length ? info : null };
 }
 
-/** A side of the row: a text, or a list of items, each a text and a command. */
+/** A side of the row: a text, or a list of items, each a text and a command, or a meter. */
 function itemsOf(side: unknown): InfoItem[] {
-  if (typeof side === "string") return side ? [{ text: side, command: null }] : [];
+  if (typeof side === "string") return side ? [{ text: side, command: null, meter: null, title: null }] : [];
   if (!Array.isArray(side)) return [];
   return side.flatMap((item): InfoItem[] => {
-    const { text, command } = (item ?? {}) as { text?: unknown; command?: unknown };
-    if (typeof text !== "string" || !text) return [];
+    const { text, command, meter, title } = (item ?? {}) as { text?: unknown; command?: unknown; meter?: unknown; title?: unknown };
+    const share = typeof meter === "number" && Number.isFinite(meter) ? Math.min(1, Math.max(0, meter)) : null;
+    if (typeof text !== "string" || (!text && share === null)) return [];
     const run = Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === "string");
-    return [{ text, command: run ? (command as [string, ...string[]]) : null }];
+    return [{ text, command: run ? (command as [string, ...string[]]) : null, meter: share, title: typeof title === "string" && title ? title : null }];
   });
 }

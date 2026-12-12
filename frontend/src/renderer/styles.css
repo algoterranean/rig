@@ -1819,6 +1819,39 @@ body {
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
+/* A ring that fills, such as how full a conversation's context is: beside the
+   model and the effort, as tall as their text. */
+.rig-inline-info-meter {
+  display: inline-flex;
+  align-items: center;
+}
+
+.rig-meter-ring {
+  width: 1.1em;
+  height: 1.1em;
+  /* The arc starts at the top. */
+  transform: rotate(-90deg);
+}
+
+.rig-meter-ring circle {
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.rig-meter-track {
+  stroke: color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.rig-meter-fill {
+  stroke: var(--rig-fg);
+  stroke-linecap: round;
+}
+
+/* Nearly full: the colour of a warning. */
+.rig-meter-fill.rig-meter-high {
+  stroke: var(--rig-warning);
+}
+
 /* -- scroll bars, in keeping with the rest ------------------------------------- */
 
 .rig-scroller::-webkit-scrollbar,

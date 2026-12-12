@@ -409,9 +409,10 @@ Rig shows what it knows of the billing and does not guess.
 - A variable that selects a cloud provider, such as
   `CLAUDE_CODE_USE_BEDROCK`, is left alone, because an organisation sets it
   on purpose. The header then says "Billed through Bedrock".
-- How much of a plan's limit is used is not in ACP. The header says
+- How much of a plan's limit is used is not in ACP itself. The header says
   "Plan limit: not reported" for an ACP session. A terminal session of
-  Claude can report it (section 15.4).
+  Claude can report it (section 15.4). Section 30 describes the reports
+  that the adapters now send, and how Rig is to show them.
 
 ## 9. Sessions
 
@@ -3625,3 +3626,208 @@ These parts are not built, or not verified.
   test was run because it starts a session with `open_session`, whose
   arguments this stage added to, and because it counts the options that a
   project may set, which are now 22.
+
+## 30. How full the context is, and how much of the plan is left
+
+The owner asked for three things on 2026-12-12:
+
+- "inline with the model dropdown and effort dropdown, show a progress
+  wheel that fills as the context for that chat/session fills."
+- "there should be another progress wheel below the chat input box,
+  right-aligned with it, that shows the amount of tokens left for that
+  week's subscription, how much is left for the week total and for each
+  model and stuff like that."
+- "in the right sidebar, also show context information like this", with a
+  picture of a panel that lists what the context holds: MCP tools, system
+  tools, messages, the system prompt, skills, the buffer kept for
+  compaction and the free space, each with its tokens and its share.
+
+The first is built (30.3). The other two need figures that ACP does not
+define, and each vendor's adapter gives a different part of them. This
+section says what each adapter gives, what Rig shows of it, and what Rig
+shows when a figure is missing.
+
+### 30.1 Decisions
+
+The owner decided U3, U4 and U6 on 2026-12-12 (30.9). The others are the
+defaults that this section was written with, and the owner has not
+confirmed them.
+
+| # | Decision | Reason |
+|---|---|---|
+| U1 | Rig shows only figures that an agent reports. It never estimates tokens from the length of text, and it never turns a share of a limit into a number of tokens. | Section 8 already says that Rig shows what it knows of billing and does not guess. No vendor gives the size of a plan's limit in tokens, so "tokens left" can be shown only as a share left. |
+| U2 | The plan's limits belong to an account, so Rig keeps them for each profile and not for each session. Every conversation of one profile shows the same plan ring. | Two sessions of Codex draw on one weekly limit. A figure that one session receives is true of the other. |
+| U3 | The plan ring shows the limit that is closest to being used up. The menu that a click opens lists every limit. | The owner's decision. One ring cannot show several windows, and the limit that stops work first is the one that matters. |
+| U4 | When nothing is known of a plan's limits, the plan ring is grey, and the pointer over it says "Plan limits: not reported". When something is known but old, the ring is shown with the time of the report. | The owner's decision. A grey ring cannot be taken for a limit that is not used at all, and it shows where the figure will be. |
+| U5 | The context panel is at the top of the options sidebar while the focused window shows a conversation, with the outline under it. | The owner asked for the right sidebar, which is the options sidebar. The outline of a conversation (10.6) stays useful beside it. |
+| U6 | The parts of the context are shown only when an agent reports them. Until then the panel shows the total, the size and the free space. Rig does not ask the authors of an adapter to send them. | U1, and the owner's decision. No adapter reports the parts today (30.2). |
+
+### 30.2 What each adapter gives
+
+These were read from the code of the adapters that are installed on the
+owner's machine on 2026-12-12: `claude-agent-acp` 0.114.0 and `codex-acp`
+2.14.1. No figure in this table has yet been seen in a live session.
+
+| Figure | Claude (`claude-agent-acp`) | Codex (`codex-acp`) | Antigravity (`agy acp`) |
+|---|---|---|---|
+| Tokens in the context, and its size | `usage_update`: `used` and `size`. The size is the window at which Claude Code compacts, which can be smaller than the model's limit. | `usage_update`: `used` and `size`. | Not known. |
+| The plan's limits | One window at a time. A `usage_update` can carry `_meta["_claude/rateLimit"]`, Claude Code's last rate-limit event: `rateLimitType` (`five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet` and others), `utilization`, `resetsAt` and `status`. The adapter keeps sending the last one until another replaces it. | All windows. The agent capability `quota` offers the request `quota/status`, and the agent sends the notification `quota/status_update` when the figures change. Both carry `pools`. Each pool is one limit, such as the plan's or a model's own, and has `meters`. Each meter is one window, such as five hours (`PT5H`) or a week (`P7D`), with `usedPercent` and `resetsAt`. A pool of credits has a meter with `remaining`. | Not known. |
+| The parts of the context | Not sent. The Claude Agent SDK can give them (`getContextUsage`: categories, each MCP tool, the memory files), but the adapter uses that call only to learn the size of the window. | Not sent. | Not known. |
+| The cost | `usage_update`: `cost`, which Rig labels "as reported" (13). | Not sent. | Not known. |
+
+Two more sources exist. A terminal session of Claude reports the share of
+its five-hour and seven-day limits through its status line (15.4). The
+SDK also has a call that gives every window of the plan at once
+(`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`), but the
+adapter does not offer it to a client, and its name says that it may
+change.
+
+`quota/status` and `quota/status_update` are marked unstable in the ACP
+code that `codex-acp` bundles. The adapter sends updates only after the
+client has asked for `auth/status`, which Rig already does (8).
+
+### 30.3 The ring of the context, in the input cell
+
+This part is built.
+
+- The row inside the input cell ends with a ring after the effort. The arc
+  starts at the top and goes clockwise, as far as the share of the
+  context that is used.
+- The pointer over the ring shows "Context: 53k of 200k tokens (26%)".
+- From 80% the arc has the colour of a warning.
+- There is no ring until the agent has sent a `usage_update`.
+- The engine gives the ring as an item of the cell's row of information:
+  `{"text": "", "meter": 0.265, "title": "..."}`. A `meter` is a share
+  from 0 to 1. The Electron frontend draws an item with a `meter` as an
+  SVG ring, and the terminal frontend, which draws no cell, ignores it.
+- `Session.cell_info` adds the item, and the session sets the cell's
+  information again when a `usage_update` arrives.
+
+### 30.4 The ring of the plan, under the input cell
+
+The ring is under the cell's border, at the right edge of the cell. It
+shows the share used of the limit that is closest to being used up (U3).
+
+- Its arc is the share used, as the context ring's is. At 80% it has the
+  colour of a warning, and when a limit is used up it has the colour of an
+  error.
+- The pointer over it shows the limit and when it resets: "Weekly limit:
+  62% used, resets Thursday 09:00". When the report is older than one
+  hour, the time of the report is added: "as of 11:40".
+- A click opens a menu with one line for each limit that is known, such as
+  "5-hour: 42% used, resets 15:40", "Weekly, all models: 18% used",
+  "Weekly, Opus: 62% used" and "Credits: 120 left". The menu also has
+  "Ask again", which calls `quota/status` where the agent offers it. A
+  frontend that shows no menus prints the same lines as a message.
+- With nothing known, the ring is grey, with no arc, and the pointer over
+  it says "Plan limits: not reported" (U4). A click then shows the same
+  words, and "Ask again" where the agent offers `quota/status`.
+
+The figures come from these sources, and the newest figure for a window
+replaces an older one:
+
+1. `quota/status`, which Rig asks for once after `initialize` when the
+   agent offers the capability `quota`, and again on "Ask again".
+2. `quota/status_update`, whenever the agent sends it.
+3. `_meta["_claude/rateLimit"]` on a `usage_update`. It becomes one meter
+   of the pool `claude`, named by its `rateLimitType`.
+4. The status line of a terminal session of Claude (15.4), which gives the
+   five-hour and the seven-day window.
+
+A new module, `rig/agent/quota.py`, keeps the figures for each profile
+(U2). It has no knowledge of a session or of the editor. A `Pool` has an
+identifier, a label and its `Meter`s. A `Meter` has an identifier, a label,
+a window, the share used, the amount left, the unit and the time it resets.
+`acp.py` reads the answer and the notification into these records, as it
+reads `auth/status`. The labels are the agent's when it sends them. When
+it sends none, Rig names a window by its length, "5-hour" or "Weekly", and
+a Claude window by its type, "Weekly, Opus".
+
+The cell gets the ring through a second row of items, `below`, which the
+frontend draws under the cell's border and aligns with the cell's right
+edge. The ring item has the same shape as the context ring's item, with a
+`command` that opens the menu (`agent.quota`).
+
+### 30.5 The context panel, in the options sidebar
+
+While the focused window shows a conversation, or the conversation's
+input cell has the keyboard, the options sidebar is split. The context
+panel is at the top, and the outline of the conversation is under it.
+
+The panel shows these rows, from the top:
+
+1. The heading "Context".
+2. "26% used" at the left, and "53k / 200k" at the right.
+3. A bar of the whole window. Each part that the agent reports has a
+   segment in its own colour, and the rest is the free space.
+4. One row for each part that the agent reports, with a square of its
+   colour, its name, its tokens and its share. A part that has parts of
+   its own, such as the MCP tools, can be opened to list them.
+5. The free space, with its tokens and its share.
+6. The cost, when the agent reports one, labelled "as reported".
+
+No adapter reports the parts today (30.2). So, until one does, the panel
+has rows 1, 2, 3 and 5. Row 4 is then the line "Claude does not say what
+the context holds", with the agent's title in place of "Claude" (U6).
+
+The "Auto-compact at" choice of the owner's picture is shown only when the
+agent offers it as an option of a session. No adapter offers it today.
+
+The panel is drawn by the frontend from a new redraw event, `context`, as
+the outline is drawn from `outline`:
+`["context", {"view", "used", "size", "parts", "cost"} or null]`. `parts`
+is a list of `[name, tokens, parts]`, where the last item is the list of
+the part's own parts, which may be empty. The event is `null` while the
+options sidebar is hidden, and while the focused window shows no
+conversation.
+
+For the parts to appear, an adapter must send them. The least change to
+`claude-agent-acp` would put the answer of `getContextUsage` in
+`_meta["_claude/contextUsage"]` of a `usage_update`, as it already puts
+the rate limit there. The owner decided that Rig does not ask for this
+(30.9). If an adapter comes to send the parts, Rig reads them then.
+
+### 30.6 Changes elsewhere
+
+- `rig/agent/acp.py` reads the capability `quota`, the answer to
+  `quota/status`, the notification `quota/status_update` and the `_meta`
+  of a `usage_update`.
+- `rig/agent/hooks.py` gives the figures of the status line to
+  `rig/agent/quota.py`, as well as to the status bar.
+- The header of a conversation stops saying "Plan limit: not reported"
+  once a figure is known. It then says "Plan: 18% of the week used".
+- A field's information gains `below` (30.4), and an item gains `meter`
+  and `title` (30.3). `doc/ENGINE.md` describes both.
+- The protocol gains the redraw event `context` (30.5). `doc/WORKSPACE.md`
+  section 5.6 describes the split of the options sidebar.
+- The terminal frontend draws neither ring nor panel. Its status bar
+  keeps `ctx 53k/200k`, and gains the plan's figure in the same place as
+  a terminal session's `5h 42% · 7d 18%`.
+
+### 30.7 Facts to verify
+
+| # | Fact | How |
+|---|---|---|
+| F23 | `codex-acp` answers `quota/status` for an account that is signed in with ChatGPT, and sends `quota/status_update` after a turn. | A session of Codex with the owner's subscription. |
+| F24 | `claude-agent-acp` puts `_claude/rateLimit` on a `usage_update` for a session on a Claude plan, and `utilization` is a share from 0 to 1 and not a percentage. | A session of Claude with the owner's subscription. |
+| F25 | Antigravity reports a `usage_update`, or any of the plan's limits. | A session of `agy acp`. |
+| F26 | A `usage_update` of `codex-acp` carries a `size` that is the model's window. | The same session as F23. |
+
+### 30.8 Stages
+
+1. The context ring. This is built (30.3).
+2. The plan ring, from the four sources of 30.4, with the menu and the
+   header. F23 and F24 are verified first.
+3. The context panel with the total, the size and the free space.
+4. The parts of the context, once an adapter sends them.
+
+### 30.9 The owner's answers
+
+The owner answered three questions on 2026-12-12.
+
+1. Asked whether Rig should ask the authors of `claude-agent-acp` to send
+   the parts of the context (30.5), the owner said "no" (U6).
+2. Asked which limit the plan ring shows, the owner chose "closest to
+   running out" over always the weekly limit (U3).
+3. Asked what the plan ring shows with no figure, the owner chose "grey"
+   over no ring at all (U4).

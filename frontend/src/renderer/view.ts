@@ -105,6 +105,11 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
         for (const item of items) {
           const piece = document.createElement("span");
           piece.textContent = item.text; // text, never markup
+          if (item.title !== null) piece.title = item.title;
+          if (item.meter !== null) {
+            piece.className = "rig-inline-info-meter";
+            piece.append(meterRing(item.meter));
+          }
           const command = item.command;
           if (command) {
             // A choice, such as the model of a conversation: a click shows a menu of them.
@@ -121,6 +126,35 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
     span.textContent = "\u25af";
   }
   return span;
+}
+
+/** A ring whose arc is SHARE of it, from the top and clockwise: a meter that fills. */
+function meterRing(share: number): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("class", "rig-meter-ring");
+  svg.setAttribute("role", "meter");
+  svg.setAttribute("aria-valuemin", "0");
+  svg.setAttribute("aria-valuemax", "100");
+  svg.setAttribute("aria-valuenow", String(Math.round(share * 100)));
+  const circle = (cls: string) => {
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", "8");
+    c.setAttribute("cy", "8");
+    c.setAttribute("r", "6");
+    c.setAttribute("class", cls);
+    // A length of 100 along the circle, so that the dash is the share in percent.
+    c.setAttribute("pathLength", "100");
+    return c;
+  };
+  const fill = circle("rig-meter-fill");
+  fill.setAttribute("stroke-dasharray", `${(share * 100).toFixed(2)} 100`);
+  fill.classList.toggle("rig-meter-high", share >= 0.8);
+  // A round end would draw a dot for nothing at all.
+  if (share < 0.005) fill.setAttribute("visibility", "hidden");
+  svg.append(circle("rig-meter-track"), fill);
+  return svg;
 }
 
 function runSpan(run: Run, host: ViewHost | null = null): HTMLSpanElement {

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, attention, find, lines, login
+from rig.agent import acp, attention, find, lines, login, status
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
@@ -1000,6 +1000,8 @@ class Session:
                 self._name(update.title)
         elif isinstance(update, acp.Usage):
             self.usage = update
+            if self.cell is not None:
+                self.cell.info = self.cell_info  # its ring of the context
             self.editor.update_frames()  # the status bar says it
         elif isinstance(update, (acp.ToolCall, acp.ToolCallUpdate)):
             before = self.transcript.tool(update.id)
@@ -1241,8 +1243,10 @@ class Session:
         (doc/ACP.md 10.4).  At the left is the mode, where the agent has
         modes.  At the right is the model, or the agent's name where it
         names no model, and the effort, where the model offers a choice.
-        A click on each chooses another (`agent.choose`)."""
-        mode, model, effort = self.mode, self.model, self.effort
+        A click on each chooses another (`agent.choose`).  Last is a ring
+        that fills as the context does, once the agent has said how full it
+        is: an item with a `meter`, the share from 0 to 1, and a `title`."""
+        mode, model, effort, usage = self.mode, self.model, self.effort, self.usage
 
         def item(text: str, what: str) -> dict[str, Any]:
             return {"text": text, "command": ["agent.choose", what]}
@@ -1251,6 +1255,16 @@ class Session:
         right = [item(model[1], "model") if model is not None else {"text": self.title}]
         if effort is not None:
             right.append(item(effort[1], "effort"))
+        if usage is not None and usage.size > 0:
+            share = min(1.0, max(0.0, usage.used / usage.size))
+            said = f"{status.short(usage.used)} of {status.short(usage.size)} tokens"
+            right.append(
+                {
+                    "text": "",
+                    "meter": round(share, 4),
+                    "title": f"Context: {said} ({share:.0%})",
+                }
+            )
         return left, right
 
     def mode_choices(self) -> list[tuple[str, str, str]]:

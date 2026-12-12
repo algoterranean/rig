@@ -1748,6 +1748,28 @@ export async function runSmoke(
         toSmall === "'small'" && toLarge === "'large'" && offeredModels[0]?.join("|") === "✓  Large|     Small",
         { toSmall, toLarge, offeredModels },
       );
+      // Once the agent says how full the context is, a ring beside the effort fills that far.
+      // The update is given to the session as the agent's would be, with no turn: a turn
+      // would add lines to the conversation, which the checks below click among.
+      await control.eval(
+        "_as._update({'sessionId': _as.session_id, 'update': {'sessionUpdate': 'usage_update', 'used': 53000, 'size': 200000}})",
+      );
+      await settle();
+      await frames(2);
+      const ring = await js<{ now: string | null; title: string; after: string; width: number; dash: string | null } | null>(
+        `(() => { const item = document.querySelector('.rig-inline-info-meter'); if (!item) return null;
+          const svg = item.querySelector('svg'); const fill = item.querySelector('.rig-meter-fill');
+          return { now: svg && svg.getAttribute('aria-valuenow'), title: item.title,
+            after: item.previousElementSibling ? item.previousElementSibling.textContent : '',
+            width: svg ? svg.getBoundingClientRect().width : 0, dash: fill && fill.getAttribute('stroke-dasharray') }; })()`,
+      );
+      await shot("agent-context-ring");
+      check(
+        "agent.a_ring_beside_the_effort_fills_as_the_context_does",
+        ring !== null && ring.now === "27" && ring.title === "Context: 53k of 200k tokens (26%)" && ring.after === "Medium" &&
+          ring.width > 8 && ring.width < 30 && ring.dash === "26.50 100",
+        ring,
+      );
       // Three lines: the cell has two while it holds fewer, and grows for the third.
       type("say one");
       press("Return", ["shift"]);

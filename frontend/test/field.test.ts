@@ -26,7 +26,7 @@ test("the width is a whole number of columns, or nothing", () => {
 });
 
 test("the row of information has a left and a right, and is not there when both are empty", () => {
-  const plain = (text: string) => ({ text, command: null });
+  const plain = (text: string) => ({ text, command: null, meter: null, title: null });
   assert.deepEqual(fieldOf({ lines: [2, 12], info: ["Auto", "Large"] }).info, [[plain("Auto")], [plain("Large")]]);
   assert.deepEqual(fieldOf({ lines: [2, 12], info: ["", "Large"] }).info, [[], [plain("Large")]]);
   assert.deepEqual(fieldOf({ lines: [2, 12], info: ["Auto"] }).info, [[plain("Auto")], []]);
@@ -39,15 +39,26 @@ test("a side of the row may be items, each a text and the command that a click o
     [{ text: "Default", command: ["agent.choose", "mode"] }],
     [{ text: "Large", command: ["agent.choose", "model"] }, { text: "High", command: ["agent.choose", "effort"] }, { text: "plain" }],
   ];
+  const item = (text: string, command: string[] | null) => ({ text, command, meter: null, title: null });
   assert.deepEqual(fieldOf({ lines: [2, 12], info }).info, [
-    [{ text: "Default", command: ["agent.choose", "mode"] }],
-    [
-      { text: "Large", command: ["agent.choose", "model"] },
-      { text: "High", command: ["agent.choose", "effort"] },
-      { text: "plain", command: null },
-    ],
+    [item("Default", ["agent.choose", "mode"])],
+    [item("Large", ["agent.choose", "model"]), item("High", ["agent.choose", "effort"]), item("plain", null)],
   ]);
   // What is not an item is left out, and a command that is not a list of texts is none.
   const odd = [[{ text: "" }, { command: ["x"] }, 3], [{ text: "a", command: ["x", 1] }, { text: "b", command: [] }]];
-  assert.deepEqual(fieldOf({ lines: [2, 12], info: odd }).info, [[], [{ text: "a", command: null }, { text: "b", command: null }]]);
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: odd }).info, [[], [item("a", null), item("b", null)]]);
+});
+
+test("an item may be a meter, a share from 0 to 1, with no text and a title", () => {
+  const info = [[], [{ text: "", meter: 0.265, title: "Context: 53k of 200k tokens (26%)" }]];
+  assert.deepEqual(fieldOf({ lines: [2, 12], info }).info, [
+    [],
+    [{ text: "", command: null, meter: 0.265, title: "Context: 53k of 200k tokens (26%)" }],
+  ]);
+  // A share past either end is held to it; one that is not a number makes no meter, and with no text no item.
+  const meters = (meter: unknown) => fieldOf({ lines: [2, 12], info: ["", [{ text: "", meter }]] }).info?.[1].map((i) => i.meter);
+  assert.deepEqual(meters(1.7), [1]);
+  assert.deepEqual(meters(-2), [0]);
+  assert.equal(meters("half"), undefined);
+  assert.equal(meters(Number.NaN), undefined);
 });

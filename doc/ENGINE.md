@@ -352,7 +352,11 @@ marks (`gutter`, below). Each run is one of:
   `"info": [left, right]`, what a row inside the field under what is typed
   says at its left and its right. Each side is a text, or a list of items,
   each `{"text": ..., "command": [name, ...args]}`: the command is optional,
-  and a click on an item that has one runs it (`engine.call`).
+  and a click on an item that has one runs it (`engine.call`). An item may
+  also have `"title"`, which the pointer over it shows, and `"meter"`, a
+  share from 0 to 1 that the frontend draws as a ring filled that far. A
+  meter's text may be empty. The ring of a conversation's context is such
+  an item (`doc/ACP.md` 30.3).
 
 The engine keeps every selection end on a grapheme cluster boundary (5.8),
 so a cursor is never placed inside a cluster.

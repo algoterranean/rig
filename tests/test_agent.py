@@ -1643,6 +1643,12 @@ def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> N
     ui.call("agent.mode", "plan")
     until(ui, lambda: told()["info"] == row("Plan", "Large", "Medium"))
     assert value(ui, f"_f.focus is {S}.cell.view") is True
+    # Once the agent says how full the context is, a ring at the right shows it.
+    send(ui, "usage free")
+    wait_for(ui, "idle")
+    ring = {"text": "", "meter": 0.265, "title": "Context: 53k of 200k tokens (26%)"}
+    until(ui, lambda: told()["info"][1][-1] == ring)
+    assert told()["info"][1][:-1] == row("Plan", "Large", "Medium")[1]
 
 
 def test_the_mode_model_and_effort_are_chosen_from_a_menu(engine: Any, project: Path) -> None:
