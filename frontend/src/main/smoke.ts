@@ -1783,7 +1783,7 @@ export async function runSmoke(
       );
       check(
         "agent.a_grey_ring_of_the_plan_is_under_the_cell_and_under_the_context_ring",
-        plan !== null && plan.grey && plan.title === "Plan limits: not reported" && plan.cursor === "pointer" &&
+        plan !== null && plan.grey && plan.title === "Plan: not reported" && plan.cursor === "pointer" &&
           plan.offCentre <= 1 && plan.gapBelow >= 0 && plan.gapBelow < 20,
         plan,
       );
@@ -1791,17 +1791,20 @@ export async function runSmoke(
       await control.call("engine.call", "view.toggle_options_sidebar", []);
       await settle();
       await frames(2);
-      const panel = await js<{ hidden: boolean; text: string; segment: number; aboveOutline: boolean } | null>(
+      const panel = await js<{ hidden: boolean; text: string; free: string; segment: number; aboveOutline: boolean } | null>(
         `(() => { const pane = document.querySelector('.rig-context-pane'); if (!pane) return null;
           const segment = pane.querySelector('.rig-context-segment'); const outline = document.querySelector('.rig-outline-body');
-          return { hidden: pane.hidden, text: pane.innerText, segment: segment ? Math.round(parseFloat(segment.style.width)) : -1,
+          const free = [...pane.querySelectorAll('.rig-context-row')].find((r) => r.textContent.includes('Free space'));
+          return { hidden: pane.hidden, text: pane.innerText, free: free ? free.title : '',
+            segment: segment ? Math.round(parseFloat(segment.style.width)) : -1,
             aboveOutline: outline !== null && pane.getBoundingClientRect().bottom <= outline.getBoundingClientRect().top + 1 }; })()`,
       );
       await shot("agent-context-panel");
       check(
         "agent.the_options_sidebar_says_how_full_the_context_is_above_the_outline",
         panel !== null && !panel.hidden && panel.text.includes("26% used") && panel.text.includes("53k / 200k") &&
-          panel.text.includes("Free space") && panel.text.includes("does not say what the context holds") &&
+          // What the agent does not say is the free space's tooltip, and not a line (doc/CONSISTENCY.md, stage 1).
+          panel.text.includes("Free space") && !panel.text.includes("does not say") && panel.free.includes("does not say what the context holds") &&
           panel.segment === 27 && panel.aboveOutline,
         panel,
       );

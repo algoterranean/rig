@@ -115,10 +115,17 @@ def signed_out(title: str, offered: Sequence[Way]) -> str:
 
 
 def billing(
-    title: str, launch: Launch | None, auth: acp.AuthStatus | None, plan: str | None = None
+    title: str,
+    launch: Launch | None,
+    auth: acp.AuthStatus | None,
+    plan: str | None = None,
+    *,
+    says_plan: bool = True,
 ) -> list[str]:
     """The lines of a conversation's header that say how the session is
-    billed.  Each says something that Rig knows, and none is a guess."""
+    billed.  Each says something that Rig knows, and none is a guess.  The
+    plan is said unless SAYS_PLAN is false: a conversation whose input cell
+    has the plan ring says it there (doc/CONSISTENCY.md, stage 1)."""
     if launch is None or launch.missing:
         return []
     rows: list[str] = []
@@ -134,9 +141,14 @@ def billing(
         said.append("Not signed in")
     if launch.provider:
         said.append(f"Billed through {launch.provider}")
+    elif not says_plan:
+        pass
     elif plan is not None:
         said.append(plan)  # what the agent reported of the plan's limits (doc/ACP.md 30.4)
     else:
-        said.append("Plan limit: not reported")
-    rows.append(" · ".join(said))
+        from rig.agent import quota
+
+        said.append(quota.NOT_REPORTED)
+    if said:
+        rows.append(" · ".join(said))
     return rows

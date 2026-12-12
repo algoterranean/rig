@@ -177,7 +177,7 @@ def test_the_ring_is_grey_until_something_is_known() -> None:
         "text": "",
         "command": ["agent.quota"],
         "meter": 0.0,
-        "title": "Plan limits: not reported",
+        "title": "Plan: not reported",
         "tone": "unknown",
     }
     assert quota.summary("codex") is None

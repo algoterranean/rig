@@ -1294,14 +1294,20 @@ class Session:
         agent has said them.  No agent reports parts yet, so `parts` is
         empty (U6)."""
         usage = self.usage
-        cost = status.usage_items(usage)[1]["text"] if usage and usage.cost else None
-        return {
+        found: dict[str, Any] = {
             "title": self.title,
             "used": usage.used if usage is not None else None,
             "size": usage.size if usage is not None else None,
             "parts": [],
-            "cost": cost,
+            "cost": status.money(usage.cost) if usage and usage.cost else None,
+            "cost_title": status.COST_TITLE,
         }
+        # The numbers as every part of the interface writes them.
+        if usage is not None:
+            found["used_text"] = status.short(usage.used)
+            found["size_text"] = status.short(usage.size)
+            found["free_text"] = status.short(max(0, usage.size - usage.used))
+        return found
 
     @property
     def cell_below(self) -> list[dict[str, Any]]:
@@ -1424,21 +1430,32 @@ class Session:
         self._dirty()
 
     def _write_header(self) -> None:
+        """The header says what does not change in a turn: the agent, the
+        session's title, the directory and the sign-in.  The mode, the
+        model and the plan are the input cell's to say, and the header says
+        them only where there is no cell (doc/CONSISTENCY.md, stage 1)."""
         first = [self.title]
         if self.named:
             first.append(self.named)
         first.append(paths.abbreviate(self.root))
+        has_cell = bool(self.tail)
         mode, model = self.mode, self.model
-        if mode is not None:
-            first.append(f"mode: {mode[1]}")
-        if model is not None:
-            first.append(f"model: {model[1]}")
+        if mode is not None and not has_cell:
+            first.append(f"Mode: {mode[1]}")
+        if model is not None and not has_cell:
+            first.append(f"Model: {model[1]}")
         unguarded = self.unguarded
         if unguarded:
             first.append(NO_APPROVALS)
         rows = [" · ".join(first)]
         # How the session is billed, as far as Rig knows (rule R4).
-        rows += login.billing(self.title, self.launch, self.auth, quota.summary(self.profile.name))
+        rows += login.billing(
+            self.title,
+            self.launch,
+            self.auth,
+            quota.summary(self.profile.name),
+            says_plan=not has_cell,
+        )
         self.transcript.header(rows, unguarded=unguarded)
         if self.cell is not None:
             self.cell.info = self.cell_info  # the input cell says the mode and the model too

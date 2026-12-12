@@ -1,28 +1,36 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { type ContextInfo, contextRows, tokens } from "../src/renderer/contextpanel.ts";
+import { type ContextInfo, contextRows } from "../src/renderer/contextpanel.ts";
 
 const info = (over: Partial<ContextInfo>): ContextInfo => ({ title: "Claude", used: null, size: null, parts: [], cost: null, ...over });
 
-test("tokens are written short", () => {
-  assert.deepEqual([950, 1000, 53_000, 75_800, 200_000, 1_000_000, 1_250_000].map(tokens), ["950", "1k", "53k", "75.8k", "200k", "1M", "1.3M"]);
-});
-
-test("with no parts, the panel says how much is used and what is free, and that the agent does not say more", () => {
-  const view = contextRows(info({ used: 53_000, size: 200_000, cost: "$0.12" }));
+test("the numbers are the engine's words, so that the panel says them as the ring and the status bar do", () => {
+  const view = contextRows(
+    info({ used: 53_000, size: 200_000, used_text: "53k", size_text: "200k", free_text: "147k", cost: "$0.12", cost_title: "Cost, as the agent reports it" }),
+  );
   assert.equal(view.used, "26% used");
   assert.equal(view.amount, "53k / 200k");
   assert.deepEqual(view.bar, [{ share: 0.265, colour: "used" }]);
-  assert.deepEqual(view.rows, [{ name: "Free space", tokens: "147k", share: "73.5%", colour: "free" }]);
-  assert.equal(view.note, "Claude does not say what the context holds");
+  // With no parts, what the agent does not say is the free space's tooltip, and not a line.
+  assert.deepEqual(view.rows, [
+    { name: "Free space", tokens: "147k", share: "73.5%", title: "Claude does not say what the context holds", colour: "free" },
+  ]);
+  // "as reported" is said once, in the cost's tooltip.
   assert.equal(view.cost, "$0.12");
+  assert.equal(view.costTitle, "Cost, as the agent reports it");
 });
 
 test("each part has a row and a segment, and what no part covers is a segment of its own", () => {
-  const view = contextRows(info({ used: 60_000, size: 100_000, parts: [["System prompt", 10_000, []], ["Messages", 40_000, []]] }));
+  const view = contextRows(
+    info({ used: 60_000, size: 100_000, free_text: "40k", parts: [["System prompt", 10_000, [], "10k"], ["Messages", 40_000, []]] }),
+  );
   assert.deepEqual(view.bar.map((s) => [s.colour, Math.round(s.share * 100)]), [[0, 10], [1, 40], ["used", 10]]);
-  assert.deepEqual(view.rows.map((r) => [r.name, r.tokens, r.share]), [["System prompt", "10k", "10%"], ["Messages", "40k", "40%"], ["Free space", "40k", "40%"]]);
-  assert.equal(view.note, "");
+  // A part without its words is written as its number.
+  assert.deepEqual(view.rows.map((r) => [r.name, r.tokens, r.share, r.title]), [
+    ["System prompt", "10k", "10%", "System prompt"],
+    ["Messages", "40000", "40%", "Messages"],
+    ["Free space", "40k", "40%", "Free space"],
+  ]);
   // A seventh part has the first's colour again.
   const many = contextRows(info({ used: 7, size: 10, parts: Array.from({ length: 7 }, (_, i) => [`p${i}`, 1, []] as [string, number, unknown[]]) }));
   assert.equal(many.rows[6]?.colour, 0);
@@ -35,8 +43,9 @@ test("before the agent says anything, the panel says so and draws no bar", () =>
 });
 
 test("a context past its size is drawn full, with no free space left", () => {
-  const view = contextRows(info({ used: 210_000, size: 200_000 }));
+  const view = contextRows(info({ used: 210_000, size: 200_000, free_text: "0" }));
   assert.equal(view.used, "105% used");
   assert.deepEqual(view.bar, [{ share: 1, colour: "used" }]);
-  assert.deepEqual(view.rows[0], { name: "Free space", tokens: "0", share: "0%", colour: "free" });
+  assert.equal(view.rows[0]?.tokens, "0");
+  assert.equal(view.rows[0]?.share, "0%");
 });

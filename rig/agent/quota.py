@@ -26,6 +26,9 @@ from rig.agent.acp import Meter, Pool, Quota
 CLAUDE = "claude"
 WARNING = 0.8  # the share used from which a ring has the colour of a warning
 OLD = 3600.0  # seconds after which the time of a report is said with it
+# What the interface says of a plan whose limits no agent has reported: the
+# same words in the ring's tooltip, its menu and a header that says the plan.
+NOT_REPORTED = "Plan: not reported"
 
 # Claude's windows, by the `rateLimitType` of its rate-limit event.
 _CLAUDE_WINDOWS = {
@@ -184,7 +187,7 @@ def ring(profile: str, now: float | None = None) -> dict[str, object]:
     top = closest(found) if found is not None else None
     item: dict[str, object] = {"text": "", "command": ["agent.quota"]}
     if found is None or top is None:
-        item.update(meter=0.0, title="Plan limits: not reported", tone="unknown")
+        item.update(meter=0.0, title=NOT_REPORTED, tone="unknown")
         return item
     pool, meter = top
     used = meter.used or 0.0

@@ -409,8 +409,10 @@ Rig shows what it knows of the billing and does not guess.
 - A variable that selects a cloud provider, such as
   `CLAUDE_CODE_USE_BEDROCK`, is left alone, because an organisation sets it
   on purpose. The header then says "Billed through Bedrock".
-- How much of a plan's limit is used is not in ACP itself. The header says
-  "Plan limit: not reported" for an ACP session. A terminal session of
+- How much of a plan's limit is used is not in ACP itself. The plan ring of
+  the input cell says "Plan: not reported" until an agent reports it, and
+  so does the header of a conversation that has no input cell
+  (doc/CONSISTENCY.md, stage 1). A terminal session of
   Claude can report it (section 15.4). Section 30 describes the reports
   that the adapters now send, and how Rig is to show them.
 
@@ -910,10 +912,13 @@ does. It is off by default.
   ACP runs them. The completer of the input cell lists them with their
   descriptions.
 - `usage_update` gives the tokens in the context and the size of the context.
-  When the window that the status bar describes shows a conversation, the
-  right of the status bar has `ctx 53k/200k`, and the cost when the agent
-  sends one, labelled "as reported". The mode gives these items with
-  `Mode.status`.
+  The ring beside the effort in the input cell and the context panel of
+  the options sidebar say it; the status bar does not, which the owner
+  decided on 2026-12-12 (doc/CONSISTENCY.md, Q1). When the window that the
+  status bar describes shows a conversation, the right of the status bar
+  has the cost when the agent sends one, "Cost $0.42", whose tooltip says
+  that it is the agent's own figure. It has no "Ln, Col": a conversation's
+  mode has no positions. The mode gives these items with `Mode.status`.
 - The left of the status bar has one item for each session of the frame's
   project that is not `idle`, as section 9.1 lists. The item is a link to
   the conversation. Section 17 describes the change to the status bar that
@@ -1940,9 +1945,10 @@ now at.
 
 **Usage and the status bar.**
 
-- The right of the status bar has `ctx 53k/200k`, and `$0.42 as reported`
-  when the agent sends a cost. A cost in another currency is shown with the
-  currency's code.
+- The right of the status bar has "Cost $0.42" when the agent sends a
+  cost, with the tooltip "Cost, as the agent reports it". A cost in another
+  currency is shown with the currency's code. The context is not there
+  (doc/CONSISTENCY.md, stage 1).
 - The left of the status bar has `◆ NAME: STATE` for each session of the
   frame's project that is not idle and has not ended. NAME is the session's
   label, such as `claude<2>`. A session in an unguarded mode also says "no
@@ -2099,12 +2105,17 @@ program signs out.
 - "Passed to Claude: ANTHROPIC_API_KEY" is new. It is shown when the
   profile's `keep` names a variable that is set. It says what was done, and
   not how the session is billed, which Rig does not know.
-- The last line has what the agent says of its login and then the plan's
-  limit: "Signed in: LABEL · Plan limit: not reported". The label is the
+- The last line has what the agent says of its login and then, for a
+  conversation that has no input cell, the plan's limit: "Signed in: LABEL
+  · Plan: not reported". A conversation with an input cell leaves the plan
+  to the cell's ring, and the mode and the model to its row, and its
+  header then says only what does not change in a turn: the agent, the
+  session's title, the directory and the sign-in (doc/CONSISTENCY.md,
+  stage 1). A line with nothing left to say is left out. The label is the
   one that the agent gives for the one account that is in use, or for the
   only account that there is. In any other case no label is shown: an
   account that is not in use is never named. An agent that says nothing of
-  its login has "Plan limit: not reported" alone.
+  its login has "Plan: not reported" alone, where the header says the plan.
 - "Billed through Bedrock" takes the place of the plan's limit when a
   variable of `providers` is set to anything but nothing, `0`, `false`, `no`
   or `off`.
@@ -3676,7 +3687,7 @@ confirmed them.
 | U1 | Rig shows only figures that an agent reports. It never estimates tokens from the length of text, and it never turns a share of a limit into a number of tokens. | Section 8 already says that Rig shows what it knows of billing and does not guess. No vendor gives the size of a plan's limit in tokens, so "tokens left" can be shown only as a share left. |
 | U2 | The plan's limits belong to an account, so Rig keeps them for each profile and not for each session. Every conversation of one profile shows the same plan ring. | Two sessions of Codex draw on one weekly limit. A figure that one session receives is true of the other. |
 | U3 | The plan ring shows the limit that is closest to being used up. The menu that a click opens lists every limit. | The owner's decision. One ring cannot show several windows, and the limit that stops work first is the one that matters. |
-| U4 | When nothing is known of a plan's limits, the plan ring is grey, and the pointer over it says "Plan limits: not reported". When something is known but old, the ring is shown with the time of the report. | The owner's decision. A grey ring cannot be taken for a limit that is not used at all, and it shows where the figure will be. |
+| U4 | When nothing is known of a plan's limits, the plan ring is grey, and the pointer over it says "Plan: not reported". When something is known but old, the ring is shown with the time of the report. | The owner's decision. A grey ring cannot be taken for a limit that is not used at all, and it shows where the figure will be. |
 | U5 | The context panel is at the top of the options sidebar while the focused window shows a conversation, with the outline under it. | The owner asked for the right sidebar, which is the options sidebar. The outline of a conversation (10.6) stays useful beside it. |
 | U6 | The parts of the context are shown only when an agent reports them. Until then the panel shows the total, the size and the free space. Rig does not ask the authors of an adapter to send them. | U1, and the owner's decision. No adapter reports the parts today (30.2). |
 
@@ -3691,7 +3702,7 @@ owner's machine on 2026-12-12: `claude-agent-acp` 0.114.0 and `codex-acp`
 | Tokens in the context, and its size | `usage_update`: `used` and `size`. The size is the window at which Claude Code compacts, which can be smaller than the model's limit. | `usage_update`: `used` and `size`. | Not known. |
 | The plan's limits | One window at a time. A `usage_update` can carry `_meta["_claude/rateLimit"]`, Claude Code's last rate-limit event: `rateLimitType` (`five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet` and others), `utilization`, `resetsAt` and `status`. The adapter keeps sending the last one until another replaces it. | All windows. The agent capability `quota` offers the request `quota/status`, and the agent sends the notification `quota/status_update` when the figures change. Both carry `pools`. Each pool is one limit, such as the plan's or a model's own, and has `meters`. Each meter is one window, such as five hours (`PT5H`) or a week (`P7D`), with `usedPercent` and `resetsAt`. A pool of credits has a meter with `remaining`. | Not known. |
 | The parts of the context | Not sent. The Claude Agent SDK can give them (`getContextUsage`: categories, each MCP tool, the memory files), but the adapter uses that call only to learn the size of the window. | Not sent. | Not known. |
-| The cost | `usage_update`: `cost`, which Rig labels "as reported" (13). | Not sent. | Not known. |
+| The cost | `usage_update`: `cost`, which Rig marks as the agent's own figure in its tooltip (13). | Not sent. | Not known. |
 
 Two more sources exist. A terminal session of Claude reports the share of
 its five-hour and seven-day limits through its status line (15.4). The
@@ -3738,7 +3749,7 @@ shows the share used of the limit that is closest to being used up (U3).
   "Ask again", which calls `quota/status` where the agent offers it. A
   frontend that shows no menus prints the same lines as a message.
 - With nothing known, the ring is grey, with no arc, and the pointer over
-  it says "Plan limits: not reported" (U4). A click then shows the same
+  it says "Plan: not reported" (U4). A click then shows the same
   words, and "Ask again" where the agent offers `quota/status`.
 
 The figures come from these sources, and the newest figure for a window
@@ -3785,7 +3796,7 @@ The panel shows these rows, from the top:
    colour, its name, its tokens and its share. A part that has parts of
    its own, such as the MCP tools, can be opened to list them.
 5. The free space, with its tokens and its share.
-6. The cost, when the agent reports one, labelled "as reported".
+6. The cost, when the agent reports one, with a tooltip that says it is the agent's own figure (doc/CONSISTENCY.md, stage 1).
 
 No adapter reports the parts today (30.2). So, until one does, the panel
 has rows 1, 2, 3 and 5. Row 4 is then the line "Claude does not say what
@@ -3890,7 +3901,7 @@ The owner answered three questions on 2026-12-12.
 
 - `Session.context_info()` gives what the panel shows: the agent's title,
   `used` and `size` from the last `usage_update`, no `parts`, and the
-  cost as the status bar writes it, "$0.42 as reported". A conversation's
+  cost as the status bar writes it, "$0.42" (and since doc/CONSISTENCY.md stage 1, with its tooltip in `cost_title`). A conversation's
   buffer holds it in its local `context_info`.
 - `rig/workbench.py` sends the event `context` from that local of the
   buffer of the window that the status bar describes, as it sends

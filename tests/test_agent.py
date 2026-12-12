@@ -207,10 +207,11 @@ def test_a_turn_streams_into_the_conversation(
     send(ui, "say one two three")
     wait_for(ui, "idle")
     assert text(ui) == (
-        f"Scripted agent · {value(ui, f'paths.abbreviate({S}.root)')}"
-        " · mode: Default · model: Large\n"
-        # The scripted agent says that it is signed in, and names no plan.
-        "Signed in · Plan limit: not reported\n"
+        # The mode, the model and the plan are the input cell's to say, and
+        # not the header's (doc/CONSISTENCY.md, stage 1).
+        f"Scripted agent · {value(ui, f'paths.abbreviate({S}.root)')}\n"
+        # The scripted agent says that it is signed in.
+        "Signed in\n"
         "\nsay one two three\n"
         "\none two three \n"
         f"\n"
@@ -700,6 +701,14 @@ def header(ui: HeadlessUI) -> list[str]:
     return text(ui).split("\n\n", 1)[0].split("\n")
 
 
+def cell_says(ui: HeadlessUI, session: str = S) -> str:
+    """What the input cell's row says, its items' words in order: the
+    mode, the model and the effort (doc/CONSISTENCY.md, stage 1)."""
+    ui.idle()
+    words = value(ui, f"[i['text'] for side in {session}.cell_info for i in side if i.get('text')]")
+    return " · ".join(words)
+
+
 def methods(tmp_path: Path) -> list[str]:
     return [m["method"] for m in recorded(tmp_path / "record") if "method" in m]
 
@@ -714,7 +723,7 @@ def test_signing_in_in_a_terminal_starts_the_agent_again(
     login = signin(ui, project, tmp_path, remove=["KIT_API_KEY"], sign_in=command)
     assert header(ui)[1:] == [
         "Not passed to Scripted agent: KIT_API_KEY",
-        "Not signed in · Plan limit: not reported",
+        "Not signed in",
     ]
     # The ways, in the order in which they are offered: a way that is
     # billed per token is last, and says so.
@@ -741,7 +750,7 @@ def test_signing_in_in_a_terminal_starts_the_agent_again(
     assert methods(tmp_path).count("initialize") == 2
     assert "The sign-in has finished. Scripted agent is starting again." in text(ui)
     # The header says what the agent calls the login, and nothing that ACP does not carry.
-    until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan · Plan limit: not reported")
+    until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan")
     assert "someone@example.com" not in text(ui)
     # The tab of a sign-in that finished is closed, and a prompt can be sent.
     assert not ui.panels()["terminal"]["tabs"]
@@ -802,7 +811,7 @@ def test_signing_in_by_the_agent(ui: HeadlessUI, project: Path, tmp_path: Path) 
         {"methodId": "browser"},
     ]
     assert [m["method"] for m in sent].count("session/new") == 2
-    until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan · Plan limit: not reported")
+    until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan")
     assert "Signed in to Scripted agent" in ui.message
 
 
@@ -833,16 +842,16 @@ def test_an_agent_that_refuses_with_an_error_of_its_own(
 def test_signing_out(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
     (tmp_path / "login.json").write_text("{}")  # signed in from the start
     login = signin(ui, project, tmp_path, wanted="idle")
-    until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan · Plan limit: not reported")
+    until(ui, lambda: header(ui)[-1] == "Signed in: Kit plan")
     assert methods(tmp_path)[:3] == ["initialize", "auth/status", "session/new"]
     ui.call("agent.mode", "plan")
-    until(ui, lambda: header(ui)[0].endswith(" · mode: Plan · model: Large"))
+    until(ui, lambda: cell_says(ui).startswith("Plan · Large"))
     ui.call("agent.logout")
     wait_for(ui, "signed_out")
     assert "logout" in methods(tmp_path) and not login.exists()
     assert "Signed out of Scripted agent" in ui.message
     assert "\nSigned out of Scripted agent. agent.login signs in again.\n" in text(ui)
-    assert header(ui)[-1] == "Not signed in · Plan limit: not reported"
+    assert header(ui)[-1] == "Not signed in"
     # What the session that has gone was set to is not the new session's.
     assert value(ui, f"({S}.session_id, {S}.mode, {S}.commands, {S}.unguarded)") == (
         None,
@@ -850,12 +859,12 @@ def test_signing_out(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
         (),
         False,
     )
-    assert " · mode: " not in header(ui)[0]
+    assert not cell_says(ui).startswith("Plan")
     # Signing in again opens a new session with the same process.
     ui.call("agent.login", "browser")
     wait_for(ui, "idle")
     assert value(ui, f"{S}.mode") == ("default", "Default")
-    assert header(ui)[0].endswith(" · mode: Default · model: Large")
+    assert cell_says(ui).startswith("Default · Large")
     send(ui, "say back")
     wait_for(ui, "idle")
     assert "\nback \n" in text(ui)
@@ -1704,7 +1713,7 @@ def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> N
                 "text": "",
                 "command": ["agent.quota"],
                 "meter": 0.0,
-                "title": "Plan limits: not reported",
+                "title": "Plan: not reported",
                 "tone": "unknown",
             }
         ],
@@ -1741,7 +1750,7 @@ def test_the_plan_ring_under_the_cell_shows_what_is_left_of_the_plan(
         start(ui, project, "quota")
         until(ui, lambda: ring().get("meter") == 0.4)
         assert ring()["title"] == "Plan: Weekly: 40% used" and ring()["command"] == ["agent.quota"]
-        assert "Plan: Weekly 40% used" in text(ui)  # in the header, too
+        assert "Plan:" not in text(ui)  # the cell's ring says it, and the header does not
         # The agent says that the figures changed.
         send(ui, "quota 85")
         wait_for(ui, "idle")
@@ -1776,10 +1785,10 @@ def test_the_plan_ring_is_grey_until_the_agent_says_and_claude_says_one_window(
         "text": "",
         "command": ["agent.quota"],
         "meter": 0.0,
-        "title": "Plan limits: not reported",
+        "title": "Plan: not reported",
         "tone": "unknown",
     }
-    assert "Plan limit: not reported" in text(ui)
+    assert "not reported" not in text(ui)  # the cell's ring says it, and the header does not
     # A usage update that carries Claude's last rate-limit event.
     send(ui, "ratelimit seven_day_opus")
     wait_for(ui, "idle")
@@ -1882,7 +1891,7 @@ def test_the_options_sidebar_says_how_full_the_conversations_context_is(
     context = ui.model.context
     assert context is not None
     assert (context["size"], context["parts"]) == (200_000, [])
-    assert context["title"] == value(ui, f"{S}.title") and context["cost"] == "$0.42 as reported"
+    assert context["title"] == value(ui, f"{S}.title") and context["cost"] == "$0.42"
     # Nothing for a window that shows another buffer.
     ui.eval(f"_f.focus_view(next(w for w in _f.windows() if w.buffer is not {S}.buffer))")
     ui.idle()
@@ -1935,12 +1944,11 @@ def test_modes_and_options(ui: HeadlessUI, project: Path, tmp_path: Path) -> Non
     record = tmp_path / "record"
     start(ui, project, record=record)
     where = value(ui, f"paths.abbreviate({S}.root)")
-    assert text(ui).startswith(f"Scripted agent · {where} · mode: Default · model: Large\n")
+    assert text(ui).startswith(f"Scripted agent · {where}\n")
+    assert cell_says(ui).startswith("Default · Large")
     # An agent that has modes and no option for them is told with `session/set_mode`.
     ui.call("agent.mode", "plan")
-    until(
-        ui, lambda: text(ui).startswith(f"Scripted agent · {where} · mode: Plan · model: Large\n")
-    )
+    until(ui, lambda: cell_says(ui).startswith("Plan · Large"))
     assert "Scripted agent: mode Plan" in ui.message
     assert [m["params"] for m in recorded(record) if m.get("method") == "session/set_mode"] == [
         {"sessionId": "session-1", "modeId": "plan"}
@@ -1950,7 +1958,7 @@ def test_modes_and_options(ui: HeadlessUI, project: Path, tmp_path: Path) -> Non
     ui.keys("M")
     ui.type("Small")
     ui.keys("<return>")
-    until(ui, lambda: "model: Small" in text(ui))
+    until(ui, lambda: "Small" in cell_says(ui))
     ui.call("agent.set", "Fast", "on")
     sent = [m["params"] for m in recorded(record) if m.get("method") == "session/set_config_option"]
     assert sent == [
@@ -1970,30 +1978,30 @@ def test_modes_and_options(ui: HeadlessUI, project: Path, tmp_path: Path) -> Non
     )
     ui.call("agent.mode", "odd")
     assert "Scripted agent refused: There is no mode odd" in ui.message
-    assert "mode: Plan" in text(ui)
+    assert cell_says(ui).startswith("Plan")
     ui.call("agent.mode", "nothing")
     assert "There is no mode 'nothing'" in ui.message
     # A title from the agent is in the header, and is what the tab says.
     assert value(ui, f"{S}.buffer.locals['tab_title']") == "Scripted agent"
     send_from(ui, "title Fix the marker line")
     wait_for(ui, "idle")
-    assert text(ui).startswith(f"Scripted agent · Fix the marker line · {where} · mode: Plan")
+    assert text(ui).startswith(f"Scripted agent · Fix the marker line · {where}\n")
     assert value(ui, f"{S}.buffer.locals['tab_title']") == "Fix the marker line"
     send_from(ui, "title")
     wait_for(ui, "idle")
-    assert text(ui).startswith(f"Scripted agent · {where} · mode: Plan")
+    assert text(ui).startswith(f"Scripted agent · {where}\n")
     assert value(ui, f"{S}.buffer.locals['tab_title']") == "Scripted agent"
 
 
 def test_modes_that_are_an_option(ui: HeadlessUI, project: Path, tmp_path: Path) -> None:
     record = tmp_path / "record"
     start(ui, project, "options", record=record)
-    assert " · mode: Default · model: Large\n" in text(ui)
+    assert cell_says(ui).startswith("Default · Large")
     in_conversation(ui)
     ui.keys("m")
     ui.type("Plan")
     ui.keys("<return>")
-    until(ui, lambda: " · mode: Plan · model: Large\n" in text(ui))
+    until(ui, lambda: cell_says(ui).startswith("Plan · Large"))
     sent = [m for m in recorded(record) if m.get("method", "").startswith("session/set")]
     assert [m["method"] for m in sent] == ["session/set_config_option"]
     # A mode that does not ask is asked about by whichever command selects it:
@@ -2038,7 +2046,7 @@ def test_a_mode_that_does_not_ask(ui: HeadlessUI, project: Path, tmp_path: Path)
     ui.eval(f"{S}.flush()")
     # The header says so, in a face of its own.
     first = text(ui).split("\n", 1)[0]
-    assert first.endswith(" · mode: No questions · model: Large · no approvals")
+    assert first.endswith(" · no approvals") and cell_says(ui).startswith("No questions")
     spans = value(
         ui,
         f"[(s.start, s.end) for s in {S}.buffer.layer('agent') if s.get('face') == 'agent-unguarded']",
@@ -2061,7 +2069,8 @@ def test_a_mode_that_does_not_ask(ui: HeadlessUI, project: Path, tmp_path: Path)
     wait_for(ui, "idle")
     # Going back to a mode that asks takes the words away.
     ui.call("agent.mode", "default")
-    until(ui, lambda: text(ui).split("\n", 1)[0].endswith(" · mode: Default · model: Large"))
+    until(ui, lambda: cell_says(ui).startswith("Default · Large"))
+    until(ui, lambda: not text(ui).split("\n", 1)[0].endswith("no approvals"))
     assert (
         value(ui, f"[s for s in {S}.buffer.layer('agent') if s.get('face') == 'agent-unguarded']")
         == []
@@ -2118,26 +2127,34 @@ def test_the_completer_of_the_input_cell(ui: HeadlessUI, project: Path) -> None:
     assert value(ui, f"{S}.cell.view.cursor.line") == 2
 
 
-def test_usage_is_at_the_right_of_the_status_bar(ui: HeadlessUI, project: Path) -> None:
+def test_the_cost_is_at_the_right_of_the_status_bar(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
 
-    def right() -> list[str]:
-        return [item["text"] for item in ui.model.status[1]]
+    def right() -> list[dict[str, Any]]:
+        return list(ui.model.status[1])
+
+    def words() -> list[str]:
+        return [item["text"] for item in right()]
 
     in_conversation(ui)
-    assert not any(item.startswith("ctx ") for item in right())
+    # A conversation has no line to go to, so no "Ln, Col".
+    assert not any(item.startswith("Ln ") for item in words()), words()
+    # The context is the cell's ring and the panel's, and not the status
+    # bar's (doc/CONSISTENCY.md, Q1).
     send_from(ui, "usage free")
     wait_for(ui, "idle")
-    until(ui, lambda: "ctx 53k/200k" in right())
-    assert not any("as reported" in item for item in right())
-    # A cost is the agent's own figure, and is labelled so.
+    ui.idle()
+    assert not any("53k" in item or item.startswith("Cost") for item in words())
+    # A cost is the agent's own figure, and its tooltip says so.
     send_from(ui, "usage")
     wait_for(ui, "idle")
-    until(ui, lambda: "$0.42 as reported" in right())
-    assert right().index("$0.42 as reported") == right().index("ctx 53k/200k") + 1
+    until(ui, lambda: "Cost $0.42" in words())
+    cost = next(item for item in right() if item["text"] == "Cost $0.42")
+    assert cost["title"] == "Cost, as the agent reports it"
     # It is said of the window that shows the conversation, and of no other.
     ui.call("files.find", str(project / "notes.txt"))
-    assert not any(item.startswith("ctx ") for item in right())
+    assert not any(item.startswith("Cost") for item in words())
+    assert any(item.startswith("Ln ") for item in words())
 
 
 def test_the_status_bar_has_an_item_for_a_session_that_is_not_idle(
@@ -2720,7 +2737,8 @@ def test_resuming_lists_the_sessions_and_loads_the_one_that_is_chosen(
     assert value(ui, f"{S}.session_id") == "session-1"
     head, rest = text(ui).split("\n", 1)
     assert head.startswith("Scripted agent · The first talk · ")
-    assert rest.split("\n", 1)[1] == LOADED.format("session-1", "The first talk") + "\n"
+    # The agent says nothing of a sign-in, and the cell says the plan: the header is one line.
+    assert rest == LOADED.format("session-1", "The first talk") + "\n"
     # What was sent again happened before: nothing follows it.
     assert value(ui, "_f.windows()[0].buffer.file") is None
     # The session goes on from there.
@@ -2765,7 +2783,7 @@ def test_resuming_with_an_agent_that_does_not_send_the_conversation_again(
     wait_for(ui, "idle")
     assert methods_sent(record) == ["session/resume"]
     assert value(ui, f"{S}.session_id") == "session-2"
-    assert text(ui).split("\n", 2)[2] == (
+    assert text(ui).split("\n", 1)[1] == (
         "\nEarlier messages are kept by Scripted agent and are not shown here.\n\n"
     )
     # A session that the agent does not have is said, and nothing is started in its place.
@@ -2794,7 +2812,7 @@ def test_restarting_after_the_process_stopped_continues_the_session(
     assert value(ui, f"{S}.pid") != first and alive(value(ui, f"{S}.pid"))
     # The conversation is what the agent sent again, and not what was there.
     shown = text(ui)
-    assert shown.split("\n", 2)[2] == LOADED.format("session-1", "The first talk") + "\n"
+    assert shown.split("\n", 1)[1] == LOADED.format("session-1", "The first talk") + "\n"
     assert "Before it broke." not in shown
     assert value(ui, "len(_agent.sessions())") == 1
     send(ui, "say on")

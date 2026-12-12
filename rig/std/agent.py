@@ -225,6 +225,7 @@ class AgentMode(MarkdownMode):
     Markdown.  Only the session writes here, so a plain key is a command."""
 
     name = "agent"
+    positions = False  # nobody goes to a line of a conversation
     label = "Agent"
     interactive = False
     patterns = []  # no file is a conversation
@@ -2009,7 +2010,7 @@ async def agent_quota() -> None:
     now = time.time()
     said = quota.lines(found, now) if found is not None else []
     if not said:
-        said = ["Plan limits: not reported"]
+        said = [quota.NOT_REPORTED]
     frame = _frame()
     asks = found is not None and found.asks
     if not frame.draws_menus:

@@ -1,6 +1,6 @@
 # The consistency of the interface
 
-Status: a plan, not started. It was written on 2026-12-12 from a review of
+Status: being built. Stage 1 is built (section 9). It was written on 2026-12-12 from a review of
 a screenshot of the Electron frontend: two conversations side by side, with
 all three sidebars shown, in a light theme. Section 3 lists what the review
 found. Section 5 is the plan, in six stages, each of which ends in
@@ -388,3 +388,36 @@ one of them uses the word as it is here.
   pull request.
 - **The terminal frontend** draws neither icons nor triangles of its own.
   It is told the same words, and draws ▸ and ▾ as text.
+
+## 9. As built
+
+### Stage 1
+
+- `status.short` writes every count of tokens, as the ring, the panel and
+  the menu say it: `950`, `37.4k`, `200k`, `1.2M`. The context panel is
+  sent `used_text`, `size_text` and `free_text`, and the frontend's own
+  `tokens()` is gone.
+- A conversation with an input cell has a header of the agent, the
+  session's title, the directory and the sign-in. The mode and the model
+  ("Mode: …", "Model: …", now with capitals, as the glossary has them) and
+  the plan are in its header only where it has no cell, which is so in the
+  terminal frontend. A header line with nothing left to say is left out,
+  so a header can be one line.
+- The plan is "Plan: not reported" everywhere that it is not known
+  (`quota.NOT_REPORTED`): the ring's tooltip, its menu, and a header that
+  says the plan.
+- The status bar's right side has "Cost $0.42", whose tooltip is "Cost, as
+  the agent reports it" (`status.COST_TITLE`), and no context. The context
+  panel's cost has the same tooltip, and "as reported" is said nowhere
+  else.
+- `Mode.positions` says whether the status bar and the modeline say "Ln,
+  Col". A conversation, the board, and an image or a video (`MediaMode`)
+  have none.
+- The context panel's note is the tooltip of its free space's row.
+- Tests: `tests/test_agent.py` reads the mode and the model from the
+  cell (`cell_says`), and its test of the status bar is now
+  `test_the_cost_is_at_the_right_of_the_status_bar`;
+  `tests/test_agent_login.py` has the header without the plan;
+  `frontend/test/contextpanel.test.ts` has the engine's words and the
+  tooltips.
+

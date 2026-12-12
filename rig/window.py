@@ -892,8 +892,9 @@ class Window(View):
         items.append([None, buf.name, faces.id_for("modeline-name")])
         if buf.read_only:
             items.append([None, "Read-only", faces.id_for("modeline-dim")])
-        line, _ = buf.line_offset(self.cursor.pos)
-        items.append([None, f"Ln {line}, Col {self.cursor.column + 1}", plain])
+        if buf.mode is None or buf.mode.positions:
+            line, _ = buf.line_offset(self.cursor.pos)
+            items.append([None, f"Ln {line}, Col {self.cursor.column + 1}", plain])
         count = len(self.selections)
         if count > 1:
             items.append([None, f"{count} selections", plain])

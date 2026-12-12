@@ -262,8 +262,10 @@ def describe_status(frame: Frame) -> tuple[list[dict[str, Any]], list[dict[str, 
             continue
         text = f"{info.name}: {info.progress}" if info.progress else info.name
         left.append(_item(f"⟳ {text}", title="Running"))
-    line, _ = buffer.line_offset(window.cursor.pos)
-    right = [_item(f"Ln {line}, Col {window.cursor.column + 1}", "goto_line", "Go to line")]
+    right: list[dict[str, Any]] = []
+    if buffer.mode is None or buffer.mode.positions:
+        line, _ = buffer.line_offset(window.cursor.pos)
+        right.append(_item(f"Ln {line}, Col {window.cursor.column + 1}", "goto_line", "Go to line"))
     count = len(window.selections)
     if count > 1:
         right.append(_item(f"{count} selections"))
