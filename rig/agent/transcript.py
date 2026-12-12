@@ -198,6 +198,10 @@ class Entry:
     # The files that a tool call changed under a buffer with unsaved text
     # (doc/ACP.md 12.3), as the tool call names them.
     collides: tuple[str, ...] = ()
+    # What the command of a tool call wrote to its terminal, and how it
+    # exited, as the agent sent them in its updates (`codex-acp`).
+    terminal: str = ""
+    exit_code: int | None = None
     # The serial numbers at which a permission was asked for a tool call,
     # and the one at which a turn ended whose last entry this is, or 0.
     # Each is a number of its own, which no entry has.  So what happened to
@@ -254,7 +258,7 @@ class Entry:
     @property
     def output(self) -> list[str]:
         """The other content of a tool call, as lines."""
-        return output_lines(self.content)
+        return output_lines(self.content, self.terminal, self.exit_code)
 
 
 @dataclass(frozen=True)
@@ -532,6 +536,8 @@ class Transcript:
         entry.status = call.status
         entry.content = call.content
         entry.locations = call.locations
+        entry.terminal = call.terminal_output
+        entry.exit_code = call.exit_code
         self.tool_changes += 1
         self.touch(entry)
         return entry
@@ -553,6 +559,10 @@ class Transcript:
             entry.content = change.content
         if change.locations is not None:
             entry.locations = change.locations
+        # What the command wrote comes in pieces, each after the last.
+        entry.terminal += change.terminal_output
+        if change.exit_code is not None:
+            entry.exit_code = change.exit_code
         self.tool_changes += 1
         self.touch(entry)
         return entry
@@ -753,15 +763,22 @@ def counts(old: str, new: str) -> tuple[int, int]:
     return added, removed
 
 
-def output_lines(content: tuple[acp.ToolContent, ...]) -> list[str]:
+def output_lines(
+    content: tuple[acp.ToolContent, ...], terminal: str = "", exit_code: int | None = None
+) -> list[str]:
     """The content of a tool call that is not a change to a file, as lines.
+    A terminal is what its command wrote, TERMINAL, and its exit status
+    when that is not 0; one that has written nothing yet is not shown.
     Blank lines at its start and its end are left out."""
     pieces: list[str] = []
     for item in content:
         if isinstance(item, acp.Diff):
             continue  # shown as its counts, and by `agent.diff`
         if isinstance(item, acp.TerminalOutput):
-            pieces.append(f"[terminal {item.terminal_id}]")
+            pieces.append(terminal.rstrip("\r\n"))
+            if exit_code:
+                pieces.append(f"Exit status {exit_code}")
+            terminal, exit_code = "", None  # one terminal shows it once
         elif not isinstance(item, acp.Unknown):
             pieces.append(words(item))
     text = "\n".join(piece for piece in pieces if piece)

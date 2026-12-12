@@ -2092,6 +2092,25 @@ export async function runSmoke(
           answeredAgain === "'idle'" && afterCount !== undefined && afterCount.waiting === null,
         { sessionProject, noneWait, askingAgain, counted, itsColour, wantedColour, rowHasItsOwn, answeredAgain, afterCount },
       );
+      // Last, as it leaves a code block in the conversation: a turn that ends with one: the line under it is not on the block's ground, nor in its font.
+      await control.eval(
+        `import time as _time\nfrom rig.agent import acp as _a\n_as.transcript.apply(_a.AgentMessageChunk(_a.Text(` +
+          `'\`\`\`text\\nSat Dec 12\\n\`\`\`'), 'cb1'))\n_as.transcript.end_turn((4, _time.time()))\n_as.flush()`,
+      );
+      await settle();
+      const underCode = await js<{ ground: string; codeGround: string; font: string; codeFont: string } | null>(
+        `(() => { const rows = [...document.querySelectorAll('.rig-below-row')].filter((r) => r.textContent.includes('Worked for'));
+          const row = rows[rows.length - 1]; if (!row) return null;
+          const line = row.closest('.rig-line'); const content = line.querySelector('.rig-content');
+          return { ground: getComputedStyle(line).backgroundColor, codeGround: getComputedStyle(content).backgroundColor,
+            font: getComputedStyle(row).fontFamily, codeFont: getComputedStyle(content).fontFamily }; })()`,
+      );
+      check(
+        "agent.the_line_under_a_turn_that_ends_with_code_is_not_drawn_as_code",
+        underCode !== null && underCode.codeGround !== "rgba(0, 0, 0, 0)" && underCode.ground === "rgba(0, 0, 0, 0)" &&
+          underCode.font !== underCode.codeFont,
+        underCode,
+      );
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();
       await control.eval(

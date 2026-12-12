@@ -415,7 +415,9 @@ of a notebook's cell are shown (`doc/NOTEBOOKS.md` section 5).
 | `{"t": "text", "rows": [...]}` | Each row is a list of `[text, face_id]`. A run may have a third item, `{"command", "title", "icon"}`: it is a button, and a click on it runs `command`, a list of the command's name and its arguments, as `engine.call` does. `title` is what the pointer is told, and `icon`, such as `copy`, is drawn in place of the text by a frontend that has that icon. A press on such a run is not a press in the text. A frontend that cannot click leaves it out. `face`, if given, is a face for the whole of each row. `space`, if given, is the room above the block in ems, from 0 to 4. The frontend wraps a row that is too wide. |
 | `{"t": "image", "image": id}` | A resource, as for an image inside a line, with `width`, `height` and `alt` when the engine has them. |
 
-A block is not text of the buffer, so no position is in one. `selections`,
+A line that has blocks has the `face` of its paragraph attributes on its
+text alone, and not on its blocks: the blocks are drawn on the view's own
+ground, in its own font. A block is not text of the buffer, so no position is in one. `selections`,
 `reveal`, `layout.move` and `layout.scroll` deal in lines and offsets as
 before: a cursor that moves by rows steps over the blocks, and `reveal`
 shows the rows of the line's text, not its blocks. A press on a block is a

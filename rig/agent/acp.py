@@ -558,8 +558,9 @@ class Diff:
 
 @dataclass(frozen=True)
 class TerminalOutput:
-    """The output of a terminal that the client runs.  Rig offers no
-    terminal, so no agent should send this."""
+    """The output of a terminal.  Rig offers no terminal of its own, but
+    `codex-acp` names its own command's terminal so, and sends what the
+    command writes in the tool call's `_meta` (`terminal_output`)."""
 
     terminal_id: str
 
@@ -588,6 +589,10 @@ class ToolCall:
     raw_input: Any = None
     raw_output: Any = None
     name: str | None = None
+    # What the command wrote since the last update, which `codex-acp` sends
+    # in `_meta.terminal_output_delta`, and its exit status.
+    terminal_output: str = ""
+    exit_code: int | None = None
 
 
 @dataclass(frozen=True)
@@ -604,6 +609,8 @@ class ToolCallUpdate:
     raw_input: Any = None
     raw_output: Any = None
     name: str | None = None
+    terminal_output: str = ""  # as `ToolCall` has it
+    exit_code: int | None = None
 
 
 @dataclass(frozen=True)
@@ -794,7 +801,21 @@ def _locations(raw: Mapping[str, Any]) -> tuple[Location, ...] | None:
     )
 
 
+def _terminal(raw: Mapping[str, Any]) -> tuple[str, int | None]:
+    """What a command wrote and its exit status, as `codex-acp` sends them
+    in a tool call's `_meta`: `terminal_output_delta.data`, which is what
+    is new, and `terminal_exit.exit_code`."""
+    meta = _table(raw.get("_meta"))
+    data = _table(meta.get("terminal_output_delta")).get("data")
+    code = _table(meta.get("terminal_exit")).get("exit_code")
+    return (
+        data if isinstance(data, str) else "",
+        code if isinstance(code, int) and not isinstance(code, bool) else None,
+    )
+
+
 def _tool_call(raw: dict[str, Any]) -> ToolCall:
+    written, code = _terminal(raw)
     return ToolCall(
         id=_need(raw, "toolCallId"),
         title=_text(raw, "title"),
@@ -805,12 +826,15 @@ def _tool_call(raw: dict[str, Any]) -> ToolCall:
         raw_input=raw.get("rawInput"),
         raw_output=raw.get("rawOutput"),
         name=_maybe(raw, "name"),
+        terminal_output=written,
+        exit_code=code,
     )
 
 
 def tool_call_update(raw: Any) -> ToolCallUpdate:
     """The record of a change to a tool call.  A permission request carries one too."""
     found = _table(raw)
+    written, code = _terminal(found)
     return ToolCallUpdate(
         id=_need(found, "toolCallId"),
         title=_maybe(found, "title"),
@@ -821,6 +845,8 @@ def tool_call_update(raw: Any) -> ToolCallUpdate:
         raw_input=found.get("rawInput"),
         raw_output=found.get("rawOutput"),
         name=_maybe(found, "name"),
+        terminal_output=written,
+        exit_code=code,
     )
 
 

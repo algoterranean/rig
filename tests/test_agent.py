@@ -1628,6 +1628,53 @@ def test_a_click_on_the_sign_after_a_group_opens_it(ui: HeadlessUI, project: Pat
     assert "Ran date" not in text(ui)
 
 
+def test_folding_a_group_with_a_click_selects_nothing(ui: HeadlessUI, project: Path) -> None:
+    """The lines move under the pointer as a group opens or folds, and the
+    frontend says that the mouse was dragged to where it now is."""
+    start(ui, project)
+    send(ui, "say Some words before the tools.")
+    wait_for(ui, "idle")
+    ui.eval(
+        f"_t = {S}.transcript\n"
+        "for _gi, _gtitle in enumerate(('date', 'uname -m')):\n"
+        "    _t.apply(_acp.ToolCall(f'g{_gi}', _gtitle, kind='execute', status='completed'))\n"
+        f"{S}.flush()"
+    )
+    in_conversation(ui)
+    view = value(ui, f"next(w.id for w in _f.windows() if w.buffer is {S}.buffer)")
+
+    def mouse(action: str, words: str) -> None:
+        shown = text(ui)
+        at = shown.index(words)
+        line = shown.count("\n", 0, at) + 1
+        length = len(shown[at : shown.index("\n", at)])
+        ui.client.notify("input.mouse", 1, action, 1, "", view, "text", line, length)
+        ui.idle()
+        ui.eval(f"{S}.flush()")
+
+    def selected() -> bool:
+        return (
+            value(
+                ui,
+                f"next(w for w in _f.windows() if w.buffer is {S}.buffer).selections.primary.empty",
+            )
+            is False
+        )
+
+    mouse("press", "Ran 2 commands")  # opens it
+    mouse("drag", "Some words")
+    mouse("release", "Some words")
+    assert "Ran date" in text(ui) and not selected()
+    mouse("press", "Ran 2 commands")  # folds it
+    mouse("drag", "Some words")
+    mouse("release", "Some words")
+    assert "Ran date" not in text(ui) and not selected()
+    # A press on text that is no link is the start of a drag, as in any text.
+    mouse("press", "Some words")
+    mouse("drag", "Ran 2 commands")
+    assert selected()
+
+
 def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
 

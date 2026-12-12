@@ -268,6 +268,7 @@ for _key, _name in {
     "i": "agent.prompt",
     "<return>": "agent.open",
     "<mouse-1>": "agent.click",
+    "<drag-mouse-1>": "agent.drag",
     # A double click selects a word, as in any text: MarkdownMode's shows the
     # buffer as a preview, which a conversation is not drawn as.
     "<double-mouse-1>": "mouse.select_word",
@@ -1747,9 +1748,28 @@ def agent_click() -> None:
     if found is None:
         return
     view, pos = found
+    _pressed_links().discard(view.id)
     session = session_of(view.buffer)
-    if session is not None and session.buffer is view.buffer:
-        _follow(session, pos)
+    if session is not None and session.buffer is view.buffer and _follow(session, pos):
+        # What the link did, such as folding a group of tool calls, moves
+        # the text under the pointer: the press is not the start of a drag.
+        _pressed_links().add(view.id)
+
+
+def _pressed_links() -> set[int]:
+    """The views in which the mouse was last pressed on a link."""
+    return keep("agent pressed links", set[int])
+
+
+@command(name="agent.drag")
+def agent_drag() -> None:
+    """Extend the selection to where the mouse has been dragged in a
+    conversation, unless the press was on a link: the text under the
+    pointer has moved, and a selection to it was not asked for."""
+    found = mouse_commands.target()
+    if found is not None and found[0].id in _pressed_links():
+        return
+    mouse_commands.drag()
 
 
 # What the menu of a link in an agent's message offers.

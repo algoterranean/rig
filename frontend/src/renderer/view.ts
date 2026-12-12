@@ -611,8 +611,13 @@ export class ViewElement {
     content.className = "rig-content";
     // Paragraph attributes (ENGINE 4.3).  Numbers only, in ems of the default face.
     const attrs = line[0];
-    // A face for the whole row: its background runs from edge to edge (a diff's marks).
-    if (typeof attrs["face"] === "number") el.classList.add(`f${attrs["face"]}`);
+    const blocks = belowOf(attrs);
+    // A face for the whole row: its background runs from edge to edge (a diff's
+    // marks).  The blocks below a row are not of its text, so a row that has
+    // them has its face on its text alone: the line under a conversation's
+    // turn is not drawn in the face of the code block that the turn ended with.
+    const ground = blocks.length > 0 ? content : el;
+    if (typeof attrs["face"] === "number") ground.classList.add(`f${attrs["face"]}`);
     const em = (value: unknown) => (typeof value === "number" && value >= 0 && value < 200 ? `${value}em` : "");
     if (attrs["align"] === "center" || attrs["align"] === "right") content.style.textAlign = attrs["align"];
     if (em(attrs["indent"])) content.style.paddingLeft = em(attrs["indent"]);
@@ -620,7 +625,7 @@ export class ViewElement {
     // Rounded corners for a row's ground: the first row of a block has them at
     // its top, the last at its bottom, and a block of one row at all four.
     const radius = CORNERS[String(attrs["corners"])];
-    if (radius) el.style.borderRadius = radius;
+    if (radius) ground.style.borderRadius = radius;
     // A rule across the top of a row: between the rows of a box.
     if (attrs["rule"] === "top") el.classList.add("rig-rule-top");
     if (em(attrs["spacing_before"])) content.style.paddingTop = em(attrs["spacing_before"]);
@@ -628,7 +633,6 @@ export class ViewElement {
     for (const run of line[1]) content.append(runSpan(run, ViewElement.host));
     el.append(content);
     for (const column of this.gutterColumns("right")) el.append(this.gutterCell(line, column));
-    const blocks = belowOf(attrs);
     if (blocks.length > 0) {
       el.classList.add("rig-has-below");
       el.append(this.buildBelow(blocks));

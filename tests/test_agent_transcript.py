@@ -891,3 +891,53 @@ def test_a_group_whose_leader_was_dropped_is_led_by_the_next() -> None:
     transcript.drop(2)  # the prompt and the first tool call
     assert second.group is second and second.members == [second]
     assert whole(transcript) == "Ran b\n"
+
+
+def test_a_commands_output_that_codex_sends_in_meta_is_the_tool_calls_output() -> None:
+    """`codex-acp` 2.14.1 names its command's terminal in the content, and
+    sends what the command writes in the updates' `_meta`, as it did on
+    2026-12-12 for `date`."""
+    call = {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "exec-1",
+        "name": "exec_command",
+        "kind": "execute",
+        "title": "date",
+        "status": "in_progress",
+        "content": [{"type": "terminal", "terminalId": "exec-1"}],
+        "rawInput": {"command": "date", "cwd": "/w"},
+        "_meta": {"terminal_info": {"cwd": "/w", "terminal_id": "exec-1"}},
+    }
+    done = {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "exec-1",
+        "status": "completed",
+        "_meta": {
+            "terminal_output_delta": {
+                "data": "Sat Dec 12 14:16:11 CST 2026\n",
+                "terminal_id": "exec-1",
+            },
+            "terminal_exit": {"exit_code": 0, "signal": None, "terminal_id": "exec-1"},
+        },
+    }
+    transcript = Transcript("Codex")
+    transcript.user("run date")
+    entry = transcript.apply(acp.session_update({"sessionId": "s", "update": call}).update)
+    # Before it has written anything, there is no output, and no name of a terminal.
+    assert entry is not None and entry.output == []
+    transcript.apply(acp.session_update({"sessionId": "s", "update": done}).update)
+    assert entry.output == ["Sat Dec 12 14:16:11 CST 2026"]
+    # It is shown when the call is opened, under its line, and not when it is closed.
+    assert transcript.draw(entry).text == "\nRan date\n"
+    entry.group_open = entry.open = True
+    assert transcript.draw(entry).text == "\nRan date\n    Sat Dec 12 14:16:11 CST 2026\n"
+    # What comes in pieces is put together, and an exit status that is not 0 is said.
+    more = {"sessionUpdate": "tool_call_update", "toolCallId": "exec-1", "status": "failed"}
+    for piece, code in (("one\n", None), ("two\n", 2)):
+        meta: dict[str, Any] = {"terminal_output_delta": {"data": piece}}
+        if code is not None:
+            meta["terminal_exit"] = {"exit_code": code}
+        transcript.apply(
+            acp.session_update({"sessionId": "s", "update": {**more, "_meta": meta}}).update
+        )
+    assert entry.output == ["Sat Dec 12 14:16:11 CST 2026", "one", "two", "Exit status 2"]
