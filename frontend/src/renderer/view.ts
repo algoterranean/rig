@@ -1,7 +1,7 @@
 // One view in the DOM (FRONTEND 5.1, 5.4): only the lines near the viewport
 // exist as elements; the rest is a spacer of estimated height.
 
-import { type BelowBlock, belowOf, hasBelow } from "./below.ts";
+import { type BelowAction, type BelowBlock, belowOf, hasBelow } from "./below.ts";
 import { fieldOf, type InfoItem } from "./field.ts";
 import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
@@ -119,6 +119,51 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
     span.textContent = "\u25af";
   }
   return span;
+}
+
+/** The icons that a run of a block below a line may be drawn as, in place of its text: SVG paths in a 16 by 16 box. */
+const ICONS: Record<string, string[]> = {
+  // Two sheets, one over the other.
+  copy: ["M5.5 5.5h7v8h-7z", "M3.5 10.5v-8h7"],
+};
+
+/**
+ * A run of a block below a line that a click runs a command on, such as the
+ * button that copies a turn's answer.  It is drawn as its icon, if it has one
+ * that is known, and as its text otherwise.  The press is its own: it is
+ * not a press in the text, which would move the cursor.
+ */
+function belowButton(content: string, face: number, does: BelowAction, host: ViewHost | null): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = face !== 0 ? `rig-below-button f${face}` : "rig-below-button";
+  button.title = does.title || content;
+  button.setAttribute("aria-label", does.title || content);
+  const paths = ICONS[does.icon];
+  if (paths) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("class", "rig-below-icon");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of paths) {
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    button.append(svg);
+  } else {
+    button.textContent = content; // text, never markup
+  }
+  button.addEventListener("mousedown", (event) => {
+    event.stopPropagation();
+    event.preventDefault(); // the keyboard stays where it was
+  });
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    host?.command(does.command[0] as string, does.command.slice(1));
+  });
+  return button;
 }
 
 /** One item of a field's row of information: a text, or a meter, either of which a click may run a command on. */
@@ -612,7 +657,11 @@ export class ViewElement {
         for (const runs of block.rows) {
           const row = document.createElement("div");
           row.className = "rig-below-row";
-          for (const [content, face] of runs) {
+          for (const [content, face, does] of runs) {
+            if (does) {
+              row.append(belowButton(content, face, does, host));
+              continue;
+            }
             const span = document.createElement("span");
             if (face !== 0) span.className = `f${face}`;
             span.textContent = content; // text, never markup

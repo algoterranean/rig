@@ -225,9 +225,9 @@ def test_a_turn_streams_into_the_conversation(
     # The agent is told of Rig's server for the buffer tools (doc/ACP.md 28).
     assert new["params"]["cwd"] == str(project)
     assert [server["name"] for server in new["params"]["mcpServers"]] == ["rig"]
-    # A dot begins each message, and what the user said is on a ground of its own.
+    # No dot begins a message, and what the user said is on a ground of its own.
     dots = value(ui, f"[s.get('face') for s in {S}.buffer.layer('agent') if s.get('before_text')]")
-    assert dots == ["agent-dot", ("agent-agent", "agent-dot")]
+    assert dots == []
     rows = value(ui, f"[s.get('line') for s in {S}.buffer.layer('agent') if s.get('line')]")
     assert [row["face"] for row in rows if "face" in row] == ["agent-user-message"]
 
@@ -1421,7 +1421,8 @@ def test_the_agents_markdown_is_drawn_as_it_arrives(ui: HeadlessUI, project: Pat
     assert ("one", "bold") in faced and ("three", "agent-code") in faced
     ui.idle()
     view = ui.view_showing("*agent: kit*")
-    assert view is not None and "● one two three" in ui.lines_of(view)
+    # It begins with no dot (doc/ACP.md 10.8).
+    assert view is not None and "one two three" in ui.lines_of(view)
     # The conversation is in a font of varying widths, and code is not.
     face = ui.model.faces[view.info["face"]]
     assert face["family"] == "system-ui"
@@ -1456,7 +1457,6 @@ def test_the_agents_markdown_is_drawn_as_it_arrives(ui: HeadlessUI, project: Pat
         f"_before = [s for s in {spans} if _at <= s.start < _at + 17]"
     )
     assert value(ui, f"sorted({S}.buffer[s.start:s.end] for s in _before)") == [
-        "",
         "**",
         "**",
         "first",
@@ -1586,6 +1586,16 @@ def test_below_a_turn_is_how_long_it_took_and_when_it_ended(ui: HeadlessUI, proj
         r"✻ Worked for \d+s · done \d{1,2}:\d\d [AP]M", under[0]
     )
     assert "Worked for" not in text(ui)
+    # With room above it, and a button at its right that copies the answer.
+    block = next(line[0]["below"][0] for line in view.lines if line[0].get("below"))
+    assert block["space"] == 0.6
+    button = block["rows"][0][1]
+    assert button[0] == "Copy" and button[2]["icon"] == "copy"
+    assert button[2]["command"][:2] == ["agent.copy_answer", "kit"]
+    ui.call(*button[2]["command"])
+    assert value(ui, "_f.last_clipboard") == "one"
+    assert value(ui, "ed.kill_ring.entries[-1].text") == "one"
+    assert ui.message == "Copied the answer"
 
 
 def test_a_click_on_the_sign_after_a_group_opens_it(ui: HeadlessUI, project: Path) -> None:

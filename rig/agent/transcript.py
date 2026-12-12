@@ -23,10 +23,6 @@ from typing import Any
 
 from rig.agent import acp, markup
 
-# What a message begins with, in place of a heading that names who said it.
-# It is drawn and is not in the text, so the text of a message is all its
-# own (doc/ACP.md 10.2).
-DOT = "● "
 PLAN = "▍Plan"
 QUEUED = "queued"  # what is said of a prompt that waits for the turn to end
 THINKING = "Thinking"
@@ -37,8 +33,6 @@ NO_APPROVALS = "no approvals"
 # The ground of the user's messages: the theme's colours turned round, so
 # that what the user said stands apart from what the agent said.
 FACE_USER_MESSAGE = "agent-user-message"
-# The size of the dot that begins a message, which is smaller than the text.
-FACE_DOT = "agent-dot"
 FACE_AGENT = "agent-agent"
 FACE_THOUGHT = "agent-thought"
 FACE_TOOL = "agent-tool"
@@ -77,7 +71,10 @@ COLLIDES = "differs from your unsaved text"
 _QUOTED = re.compile(r'"[^"\n]+"|`[^`\n]+`')
 
 # The room above the line below a turn that ended, in ems.
-TOOK_SPACE = 0.4
+TOOK_SPACE = 0.6
+# The button at the right of that line, which copies the turn's answer.
+COPY = "Copy"
+COPY_TITLE = "Copy this answer"
 # What begins the line below a turn that ended, which says how long it took.
 TOOK_SIGN = "✻"
 
@@ -285,6 +282,9 @@ class Transcript:
 
     def __init__(self, title: str) -> None:
         self.title = title
+        # The label of the session, which the command that copies an answer
+        # names; without one, no answer has the button.
+        self.owner = ""
         self.show_thoughts = False
         self.output_lines = 10
         self.entries: list[Entry] = []
@@ -645,9 +645,37 @@ class Transcript:
         return gone
 
     def draw(self, entry: Entry) -> Drawn:
+        copy: tuple[str, ...] = ()
+        # Only an entry that a turn can end at says how long it took.
+        if self.owner and (entry.took is not None or entry.kind == "tool"):
+            if self.answer(entry.serial):
+                copy = ("agent.copy_answer", self.owner, str(entry.serial))
         return draw(
-            entry, self.title, show_thoughts=self.show_thoughts, output_lines=self.output_lines
+            entry,
+            self.title,
+            show_thoughts=self.show_thoughts,
+            output_lines=self.output_lines,
+            copy=copy,
         )
+
+    def answer(self, serial: int) -> str:
+        """What the agent said in the turn that the entry SERIAL is in: its
+        messages, as the Markdown that it sent, with a blank line between
+        each.  The turn begins at a message of the user's and ends before
+        the next one."""
+        entries = self.entries
+        # From the end, where the entries that are drawn most often are.
+        at = next((i for i in range(len(entries) - 1, -1, -1) if entries[i].serial == serial), None)
+        if at is None:
+            return ""
+        start = at
+        while start > 0 and entries[start].kind != "user":
+            start -= 1
+        end = at + 1
+        while end < len(entries) and entries[end].kind != "user":
+            end += 1
+        said = (e.text.strip() for e in entries[start:end] if e.kind == "agent")
+        return "\n\n".join(text for text in said if text)
 
     def outline(self) -> list[tuple[Entry, str, str, int | None]]:
         """The turns, the tool calls and the plan, in order (doc/ACP.md
@@ -1184,13 +1212,12 @@ def _plan(entry: Entry) -> Drawn:
 
 
 def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, Mapping[str, Any]]]:
-    """The marks of a message of the user's, BODY, which starts at AT: a dot
-    before it, and every line on the ground of `FACE_USER_MESSAGE`, with
-    room above its first line and below its last.  A prompt that is QUEUED
-    says so after its last line."""
-    marks: list[tuple[int, int, Mapping[str, Any]]] = [
-        (at, at, {"before_text": DOT, "face": FACE_DOT})
-    ]
+    """The marks of a message of the user's, BODY, which starts at AT:
+    every line on the ground of `FACE_USER_MESSAGE`, with room above its
+    first line and below its last.  No dot begins it: the ground sets it
+    apart, which the owner decided on 2026-12-12 (doc/ACP.md 10.8).  A
+    prompt that is QUEUED says so after its last line."""
+    marks: list[tuple[int, int, Mapping[str, Any]]] = []
     starts = [at]
     for index, char in enumerate(body):
         if char == "\n":
@@ -1214,9 +1241,18 @@ def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, M
     return marks
 
 
-def draw(entry: Entry, title: str, *, show_thoughts: bool = False, output_lines: int = 10) -> Drawn:
+def draw(
+    entry: Entry,
+    title: str,
+    *,
+    show_thoughts: bool = False,
+    output_lines: int = 10,
+    copy: Sequence[str] = (),
+) -> Drawn:
     """ENTRY as text and faces, as `_draw` gives them, and below its last
-    line, if a turn ended at it, how long the turn took."""
+    line, if a turn ended at it, how long the turn took.  COPY is the
+    command, with its arguments, that copies the turn's answer: it is a
+    button at the right of that line."""
     drawn = _draw(entry, title, show_thoughts=show_thoughts, output_lines=output_lines)
     took = entry.took
     if entry.kind == "tool" and took is None and entry.group in (None, entry):
@@ -1228,10 +1264,12 @@ def draw(entry: Entry, title: str, *, show_thoughts: bool = False, output_lines:
         return drawn
     last = drawn.text.rfind("\n", 0, len(drawn.text) - 1) + 1
     said = turn_took(*took)
+    row: list[list[Any]] = [[said, FACE_HEADER]]
+    if copy:
+        action = {"command": list(copy), "title": COPY_TITLE, "icon": "copy"}
+        row.append([COPY, FACE_HEADER, action])
     # A little room between the answer and the line that says how long it took.
-    below = {
-        "line": {"below": [{"t": "text", "rows": [[[said, FACE_HEADER]]], "space": TOOK_SPACE}]}
-    }
+    below = {"line": {"below": [{"t": "text", "rows": [row], "space": TOOK_SPACE}]}}
     return replace(drawn, marks=(*drawn.marks, (last, last, below)))
 
 
@@ -1294,11 +1332,9 @@ def _draw(
     at = len(gap)
     if kind == "user":
         return Drawn(f"{gap}{body}\n", marks=tuple(_said(body, at)))
-    # The agent's words are Markdown, drawn as such (doc/ACP.md 10.7), after
-    # a dot in the agent's face.
-    marks: list[tuple[int, int, Mapping[str, Any]]] = [
-        (at, at, {"before_text": DOT, "face": (FACE_AGENT, FACE_DOT)})
-    ]
+    # The agent's words are Markdown, drawn as such (doc/ACP.md 10.7), with
+    # no dot before them, as the user's have none.
+    marks: list[tuple[int, int, Mapping[str, Any]]] = []
     if body:
         if entry.chunks is None:
             entry.chunks = markup.Chunks()

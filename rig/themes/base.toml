@@ -224,8 +224,6 @@ scrollbar = { fg = "border" }
 # What the user said, on the theme's colours turned round: light on a dark
 # theme, dark on a light one (ACP 10.2).
 "agent-user-message" = { fg = "bg", bg = "blend(fg, bg, 0.85)" }
-# The dot that begins a message, a little smaller than the text.
-"agent-dot" = { size = 0.8 }
 "agent-agent" = "heading"
 "agent-thought" = "comment"
 "agent-tool" = "dim"

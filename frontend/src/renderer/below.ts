@@ -4,9 +4,13 @@
 // and a cursor steps over it.  This module takes what the engine sent and
 // nothing of the page, so that it can be tested without one.
 
-/** Rows of text.  Each row is runs of [text, face id]; `face` is a face for the whole of each row, or 0.
+/** What a click on a run does: the command and its arguments, what the pointer is told, and an icon drawn in place of the text. */
+export type BelowAction = { command: string[]; title: string; icon: string };
+/** A run of a row: its text, its face id, and what a click on it does, if anything. */
+export type BelowRun = [string, number] | [string, number, BelowAction];
+/** Rows of text.  Each row is runs of [text, face id, action?]; `face` is a face for the whole of each row, or 0.
  *  `space` is the room above the block, in ems: 0 to 4. */
-export type BelowText = { t: "text"; rows: [string, number][][]; face: number; space: number };
+export type BelowText = { t: "text"; rows: BelowRun[][]; face: number; space: number };
 /** An image that is a resource of the frame.  A size that the engine did not give is null. */
 export type BelowImage = { t: "image"; image: number; width: number | null; height: number | null; alt: string };
 export type BelowBlock = BelowText | BelowImage;
@@ -15,6 +19,19 @@ const MAX_IMAGE = 4096; // pixels, either way
 
 function face(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+/** The action of a run, if it has one that names a command. */
+function action(value: unknown): BelowAction | null {
+  if (!value || typeof value !== "object") return null;
+  const sent = value as Record<string, unknown>;
+  const command = sent["command"];
+  if (!Array.isArray(command) || command.length === 0 || !command.every((part) => typeof part === "string")) return null;
+  return {
+    command: command as string[],
+    title: typeof sent["title"] === "string" ? sent["title"] : "",
+    icon: typeof sent["icon"] === "string" ? sent["icon"] : "",
+  };
 }
 
 function size(value: unknown): number | null {
@@ -30,12 +47,14 @@ export function belowOf(attrs: Record<string, unknown>): BelowBlock[] {
     if (!item || typeof item !== "object") continue;
     const block = item as Record<string, unknown>;
     if (block["t"] === "text" && Array.isArray(block["rows"])) {
-      const rows: [string, number][][] = [];
+      const rows: BelowRun[][] = [];
       for (const row of block["rows"] as unknown[]) {
-        const runs: [string, number][] = [];
+        const runs: BelowRun[] = [];
         if (Array.isArray(row)) {
           for (const run of row as unknown[]) {
-            if (Array.isArray(run) && typeof run[0] === "string") runs.push([run[0], face(run[1])]);
+            if (!Array.isArray(run) || typeof run[0] !== "string") continue;
+            const does = action(run[2]);
+            runs.push(does ? [run[0], face(run[1]), does] : [run[0], face(run[1])]);
           }
         }
         rows.push(runs);

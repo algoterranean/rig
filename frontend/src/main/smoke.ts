@@ -1862,8 +1862,29 @@ export async function runSmoke(
       );
       check(
         "agent.reply_is_drawn",
-        talk !== undefined && talk.text.includes("● say one\ntwo") && talk.text.includes("● one\ntwo"),
+        // No dot begins the user's message or the agent's reply.
+        talk !== undefined && talk.text.includes("say one\ntwo") && talk.text.includes("\none\ntwo") &&
+          !talk.text.includes("●"),
         { text: talk?.text },
+      );
+      // Under the reply, with room above it, the line that says how long the turn took has a
+      // button at its right that copies the answer (doc/ACP.md 10.8).
+      const copy = await js<{ room: number; right: boolean; middle: number; title: string; icon: boolean } | null>(
+        `(() => { const button = document.querySelector('.rig-below-button'); if (!button) return null;
+          const row = button.closest('.rig-below-row'); const said = row.querySelector('span');
+          const b = button.getBoundingClientRect(); const s = said.getBoundingClientRect();
+          return { room: parseFloat(getComputedStyle(row.parentElement).marginTop), right: b.left >= s.right,
+            middle: Math.round(Math.abs((b.top + b.bottom) / 2 - (s.top + s.bottom) / 2)), title: button.title,
+            icon: button.querySelector('svg') !== null }; })()`,
+      );
+      await js(`document.querySelector('.rig-below-button')?.click()`);
+      await settle();
+      const copied = await pyText(`${fr}.last_clipboard`);
+      check(
+        "agent.a_button_at_the_right_of_the_turns_line_copies_its_answer",
+        copy !== null && copy.room > 5 && copy.right && copy.middle <= 3 && copy.title === "Copy this answer" &&
+          copy.icon && copied === "'one\\ntwo\\nthree'",
+        { copy, copied },
       );
       // The agent's Markdown is drawn: its markup is hidden, and a list has bullets (doc/ACP.md 10.7).
       await control.eval(

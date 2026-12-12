@@ -44,3 +44,38 @@ test("what is not a block that is known is left out", () => {
   ];
   assert.deepEqual(belowOf({ below: sent }), [{ t: "text", rows: [[["kept", 0]], []], face: 0, space: 0 }]);
 });
+
+test("a run that a click runs a command on has its action, and one with no command is plain", () => {
+  const copy = { command: ["agent.copy_answer", "kit", "12"], title: "Copy this answer", icon: "copy" };
+  const sent = [
+    {
+      t: "text",
+      rows: [
+        [
+          ["✻ Worked for 4s", 3],
+          ["Copy", 3, copy],
+          ["no command", 3, { title: "x" }],
+          ["bad command", 3, { command: ["a", 1] }],
+          ["bare", 3, { command: ["view.redraw"] }],
+        ],
+      ],
+      space: 0.6,
+    },
+  ];
+  assert.deepEqual(belowOf({ below: sent }), [
+    {
+      t: "text",
+      rows: [
+        [
+          ["✻ Worked for 4s", 3],
+          ["Copy", 3, copy],
+          ["no command", 3],
+          ["bad command", 3],
+          ["bare", 3, { command: ["view.redraw"], title: "", icon: "" }],
+        ],
+      ],
+      face: 0,
+      space: 0.6,
+    },
+  ]);
+});

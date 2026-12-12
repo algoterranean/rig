@@ -509,9 +509,9 @@ command, as in `SpecialMode`.
  Claude · /Users/pls/projects/rig · mode: default · model: opus
  Not passed to Claude: ANTHROPIC_API_KEY
 
- ● Why does test_hunk_patch fail on a file with no newline at the end?
+ Why does test_hunk_patch fail on a file with no newline at the end?
 
- ● The patch that `hunk_patch` builds leaves out the marker line.
+ The patch that `hunk_patch` builds leaves out the marker line.
 
    ● Read   rig/git.py                                         done
    ● Edit   rig/git.py  +3 -1                          needs you
@@ -535,8 +535,8 @@ start and one at its end, so that it can be replaced in place.
 
 | Update | What it becomes |
 |---|---|
-| `user_message_chunk` | Its text, after a dot and on a ground of its own (section 10.8). Rig also writes this entry itself when a prompt is sent, and ignores the agent's copy of it unless a session is being loaded. |
-| `agent_message_chunk` | Its text, after a dot in the face `agent-agent`, drawn as Markdown (section 10.7). Chunks with the same `messageId` are one entry. |
+| `user_message_chunk` | Its text, on a ground of its own (section 10.8). Rig also writes this entry itself when a prompt is sent, and ignores the agent's copy of it unless a session is being loaded. |
+| `agent_message_chunk` | Its text, drawn as Markdown (section 10.7), with no dot before it. Chunks with the same `messageId` are one entry. |
 | `agent_thought_chunk` | Text in the face `agent-thought`, folded to one line, "Thinking", unless the option `agent_show_thoughts` is on. |
 | `tool_call` | One line: a sign for the status, the `kind` as a word, the `title`, and the status. The `locations` make the line a link to a file and a line. |
 | `tool_call_update` | The same entry, drawn again. Fields that are absent keep their value. |
@@ -710,9 +710,11 @@ for by the user, after the Markdown of 10.7.
   in a tool's line the command that is run or the words in quotes. A
   face's `family` may name a generic family, such as `system-ui` or
   `monospace`, which is then not quoted.
-- **No headings.** A message has no line that names who said it. A dot
-  begins it, drawn and not in the text, so the text of a message is the
-  message alone. The agent's dot is in the face `agent-agent`.
+- **No headings and no dots.** A message has no line that names who said
+  it, and nothing is drawn before it. The user's messages are on a ground
+  of their own, which sets them apart. Each message once began with a
+  dot; the owner decided on 2026-12-12 that the dot was "no longer
+  needed", first before the agent's messages and then before the user's.
 - **The user's messages** are on the ground of the face
   `agent-user-message`, which turns the theme's colours round: light on a
   dark theme and dark on a light one. Each of their lines has it, edge to
@@ -720,13 +722,16 @@ for by the user, after the Markdown of 10.7.
 - **The end of a turn.** Below the last line of a turn that ended, a line
   in the face `dim` says how long it took and when it ended: "✻ Worked for
   1m 5s · done 8:10 PM". It is drawn below the line, as a block of ENGINE
-  4.3, and is not in the text. A conversation that was loaded has none for
+  4.3, and is not in the text. It has 0.6 of a line of room above it. At
+  its right is a button with the icon of a copy, which the owner asked for
+  on 2026-12-12. A click runs `agent.copy_answer`, which puts what the
+  agent said in the turn on the clipboard and the kill ring: its messages,
+  as the Markdown that it sent, with a blank line between each. A turn in
+  which the agent said nothing has no button. A conversation that was loaded has none for
   its earlier turns.
 - **No rule above the input cell.** The cell has a border of its own.
 - **Room at the sides.** The buffer has margins of 1.2 ems at the left and
   the right (`margins` in its locals, FRONTEND 5.3).
-- **The dot** is a little smaller than the text: the face `agent-dot` has
-  a size of 0.8.
 - **The user's ground has rounded corners.** Its first line has them at the
   top and its last at the bottom (the row attribute `corners`), and its text
   is inset from its edges (`indent` and `indent_right`).

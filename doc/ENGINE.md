@@ -412,7 +412,7 @@ of a notebook's cell are shown (`doc/NOTEBOOKS.md` section 5).
 
 | Block | Fields |
 |---|---|
-| `{"t": "text", "rows": [...]}` | Each row is a list of `[text, face_id]`. `face`, if given, is a face for the whole of each row. `space`, if given, is the room above the block in ems, from 0 to 4. The frontend wraps a row that is too wide. |
+| `{"t": "text", "rows": [...]}` | Each row is a list of `[text, face_id]`. A run may have a third item, `{"command", "title", "icon"}`: it is a button, and a click on it runs `command`, a list of the command's name and its arguments, as `engine.call` does. `title` is what the pointer is told, and `icon`, such as `copy`, is drawn in place of the text by a frontend that has that icon. A press on such a run is not a press in the text. A frontend that cannot click leaves it out. `face`, if given, is a face for the whole of each row. `space`, if given, is the room above the block in ems, from 0 to 4. The frontend wraps a row that is too wide. |
 | `{"t": "image", "image": id}` | A resource, as for an image inside a line, with `width`, `height` and `alt` when the engine has them. |
 
 A block is not text of the buffer, so no position is in one. `selections`,

@@ -50,12 +50,11 @@ def test_a_prompt_and_an_answer_each_begin_with_a_dot() -> None:
         "Scripted agent · /work\n\nWhy does it fail?\n\nBecause of the marker line.\n"
     )
     assert faces(transcript, 0) == [("Scripted agent · /work", "dim")]
-    # No heading names who said what: a dot begins each message, and what
-    # the user said is on a ground of its own, with room above and below.
+    # No heading names who said what, and no dot begins a message: what the
+    # user said is on a ground of its own, with room above and below.
     user = transcript.draw(transcript.entries[1])
     ground = {"face": "agent-user-message", "indent": 0.6, "indent_right": 0.6}
     assert user.spans == () and user.marks == (
-        (1, 1, {"before_text": "● ", "face": "agent-dot"}),
         (
             1,
             1,
@@ -63,8 +62,8 @@ def test_a_prompt_and_an_answer_each_begin_with_a_dot() -> None:
         ),
     )
     agent = transcript.draw(transcript.entries[2])
-    # The dot is a little smaller than the text, and the agent's is in its face.
-    assert agent.marks[0] == (1, 1, {"before_text": "● ", "face": ("agent-agent", "agent-dot")})
+    # The agent's message begins with no dot: the user's ground sets them apart.
+    assert not any("before_text" in m for _, _, m in agent.marks)
     # Each line of a message of several has the ground.
     transcript.user("one\ntwo\nthree")
     rows = [m for m in transcript.draw(transcript.entries[-1]).marks if "line" in m[2]]
@@ -618,7 +617,7 @@ def test_queued_prompts_are_after_the_plan_and_after_what_arrives_later() -> Non
         (7, {"after_text": "  · queued", "face": "dim"}),
         (14, {"after_text": "  · queued", "face": "dim"}),
     ]
-    assert sum(1 for _, _, m in marks if m.get("before_text") == "● ") == 2
+    assert not any("before_text" in m for _, _, m in marks)  # and no dot
     # What the turn still says goes above them, and so does the plan.
     transcript.apply(acp.ToolCall("t1", "notes.txt", "read", "pending"))
     transcript.apply(acp.Plan((acp.PlanEntry("Read the file", "high", "pending"),)))
@@ -674,11 +673,9 @@ def test_an_agents_message_is_drawn_as_markdown_as_it_arrives() -> None:
     transcript = Transcript("A")
     transcript.user("say **this** as it is")
     user = transcript.entries[0]
-    # What the user wrote is not drawn as Markdown: it has its dot and its ground only.
+    # What the user wrote is not drawn as Markdown: it has its ground only.
     drawn = transcript.draw(user).marks
-    assert not [
-        m for _, _, m in drawn if "invisible" in m or m.get("face") not in (None, "agent-dot")
-    ]
+    assert not [m for _, _, m in drawn if "invisible" in m or m.get("face") is not None]
     entry = transcript.apply(chunk("Here is **bo", "m1"))
     assert entry is not None and entry.streaming
 
@@ -743,11 +740,51 @@ def test_below_a_turn_that_ended_is_how_long_it_took() -> None:
     assert below == [
         (
             11,
-            [{"t": "text", "rows": [[["✻ Worked for 1m 5s · done 8:10 PM", "dim"]]], "space": 0.4}],
+            [{"t": "text", "rows": [[["✻ Worked for 1m 5s · done 8:10 PM", "dim"]]], "space": 0.6}],
         )
     ]
     # A turn that ended with nothing to say how long it took has no line.
     assert transcript.end_turn() is entry and transcript.take_changed() == []
+
+
+def test_the_line_of_a_turn_has_a_button_that_copies_its_answer() -> None:
+    transcript = Transcript("A")
+    transcript.owner = "kit"
+    transcript.user("go")
+    transcript.apply(chunk("First, **this**.", "m1"))
+    transcript.apply(acp.ToolCall("t1", "date", kind="execute", status="completed"))
+    transcript.apply(chunk("Then that.\n", "m2"))
+    entry = transcript.end_turn((4, datetime(2026, 12, 12, 20, 10).timestamp()))
+    assert entry is not None
+    # The answer is what the agent said in the turn, as it sent it.
+    assert transcript.answer(entry.serial) == "First, **this**.\n\nThen that."
+    below = next(m["line"]["below"] for _, _, m in transcript.draw(entry).marks if "line" in m)
+    action = {
+        "command": ["agent.copy_answer", "kit", str(entry.serial)],
+        "title": "Copy this answer",
+        "icon": "copy",
+    }
+    assert below[0]["rows"] == [
+        [["✻ Worked for 4s · done 8:10 PM", "dim"], ["Copy", "dim", action]]
+    ]
+    # The turn before it is a turn of its own.
+    transcript.user("again")
+    transcript.apply(chunk("Second.", "m3"))
+    second = transcript.end_turn((1, datetime(2026, 12, 12, 20, 11).timestamp()))
+    assert second is not None and transcript.answer(second.serial) == "Second."
+    assert transcript.answer(entry.serial) == "First, **this**.\n\nThen that."
+    # A turn in which the agent said nothing has no button.
+    transcript.user("quiet")
+    tool = transcript.apply(acp.ToolCall("t2", "ls", kind="execute", status="completed"))
+    assert tool is not None and transcript.answer(tool.serial) == ""
+    ended = transcript.end_turn((1, datetime(2026, 12, 12, 20, 12).timestamp()))
+    assert ended is not None
+    rows = [
+        m["line"]["below"][0]["rows"]
+        for _, _, m in transcript.draw(ended).marks
+        if "line" in m and "below" in m["line"]
+    ]
+    assert all(len(row) == 1 for found in rows for row in found)
 
 
 def test_tool_calls_that_follow_one_another_are_a_group_that_opens() -> None:

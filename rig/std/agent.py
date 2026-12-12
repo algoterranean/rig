@@ -2307,6 +2307,25 @@ async def agent_restart() -> None:
     await _restart(_here())
 
 
+@command(name="agent.copy_answer")
+def agent_copy_answer(label: str, serial: str) -> None:
+    """Copy what the agent said in a turn of the conversation LABEL, as the
+    Markdown that it sent, to the clipboard and the kill ring.  SERIAL is
+    an entry of that turn.  The button at the right of the line that says
+    how long the turn took runs this (doc/ACP.md 10.8)."""
+    session = next((s for s in sessions() if s.label == label), None)
+    if session is None:
+        raise RigError(f"There is no conversation {label}")
+    try:
+        text = session.transcript.answer(int(serial))
+    except ValueError:
+        text = ""
+    if not text:
+        raise RigError("This turn has no answer to copy")
+    ed.kill_ring.push([text], _frame(), source="copy")
+    ed.message("Copied the answer")
+
+
 @command(name="agent.close")
 def agent_close() -> None:
     """End the session of this conversation and stop its agent.  The

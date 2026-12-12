@@ -224,6 +224,7 @@ class Session:
         self._loading: str | None = None
         self.state = "starting"
         self.transcript = Transcript(profile.title)
+        self.transcript.owner = self.label  # which the button that copies an answer names
         self.log: Buffer | None = None
         self.launch: find.Launch | None = None
         self.initialized: acp.Initialized | None = None
@@ -553,6 +554,7 @@ class Session:
             self._unlocked(clear)
         old = self.transcript
         self.transcript = Transcript(self.profile.title)
+        self.transcript.owner = self.label
         # What the user saw of the old entries is not seen of the new ones.
         self.transcript.follow(old)
         self.transcript.show_thoughts = old.show_thoughts
