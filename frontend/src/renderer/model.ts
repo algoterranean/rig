@@ -26,6 +26,8 @@ export interface ViewInfo {
   gutter: { id: string; kind: string; side?: string; mode?: string; width?: number }[];
   margins?: { left: number; right: number };
   max_width?: number | null;
+  /** A face for all of the text, under the faces of its runs: absent for the default face. */
+  face?: number;
   /** A window's tabs (WORKSPACE 7): absent when the engine has none to draw. */
   tabs?: TabInfo[];
   /** A file drawn in place of the text (doc/MEDIA.md): absent for a view of text. */

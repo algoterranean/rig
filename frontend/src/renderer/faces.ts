@@ -5,6 +5,12 @@ import type { FaceAttrs } from "./model.ts";
 
 const COLOUR = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)$/;
 
+/** The generic families of CSS, which a face's `family` may name. */
+const GENERIC = new Set([
+  "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui",
+  "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "math", "emoji",
+]);
+
 export function colour(value: unknown): string | null {
   return typeof value === "string" && COLOUR.test(value) ? value : null;
 }
@@ -21,9 +27,12 @@ export function declarations(attrs: FaceAttrs): string {
     const names = family
       .split(",")
       .map((name) => name.replace(/[^\p{L}\p{N} _-]/gu, "").trim())
-      .filter((name) => name.length > 0)
-      .map((name) => `"${name}"`);
-    if (names.length > 0) out.push(`font-family: ${names.join(", ")}, sans-serif`);
+      .filter((name) => name.length > 0);
+    // A generic name is the system's font of its kind, and only unquoted
+    // is it that: quoted, it is a font of that name, which there is none of.
+    const generic = names.some((name) => GENERIC.has(name));
+    const listed = names.map((name) => (GENERIC.has(name) ? name : `"${name}"`));
+    if (listed.length > 0) out.push(`font-family: ${listed.join(", ")}${generic ? "" : ", sans-serif"}`);
   }
   // A number is a multiple of the surrounding size; "12pt" is an absolute size.
   const size = attrs["size"];

@@ -24,6 +24,7 @@
 "hue-grey" = "the package's shadow colour (base5) on bg-alt"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [doom-nord]
 "gutter" = "line-number's foreground in the package (lighten(base5, 0.2))"
@@ -33,6 +34,7 @@
 "hue-grey" = "the package's shadow colour (base5) on bg-alt"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [doom-one]
 "gutter" = "line-number's foreground in the package (base4)"
@@ -44,6 +46,7 @@
 "hue-grey" = "the package's shadow colour (base5) on bg-alt"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [doom-solarized-dark]
 "gutter" = "line-number's foreground in the package (base4)"
@@ -58,6 +61,7 @@
 "hue-grey" = "the package's shadow colour (base5) on bg-alt"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [doom-tokyo-night]
 "gutter" = "line-number's foreground in the package (the `comments` colour, on darken(bg, 0.025))"
@@ -88,6 +92,7 @@
 "prompt" = "minibuffer-prompt is the package's `highlight` colour, blend(blue, bg, 0.8), on the tooltip's bg-alt"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [doom-one-light]
 "gutter" = "line-number's foreground in the package (lighten(base4, 0.15))"
@@ -104,6 +109,7 @@
 "hue-grey" = "the package's shadow colour (base4) on bg-alt"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [doom-solarized-light]
 "gutter" = "line-number's foreground in the package (base6)"
@@ -136,6 +142,7 @@
 "agent-tool" = "the same face as dim"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
+"agent-mark" = "base's, the same as dim"
 
 [dracula]
 "gutter" = "line-number is alt-bg on dracula-bg in the package"
@@ -179,6 +186,7 @@
 "hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [gruvbox-light-hard]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
@@ -190,6 +198,7 @@
 "hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [gruvbox-light-medium]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
@@ -201,6 +210,7 @@
 "hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [gruvbox-light-soft]
 "gutter" = "line-number is gruvbox-dark4 on gruvbox-dark1 in the package"
@@ -212,6 +222,7 @@
 "hue-grey" = "shadow is gruvbox-dark4, on solaire-default-face's gruvbox-dark0_soft"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [leuven-dark]
 "gutter" = "linum is #6a656f on #35303a in the package"
@@ -310,6 +321,7 @@
 "agent-thought" = "the same face as comment"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
+"agent-heading" = "base's, the same as heading"
 
 [monokai]
 "placeholder" = "shadow is monokai-comments, and widget-field's background is monokai-gray-d"
@@ -327,6 +339,7 @@
 "hue-grey" = "shadow is base01 in the package"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [solarized-light]
 "default" = "default is base00 (#657b83) on base3 (#fdf6e3) in the package: Solarized Light's own text"
@@ -363,6 +376,7 @@
 "agent-tool" = "the same face as dim"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
+"agent-mark" = "base's, the same as dim"
 
 [solarized-light-high-contrast]
 "gutter" = "line-number is base1 (s-fringe-fg) on base3 in the package"
@@ -374,6 +388,7 @@
 "hue-grey" = "shadow is base1 in the package"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [sanityinc-solarized-dark]
 "gutter" = "line-number is faintest on alt-background"
@@ -396,6 +411,7 @@
 "toast" = "company-tooltip gives only a background, contrast-background, under the default text"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
 
 [sanityinc-solarized-light]
 "default" = "the default face is base00 on base3 (normal on background)"
@@ -434,6 +450,8 @@
 "agent-user" = "the same face as keyword"
 "agent-thought" = "the same face as comment"
 "agent-tool" = "the same face as dim"
+"agent-mark" = "base's, the same as dim"
+"agent-quote" = "base's: fg-dim, the colour of dim text in base"
 
 [spacemacs-dark]
 "gutter" = "line-number is lnum on bg2 in the package"
@@ -446,6 +464,7 @@
 "hue-grey" = "shadow is base-dim, on the sidebar's bg2"
 "agent-tool" = "the same face as dim"
 "agent-unguarded" = "the same face as error"
+"agent-mark" = "base's, the same as dim"
 
 [spacemacs-light]
 "gutter" = "line-number is lnum on bg2 in the package"
@@ -469,6 +488,7 @@
 "agent-tool" = "the same face as dim"
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
+"agent-mark" = "base's, the same as dim"
 
 [sanityinc-tomorrow-blue]
 "placeholder" = "shadow is comment, on widget-field's ground (selection)"
@@ -679,3 +699,5 @@
 "agent-asking" = "the same face as warning"
 "agent-notice" = "the same face as warning"
 "agent-unguarded" = "the same face as error"
+"agent-mark" = "base's, the same as dim"
+"agent-quote" = "base's: fg-dim, the colour of dim text in base"

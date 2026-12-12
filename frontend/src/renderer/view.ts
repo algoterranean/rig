@@ -2,6 +2,7 @@
 // exist as elements; the rest is a spacer of estimated height.
 
 import { type BelowBlock, belowOf, hasBelow } from "./below.ts";
+import { fieldOf } from "./field.ts";
 import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
@@ -81,13 +82,28 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
   } else if (typeof minibuffer === "number") {
     span.classList.add("rig-inline-minibuffer");
     span.dataset["minibuffer"] = String(minibuffer);
-    // A multi-line one says how many lines it may have, and is as wide as its line.
-    const given = Array.isArray(object["lines"]) ? (object["lines"] as unknown[]).map(Number) : null;
-    const lines: [number, number] | null = given ? [Math.max(1, given[0] || 1), Math.max(1, given[1] || 1)] : null;
+    // A multi-line one says how many lines it may have, and is as wide as its
+    // line unless it says how many columns it takes: it is then in the middle.
+    const { lines, columns, info } = fieldOf(object);
     if (lines) span.classList.add("rig-inline-multiline");
+    if (columns !== null) {
+      span.classList.add("rig-inline-centred");
+      span.style.setProperty("--rig-field-columns", String(columns));
+    }
     const root = host?.inlineRoot(minibuffer, lines) ?? null;
     if (root) span.append(root);
     else span.textContent = "\u25af";
+    if (root && info) {
+      // The row of information, inside the field's border and under what is typed.
+      const row = document.createElement("div");
+      row.className = "rig-inline-info";
+      for (const text of info) {
+        const part = document.createElement("span");
+        part.textContent = text; // text, never markup
+        row.append(part);
+      }
+      span.append(row);
+    }
   } else {
     span.textContent = "\u25af";
   }
@@ -106,6 +122,9 @@ function runSpan(run: Run, host: ViewHost | null = null): HTMLSpanElement {
   span.textContent = run[1]; // text, never markup
   return span;
 }
+
+/** The `corners` of a row (ENGINE 4.3), as a radius. */
+const CORNERS: Record<string, string> = { top: "8px 8px 0 0", bottom: "0 0 8px 8px", all: "8px" };
 
 export class ViewElement {
   readonly root: HTMLDivElement;
@@ -484,6 +503,11 @@ export class ViewElement {
     const em = (value: unknown) => (typeof value === "number" && value >= 0 && value < 200 ? `${value}em` : "");
     if (attrs["align"] === "center" || attrs["align"] === "right") content.style.textAlign = attrs["align"];
     if (em(attrs["indent"])) content.style.paddingLeft = em(attrs["indent"]);
+    if (em(attrs["indent_right"])) content.style.paddingRight = em(attrs["indent_right"]);
+    // Rounded corners for a row's ground: the first row of a block has them at
+    // its top, the last at its bottom, and a block of one row at all four.
+    const radius = CORNERS[String(attrs["corners"])];
+    if (radius) el.style.borderRadius = radius;
     if (em(attrs["spacing_before"])) content.style.paddingTop = em(attrs["spacing_before"]);
     if (em(attrs["spacing_after"])) content.style.paddingBottom = em(attrs["spacing_after"]);
     for (const run of line[1]) content.append(runSpan(run, ViewElement.host));
@@ -574,8 +598,21 @@ export class ViewElement {
     const left = em(info.margins?.left);
     const right = em(info.margins?.right);
     const max = typeof info.max_width === "number" && info.max_width > 0 ? `${Math.min(2000, info.max_width)}em` : "";
-    const key = `${left}|${right}|${max}|${JSON.stringify(info.gutter)}`;
+    // A face for all of the text, under the faces of its runs, such as the
+    // font of varying widths that a conversation is in (doc/ACP.md 10.8).
+    const face = typeof info.face === "number" && info.face > 0 ? `f${info.face}` : "";
+    const key = `${left}|${right}|${max}|${face}|${JSON.stringify(info.gutter)}`;
     if (this.root.dataset["presentation"] === key) return;
+    const before = this.linesEl.dataset["face"] ?? "";
+    if (before !== face) {
+      for (const el of [this.linesEl, this.stickyEl]) {
+        if (before) el.classList.remove(before);
+        if (face) el.classList.add(face);
+      }
+      this.linesEl.dataset["face"] = face;
+      // Another font: a row and a character have other sizes.
+      if (this.root.isConnected) this.measureDefaults();
+    }
     if (this.root.dataset["presentation"] !== undefined) {
       // Columns or widths changed: every line is laid out differently.
       for (const el of this.elements.values()) el.remove();

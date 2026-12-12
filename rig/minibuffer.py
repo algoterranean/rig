@@ -94,6 +94,8 @@ class Minibuffer:
         initial: str = "",
         submit_selects: bool = False,
         mode: type[Mode] | None = None,
+        width: int | None = None,
+        info: tuple[str, str] = ("", ""),
     ) -> None:
         self.frame = frame
         self.label = label
@@ -101,6 +103,13 @@ class Minibuffer:
         self.min_lines = min_lines
         self.max_lines = max_lines
         self.placeholder = placeholder
+        # For a field of several lines that is embedded in a buffer's text
+        # (`View.embed`).  WIDTH is the most columns that it takes: the
+        # frontend then draws it narrower than its line, in the middle.
+        # INFO is two short texts for a row inside the field, under what is
+        # typed: the first at the left, the second at the right.
+        self.width = width
+        self._info = (str(info[0]), str(info[1]))
         self.masked = masked
         self.completer = completer
         self.history = history
@@ -167,6 +176,39 @@ class Minibuffer:
     def text(self, value: str) -> None:
         self.buffer.replace(0, len(self.buffer), value)
         self.view.selections.set([(len(self.buffer), len(self.buffer))])
+
+    @property
+    @provisional("0.1")
+    def info(self) -> tuple[str, str]:
+        """The two texts of the row under what is typed, in a field of
+        several lines that is embedded in a buffer's text: the first is at
+        the left, the second at the right.  Setting them draws the row
+        again."""
+        return self._info
+
+    @info.setter
+    def info(self, value: tuple[str, str]) -> None:
+        value = (str(value[0]), str(value[1]))
+        if value == self._info:
+            return
+        self._info = value
+        if self.host[:1] == ("inline",) and not self.closed:
+            self.host[2].set(display=self.display())
+
+    def display(self) -> dict[str, Any]:
+        """What the line that this is embedded in says of it to a frontend
+        (ENGINE 4.3)."""
+        display: dict[str, Any] = {"minibuffer": self.view.id}
+        if self.multiline:
+            # A frontend is told how many lines a prompt may have when the
+            # prompt is shown.  An embedded minibuffer is shown by the line
+            # that it is in, so that line says it.
+            display["lines"] = [self.min_lines, self.max_lines]
+            if self.width is not None:
+                display["width"] = self.width
+            if any(self._info):
+                display["info"] = list(self._info)
+        return display
 
     def options(self) -> dict[str, Any]:
         return {

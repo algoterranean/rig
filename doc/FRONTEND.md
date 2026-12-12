@@ -152,7 +152,12 @@ view (scroll container)
 - A text run is `<span class="f12">…</span>` with the run's code point
   offset kept on the element. Its text is set with `textContent`.
 - An image object is an `<img>` whose source is a resource URL (section 9).
-- An embedded minibuffer is a nested view element.
+- An embedded minibuffer is a nested view element. A field of several
+  lines that says its width is drawn that many columns wide at most and
+  never wider than 86% of its line, in the middle of it. A field that has a
+  row of information has it inside its border, under what is typed
+  (`frontend/src/renderer/field.ts`). A press on the border or on the row
+  is the field's.
 - A line's content uses `white-space: pre-wrap` when the view wraps and
   `pre` when it does not.
 - Gutter content appears on the first visual row of a wrapped line. Number

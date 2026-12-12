@@ -1348,7 +1348,7 @@
   {
    "name": "rig.minibuffer.Minibuffer",
    "kind": "class",
-   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, mode: 'type[Mode] | None' = None) -> 'None'",
+   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[str, str]' = ('', '')) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1363,6 +1363,13 @@
    "name": "rig.minibuffer.Minibuffer.close",
    "kind": "method",
    "signature": "(self) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.minibuffer.Minibuffer.info",
+   "kind": "property",
+   "signature": "(self) -> 'tuple[str, str]'",
    "tier": "provisional",
    "since": "0.1"
   },

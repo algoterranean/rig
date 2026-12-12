@@ -1690,9 +1690,45 @@ export async function runSmoke(
       const started = await agentState("idle");
       const cellOf = async () => (await arrangement()).views.find((v) => v.inline);
       const empty = await cellOf();
+      // The cell is narrower than its line and in the middle of it, two lines
+      // tall while it holds fewer, and has a row for the mode and the model.
+      const field = await js<{ box: number[]; line: number[]; scroller: number; row: number; info: string[]; infoBox: number[] } | null>(
+        `(() => {
+          const span = document.querySelector('.rig-inline-centred');
+          const row = span && span.querySelector(':scope > .rig-inline-info');
+          const scroller = span && span.querySelector('.rig-scroller');
+          const inner = span && span.querySelector('.rig-view .rig-line');
+          if (!span || !row || !scroller || !inner) return null;
+          const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+          return { box: box(span), line: box(span.parentElement), scroller: box(scroller)[3], row: box(inner)[3],
+            info: [...row.children].map((el) => el.textContent), infoBox: box(row) };
+        })()`,
+      );
+      // A press on the row is the cell's: it takes the keyboard from the conversation.
+      await control.eval(`${fr}.focus_view(_as.cell.host[1])`);
+      await settle();
+      const leftCell = await pyText(`${fr}.focus is _as.cell.view`);
+      if (field) await mouseAt(...centre(field.infoBox));
+      const backInCell = await pyText(`${fr}.focus is _as.cell.view`);
+      check(
+        "agent.input_cell_is_in_the_middle_of_its_line",
+        field !== null &&
+          (field.box[2] as number) <= 0.86 * (field.line[2] as number) + 1 && (field.box[2] as number) > 0.3 * (field.line[2] as number) &&
+          Math.abs(2 * (field.box[0] as number) + (field.box[2] as number) - 2 * (field.line[0] as number) - (field.line[2] as number)) <= 2 &&
+          Math.abs(field.scroller - 2 * field.row) <= 1 &&
+          field.info.join("|") === "Default|Large" &&
+          // The row is inside the cell's box, under what is typed.
+          (field.infoBox[1] as number) + (field.infoBox[3] as number) <= (field.box[1] as number) + (field.box[3] as number) &&
+          (field.infoBox[1] as number) >= (field.box[1] as number) + field.scroller &&
+          leftCell === "False" && backInCell === "True",
+        { field, leftCell, backInCell },
+      );
+      // Three lines: the cell has two while it holds fewer, and grows for the third.
       type("say one");
       press("Return", ["shift"]);
       type("two");
+      press("Return", ["shift"]);
+      type("three");
       await settle();
       const filled = await cellOf();
       const typed = await pyText("_as.cell.text");
@@ -1706,8 +1742,8 @@ export async function runSmoke(
       check(
         "agent.input_cell",
         started === "'idle'" && empty !== undefined && empty.focused && filled !== undefined && filled.focused &&
-          typed === "'say one\\ntwo'" && (filled.rect[3] as number) > (empty.rect[3] as number) + 4 &&
-          ended === "'idle'" && said.includes("▍You\\nsay one\\ntwo\\n") && said.includes("▍Scripted agent\\none\\ntwo") &&
+          typed === "'say one\\ntwo\\nthree'" && (filled.rect[3] as number) > (empty.rect[3] as number) + 4 &&
+          ended === "'idle'" && said.includes("say one\\ntwo\\nthree\\n") && said.includes("\\none\\ntwo\\nthree") &&
           after !== undefined && after.focused && after.text === "" && (await pyText("_as.cell.text")) === "''",
         { started, empty, filled, typed, ended, after, said },
       );
@@ -1727,8 +1763,81 @@ export async function runSmoke(
       );
       check(
         "agent.reply_is_drawn",
-        talk !== undefined && talk.text.includes("▍You\nsay one\ntwo") && talk.text.includes("▍Scripted agent\none\ntwo"),
+        talk !== undefined && talk.text.includes("● say one\ntwo") && talk.text.includes("● one\ntwo"),
         { text: talk?.text },
+      );
+      // The agent's Markdown is drawn: its markup is hidden, and a list has bullets (doc/ACP.md 10.7).
+      await control.eval(
+        `from rig.agent import acp as _a\n_as.transcript.apply(_a.AgentMessageChunk(_a.Text(` +
+          `'**Bold** words, \`code\` and [a link](https://example.com/x).\\n\\n- one\\n- two\\n\\n## A heading'), 'md1'))\n_as.flush()`,
+      );
+      await settle();
+      const drawnMarkdown = (await arrangement()).views.find((v) => v.id === talkId)?.text ?? "";
+      const boldRun = await js<{ weight: string; link: string; prose: string; code: string; proseWide: number; codeWide: number } | null>(
+        `(() => { const lines = [...document.querySelectorAll('.rig-line .rig-content')];
+          const line = lines.find((l) => l.textContent.includes('Bold words,'));
+          if (!line) return null;
+          const runs = [...line.querySelectorAll('span')];
+          const bold = runs.find((r) => r.textContent === 'Bold');
+          const link = runs.find((r) => r.textContent === 'a link');
+          const code = runs.find((r) => r.textContent === 'code');
+          const words = runs.find((r) => r.textContent.includes(' words'));
+          // The width of 'i' against that of 'M' in a font: 1 when every character is as wide.
+          const ratio = (el) => { const probe = document.createElement('span'); probe.style.font = getComputedStyle(el).font;
+            el.append(probe); probe.textContent = 'iiiiiiii'; const i = probe.getBoundingClientRect().width;
+            probe.textContent = 'MMMMMMMM'; const m = probe.getBoundingClientRect().width; probe.remove(); return m > 0 ? i / m : 0; };
+          return { weight: bold ? getComputedStyle(bold).fontWeight : '', link: link ? getComputedStyle(link).textDecorationLine : '',
+            prose: words ? getComputedStyle(words).fontFamily : '', code: code ? getComputedStyle(code).fontFamily : '',
+            proseWide: words ? ratio(words) : 0, codeWide: code ? ratio(code) : 0 };
+        })()`,
+      );
+      await shot("6-agent-markdown");
+      check(
+        "agent.markdown_is_drawn",
+        drawnMarkdown.includes("Bold words, code and a link.") && drawnMarkdown.includes("• one\n• two") &&
+          drawnMarkdown.includes("\nA heading") && !drawnMarkdown.includes("**") && !drawnMarkdown.includes("https://example.com") &&
+          boldRun !== null && Number(boldRun.weight) >= 600 && boldRun.link.includes("underline"),
+        { drawnMarkdown: drawnMarkdown.slice(-400), boldRun },
+      );
+      // The conversation has room at its sides, and the user's ground has rounded corners (doc/ACP.md 10.8).
+      const room = await js<{ left: number; right: number; top: string; bottom: string } | null>(
+        `(() => { const rows = [...document.querySelectorAll('.rig-line')].filter((l) => l.style.borderRadius);
+          const first = rows.find((l) => l.textContent.includes('say one'));
+          if (!first) return null;
+          const lines = first.parentElement;
+          const style = getComputedStyle(lines);
+          const last = rows[rows.indexOf(first) + 1];
+          return { left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight),
+            top: first.style.borderRadius, bottom: last ? last.style.borderRadius : '' };
+        })()`,
+      );
+      check(
+        "agent.room_at_the_sides_and_rounded_ground",
+        room !== null && room.left >= 10 && room.right >= 10 && room.top === "8px 8px 0px 0px" && room.bottom === "0px 0px 8px 8px",
+        { room },
+      );
+      // Below the last line of a turn is how long it took: under the text, which keeps its width (doc/ACP.md 10.8).
+      const turnLine = await js<{ said: string; textHeight: number; rowHeight: number; under: boolean } | null>(
+        `(() => { const line = [...document.querySelectorAll('.rig-line.rig-has-below')].find((l) => l.textContent.includes('Worked for'));
+          if (!line) return null;
+          const content = line.querySelector('.rig-content').getBoundingClientRect();
+          const below = line.querySelector('.rig-below').getBoundingClientRect();
+          const row = document.querySelector('.rig-line .rig-content').getBoundingClientRect();
+          return { said: line.querySelector('.rig-below').textContent, textHeight: content.height, rowHeight: row.height, under: below.top >= content.bottom - 1 };
+        })()`,
+      );
+      check(
+        "agent.the_end_of_a_turn_is_said_below_it",
+        turnLine !== null && /^✻ Worked for \d+s · done \d{1,2}:\d\d [AP]M$/.test(turnLine.said) &&
+          turnLine.under && turnLine.textHeight < turnLine.rowHeight * 1.5,
+        { turnLine },
+      );
+      // Its prose is in a font of varying widths, and its code is not (doc/ACP.md 10.8).
+      check(
+        "agent.prose_varies_in_width_and_code_does_not",
+        boldRun !== null && boldRun.prose.includes("system-ui") && boldRun.proseWide < 0.7 &&
+          boldRun.code.includes("monospace") && Math.abs(boldRun.codeWide - 1) < 0.05,
+        { boldRun },
       );
       // A permission request: its options are drawn under the tool call, the
       // status bar has an item for the session, and a click on an option answers.

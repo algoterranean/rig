@@ -792,6 +792,33 @@ def test_the_keys_of_candidates_in_a_field_of_several_lines(ui: HeadlessUI) -> N
     ui.eval("_mb.close()")
 
 
+def test_an_embedded_field_says_its_width_and_its_row_of_information(ui: HeadlessUI) -> None:
+    ui.eval(
+        "from rig.minibuffer import Minibuffer\n"
+        f"_f = ed.frames[{ui.frame_id}]\n"
+        "_mb = Minibuffer(_f, multiline=True, min_lines=2, width=60, info=('left', 'right'))\n"
+        "_f.window.embed(_mb, 0)"
+    )
+    view = int(ui.client.eval("_mb.view.id"))
+    said = {"minibuffer": view, "lines": [2, 10], "width": 60, "covers": 0}
+    assert ui.view.lines[0][1][0] == [0, {**said, "info": ["left", "right"]}]
+    # Setting the row draws the line again, and an empty row is not sent.
+    ui.eval("_mb.info = ('', 'other')")
+    assert ui.view.lines[0][1][0] == [0, {**said, "info": ["", "other"]}]
+    ui.eval("_mb.info = ('', '')")
+    assert ui.view.lines[0][1][0] == [0, said]
+    ui.eval("_mb.close()")
+    # They are for a field of several lines: one of a single line is in the text's row.
+    ui.eval("_mb = Minibuffer(_f, width=60, info=('left', 'right')); _f.window.embed(_mb, 0)")
+    assert ui.view.lines[0][1][0] == [
+        0,
+        {"minibuffer": int(ui.client.eval("_mb.view.id")), "covers": 0},
+    ]
+    ui.eval("_mb.info = ('a', 'b')")  # nothing to draw again, and no error
+    ui.eval("_mb.close()")
+    ui.eval("_mb.info = ('c', 'd')")  # a field that is closed has no line
+
+
 def test_a_minibuffer_takes_a_mode(ui: HeadlessUI) -> None:
     # A multi-line field starts a new line with <return>.  One that is given
     # a mode has that mode's keys: here <return> submits and C-j starts a line.

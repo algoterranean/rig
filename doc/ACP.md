@@ -489,7 +489,7 @@ cancelled. The agent ends the turn with the stop reason `cancelled`.
 
 A conversation is a buffer named `*agent: claude*`, with a number when a
 project has several: `*agent: claude<2>*`. Its mode is `agent`, which is
-derived from `MarkdownMode`, so the agent's words are coloured as Markdown.
+derived from `MarkdownMode`.
 The mode has `interactive = False`: a plain key in the conversation is a
 command, as in `SpecialMode`.
 
@@ -506,11 +506,9 @@ command, as in `SpecialMode`.
  Claude · /Users/pls/projects/rig · mode: default · model: opus
  Not passed to Claude: ANTHROPIC_API_KEY
 
- ▍You
- Why does test_hunk_patch fail on a file with no newline at the end?
+ ● Why does test_hunk_patch fail on a file with no newline at the end?
 
- ▍Claude
- The patch that `hunk_patch` builds leaves out the marker line.
+ ● The patch that `hunk_patch` builds leaves out the marker line.
 
    ● Read   rig/git.py                                         done
    ● Edit   rig/git.py  +3 -1                          needs you
@@ -522,7 +520,6 @@ command, as in `SpecialMode`.
    ▸ Keep the marker line
    · Run the tests of git
 
- ───────────────────────────────────────────────────────────────
  > ▯
 ```
 
@@ -535,15 +532,15 @@ start and one at its end, so that it can be replaced in place.
 
 | Update | What it becomes |
 |---|---|
-| `user_message_chunk` | Text under a heading `▍You`. Rig also writes this entry itself when a prompt is sent, and ignores the agent's copy of it unless a session is being loaded. |
-| `agent_message_chunk` | Text under a heading with the profile's title. Chunks with the same `messageId` are one entry. |
+| `user_message_chunk` | Its text, after a dot and on a ground of its own (section 10.8). Rig also writes this entry itself when a prompt is sent, and ignores the agent's copy of it unless a session is being loaded. |
+| `agent_message_chunk` | Its text, after a dot in the face `agent-agent`, drawn as Markdown (section 10.7). Chunks with the same `messageId` are one entry. |
 | `agent_thought_chunk` | Text in the face `agent-thought`, folded to one line, "Thinking", unless the option `agent_show_thoughts` is on. |
 | `tool_call` | One line: a sign for the status, the `kind` as a word, the `title`, and the status. The `locations` make the line a link to a file and a line. |
 | `tool_call_update` | The same entry, drawn again. Fields that are absent keep their value. |
 | a `diff` in a tool call's content | The counts of lines added and removed on the tool call's line. `d` opens the comparison (section 11.2). |
-| other content of a tool call | Up to `agent_tool_output_lines` lines of it under the tool call, and a line that says how many more there are. `RET` on that line shows all of it in a buffer. |
+| other content of a tool call | Folded, a preview under the tool call: its first `agent_tool_output_lines` lines that are not blank, each cut at 100 characters, and a line that says how many more there are. A click on the preview, or `RET` on it, opens the output in place: every line, blank ones too, up to 500 of them, and under them a link, "show less", that folds it again. An open output's lines are not links, so that a press there can start a selection. When there are more than 500 lines, a link above "show less" shows all of them in a buffer. |
 | `plan` | The entry `▍Plan`, which is always just above the input cell and is replaced whole by each update. |
-| a prompt that is queued | Its text under the heading `▍You · queued`, after the plan and in the plan's entry, until it is sent or taken back (section 9.3). |
+| a prompt that is queued | Its text, drawn as the user's messages are and followed by "· queued", after the plan and in the plan's entry, until it is sent or taken back (section 9.3). |
 | `available_commands_update` | Nothing in the text. The commands are offered when `/` is typed (section 13). |
 | `current_mode_update`, `config_option_update`, `session_info_update` | The header line, drawn again. A title from the agent becomes the title of the window's tab. |
 | `usage_update` | The right of the status bar (section 13). |
@@ -570,6 +567,14 @@ the conversation with `view.embed`. It has its own buffer, so it has its own
 undo history, and what the session writes above it cannot disturb what is
 being typed.
 
+- The cell is two lines tall while it holds fewer, and grows to twelve. It
+  is 80 columns wide at most and never more than 86% of its line, and it is
+  in the middle of the line, as the palette is in the main area.
+- A row inside the cell, under what is typed, has the mode at the left and
+  the model at the right. An agent that has no modes has nothing at the
+  left, and one that names no model has its own name at the right. The row
+  follows the session as the header does. A press on the row gives the
+  keyboard to the cell.
 - `<return>` sends the prompt. `S-<return>` and `C-j` start a new line.
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
@@ -642,6 +647,79 @@ that gives the turns, the tool calls and the plan of the conversation as
 symbols. The options sidebar then shows them as a tree, as it shows the
 outline of any buffer, and the search of everything finds them. The user
 decided on 2026-12-04 that stage 3 builds this.
+
+### 10.7 The agent's Markdown (`rig/agent/markup.py`)
+
+The agent writes Markdown, and the conversation draws it: the markup is
+hidden, and what it marks is drawn in a face. Only the agent's messages are
+drawn so. What the user wrote, the agent's reasoning, tool calls and notes
+are drawn as they are.
+
+| # | Decision | Reason |
+|---|---|---|
+| M1 | The buffer keeps the text as the agent wrote it. Spans of the layer `agent` lay over it: `invisible` hides the markup, `face` gives what it marks a face, and `before_text` draws a bullet, a bar or a box in the place of a mark. | The text is copied, searched and kept as Markdown. Both frontends draw it with no change, since the engine leaves out hidden text when it sends a line (ENGINE 4.3). A document drawn from blocks, as the preview of a file is (doc/PREVIEW.md), would have no text in which to select, search or put the input cell. |
+| M2 | The parser is that of the preview, `rig/markdown.py`. A piece of text that it gives has its line and its offset, so everything on a line of a paragraph or a heading that is not in such a piece is markup, and is hidden. | No second parser to keep. CommonMark's rules for emphasis are not simple, and a parser of its own here would differ from the preview's. |
+| M3 | Bold, italic, struck-out text, code, headings, links, lists, task lists, quotes, rules and code blocks are drawn. A table and HTML are left as they were written. | A table whose pipes were hidden would lose its columns. A table drawn as one needs the frontend's layout, which a buffer's lines do not have. |
+| M4 | A list keeps its indent and its numbers. A bullet `-`, `*` or `+` is drawn as `•`, a task's box as `☐` or `☑`, a quote's `>` as `▎`, and a rule as a line of `─`. A heading's `#`s and the fences of a code block are hidden, but for the name of the block's language. | What is hidden takes no room, and what stands for a mark takes one column, so the text stays where it was written in the line. |
+| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`; any other address is refused with a message. A right click shows a menu: open the link, copy its address, copy its text. | The user asked for both (section 24, question 10). The agent chooses the address, so only a web address is opened: a `file:` address, a `javascript:` one or an application's own scheme is not. |
+| M6 | A picture is not drawn. Its description is shown between brackets in the face `link`. | As M5: no address is fetched. |
+| M7 | A message is cut into **chunks** at blank lines, and each chunk is parsed on its own and remembered, by its text. A blank line in a fenced code block does not cut, nor does one before an indented line, which may go on with the list above it. | A message arrives in pieces and is drawn again for each (10.3). A piece changes the last chunk alone, so the cost of drawing is that of the last chunk, and not of the whole message. |
+| M8 | Where a message was cut is kept with its entry (`Entry.chunks`), and only the lines that arrived since are looked at. | A message of megabytes is not looked at whole for each piece (F15). |
+| M9 | A chunk longer than 32 KiB is drawn as it was written. | Parsing it takes about 10 ms, and the last chunk is parsed again for each piece. |
+| M10 | While a message is arriving (`Entry.streaming`), the last line of its last chunk is parsed as if what is open at its end were closed: a backtick, `**`, `~~`, and the address of a link. The markup that opens is hidden at once, and the text is in its face from its first character. A message has ended when another entry follows it or its turn ends. It is then drawn again if something was open at its end. | Without it, `**bold` shows its stars until the closing pair arrives, and then the line moves by two columns. A single `*` or `_` is not closed: either may be text, as in a list or a name. |
+| M11 | A piece that arrives makes again only the spans that are after the place where the text changed. A span before it that the new drawing has too is kept as it was. | Each span that is made or taken away makes the frontend draw its lines again. A long message would otherwise be sent whole for each piece. |
+
+**Faces.** `bold`, `italic` and `link` are the editor's own. The theme
+`base` gains `agent-heading`, `agent-code`, `agent-code-block` (the ground
+of the lines of a code block, a `line` face), `agent-quote`,
+`agent-strike` and `agent-mark` (a bullet, a bar, a rule, a language).
+
+**Not done.** A table is left as text (M3). A link is not followed (M5).
+The code in a code block is coloured by the Markdown grammar's injections
+where the grammar is built, and not otherwise. The mode is still derived
+from `MarkdownMode`, so the grammar's colours are laid under these faces.
+
+### 10.8 How a conversation looks in the Electron frontend
+
+The conversation is drawn to be read, not as a file is. These were asked
+for by the user, after the Markdown of 10.7.
+
+- **Fonts.** The mode gives the buffer a face for all of its text,
+  `agent-prose`, whose family is the system's font of varying widths
+  (`system-ui`). The view's info carries it as `face` (ENGINE 7), and
+  the Electron frontend puts it on the element that holds the lines. What is
+  literal is in the editor's font of fixed widths, the face
+  `agent-literal` or one with the same family: code in a line and code
+  blocks, tables and HTML, which are left as written, a tool's output, and
+  in a tool's line the command that is run or the words in quotes. A
+  face's `family` may name a generic family, such as `system-ui` or
+  `monospace`, which is then not quoted.
+- **No headings.** A message has no line that names who said it. A dot
+  begins it, drawn and not in the text, so the text of a message is the
+  message alone. The agent's dot is in the face `agent-agent`.
+- **The user's messages** are on the ground of the face
+  `agent-user-message`, which turns the theme's colours round: light on a
+  dark theme and dark on a light one. Each of their lines has it, edge to
+  edge, with a little room above the first and below the last.
+- **The end of a turn.** Below the last line of a turn that ended, a line
+  in the face `dim` says how long it took and when it ended: "✻ Worked for
+  1m 5s · done 8:10 PM". It is drawn below the line, as a block of ENGINE
+  4.3, and is not in the text. A conversation that was loaded has none for
+  its earlier turns.
+- **No rule above the input cell.** The cell has a border of its own.
+- **Room at the sides.** The buffer has margins of 1.2 ems at the left and
+  the right (`margins` in its locals, FRONTEND 5.3).
+- **The dot** is a little smaller than the text: the face `agent-dot` has
+  a size of 0.8.
+- **The user's ground has rounded corners.** Its first line has them at the
+  top and its last at the bottom (the row attribute `corners`), and its text
+  is inset from its edges (`indent` and `indent_right`).
+- **A double click selects a word**, as in any text. MarkdownMode's double
+  click, which shows the buffer as a preview, is not bound in a
+  conversation.
+
+The terminal frontend has one font. It shows the rest as the Electron
+frontend does.
 
 ## 11. Permission requests
 
@@ -968,7 +1046,8 @@ Each of these is general, and the agent mode is its first user.
   that is the buffer's `terminal_status`, so whoever started the program can
   say something of it at the right of the status bar.
 - The themes gain the faces `agent-user`, `agent-agent`, `agent-thought`,
-  `agent-tool`, `agent-asking`, `agent-notice` and `agent-unguarded`. They
+  `agent-tool`, `agent-asking`, `agent-notice` and `agent-unguarded`, and
+  those of an agent's Markdown (10.7). They
   are added to the theme `base` (THEMES 5). Stage 3 checks what a theme that
   does not define them shows.
 - `rig.history` lets a history be named as kept in memory only.
@@ -1006,7 +1085,7 @@ status bar's items are items, and the bell is the bell.
 | `agent_context` | `none` | `none`, `file` or `selection` (section 12.1). |
 | `agent_follow` | off | Shows each file that the agent touches. |
 | `agent_show_thoughts` | off | Shows the agent's reasoning unfolded. |
-| `agent_tool_output_lines` | 8 | How many lines of a tool's output are shown. |
+| `agent_tool_output_lines` | 3 | How many lines of a tool's output a folded output shows (section 10.2). |
 | `agent_notify` | on | Rings the bell when the user is told of a session that is not on screen. When that is, is in `doc/SUPERVISION.md`, section 7. |
 | `agent_claude_status_line` | on | Section 15.4. |
 | `agent_snapshot` | on | Records the working tree in git when a turn starts (section 27.1). Not a project option. |
@@ -1275,6 +1354,11 @@ Each has the default that this document was written with.
    allowed when asked for. The user confirmed the default on 2026-12-04.
 9. **Keys outside a conversation**, and whether `agent.show` deserves one of
    the Super keys.
+10. **Following a link in an agent's message** (10.7, M5). Decided by the
+    user: "clicking on a link provided by the model should open a browser
+    to that URL", and "right clicking on a URL should open a context menu
+    with some options (like copy URL)". Only `http` and `https` addresses
+    are opened.
 
 ## 25. Sources
 

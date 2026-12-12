@@ -261,6 +261,7 @@ class Session:
         # to end, oldest first (doc/ACP.md 9.3).
         self.queued: list[Prompt] = []
         self._turns = 0  # the prompts that the agent has not answered yet
+        self._turn_began: float | None = None  # when the turn that runs began (time.monotonic)
         # The snapshots of the turns, the files that were restored and the
         # comments that wait to be sent (doc/ACP.md 27).
         self.review = Review(root, profile.title)
@@ -275,6 +276,9 @@ class Session:
         self._drawn: list[Entry] = []  # the entries that the buffer holds, in order
         self._length: dict[int, int] = {}  # by an entry's serial number
         self._spans: dict[int, list[Span]] = {}
+        # What each of those spans was made from: (start, end, properties)
+        # in the entry's text, in the same order.
+        self._marks: dict[int, list[tuple[int, int, Any]]] = {}
         self._timer: asyncio.TimerHandle | None = None
         self._written = 0.0  # when the buffer was last written, on the loop's clock
         # The views that the last write took to the end, each with the
@@ -520,6 +524,7 @@ class Session:
         self._drawn.clear()
         self._length.clear()
         self._spans.clear()
+        self._marks.clear()
 
         def clear() -> None:
             buffer.delete(0, len(buffer) - len(self.tail))
@@ -851,6 +856,8 @@ class Session:
         # A prompt that is sent while a turn runs steers that turn, and
         # starts none.
         starts = self._turns == 0
+        if starts:
+            self._turn_began = time.monotonic()
         self._turns += 1
         if self.state == "idle":
             self._set_state("working")
@@ -922,8 +929,12 @@ class Session:
                 self.transcript.cancel_tools()
             for asked in list(self._forms):
                 asked.cancel()  # a form that outlived its turn has nobody to answer to
-            # The last entry keeps that a turn ended at it (doc/SUPERVISION.md 4).
-            self.transcript.end_turn()
+            # The last entry keeps that a turn ended at it (doc/SUPERVISION.md
+            # 4), and below it is said how long the turn took (doc/ACP.md 10.2).
+            began = self._turn_began
+            self._turn_began = None
+            took = None if began is None else (time.monotonic() - began, time.time())
+            self.transcript.end_turn(took)
         self.flush()
         # What the turn wrote is seen now, and not at the next poll (12.3).
         self._look()
@@ -1210,6 +1221,15 @@ class Session:
         option = self.option("model")
         return _chosen(option) if option is not None else None
 
+    @property
+    def cell_info(self) -> tuple[str, str]:
+        """What the input cell says in the row under what is typed
+        (doc/ACP.md 10.4).  At the left is the mode, where the agent has
+        modes.  At the right is the model, or the agent's name where it
+        names no model."""
+        mode, model = self.mode, self.model
+        return (mode[1] if mode is not None else "", model[1] if model is not None else self.title)
+
     def mode_choices(self) -> list[tuple[str, str, str]]:
         """The modes that the session can be put in: for each its
         identifier, its name and what the agent says of it."""
@@ -1258,6 +1278,15 @@ class Session:
         )
         self._write_header()
 
+    def open_output(self, entry: Entry, opened: bool = True) -> None:
+        """Show all of the output of the tool call ENTRY in the conversation,
+        or, if not OPENED, only its first lines."""
+        if entry.kind != "tool" or entry.expanded == opened:
+            return
+        entry.expanded = opened
+        self.transcript.touch(entry)
+        self._dirty()
+
     def style(self, *, show_thoughts: bool, output_lines: int) -> None:
         """What the options say of how a conversation is drawn."""
         transcript = self.transcript
@@ -1284,6 +1313,8 @@ class Session:
         # How the session is billed, as far as Rig knows (rule R4).
         rows += login.billing(self.title, self.launch, self.auth)
         self.transcript.header(rows, unguarded=unguarded)
+        if self.cell is not None:
+            self.cell.info = self.cell_info  # the input cell says the mode and the model too
         self._dirty()
         self.editor.update_frames()  # the status bar says what the mode is
 
@@ -1383,7 +1414,12 @@ class Session:
                 base = self._start(entry)
                 old = buffer[base : base + length]
             start, stop, text = difference(old, drawn.text)
-            if start == stop and not text:
+            marks: list[tuple[int, int, Any]] = [
+                *((a, b, {"face": face}) for a, b, face in drawn.spans),
+                *drawn.links,
+                *drawn.marks,
+            ]
+            if start == stop and not text and self._marks.get(entry.serial) == marks:
                 continue
             whole = len(text) <= budget
             if not whole and budget < MIN_PIECE:
@@ -1392,7 +1428,8 @@ class Session:
             if not whole:
                 # At the end of a line, if a line ends in the part that fits.
                 text = text[: text.rfind("\n", 0, budget) + 1 or budget]
-            buffer.replace(base + start, base + stop, text)
+            if start != stop or text:
+                buffer.replace(base + start, base + stop, text)
             budget -= len(text)
             if length is None:
                 if not entry.serial:
@@ -1402,24 +1439,49 @@ class Session:
                 else:
                     self._drawn.append(entry)
             written = self._length[entry.serial] = len(old) - (stop - start) + len(text)
-            spans = self._spans.get(entry.serial)
-            marks: list[tuple[int, int, Any]] = [
-                *((a, b, {"face": face}) for a, b, face in drawn.spans),
-                *drawn.links,
-            ]
-            if spans is None or len(spans) != len(marks) or any(b > start for _, b, _ in marks):
-                # A face is put again only where the text under it was written.
-                for span in spans or ():
-                    span.remove()
-                self._spans[entry.serial] = [
-                    layer.add(base + a, base + min(b, written), **props)
-                    for a, b, props in marks
-                    if a < written
-                ]
+            self._mark(entry.serial, layer, base, start, written, marks)
             if not whole:
                 self._later(changed[index:])
                 break
         self._trim()
+
+    def _mark(
+        self,
+        serial: int,
+        layer: Any,
+        base: int,
+        start: int,
+        written: int,
+        marks: list[tuple[int, int, Any]],
+    ) -> None:
+        """Put the spans of MARKS over an entry at BASE whose text was
+        written from START, and of which WRITTEN characters are there.  A
+        span that ends before START, where nothing was written, and that
+        the entry has again is kept as it is: a message that grows at its
+        end would otherwise have every span of its Markdown made again, and
+        every line of it drawn again, each time that a piece arrived."""
+        kept: dict[tuple[int, int, str], list[Span]] = {}
+        for span, (a, b, props) in zip(
+            self._spans.get(serial, ()), self._marks.get(serial, ()), strict=False
+        ):
+            if a < start and b <= start:
+                kept.setdefault((a, b, repr(props)), []).append(span)
+        spans: list[Span] = []
+        made: list[tuple[int, int, Any]] = []
+        for a, b, props in marks:
+            if a >= written:
+                continue
+            same = kept.get((a, b, repr(props)))
+            spans.append(
+                same.pop() if same else layer.add(base + a, base + min(b, written), **props)
+            )
+            made.append((a, b, props))
+        now = {id(span) for span in spans}
+        for span in self._spans.get(serial, ()):
+            if id(span) not in now:
+                span.remove()
+        self._spans[serial] = spans
+        self._marks[serial] = made
 
     def _later(self, entries: list[Entry]) -> None:
         """Have ENTRIES, which this write had no room for, written by the next."""
@@ -1506,6 +1568,7 @@ class Session:
             del self._length[entry.serial]
             for span in self._spans.pop(entry.serial, ()):
                 span.remove()
+            self._marks.pop(entry.serial, None)
         del self._drawn[first : first + count]
         self.transcript.drop(count)
         buffer.delete(base, base + gone)

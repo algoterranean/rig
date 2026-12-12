@@ -498,7 +498,7 @@ def test_a_conversation_with_an_agent_is_kept_and_starts_nothing_by_itself(
         {"kind": "agent", "state": kept}
     ]
     assert windows[1]["active"] is None and "active_at" in windows[1]
-    assert "▍You" not in written and "The session was named" not in written
+    assert "title Fix the tests" not in written and "The session was named" not in written
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)  # the agent stopped with the engine
     assert len(sent(record, "initialize")) == 1

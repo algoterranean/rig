@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { fieldOf } from "../src/renderer/field.ts";
+
+test("a field of one line has no lines, no width and no row", () => {
+  assert.deepEqual(fieldOf({ minibuffer: 3, covers: 0 }), { lines: null, columns: null, info: null });
+  // What is for a field of several lines is passed over without them.
+  assert.deepEqual(fieldOf({ minibuffer: 3, width: 80, info: ["a", "b"] }), { lines: null, columns: null, info: null });
+});
+
+test("a field of several lines says how many are shown", () => {
+  assert.deepEqual(fieldOf({ minibuffer: 3, lines: [2, 12] }), { lines: [2, 12], columns: null, info: null });
+  // At least one line, and never fewer at most than at least.
+  assert.deepEqual(fieldOf({ lines: [0, 0] }).lines, [1, 1]);
+  assert.deepEqual(fieldOf({ lines: [3, 1] }).lines, [3, 3]);
+  assert.deepEqual(fieldOf({ lines: ["x"] }).lines, [1, 1]);
+});
+
+test("the width is a whole number of columns, or nothing", () => {
+  assert.equal(fieldOf({ lines: [2, 12], width: 80 }).columns, 80);
+  assert.equal(fieldOf({ lines: [2, 12], width: 80.7 }).columns, 80);
+  for (const width of [0, -4, "80", null, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal(fieldOf({ lines: [2, 12], width }).columns, null);
+  }
+});
+
+test("the row of information has a left and a right, and is not there when both are empty", () => {
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: ["Auto", "Large"] }).info, ["Auto", "Large"]);
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: ["", "Large"] }).info, ["", "Large"]);
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: ["Auto"] }).info, ["Auto", ""]);
+  assert.deepEqual(fieldOf({ lines: [2, 12], info: [7, "Large", "more"] }).info, ["", "Large"]);
+  for (const info of [["", ""], [], "Auto", null]) assert.equal(fieldOf({ lines: [2, 12], info }).info, null);
+});

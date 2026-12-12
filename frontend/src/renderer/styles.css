@@ -1702,6 +1702,14 @@ body {
   flex-wrap: wrap;
 }
 
+/* The text has a size of its own before it grows, so that with the block's
+   100% it is more than the row holds and the block wraps under it.  With a
+   size of 0 the two fit on one row where there is no gutter, and the text
+   was drawn a character wide. */
+.rig-line.rig-has-below > .rig-content {
+  flex-basis: 1px;
+}
+
 .rig-below {
   flex: 0 0 100%;
   box-sizing: border-box;
@@ -1740,6 +1748,42 @@ body {
 /* A field of several lines is as wide as the text that it is in. */
 .rig-inline-multiline {
   display: block;
+}
+
+/* One that says how many columns it takes (doc/ACP.md 10.4) is that wide at
+   most and never the whole of its line, and it is in the middle of the line,
+   as the palette is in the main area.  It has room around what is typed. */
+.rig-inline-centred {
+  --rig-field-pad: 0.9em;
+  box-sizing: border-box;
+  width: calc(var(--rig-field-columns) * 1ch + 2 * var(--rig-field-pad) + 2px);
+  max-width: 86%;
+  margin: 0.3em auto;
+  padding: 0.6em var(--rig-field-pad);
+  border-radius: 8px;
+}
+
+/* The row of information of such a field, under what is typed: one text at
+   the left and one at the right. */
+.rig-inline-info {
+  display: flex;
+  justify-content: space-between;
+  gap: 2ch;
+  margin-top: 0.5em;
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rig-inline-info > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* -- scroll bars, in keeping with the rest ------------------------------------- */

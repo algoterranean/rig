@@ -13,15 +13,19 @@ and nothing else is written again.
 from __future__ import annotations
 
 import difflib
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 
-from rig.agent import acp
+from rig.agent import acp, markup
 
-USER = "▍You"
-BAR = "▍"
+# What a message begins with, in place of a heading that names who said it.
+# It is drawn and is not in the text, so the text of a message is all its
+# own (doc/ACP.md 10.2).
+DOT = "● "
 PLAN = "▍Plan"
 QUEUED = "queued"  # what is said of a prompt that waits for the turn to end
 THINKING = "Thinking"
@@ -29,10 +33,18 @@ NO_APPROVALS = "no approvals"
 
 # The faces of a conversation (doc/ACP.md 17).  The theme `base` defines
 # them, so every theme has them.
-FACE_USER = "agent-user"
+# The ground of the user's messages: the theme's colours turned round, so
+# that what the user said stands apart from what the agent said.
+FACE_USER_MESSAGE = "agent-user-message"
+# The size of the dot that begins a message, which is smaller than the text.
+FACE_DOT = "agent-dot"
 FACE_AGENT = "agent-agent"
 FACE_THOUGHT = "agent-thought"
 FACE_TOOL = "agent-tool"
+# What is literal in a conversation, which is otherwise in a font of varying
+# widths: a tool's output, and the command or the quoted words of a tool's
+# line (doc/ACP.md 10.8).
+FACE_LITERAL = "agent-literal"
 FACE_ASKING = "agent-asking"
 FACE_NOTICE = "agent-notice"
 FACE_UNGUARDED = "agent-unguarded"
@@ -40,7 +52,8 @@ FACE_HEADER = "dim"
 FACE_LINK = "link"
 
 # The name, among the properties of a span, of what a click or <return> on
-# it does: `("answer", OPTION)`, `("diff",)` or `("output",)`.
+# it does: `("answer", OPTION)`, `("diff",)`, `("output",)`, `("expand",)`
+# or `("collapse",)`.
 LINK = "agent_link"
 
 # The plan is one entry, and it is after every other (doc/ACP.md 10.2).
@@ -52,11 +65,23 @@ ASKING = "needs you"  # the status of a tool call that a request waits on
 # What is said under a tool call that changed a file under unsaved text.
 COLLIDES = "differs from your unsaved text"
 
+# Words in quotes, or in backquotes, in a tool's title.
+_QUOTED = re.compile(r'"[^"\n]+"|`[^`\n]+`')
+
+# What begins the line below a turn that ended, which says how long it took.
+TOOK_SIGN = "✻"
+
 # The sign of an entry of the plan, by its status.
 PLAN_SIGNS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 
-# A line of a tool's output that is longer than this is cut.
-OUTPUT_WIDTH = 200
+# A line of a tool's output is cut at this many characters while the output
+# is folded, and at the second number when it is open.
+PREVIEW_WIDTH = 100
+OUTPUT_WIDTH = 1000
+# An open output shows at most this many lines.  The rest is in a buffer.
+OPEN_LINES = 500
+# The link at the end of an open output, which folds it again.
+SHOW_LESS = "show less"
 # What counting a change may cost: the number of pairs of lines, one from
 # each text, among the lines that differ.  A comparison takes time in
 # proportion to it, about 30 ms at this many (as in `rig/diff.py`), and it
@@ -150,6 +175,20 @@ class Entry:
     # saw (doc/SUPERVISION.md 4).
     asked: tuple[int, ...] = ()
     ended: int = 0
+    # An agent's message whose end may not have arrived yet: it is the last
+    # entry, and its turn has not ended.  Its Markdown is drawn as if what is
+    # open at its end were closed (doc/ACP.md 10.7).
+    streaming: bool = False
+    # Where the text of an agent's message was cut into chunks when it was
+    # drawn last, so that drawing it again looks only at what arrived since.
+    chunks: markup.Chunks | None = field(default=None, compare=False, repr=False)
+    # The last entry of a turn that ended: how long the turn took, in
+    # seconds, and when it ended, as `time.time` gives it.  A line below
+    # the entry says so; it is drawn, and is not in the text.
+    took: tuple[float, float] | None = None
+    # A tool call whose output the user opened: all of it is shown, and not
+    # its first lines (doc/ACP.md 10.2).
+    expanded: bool = False
     # The counts of the comparison that was counted last, and what it was.
     _counted: tuple[acp.Diff, int, int] | None = None
 
@@ -190,6 +229,9 @@ class Drawn:
     text: str
     spans: tuple[tuple[int, int, str], ...] = ()
     links: tuple[tuple[int, int, Mapping[str, Any]], ...] = ()
+    # How the Markdown of an agent's message is drawn: the properties of
+    # spans, as `rig.agent.markup` gives them.
+    marks: tuple[tuple[int, int, Mapping[str, Any]], ...] = ()
 
 
 class Transcript:
@@ -203,7 +245,7 @@ class Transcript:
     def __init__(self, title: str) -> None:
         self.title = title
         self.show_thoughts = False
-        self.output_lines = 8
+        self.output_lines = 3
         self.entries: list[Entry] = []
         self._plan: Entry | None = None
         self._compactions: dict[str, Entry] = {}
@@ -243,14 +285,28 @@ class Transcript:
         self._serial += 1
         return self._serial
 
-    def end_turn(self) -> Entry | None:
+    def end_turn(self, took: tuple[float, float] | None = None) -> Entry | None:
         """A turn has ended: the entry that is the last keeps when, and is
-        returned.  None if the conversation has no entry that a turn made."""
+        returned.  None if the conversation has no entry that a turn made.
+        TOOK is how long the turn took and when it ended, which is said
+        below that entry."""
         entry = self._last()
         if entry is None or entry.kind == "header":
             return None
         entry.ended = self._mark()
+        self._settled(entry)
+        if took is not None:
+            entry.took = took
+            self.touch(entry)
         return entry
+
+    def _settled(self, entry: Entry | None) -> None:
+        """ENTRY is no longer arriving: its Markdown is drawn as it is.  It
+        is drawn again only if that differs from how it was drawn."""
+        if entry is not None and entry.streaming:
+            entry.streaming = False
+            if markup.open_at_end(entry.text):
+                self.touch(entry)
 
     # -- what Rig writes itself --------------------------------------------------------
 
@@ -414,6 +470,7 @@ class Transcript:
             if ident is not None:
                 self._messages[(kind, ident)] = entry
         entry.parts.append(text)
+        entry.streaming = kind == "agent" and entry is self._last()
         self.touch(entry)
         return entry
 
@@ -462,6 +519,7 @@ class Transcript:
     # -- what changed ------------------------------------------------------------------
 
     def _add(self, entry: Entry) -> Entry:
+        self._settled(self._last())  # what was last has ended, since this comes after it
         plan = self._plan
         place = len(self.entries) - (1 if plan is not None else 0)
         entry.after = self.entries[place - 1].kind if place else None
@@ -626,7 +684,9 @@ def tool_line(entry: Entry) -> str:
 
 def _tool(entry: Entry, output_lines: int) -> Drawn:
     """A tool call: its line, the options of the request that waits on it,
-    and the first lines of its output."""
+    and its output.  Folded, the output is its first lines that are not
+    blank, cut short, which a click opens.  Open, it is all of the output,
+    up to `OPEN_LINES` lines, and a link that folds it again."""
     gap = "" if entry.after in (None, "tool") else "\n"
     line = tool_line(entry)
     text = [gap, line, "\n"]
@@ -639,6 +699,7 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
         spans += [(at, status, FACE_TOOL), (status, at + len(line), FACE_ASKING)]
     else:
         spans.append((at, at + len(line), FACE_TOOL))
+    spans += _literal(entry, line, at)
     if entry.locations:
         place = entry.locations[0]
         links.append((at, at + len(line), {"jump": (place.path, place.line or 1)}))
@@ -671,20 +732,66 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
         links.append((at + 6, at + 6 + len(label), {"face": FACE_LINK, LINK: ("unsaved", path)}))
         at += 6 + len(label) + 1
     rows = entry.output
-    shown = rows[: max(0, output_lines)]
+    shown: list[str]
+    if entry.expanded:
+        shown, width = rows[:OPEN_LINES], OUTPUT_WIDTH
+        end = len(shown)
+    else:
+        # A preview: the first lines that are not blank, each cut short.
+        shown, width, end = list[str](), PREVIEW_WIDTH, 0
+        for row in rows:
+            if len(shown) >= output_lines:
+                break
+            end += 1
+            if row.strip():
+                shown.append(row)
+        if not shown:
+            end = 0
+    more = len(rows) - end
+    cut = False
+    # A click on a line of a folded output opens it; an open one is text,
+    # which a press does not change, so that its lines can be selected.
+    expand = {LINK: ("expand",)}
     for row in shown:
-        row = row if len(row) <= OUTPUT_WIDTH else row[: OUTPUT_WIDTH - 1] + "…"
+        if len(row) > width:
+            row, cut = row[: width - 1] + "…", True
         row = f"      {row}".rstrip()
         text += [row, "\n"]
-        spans.append((at, at + len(row), FACE_TOOL))
+        spans += [(at + 6, at + len(row), FACE_TOOL), (at + 6, at + len(row), FACE_LITERAL)]
+        if not entry.expanded and len(row) > 6:
+            links.append((at + 6, at + len(row), expand))
         at += len(row) + 1
-    more = len(rows) - len(shown)
-    if more:
-        word = "line" if more == 1 else "lines"
-        label = f"… {more} more {word}" if shown else f"… {more} {word}"
+    labels: list[tuple[str, tuple[str, ...]]] = []
+    word = "line" if more == 1 else "lines"
+    if entry.expanded:
+        if more:
+            labels.append((f"… {more} more {word}, in a buffer", ("output",)))
+        labels.append((SHOW_LESS, ("collapse",)))
+    elif more:
+        labels.append((f"… {more} more {word}" if shown else f"… {more} {word}", ("expand",)))
+    elif cut:
+        labels.append(("… show all", ("expand",)))
+    for label, what in labels:
         text += ["      ", label, "\n"]
-        links.append((at + 6, at + 6 + len(label), {"face": FACE_LINK, LINK: ("output",)}))
+        links.append((at + 6, at + 6 + len(label), {"face": FACE_LINK, LINK: what}))
+        at += 6 + len(label) + 1
     return Drawn("".join(text), tuple(spans), tuple(links))
+
+
+def _literal(entry: Entry, line: str, at: int) -> list[tuple[int, int, str]]:
+    """The spans of what is literal in the LINE of the tool call ENTRY,
+    which starts at AT: the title of a command that is run, which is the
+    command, and in another title the words in quotes."""
+    title = one_line(entry.title)
+    start = line.find(title, 4) if title else -1
+    if start < 0:
+        return []
+    if entry.tool_kind == "execute":
+        return [(at + start, at + start + len(title), FACE_LITERAL)]
+    return [
+        (at + start + found.start(), at + start + found.end(), FACE_LITERAL)
+        for found in _QUOTED.finditer(title)
+    ]
 
 
 def _plan(entry: Entry) -> Drawn:
@@ -704,20 +811,81 @@ def _plan(entry: Entry) -> Drawn:
         spans.append((len(gap), len(gap) + len(PLAN), FACE_AGENT))
         at += len(text[-1])
         above = True
+    marks: list[tuple[int, int, Mapping[str, Any]]] = []
     for prompt in entry.queued:
         gap = "\n" if above else ""
-        note = f" · {QUEUED}"
         body = prompt.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
-        text.append(f"{gap}{USER}{note}\n{body}\n")
+        text.append(f"{gap}{body}\n")
         start = at + len(gap)
-        spans.append((start, start + len(USER), FACE_USER))
-        spans.append((start + len(USER), start + len(USER) + len(note), FACE_HEADER))
+        marks += _said(body, start, queued=True)
         at += len(text[-1])
         above = True
-    return Drawn("".join(text), tuple(spans))
+    return Drawn("".join(text), tuple(spans), marks=tuple(marks))
 
 
-def draw(entry: Entry, title: str, *, show_thoughts: bool = False, output_lines: int = 8) -> Drawn:
+def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, Mapping[str, Any]]]:
+    """The marks of a message of the user's, BODY, which starts at AT: a dot
+    before it, and every line on the ground of `FACE_USER_MESSAGE`, with
+    room above its first line and below its last.  A prompt that is QUEUED
+    says so after its last line."""
+    marks: list[tuple[int, int, Mapping[str, Any]]] = [
+        (at, at, {"before_text": DOT, "face": FACE_DOT})
+    ]
+    starts = [at]
+    for index, char in enumerate(body):
+        if char == "\n":
+            starts.append(at + index + 1)
+    last = len(starts) - 1
+    for number, start in enumerate(starts):
+        # The ground is a box with rounded corners, and the text is inside it.
+        row: dict[str, Any] = {"face": FACE_USER_MESSAGE, "indent": 0.6, "indent_right": 0.6}
+        if number == 0:
+            row["spacing_before"] = 0.35
+        if number == last:
+            row["spacing_after"] = 0.35
+        if last == 0:
+            row["corners"] = "all"
+        elif number in (0, last):
+            row["corners"] = "top" if number == 0 else "bottom"
+        marks.append((start, start, {"line": row}))
+    if queued:
+        end = at + len(body)
+        marks.append((end, end, {"after_text": f"  · {QUEUED}", "face": FACE_HEADER}))
+    return marks
+
+
+def draw(entry: Entry, title: str, *, show_thoughts: bool = False, output_lines: int = 3) -> Drawn:
+    """ENTRY as text and faces, as `_draw` gives them, and below its last
+    line, if a turn ended at it, how long the turn took."""
+    drawn = _draw(entry, title, show_thoughts=show_thoughts, output_lines=output_lines)
+    if entry.took is None or not drawn.text:
+        return drawn
+    last = drawn.text.rfind("\n", 0, len(drawn.text) - 1) + 1
+    said = turn_took(*entry.took)
+    below = {"line": {"below": [{"t": "text", "rows": [[[said, FACE_HEADER]]]}]}}
+    return replace(drawn, marks=(*drawn.marks, (last, last, below)))
+
+
+def turn_took(seconds: float, ended: float) -> str:
+    """What is said below a turn that took SECONDS and ended at ENDED."""
+    at = datetime.fromtimestamp(ended)
+    clock = f"{at.hour % 12 or 12}:{at.minute:02d} {'AM' if at.hour < 12 else 'PM'}"
+    return f"{TOOK_SIGN} Worked for {elapsed(seconds)} · done {clock}"
+
+
+def elapsed(seconds: float) -> str:
+    """SECONDS as a person says it: 4s, 1m 5s, 2h 3m."""
+    whole = max(0, round(seconds))
+    hours, rest = divmod(whole, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}h {minutes}m"
+    if minutes:
+        return f"{minutes}m {secs}s"
+    return f"{secs}s"
+
+
+def _draw(entry: Entry, title: str, *, show_thoughts: bool = False, output_lines: int = 3) -> Drawn:
     """ENTRY as text and faces.  TITLE is what the agent is called.
     SHOW_THOUGHTS shows the agent's reasoning and not one line for it, and
     OUTPUT_LINES is how many lines of a tool's output are shown.
@@ -752,9 +920,20 @@ def draw(entry: Entry, title: str, *, show_thoughts: bool = False, output_lines:
         # Folded to one line unless the user wants to read the reasoning.
         shown = f"{THINKING}\n{body}" if show_thoughts and body else THINKING
         return Drawn(f"{gap}{shown}\n", ((len(gap), len(gap) + len(shown), FACE_THOUGHT),))
-    heading, face = (USER, FACE_USER) if kind == "user" else (f"{BAR}{title}", FACE_AGENT)
-    span = (len(gap), len(gap) + len(heading), face)
-    return Drawn(f"{gap}{heading}\n{body}\n" if body else f"{gap}{heading}\n", (span,))
+    at = len(gap)
+    if kind == "user":
+        return Drawn(f"{gap}{body}\n", marks=tuple(_said(body, at)))
+    # The agent's words are Markdown, drawn as such (doc/ACP.md 10.7), after
+    # a dot in the agent's face.
+    marks: list[tuple[int, int, Mapping[str, Any]]] = [
+        (at, at, {"before_text": DOT, "face": (FACE_AGENT, FACE_DOT)})
+    ]
+    if body:
+        if entry.chunks is None:
+            entry.chunks = markup.Chunks()
+        found = markup.marks(body, streaming=entry.streaming, chunks=entry.chunks)
+        marks += ((at + a, at + b, props) for a, b, props in found)
+    return Drawn(f"{gap}{body}\n", marks=tuple(marks))
 
 
 def difference(old: str, new: str) -> tuple[int, int, str]:

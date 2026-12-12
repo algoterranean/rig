@@ -204,8 +204,12 @@ ViewElement.host = {
 };
 
 function viewOf(target: Element): ViewElement | null {
-  const root = target.closest(".rig-view");
+  let root = target.closest(".rig-view");
   if (!root) return null;
+  // The border of an embedded field, the room around what is typed in it and
+  // its row of information are the field's, and not the text's that it is in.
+  const field = target.closest(".rig-inline-minibuffer");
+  if (field && root.contains(field)) root = field.querySelector(":scope > .rig-view") ?? root;
   for (const element of elements.values()) if (element.root === root) return element;
   return null;
 }
@@ -482,6 +486,19 @@ rpc.onRequest("layout.viewport", (view) => withView(view, (v) => Promise.resolve
 
 // -- what only the main process can do (FRONTEND 8.4, 10) --------------------------
 
+// A menu at the pointer that the engine asks for, such as a link's in a
+// conversation: its items are an id and a label, and the answer is the id of
+// the one chosen, or null.
+rpc.onRequest("ui.context_menu", (items) => {
+  const offered = Array.isArray(items)
+    ? (items as unknown[]).flatMap((item) => {
+        const { id, label } = (item ?? {}) as { id?: unknown; label?: unknown };
+        return typeof id === "string" && typeof label === "string" ? [{ id, label }] : [];
+      })
+    : [];
+  return offered.length > 0 ? host.contextMenu(offered) : Promise.resolve(null);
+});
+
 rpc.onNotification("clipboard.set", (which, content) => {
   const text = (content as { text?: Json } | null)?.text;
   if (typeof text === "string") host.clipboardWrite(typeof which === "string" ? which : "clipboard", text);
@@ -573,7 +590,7 @@ async function attach(state: ConnectState): Promise<void> {
   }
   // "panels": this frontend draws window splits and panels (ENGINE 8.5).
   // "places": the parts of the window a minibuffer can be shown in besides the prompt (ENGINE 7.5).
-  const options: { [key: string]: Json } = { protocol: PROTOCOL, capabilities: ["panels", "workbench", "scale", "preview"], places: [SEARCH_PLACE, CHOOSER_PLACE] };
+  const options: { [key: string]: Json } = { protocol: PROTOCOL, capabilities: ["panels", "workbench", "scale", "preview", "context_menu"], places: [SEARCH_PLACE, CHOOSER_PLACE] };
   let reply: Json;
   try {
     if (state.frame !== null && state.token !== null) {

@@ -35,7 +35,7 @@ from rig.commands import Ask, command
 from rig.completion import Candidate, Part
 from rig.editor import ed
 from rig.errors import Quit, RigError
-from rig.hooks import window_changed
+from rig.hooks import mouse_hover, window_changed
 from rig.keymap import Keymap
 from rig.live import keep
 from rig.live.run import SpecialMode, finish_special, open_location, special_buffer
@@ -44,7 +44,7 @@ from rig.modes.docs import MarkdownMode
 from rig.options import Option
 from rig.panels import Panel
 from rig.std import diff as diff_commands
-from rig.std import files
+from rig.std import files, links
 from rig.std import mouse as mouse_commands
 from rig.std import terminal as terminal_commands
 from rig.text.buffer import Buffer, about_to_save, buffer_killed
@@ -53,11 +53,15 @@ from rig.workspace import Workspace, workspaces_changed
 
 ROLE = "agent"
 HISTORY = "agent"  # of prompts: kept in memory only (decision A10)
+# The input cell (doc/ACP.md 10.4): how many lines it has while it holds
+# fewer, and the most columns that it takes in the middle of its line.
+CELL_LINES = 2
+CELL_WIDTH = 80
 TRUSTED = "trusted-agents.json"  # in the data directory (rig/trust.py)
-RULE = "─" * 40
 # What stays at the end of a conversation that has an input cell: a blank
-# line, a rule, and the line that the cell is in.
-TAIL = f"\n{RULE}\n"
+# line, and the line that the cell is in.  The cell has a border of its own,
+# so no rule is drawn above it.
+TAIL = "\n"
 LIST = "*agents*"  # the board (rig/std/agent_board.py)
 BOARD_ROLE = "agent-board"  # where the board is shown: the option `placement` says
 BOARD = "agent_board"  # in the locals of the board: the session of each line, by its number
@@ -170,9 +174,9 @@ Option(
 Option(
     "agent_tool_output_lines",
     int,
-    8,
+    3,
     "How many lines of a tool's output a conversation shows under the tool call. "
-    "<return> on the line below them shows all of it.",
+    'A click on them, or <return>, shows all of it there; "show less" below it folds it again.',
     validate=lambda value: 0 <= value <= 1000,
     group="Agents",
 ).on_change.add(_restyle)
@@ -196,6 +200,12 @@ Option(
 )
 
 
+# The face of all of a conversation's text, and the room at either side of
+# it, in ems (doc/ACP.md 10.8).
+FACE_PROSE = "agent-prose"
+MARGIN = 1.2
+
+
 class AgentMode(MarkdownMode):
     """The mode of a conversation with an agent.  The agent's words are
     Markdown.  Only the session writes here, so a plain key is a command."""
@@ -205,6 +215,20 @@ class AgentMode(MarkdownMode):
     interactive = False
     patterns = []  # no file is a conversation
     keymap = Keymap("agent")
+
+    def enable(self, buffer: Buffer) -> None:
+        super().enable(buffer)
+        # The conversation is prose, in a font of varying widths.  What is
+        # literal, code and a tool's output, has faces of fixed width
+        # (doc/ACP.md 10.8).
+        buffer.locals["face"] = FACE_PROSE
+        # Room at either side, so that the text does not touch the window's edges.
+        buffer.locals["margins"] = {"left": MARGIN, "right": MARGIN}
+
+    def disable(self, buffer: Buffer) -> None:
+        buffer.locals.pop("face", None)
+        buffer.locals.pop("margins", None)
+        super().disable(buffer)
 
     def note(self) -> str:
         session = session_of(self.buffer) if self.buffer is not None else None
@@ -230,6 +254,10 @@ for _key, _name in {
     "i": "agent.prompt",
     "<return>": "agent.open",
     "<mouse-1>": "agent.click",
+    # A double click selects a word, as in any text: MarkdownMode's shows the
+    # buffer as a preview, which a conversation is not drawn as.
+    "<double-mouse-1>": "mouse.select_word",
+    "<mouse-3>": "agent.context_menu",
     "C-c C-c": "agent.cancel",
     "C-c C-u": "agent.unqueue",
     "a": "agent.allow",
@@ -582,7 +610,10 @@ def _add_cell(session: Session, frame: Frame, view: View, initial: str = "") -> 
     cell = Minibuffer(
         frame,
         multiline=True,
+        min_lines=CELL_LINES,
         max_lines=12,
+        width=CELL_WIDTH,
+        info=session.cell_info,
         placeholder=f"Ask {session.title}",
         completer=_Completer(session),
         history=HISTORY,
@@ -1380,12 +1411,54 @@ def _link_at(session: Session, pos: int) -> tuple[str, ...] | None:
     return None
 
 
+@mouse_hover.add
+def _said_where_a_link_leads(view: Any, pos: int | None) -> None:
+    """The pointer has rested at POS of VIEW: on a link in an agent's
+    message, the message area says the address (doc/ACP.md 10.7, M5)."""
+    if pos is None or session_of(view.buffer) is None:
+        return
+    for span in view.buffer.layer("agent").at(pos):
+        address = span.get("help")
+        if isinstance(address, str) and address:
+            ed.message(address, frame=view.frame)
+            return
+
+
+def _address_at(session: Session, pos: int) -> tuple[str, int, int] | None:
+    """The address of the link in an agent's message at POS of the
+    conversation, and where its text starts and ends.  None if no link is
+    there."""
+    spans = list(session.buffer.layer("agent"))
+    for span in session.buffer.layer("agent").at(pos):
+        address = span.get("help")
+        if isinstance(address, str) and address:
+            # A link's text may be in several spans, one for each face in it,
+            # with markup that is hidden between them.
+            same = sorted((s for s in spans if s.get("help") == address), key=lambda s: s.start)
+            start, end = span.start, span.end
+            for other in same:  # forwards
+                if other.start >= end and not _shown(session.buffer, end, other.start):
+                    end = other.end
+            for other in reversed(same):  # and backwards
+                if other.end <= start and not _shown(session.buffer, other.end, start):
+                    start = other.start
+            return address, start, end
+    return None
+
+
 def _follow(session: Session, pos: int) -> bool:
     """Do what the link at POS of the conversation does.  False if no link
-    is there."""
+    is there.  A link in an agent's message opens its address in the
+    browser, if it is a web address (doc/ACP.md 10.7, M5)."""
     what = _link_at(session, pos)
+    if what is None:
+        found = _address_at(session, pos)
+        if found is None:
+            return False
+        links.browse(found[0])
+        return True
     entry = session.entry_at(pos)
-    if what is None or entry is None:
+    if entry is None:
         return False
     if what[0] == "answer":
         _answer_link(session, entry, what[1])
@@ -1393,6 +1466,8 @@ def _follow(session: Session, pos: int) -> bool:
         _compare(session, entry)
     elif what[0] == "output":
         _show_output(session, entry)
+    elif what[0] in ("expand", "collapse"):
+        session.open_output(entry, what[0] == "expand")
     elif what[0] == "unsaved":
         _compare_unsaved(session, what[1])
     return True
@@ -1597,6 +1672,56 @@ def agent_click() -> None:
     session = session_of(view.buffer)
     if session is not None and session.buffer is view.buffer:
         _follow(session, pos)
+
+
+# What the menu of a link in an agent's message offers.
+LINK_MENU = [
+    {"id": "open", "label": "Open Link in Browser"},
+    {"id": "copy", "label": "Copy Link Address"},
+    {"id": "copy_text", "label": "Copy Link Text"},
+]
+
+
+@command(name="agent.context_menu")
+async def agent_context_menu() -> None:
+    """Show the menu of what is where the mouse was pressed in a
+    conversation: for a link in an agent's message, to open it in the
+    browser, or to copy its address or its text."""
+    found = mouse_commands.target()
+    if found is None:
+        return
+    view, pos = found
+    session = session_of(view.buffer)
+    if session is None or session.buffer is not view.buffer:
+        return
+    link = _address_at(session, pos)
+    if link is None:
+        return
+    address, start, end = link
+    chosen = await links.menu(view.frame, LINK_MENU)
+    if chosen == "open":
+        links.browse(address)
+    elif chosen == "copy":
+        links.copy(address)
+    elif chosen == "copy_text":
+        links.copy(_shown(session.buffer, start, end))
+
+
+def _shown(buffer: Buffer, start: int, end: int) -> str:
+    """The text from START to END as it is shown: without what is hidden."""
+    hidden = sorted(
+        (max(span.start, start), min(span.end, end))
+        for span in buffer.layer("agent")
+        if span.get("invisible") and span.start < end and span.end > start
+    )
+    parts: list[str] = []
+    at = start
+    for a, b in hidden:
+        if a > at:
+            parts.append(buffer[at:a])
+        at = max(at, b)
+    parts.append(buffer[at:end])
+    return "".join(parts)
 
 
 def _step(direction: int) -> None:

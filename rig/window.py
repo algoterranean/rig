@@ -221,13 +221,7 @@ class View:
     @provisional("0.1")
     def embed(self, minibuffer: Minibuffer, pos: int) -> None:
         """Show MINIBUFFER inline in this view's buffer at POS; it moves with the text."""
-        display: dict[str, Any] = {"minibuffer": minibuffer.view.id}
-        if minibuffer.multiline:
-            # A frontend is told how many lines a prompt may have when the
-            # prompt is shown.  An embedded minibuffer is shown by the line
-            # that it is in, so that line says it.
-            display["lines"] = [minibuffer.min_lines, minibuffer.max_lines]
-        span = self.buffer.layer("minibuffers").add(pos, pos, display=display)
+        span = self.buffer.layer("minibuffers").add(pos, pos, display=minibuffer.display())
         minibuffer.host = ("inline", self, span)
         self.frame.minibuffers[minibuffer.view.id] = minibuffer
 
@@ -457,6 +451,13 @@ class View:
             "max_width": self.buffer.locals.get("max_width"),
             "tab_width": int(options.tab_width),
         }
+        face = self.buffer.locals.get("face")
+        if isinstance(face, str) and face:
+            # A face for all of the text, under the faces of its runs: what a
+            # conversation is drawn in, which is not the editor's font.
+            face_id = self.frame.editor.faces.id_for(face)
+            self.frame.use_face(face_id)
+            info["face"] = face_id
         pinned = sticky.limit(self)
         if pinned:
             info["sticky"] = pinned  # the most rows that sticky scroll pins (ENGINE 4.3)
@@ -1048,6 +1049,12 @@ class Frame:
     def draws_preview(self) -> bool:
         """Whether the frontend said it draws a buffer as a document (doc/PREVIEW.md)."""
         return "preview" in self.capabilities
+
+    @property
+    def draws_menus(self) -> bool:
+        """Whether the frontend said it shows a menu at the pointer when it is
+        asked to, with `ui.context_menu`."""
+        return "context_menu" in self.capabilities
 
     @property
     def draws_panels(self) -> bool:
