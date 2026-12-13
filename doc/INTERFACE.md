@@ -214,10 +214,11 @@ only is not finished.
 **T1. Two families.** Text that the user edits or reads as content (buffers,
 conversations, the modeline's runs, code anywhere) is in the font of face
 0, which is monospaced by default. The chrome (the meta bar, the sidebars,
-the status bar, the tabs, buttons and labels) is in the system's font,
-`system-ui`. A third family is not added. Typeset maths (doc/ACP.md M13) is
-the one exception: it is in the system's font for maths, because no font
-of text has the symbols and the sizes that maths needs.
+the status bar, the tabs, toasts and notices, buttons and labels) is in
+the system's font, `system-ui`. A third family is not added. Typeset maths
+(doc/ACP.md M13) is the one exception: it is in the system's font for
+maths, because no font of text has the symbols and the sizes that maths
+needs.
 
 **T2. Sizes are relative, and they come from one scale.** A size is a
 multiple of face 0 (`em`), never a number of pixels, so that

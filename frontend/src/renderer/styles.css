@@ -1180,6 +1180,8 @@ body {
 
 .rig-toast {
   color: var(--rig-raised-fg);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 0.9em;
   max-width: 60ch;
   padding: 0.4em 0.8em;
   border-radius: 4px;
