@@ -35,10 +35,13 @@ let current: BrowserWindow | null = null;
 
 /**
  * The directory of this Electron's own notices: `LICENSE` and
- * `LICENSES.chromium.html`, which are beside the program, or beside the
- * bundle the program is in.
+ * `LICENSES.chromium.html`, which are among the resources of an app that
+ * was built (packaging/macos/build-app.sh), or beside the program, or beside
+ * the bundle the program is in.
  */
 function electronNoticesDir(): string | null {
+  const resources = process.resourcesPath;
+  if (resources && existsSync(path.join(resources, "LICENSES.chromium.html"))) return resources;
   let dir = path.dirname(process.execPath);
   for (let up = 0; up < 5; up++) {
     if (existsSync(path.join(dir, "LICENSES.chromium.html"))) return dir;

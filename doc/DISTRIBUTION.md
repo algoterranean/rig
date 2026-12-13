@@ -1,6 +1,7 @@
 # Distribution design
 
-Status: draft 4, 2026-11-27. Nothing is implemented. The decisions in
+Status: draft 4, 2026-11-27. Only a local build for one Mac is
+implemented (section 13, "Before P1"). The decisions in
 section 2 are confirmed. Items marked **to verify** are facts this design relies on
 that have not been checked.
 
@@ -284,6 +285,21 @@ small beside it.
 CI that tests on free-threaded 3.15 on Linux and macOS, and on Windows
 without release. *Runnable:* install from a built wheel into a clean
 environment and start the engine.
+
+**Before P1: a local build for one Mac.** `sh
+packaging/macos/build-app.sh` makes `dist/Rig.app`, which the owner asked
+for on 2026-12-13 to install on their own machine. It is Electron's shell,
+named Rig and given Rig's icon, with the frontend bundle in
+`Contents/Resources/app` and a Python environment in
+`Contents/Resources/.venv` that holds the engine and, if the checkout's
+`.venv` has them, the bindings of tree-sitter. The environment is made with
+copies, not links, from a free-threaded Python 3.15 on the machine
+(`RIG_BUILD_PYTHON`, by default `python3.15t`), and still needs that Python
+to stay where it is: it does not bring a runtime of its own, as 3.2 says
+the app will. The bundle has an ad-hoc signature, which is enough to run it
+on the machine that built it. The app finds the engine as the checkout
+does (`main.ts`, `pythonPath`): `RIG_PYTHON`, or else `.venv` beside the
+frontend's folder, which in the bundle is the one in `Resources`.
 
 **P1: unsigned app.** Bundle the Python runtime and engine with the Electron
 shell (FRONTEND F0); directories per section 5; packaged smoke test.
