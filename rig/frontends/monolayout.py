@@ -215,7 +215,8 @@ class MonoView:
         for run in line[1]:
             if len(run) == 2:  # an inline object: its description, or a placeholder
                 offset, face = run[0], 0
-                alt = str(run[1].get("alt", "")) if "image" in run[1] else ""
+                # A picture's description, or a PDF's name.
+                alt = str(run[1].get("alt") or run[1].get("name") or "")
                 text = f"[{alt}]" if alt else "\u25af"
                 width = sum(cluster_width(text[g.start : g.end]) for g in _iter_graphemes(text))
                 covers = int(run[1].get("covers", 0))

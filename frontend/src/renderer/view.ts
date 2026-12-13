@@ -117,6 +117,20 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
       span.classList.add("rig-inline-has-below");
       span.append(under);
     }
+  } else if (typeof object["pdf"] === "number") {
+    // A PDF, in the browser's own viewer (doc/ACP.md 10.10, doc/MEDIA.md M8).
+    const name = typeof object["name"] === "string" ? object["name"] : "PDF";
+    const url = host?.mediaUrl(object["pdf"], "0") ?? null;
+    if (url) {
+      span.classList.add("rig-inline-pdf");
+      const frame = document.createElement("iframe");
+      frame.className = "rig-inline-pdf-frame";
+      frame.title = name;
+      frame.src = url;
+      span.append(frame);
+    } else {
+      span.textContent = `[${name}]`;
+    }
   } else if (typeof object["math"] === "string") {
     // Maths in TeX, typeset (doc/ACP.md M13): in a line, or a block of its own.
     span.classList.add("rig-typeset");

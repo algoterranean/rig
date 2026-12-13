@@ -1913,6 +1913,29 @@ body {
   max-width: 100%;
 }
 
+/* A picture or a PDF in a conversation (doc/ACP.md 10.10): as wide as the
+   column at most, and no taller than a part of the window, so that the
+   conversation around it stays in view.  A PDF is in the browser's viewer. */
+.rig-capped .rig-image {
+  width: auto;
+  height: auto;
+  max-height: 24em;
+  margin: var(--rig-space-1) 0;
+}
+
+.rig-object.rig-inline-pdf {
+  display: block;
+}
+
+.rig-inline-pdf-frame {
+  display: block;
+  width: 100%;
+  height: 30em;
+  margin: var(--rig-space-1) 0;
+  border: 1px solid var(--rig-divider);
+  border-radius: 3px;
+}
+
 /* Maths and tables in an agent's answer, typeset (doc/ACP.md M12, M13).
    Maths in a line sits on the line's baseline; a block of maths and a table
    take the width of the line, so that the table's cells can wrap in it. */

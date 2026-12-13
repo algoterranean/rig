@@ -743,6 +743,7 @@ def _killed(buffer: Buffer) -> None:
         return
     del buffer.locals["agent_session"]
     session.detached = True
+    session.transcript.release()  # the pictures that its text showed
     cell = session.cell
     if isinstance(cell, Minibuffer):
         cell.close()

@@ -12,17 +12,26 @@ and nothing else is written again.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import contextlib
 import difflib
+import hashlib
 import re
+import shutil
+import tempfile
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from pathlib import PurePath
-from typing import Any
+from pathlib import Path, PurePath
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from rig.agent import acp, markup
+
+if TYPE_CHECKING:
+    from rig.display.resources import Resources
 
 PLAN = "▍Plan"
 QUEUED = "queued"  # what is said of a prompt that waits for the turn to end
@@ -113,6 +122,31 @@ PLAN_SIGNS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 # is folded, and at the second number when it is open.
 PREVIEW_WIDTH = 100
 OUTPUT_WIDTH = 1000
+# What a conversation shows of a file in its place (doc/ACP.md 10.10): a
+# picture, by its type, and a PDF.  SVG is not a picture here: it is a
+# document, which may hold scripts.
+PICTURES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+PDF = "application/pdf"
+# The same, by the ending of a file's name, for a file that a tool read.
+SHOWN_ENDINGS = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".pdf": PDF,
+}
+
+
+class Shown(NamedTuple):
+    """A picture or a PDF that a conversation shows: the resource that holds
+    it (ENGINE 4.3), its name, and its kind, `image` or `pdf`."""
+
+    resource: int
+    name: str
+    kind: str
+
+
 # An open output shows at most this many lines.  The rest is in a buffer.
 OPEN_LINES = 500
 # The link at the end of an open output, which folds it again.
@@ -239,6 +273,9 @@ class Entry:
     # A tool call whose output the user opened: all of it is shown, and not
     # its first lines (doc/ACP.md 10.2).
     expanded: bool = False
+    # The pictures and PDFs that a tool call gave or read, or that an
+    # agent's message is (doc/ACP.md 10.10).
+    shown: tuple[Shown, ...] = ()
     # The counts of the comparison that was counted last, and what it was.
     _counted: tuple[acp.Diff, int, int] | None = None
 
@@ -300,6 +337,14 @@ class Transcript:
         self.show_thoughts = False
         self.output_lines = 10
         self.entries: list[Entry] = []
+        # Where the pictures and PDFs are kept that a frontend is sent
+        # (ENGINE 4.3), and the ones that this conversation has put there,
+        # by a digest of their bytes or by their file, so that one that is
+        # sent again is kept once.  A PDF that is sent as bytes is written
+        # to a file in a folder of the conversation's own, which goes with it.
+        self.resources: Resources | None = None
+        self._kept: dict[str, int] = {}
+        self._folder: str | None = None
         self._plan: Entry | None = None
         self._compactions: dict[str, Entry] = {}
         self._changed: dict[int, Entry] = {}  # by serial number
@@ -508,7 +553,96 @@ class Transcript:
             self.touch(entry)
         return entry
 
+    def keep(self, content: acp.Content | acp.ToolContent) -> tuple[int, str] | None:
+        """The resource that holds CONTENT and its kind, `image` or `pdf`,
+        if it is a picture (PNG, JPEG, GIF or WebP) or a PDF, as an image or
+        as a resource's bytes.  None for anything else, or with no
+        resources."""
+        if isinstance(content, acp.Image):
+            data, mime = content.data, content.mime_type.lower()
+        elif isinstance(content, acp.Resource) and content.blob is not None:
+            data, mime = content.blob, (content.mime_type or "").lower()
+        else:
+            return None
+        if self.resources is None or (mime not in PICTURES and mime != PDF):
+            return None
+        kind = "pdf" if mime == PDF else "image"
+        key = hashlib.sha256(data.encode("ascii", "replace")).hexdigest()
+        found = self._kept.get(key)
+        if found is None:
+            try:
+                raw = base64.b64decode(data, validate=True)
+            except binascii.Error, ValueError:
+                return None
+            if kind == "image":
+                found = self.resources.image(data=raw, mime=mime)
+            else:
+                # A PDF is shown from a file (doc/MEDIA.md).
+                if self._folder is None:
+                    self._folder = tempfile.mkdtemp(prefix="rig-agent-")
+                path = Path(self._folder) / f"{key[:16]}.pdf"
+                try:
+                    path.write_bytes(raw)
+                except OSError:
+                    return None
+                found = self.resources.file(path, "pdf", PDF)
+            self._kept[key] = found
+        return found, kind
+
+    def keep_file(self, path: str) -> tuple[int, str] | None:
+        """The resource of the picture or the PDF at PATH, a file that a
+        tool read, and its kind; None if it is neither, or is not there."""
+        mime = SHOWN_ENDINGS.get(PurePath(path).suffix.lower())
+        if mime is None or self.resources is None or not Path(path).is_file():
+            return None
+        key = f"file:{path}"
+        found = self._kept.get(key)
+        if mime == PDF:
+            kind = "pdf"
+            if found is None:
+                found = self.resources.file(path, "pdf", PDF)
+        else:
+            kind = "image"
+            if found is None:
+                found = self.resources.image(path)
+        self._kept[key] = found
+        return found, kind
+
+    def release(self) -> None:
+        """Let go of the pictures and PDFs that this conversation keeps: its
+        buffer has gone, or it is drawn again from its start."""
+        if self.resources is not None:
+            for number in self._kept.values():
+                self.resources.forget(number)
+        self._kept.clear()
+        if self._folder is not None:
+            shutil.rmtree(self._folder, ignore_errors=True)
+            self._folder = None
+
+    def _shown(self, entry: Entry) -> None:
+        """Find what the tool call ENTRY shows: the pictures and PDFs in its
+        content, or else the picture or PDF that it read, if it read one."""
+        found: list[Shown] = []
+        for item in entry.content:
+            kept = self.keep(item)
+            if kept is not None and all(kept[0] != s.resource for s in found):
+                found.append(Shown(kept[0], shown_name(entry, item), kept[1]))
+        if not found and entry.tool_kind == "read" and entry.locations:
+            path = entry.locations[0].path
+            kept = None
+            with contextlib.suppress(OSError, ValueError):
+                kept = self.keep_file(path)
+            if kept is not None:
+                found.append(Shown(kept[0], PurePath(path).name, kept[1]))
+        entry.shown = tuple(found)
+
     def _chunk(self, kind: str, content: acp.Content, ident: str | None) -> Entry | None:
+        kept = self.keep(content) if kind == "agent" else None
+        if kept is not None:
+            # A picture or a PDF in an agent's message is an entry of its
+            # own, after what the message said before it.
+            shown = Shown(kept[0], shown_name(None, content), kept[1])
+            return self._add(Entry("shown", shown=(shown,)))
         text = words(content)
         if not text:
             return None
@@ -545,6 +679,7 @@ class Transcript:
         entry.status = call.status
         entry.content = call.content
         entry.locations = call.locations
+        self._shown(entry)
         entry.terminal = call.terminal_output
         entry.exit_code = call.exit_code
         self.tool_changes += 1
@@ -568,6 +703,8 @@ class Transcript:
             entry.content = change.content
         if change.locations is not None:
             entry.locations = change.locations
+        if change.content is not None or change.locations is not None or change.kind:
+            self._shown(entry)
         # What the command wrote comes in pieces, each after the last.
         entry.terminal += change.terminal_output
         if change.exit_code is not None:
@@ -730,6 +867,22 @@ class Transcript:
         return found
 
 
+def shown_name(entry: Entry | None, content: acp.Content | acp.ToolContent) -> str:
+    """The name of a picture or a PDF: of the file that it came from, as the
+    tool call ENTRY or the content names it, or "image" or "PDF"."""
+    uri = getattr(content, "uri", None)
+    if isinstance(uri, str) and uri:
+        name = PurePath(uri.split("?", 1)[0].rstrip("/")).name
+        if name:
+            return name
+    if entry is not None and entry.locations:
+        name = PurePath(entry.locations[0].path).name
+        if name:
+            return name
+    mime = getattr(content, "mime_type", None) or ""
+    return "PDF" if mime.lower() == PDF else "image"
+
+
 def words(content: acp.Content) -> str:
     """One block of content as text, for a message."""
     if isinstance(content, acp.Text):
@@ -803,6 +956,12 @@ def output_lines(
             if exit_code:
                 pieces.append(f"Exit status {exit_code}")
             terminal, exit_code = "", None  # one terminal shows it once
+        elif isinstance(item, acp.Image) or (
+            isinstance(item, acp.Resource)
+            and item.blob is not None
+            and (item.mime_type or "").lower() in {*PICTURES, PDF}
+        ):
+            continue  # drawn in its place
         elif not isinstance(item, acp.Unknown):
             pieces.append(words(item))
     text = "\n".join(piece for piece in pieces if piece)
@@ -1052,6 +1211,9 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
                 pieces += [("  ", None), (status, face)]
         rows.row(pieces, link={LINK: ("group",)}, sign=OPENED if opened else CLOSED)
         if not opened:
+            # A closed group shows the pictures and PDFs of its tool calls.
+            for member in members:
+                _show(rows, member.shown)
             return rows.drawn()
     # The box: a line for each tool call, and the details of those that are open.
     before = len(rows.marks)
@@ -1063,6 +1225,7 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
         rows.row(_words(entry), line=line, link={LINK: ("tool",)}, sign=sign)
     if len(members) == 1 or details_open(entry):
         _details(entry, rows, output_lines)
+    _show(rows, entry.shown, indent="    ", line=BOX)
     # The attributes of the rows as they were stored: the first row of the
     # box and its last have rounded corners and room at their edge.
     box = [mark[2]["line"] for mark in rows.marks[before:] if "line" in mark[2]]
@@ -1126,6 +1289,27 @@ def _details(entry: Entry, rows: _Rows, output_lines: int) -> None:
     if found is not None:
         _change(found, rows, indent)
     _output(entry, rows, indent, output_lines)
+
+
+def _show(
+    rows: _Rows,
+    shown: Sequence[Shown],
+    *,
+    indent: str = "",
+    line: Mapping[str, Any] | None = None,
+) -> None:
+    """A row for each picture or PDF: its name between brackets, in whose
+    place a frontend draws it (ENGINE 4.3).  One that draws neither shows
+    the name."""
+    for item in shown:
+        label = f"[{item.name}]"
+        start = rows.row([(indent, None), (label, None)], line=line)
+        at = start + len(indent)
+        if item.kind == "pdf":
+            display: dict[str, Any] = {"pdf": item.resource, "name": item.name}
+        else:
+            display = {"image": item.resource, "alt": item.name}
+        rows.marks.append((at, at + len(label), {"display": display}))
 
 
 def _change(found: acp.Diff, rows: _Rows, indent: str) -> None:
@@ -1378,6 +1562,12 @@ def _draw(
         return _tool(entry, output_lines)
     if kind == "plan":
         return _plan(entry)
+    if kind == "shown":
+        rows = _Rows()
+        if entry.after is not None:
+            rows.add("\n")
+        _show(rows, entry.shown)
+        return rows.drawn()
     gap = "" if entry.after is None else "\n"
     body = entry.text
     if "\r" in body:

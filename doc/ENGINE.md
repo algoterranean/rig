@@ -367,7 +367,9 @@ marks (`gutter`, below). Each run is one of:
   capability `typeset` are `{"math": tex}`, maths in TeX, with `"block":
   true` for maths that is a block of its own, and `{"table": {"align",
   "rows"}}`, a table whose first row is its header (`doc/ACP.md` M12 and
-  M13). A cell of a table is a list of pieces: `[text, face_id]`, with a
+  M13). `{"pdf": resource_id, "name": ..., "covers": n}` is a PDF, which
+  the Electron frontend shows in the browser's viewer (`doc/ACP.md` 10.10);
+  a frontend that cannot shows the name. A cell of a table is a list of pieces: `[text, face_id]`, with a
   third item `{"command", "title"}` that a click runs, as in a block below
   a line, or `{"math": tex}`.
 

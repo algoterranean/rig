@@ -589,6 +589,8 @@ class View:
                 self.frame.use_face(run[2])
             elif "image" in run[1]:
                 self.frame.use_resource(run[1]["image"])
+            elif "pdf" in run[1]:
+                self.frame.use_resource(run[1]["pdf"])
             else:
                 for face in object_faces(run[1]):
                     self.frame.use_face(face)

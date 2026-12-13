@@ -2225,6 +2225,48 @@ export async function runSmoke(
           typeset.wide > 0 && typeset.wide <= typeset.line,
         typeset,
       );
+      // A picture that a tool gave, and a PDF that a tool read, are shown in their places under the
+      // group's line, the PDF in the browser's own viewer (doc/ACP.md 10.10).
+      await control.eval(
+        [
+          String.raw`import base64 as _b64, struct as _st, tempfile as _tf, zlib as _z`,
+          String.raw`from rig.agent import acp as _a`,
+          String.raw`_ck = lambda k, d: _st.pack('>I', len(d)) + k + d + _st.pack('>I', _z.crc32(k + d))`,
+          String.raw`_rows = b''.join(b'\x00' + b'\xe0\x80\x30' * 96 for _ in range(64))`,
+          String.raw`_png = b'\x89PNG\r\n\x1a\n' + _ck(b'IHDR', _st.pack('>IIBBBBB', 96, 64, 8, 2, 0, 0, 0)) + _ck(b'IDAT', _z.compress(_rows)) + _ck(b'IEND', b'')`,
+          String.raw`_objs = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>', b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] >>']`,
+          String.raw`_pdf = b'%PDF-1.4\n'`,
+          String.raw`_off = []`,
+          String.raw`for _i, _o in enumerate(_objs): _off.append(len(_pdf)); _pdf += b'%d 0 obj\n' % (_i + 1) + _o + b'\nendobj\n'`,
+          String.raw`_pdf += b'xref\n0 4\n0000000000 65535 f \n' + b''.join(b'%010d 00000 n \n' % _o for _o in _off) + b'trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % len(_pdf)`,
+          String.raw`_pp = _tf.mkdtemp() + '/page.pdf'`,
+          String.raw`open(_pp, 'wb').write(_pdf)`,
+          String.raw`_as.transcript.apply(_a.ToolCall('img1', 'Read plot.png', kind='read', status='completed', content=(_a.Image(_b64.b64encode(_png).decode(), 'image/png'),), locations=(_a.Location('/work/plot.png'),)))`,
+          String.raw`_as.transcript.apply(_a.ToolCall('pdf1', 'Read page.pdf', kind='read', status='completed', locations=(_a.Location(_pp),)))`,
+          String.raw`_as.flush()`,
+        ].join("\n"),
+      );
+      await settle();
+      await frames(30);
+      const inline = await js<{ image: { width: number; natural: number } | null; pdf: string | null; pdfHeight: number; source: string[] }>(
+        `(() => { const img = [...document.querySelectorAll('.rig-line .rig-image')].find((i) => i.alt === 'plot.png');
+          const pdf = document.querySelector('.rig-inline-pdf-frame');
+          const shown = [...document.querySelectorAll('.rig-line .rig-content')].map((l) => {
+            const copy = l.cloneNode(true); copy.querySelectorAll('.rig-object').forEach((o) => o.remove()); return copy.textContent; });
+          return { image: img ? { width: Math.round(img.getBoundingClientRect().width), natural: img.naturalWidth } : null,
+            pdf: pdf ? pdf.getAttribute('src') : null, pdfHeight: pdf ? Math.round(pdf.getBoundingClientRect().height) : 0,
+            source: shown.filter((t) => t.includes('[plot.png]') || t.includes('[page.pdf]')) }; })()`,
+      );
+      // In view, for the picture of the page.
+      await js<void>(`document.querySelector('.rig-inline-pdf-frame')?.scrollIntoView({ block: 'end' })`);
+      await frames(30);
+      await shot("6-agent-picture-and-pdf");
+      check(
+        "agent.a_picture_and_a_pdf_are_shown_in_their_places",
+        inline.image !== null && inline.image.natural === 96 && inline.image.width === 96 &&
+          inline.pdf !== null && inline.pdf.startsWith("rig-resource://") && inline.pdfHeight > 100 && inline.source.length === 0,
+        inline,
+      );
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();
       await control.eval(

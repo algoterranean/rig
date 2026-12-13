@@ -6,6 +6,7 @@ from __future__ import annotations
 import random
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from rig.agent import acp
@@ -24,6 +25,7 @@ from rig.agent.transcript import (
     tool_line,
     turn_took,
 )
+from rig.display.resources import Resources
 
 
 def chunk(text: str, ident: str | None = None) -> acp.AgentMessageChunk:
@@ -968,3 +970,129 @@ def test_a_commands_output_that_codex_sends_in_meta_is_the_tool_calls_output() -
             acp.session_update({"sessionId": "s", "update": {**more, "_meta": meta}}).update
         )
     assert entry.output == ["Sat Dec 12 14:16:11 CST 2026", "one", "two", "Exit status 2"]
+
+
+# -- pictures and PDFs (doc/ACP.md 10.10) ----------------------------------------------
+
+# The smallest PNG: one pixel.
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def shown_marks(transcript: Transcript, index: int) -> list[tuple[str, dict[str, Any]]]:
+    """Each object that the entry INDEX shows, as the text in its place and what it is."""
+    drawn = transcript.draw(transcript.entries[index])
+    return [(drawn.text[a:b], p["display"]) for a, b, p in drawn.marks if "display" in p]
+
+
+def with_resources() -> tuple[Transcript, Resources]:
+    transcript = Transcript("A")
+    transcript.resources = Resources()
+    return transcript, transcript.resources
+
+
+def test_a_picture_that_a_tool_gave_is_shown_under_its_closed_group() -> None:
+    transcript, resources = with_resources()
+    picture = acp.Image(PNG, "image/png")
+    transcript.apply(
+        acp.ToolCall(
+            "t1",
+            "Read shot.png",
+            kind="read",
+            status="completed",
+            content=(picture, acp.Text("read it")),
+            locations=(acp.Location("/nowhere/shot.png"),),
+        )
+    )
+    entry = transcript.entries[0]
+    assert len(entry.shown) == 1 and entry.shown[0].kind == "image"
+    number = entry.shown[0].resource
+    assert resources.describe(number) == ("image", {"mime": "image/png", "data": PNG})
+    # The group is closed, and the picture is under its line, named for its file.
+    assert shown_marks(transcript, 0) == [("[shot.png]", {"image": number, "alt": "shot.png"})]
+    # The output says nothing of the picture: it is drawn in its place.
+    assert entry.output == ["read it"]
+    # Sent again, it is the same resource.
+    transcript.apply(acp.ToolCallUpdate("t1", content=(picture,)))
+    assert entry.shown[0].resource == number and len(resources) == 1
+
+
+def test_a_picture_is_in_the_box_of_an_open_group() -> None:
+    transcript, _ = with_resources()
+    transcript.apply(acp.ToolCall("t1", "Read a.png", content=(acp.Image(PNG, "image/png"),)))
+    transcript.apply(acp.ToolCall("t2", "Read b.txt"))
+    entry = transcript.entries[0]
+    entry.group_open = True
+    drawn = transcript.draw(entry)
+    marks = [(drawn.text[a:b], p) for a, b, p in drawn.marks if "display" in p]
+    assert [text for text, _ in marks] == ["[image]"]
+    # Its row is a row of the box, indented as the box's details are.
+    row = drawn.text.split("\n")[2]
+    assert row == "    [image]"
+
+
+def test_what_is_not_a_picture_is_not_shown() -> None:
+    transcript, resources = with_resources()
+    transcript.apply(
+        acp.ToolCall(
+            "t1",
+            "x",
+            content=(
+                acp.Image(PNG, "image/svg+xml"),  # a document, which may hold scripts
+                acp.Image("not base64!", "image/png"),
+            ),
+        )
+    )
+    assert transcript.entries[0].shown == () and len(resources) == 0
+
+
+def test_a_pdf_sent_as_bytes_is_kept_in_a_file_that_goes_with_the_conversation() -> None:
+    transcript, resources = with_resources()
+    pdf = acp.Resource("file:///work/paper.pdf", "application/pdf", blob="JVBERi0xLjQK")
+    transcript.apply(acp.ToolCall("t1", "Read paper.pdf", kind="read", content=(pdf,)))
+    shown = transcript.entries[0].shown
+    assert [(s.name, s.kind) for s in shown] == [("paper.pdf", "pdf")]
+    kind, source = resources.describe(shown[0].resource) or ("", {})
+    assert kind == "pdf" and source["mime"] == "application/pdf"
+    path = Path(source["path"])
+    assert path.read_bytes() == b"%PDF-1.4\n"
+    assert shown_marks(transcript, 0) == [
+        ("[paper.pdf]", {"pdf": shown[0].resource, "name": "paper.pdf"})
+    ]
+    transcript.release()
+    assert not path.exists() and len(resources) == 0
+
+
+def test_a_picture_or_a_pdf_that_a_tool_read_is_shown_from_its_file(tmp_path: Path) -> None:
+    transcript, resources = with_resources()
+    picture = tmp_path / "plot.png"
+    picture.write_bytes(b"\x89PNG")
+    paper = tmp_path / "paper.pdf"
+    paper.write_bytes(b"%PDF-1.4\n")
+    text = tmp_path / "notes.txt"
+    text.write_text("hi")
+    for ident, path in (("t1", picture), ("t2", paper), ("t3", text)):
+        transcript.apply(
+            acp.ToolCall(
+                ident, f"Read {path.name}", kind="read", locations=(acp.Location(str(path)),)
+            )
+        )
+    shown = [entry.shown for entry in transcript.entries]
+    assert [[(s.name, s.kind) for s in each] for each in shown] == [
+        [("plot.png", "image")],
+        [("paper.pdf", "pdf")],
+        [],
+    ]
+    assert resources.describe(shown[0][0].resource) == ("image", {"path": str(picture.resolve())})
+    # A tool that is not a read shows nothing of the files that it names.
+    transcript.apply(
+        acp.ToolCall("t4", "Edit", kind="edit", locations=(acp.Location(str(picture)),))
+    )
+    assert transcript.entries[-1].shown == ()
+
+
+def test_a_picture_in_an_agents_message_is_an_entry_of_its_own() -> None:
+    transcript, _ = with_resources()
+    transcript.apply(chunk("Here it is:", "m1"))
+    transcript.apply(acp.AgentMessageChunk(acp.Image(PNG, "image/png"), "m1"))
+    assert [entry.kind for entry in transcript.entries] == ["agent", "shown"]
+    assert whole(transcript) == "Here it is:\n\n[image]\n"

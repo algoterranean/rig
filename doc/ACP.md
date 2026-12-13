@@ -817,6 +817,20 @@ manner, in a section below the parent".
   output. The session gives each link the face `clickable` as well as its
   own, and the sign has it too.
 
+### 10.10 Pictures and PDFs (`rig/agent/transcript.py`)
+
+The owner asked on 2026-12-12 that "if a file is read by a tool call, the
+image" be shown "inline in a chat session", and then "the same for inline
+pdfs".
+
+| # | Decision | Reason |
+|---|---|---|
+| I1 | A tool call shows each picture and each PDF in its content: an image block, or a resource whose bytes are PNG, JPEG, GIF, WebP or PDF. If it has none and it is a `read`, it shows the file that it read, if that is such a file by the ending of its name and is there. A picture in an agent's message is an entry of its own, after what the message said before it. SVG is not shown: it is a document, which may hold scripts. | An agent that reads a picture sends it, and the model sees it. One that reads a PDF often sends its text alone, so the file is the only way to show it. |
+| I2 | Each is a row whose text is its name between brackets, `[plot.png]`, and an inline object stands in the place of that text: `{"image": resource, "alt": name}` or `{"pdf": resource, "name": name}` (ENGINE 4.3). A frontend that draws neither shows the name. | The terminal frontend says what is there in the same words (PL2). |
+| I3 | The rows are under a closed group's line, for every tool call of the group, and in the box of an open group under each tool call's row. The output's lines say nothing of them. | A picture is what the user wants to see of such a call, so folding the group does not hide it. It is shown once, wherever the group shows its tool calls. |
+| I4 | A picture is kept as a resource of the editor, by its bytes, once however often it is sent. A PDF that is sent as bytes is written to a file in a folder of the conversation's own, because a PDF is shown from a file (doc/MEDIA.md). A file that a tool read is kept by its path. The conversation lets go of them, and its folder is removed, when its buffer is killed or it is drawn again from its start. | A tool call's content is sent again with each update. |
+| I5 | The Electron frontend draws a picture at most as wide as the column and 24 lines tall, and a PDF in the browser's own viewer, as wide as the column and 30 lines tall. Inside the viewer the keyboard and the wheel are the viewer's, as in doc/MEDIA.md M8. | The conversation around it stays in view. |
+
 ## 11. Permission requests
 
 An agent decides when to ask. Rig shows the question and returns the answer,
