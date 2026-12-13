@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("rigHost", {
   // What a sandboxed page may not do itself (FRONTEND 8.4, 10).
   clipboardRead: (which: string) => ipcRenderer.invoke("rig:clipboard-read", which) as Promise<string>,
   clipboardWrite: (which: string, text: string) => ipcRenderer.send("rig:clipboard-write", which, text),
+  /** The clipboard in the first of FORMATS that it holds: files, a picture or text (ENGINE 4.5). */
+  clipboardReadAs: (which: string, formats: string[]) => ipcRenderer.invoke("rig:clipboard-read-as", which, formats) as Promise<unknown>,
   setMenu: (items: unknown) => ipcRenderer.send("rig:menu", items),
   onMenuCommand: (callback: (command: string) => void) => {
     ipcRenderer.on("rig:menu-command", (_event, command: string) => callback(command));
@@ -28,6 +30,7 @@ contextBridge.exposeInMainWorld("rigHost", {
   // The workbench's needs of the system (WORKSPACE 5): a directory dialog,
   // context menus, and the file manager.
   chooseDirectory: () => ipcRenderer.invoke("rig:choose-directory") as Promise<string | null>,
+  chooseFiles: (title: string) => ipcRenderer.invoke("rig:choose-files", title) as Promise<string[] | null>,
   contextMenu: (items: { id: string; label: string }[]) => ipcRenderer.invoke("rig:context-menu", items) as Promise<string | null>,
   reveal: (path: string) => ipcRenderer.send("rig:reveal", path),
   bell: () => ipcRenderer.send("rig:bell"),

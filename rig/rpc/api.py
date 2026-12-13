@@ -16,7 +16,16 @@ if TYPE_CHECKING:
 PROTOCOL = 1
 # What a frontend may say it can do when it attaches.  "panels": it draws
 # panels and window splits; without it everything is shown in one window.
-CAPABILITIES: list[str] = ["panels", "workbench", "scale", "preview", "context_menu", "typeset"]
+# "choose_files": it shows the system's dialog of files (`ui.choose_files`).
+CAPABILITIES: list[str] = [
+    "panels",
+    "workbench",
+    "scale",
+    "preview",
+    "context_menu",
+    "typeset",
+    "choose_files",
+]
 
 _methods: dict[str, Callable[..., Any]] = {}
 

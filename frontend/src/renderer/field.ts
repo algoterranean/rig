@@ -14,6 +14,8 @@ export interface InfoItem {
   title: string | null;
   /** The colour of a meter, when it is not the usual one: `unknown` (grey), `warning` or `error`. */
   tone: "unknown" | "warning" | "error" | null;
+  /** An icon of the set (`icons.ts` SYMBOLS), drawn in place of the text, such as the button that attaches files. */
+  symbol: string | null;
 }
 
 export interface Field {
@@ -40,16 +42,17 @@ export function fieldOf(object: Record<string, unknown>): Field {
   return { lines, columns, info: info[0].length || info[1].length ? info : null, below: itemsOf(object["below"]) };
 }
 
-/** A side of the row: a text, or a list of items, each a text and a command, or a meter. */
+/** A side of the row: a text, or a list of items, each a text and a command, a meter, or an icon. */
 function itemsOf(side: unknown): InfoItem[] {
-  if (typeof side === "string") return side ? [{ text: side, command: null, meter: null, title: null, tone: null }] : [];
+  if (typeof side === "string") return side ? [{ text: side, command: null, meter: null, title: null, tone: null, symbol: null }] : [];
   if (!Array.isArray(side)) return [];
   return side.flatMap((item): InfoItem[] => {
-    const { text, command, meter, title, tone } = (item ?? {}) as { text?: unknown; command?: unknown; meter?: unknown; title?: unknown; tone?: unknown };
+    const { text, command, meter, title, tone, symbol } = (item ?? {}) as { text?: unknown; command?: unknown; meter?: unknown; title?: unknown; tone?: unknown; symbol?: unknown };
     const share = typeof meter === "number" && Number.isFinite(meter) ? Math.min(1, Math.max(0, meter)) : null;
-    if (typeof text !== "string" || (!text && share === null)) return [];
+    const icon = typeof symbol === "string" && symbol ? symbol : null;
+    if (typeof text !== "string" || (!text && share === null && icon === null)) return [];
     const run = Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === "string");
     const toned = tone === "unknown" || tone === "warning" || tone === "error" ? tone : null;
-    return [{ text, command: run ? (command as [string, ...string[]]) : null, meter: share, title: typeof title === "string" && title ? title : null, tone: toned }];
+    return [{ text, command: run ? (command as [string, ...string[]]) : null, meter: share, title: typeof title === "string" && title ? title : null, tone: toned, symbol: icon }];
   });
 }

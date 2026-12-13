@@ -185,7 +185,17 @@ function infoPiece(item: InfoItem, host: ViewHost | null): HTMLSpanElement {
   piece.textContent = item.text; // text, never markup
   if (item.title !== null) piece.title = item.title;
   const command = item.command;
-  if (item.meter !== null) {
+  if (item.symbol !== null && item.meter === null) {
+    // An icon in place of the text, such as the button that attaches files
+    // (doc/ACP.md AT1).  Its title is its name for a screen reader.
+    piece.className = "rig-inline-info-symbol";
+    piece.prepend(symbolElement(item.symbol));
+    if (item.title !== null) piece.setAttribute("aria-label", item.title);
+    if (command) {
+      piece.classList.add("rig-inline-info-button");
+      piece.setAttribute("role", "button");
+    }
+  } else if (item.meter !== null) {
     piece.className = "rig-inline-info-meter";
     // The ring, then its percentage beside it (doc/CONSISTENCY.md stage 4).
     piece.prepend(meterRing(item.meter, item.tone));

@@ -359,7 +359,11 @@ marks (`gutter`, below). Each run is one of:
   also have `"title"`, which the pointer over it shows, and `"meter"`, a
   share from 0 to 1 that the frontend draws as a ring filled that far. A
   meter's text may be empty. The ring of a conversation's context is such
-  an item (`doc/ACP.md` 30.3). An item's `"tone"` gives a meter another
+  an item (`doc/ACP.md` 30.3). An item may have `"symbol"`, the name of an
+  icon of the frontend's set, which is drawn in place of its text; its
+  text may then be empty, and its title is its name for a screen reader.
+  The button that attaches files to a prompt is such an item (`doc/ACP.md`
+  AT1). An item's `"tone"` gives a meter another
   colour: `unknown` (grey, with no arc), `warning` or `error`. A field may
   also have `"below"`, a side of items as `info` has, which the frontend
   draws under the field's border at its right: the ring of a plan's limits
@@ -616,10 +620,15 @@ hands it back, and never interprets it.
 | `clipboard.set(which, content)` | engine to client | notification | Put this on the system clipboard. |
 | `clipboard.get(which, formats)` | engine to client | request | Return the current system clipboard in the first available of `formats`. |
 | `ui.context_menu(items)` | engine to client | request | Show a menu at the pointer of `items`, each `{id, label}`, and return the `id` of the one chosen, or null. Sent only to a frontend with the capability `context_menu`. |
+| `ui.choose_files(options)` | engine to client | request | Show the system's dialog for choosing files, with `options.title`, and return the absolute paths of the files chosen, or null. Sent only to a frontend with the capability `choose_files` (`doc/ACP.md` 31). |
 | `input.paste(text, which)` | client to engine | notification | See 4.2. |
 
-`content` and the reply are `{"text": ...}`. The shape leaves room for
-`html` and `image` entries later; `formats` is `["text"]` for now.
+`content` and the reply are `{"text": ...}`. `formats` is `["text"]`,
+except where an agent's input cell pastes (`doc/ACP.md` AT4): it is then
+`["files", "image", "text"]`, and the reply has the first of them that the
+clipboard holds: `{"files": [path, ...]}`, the files that were copied in a
+file manager; `{"image": {"data": base64, "mime": "image/png"}}`, a picture;
+or `{"text": ...}`. A frontend that knows only text answers with text.
 
 The engine never caches the system clipboard. It asks when it needs to
 know, which is one awaited round trip, because a frontend cannot reliably
