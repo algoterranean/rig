@@ -998,8 +998,9 @@ does. It is off by default.
   it." Once the windows are back, Rig continues it with no `<return>`, as
   `agent.restart` would, and gives it its input cell. The cell has the
   keyboard only if the window that has it shows the conversation. A
-  conversation in a tab that is not on show is given its cell when its tab
-  is shown. The owner decided this on 2026-12-12: "when
+  conversation in a tab that is not on show, or in a project that is not
+  on show, is given its cell when a window shows it: at a click on its
+  tab, or when the frame switches to its project. The owner decided this on 2026-12-12: "when
   resuming a session (e.g. when we restart the application), auto-resume
   the conversation. don't require the user to hit enter." Starting Rig is
   the person's action that R6 asks for. A conversation is not continued

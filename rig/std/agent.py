@@ -66,7 +66,7 @@ from rig.std import mouse as mouse_commands
 from rig.std import terminal as terminal_commands
 from rig.text.buffer import Buffer, about_to_save, buffer_killed
 from rig.window import Frame, View, Window
-from rig.workspace import Workspace, workspaces_changed
+from rig.workspace import Workspace, workspace_changed, workspaces_changed
 
 ROLE = "agent"
 HISTORY = "agent"  # of prompts: kept in memory only (decision A10)
@@ -434,15 +434,31 @@ def _hidden() -> dict[int, Session]:
 
 def _window_changed(frame: Frame) -> None:
     window = frame.window
-    session = session_of(window.buffer)
-    if session is None:
+    if session_of(window.buffer) is None:
         _used()[frame.id] = window.id
-    elif session.buffer is window.buffer and _hidden().pop(id(session), None) is not None:
+    _shown_now(frame)
+
+
+def _shown_now(frame: Frame) -> None:
+    """Make the input cells of the conversations that were continued out of
+    sight and that a window of FRAME shows now: a tab was clicked, or the
+    frame switched to their project, which brings its windows back without
+    any view gaining the keyboard."""
+    hidden = _hidden()
+    if not hidden:
+        return
+    for window in frame.windows():
+        session = session_of(window.buffer)
+        if session is None or session.buffer is not window.buffer:
+            continue
+        if hidden.pop(id(session), None) is None:
+            continue
         if session.alive and not session.detached and session.cell is None:
             _cell(session, frame, window, focus=False)
 
 
 window_changed.add(_window_changed)
+workspace_changed.add(_shown_now)
 
 
 def last_window(frame: Frame) -> Window | None:

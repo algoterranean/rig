@@ -1890,6 +1890,28 @@ def test_a_conversation_that_continued_in_a_tab_not_on_show_has_its_cell_when_sh
     assert value(ui, f"_f.focus.buffer is {S}.buffer") is True
 
 
+def test_a_conversation_that_continued_in_a_project_not_on_show_has_its_cell_when_shown(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    """As one that Rig continued at startup in a project other than the one
+    on show: switching to its project shows it, and its input cell is made
+    then.  A switch of project brings windows back without any view gaining
+    the keyboard."""
+    start(ui, project)
+    ui.eval(f"{S}.cell.close(); {S}.cell = None; _agent._hidden()[id({S})] = {S}")
+    other = tmp_path / "other"
+    other.mkdir()
+    ui.eval(
+        f"_home = _f.workspace; _f.switch(ed.workspaces.add(__import__('pathlib').Path({str(other)!r})))"
+    )
+    ui.idle()
+    assert value(ui, f"{S}.cell") is None
+    ui.eval("_f.switch(_home)")
+    ui.idle()
+    assert value(ui, f"{S}.cell is not None and not {S}.cell.closed") is True
+    assert value(ui, "_agent._hidden()") == {}
+
+
 def test_the_options_sidebar_says_how_full_the_conversations_context_is(
     ui: HeadlessUI, project: Path
 ) -> None:
