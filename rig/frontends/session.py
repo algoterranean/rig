@@ -11,6 +11,7 @@ rows for the prompt or the latest message.
 
 from __future__ import annotations
 
+import base64
 import re
 import threading
 from collections.abc import Callable
@@ -53,6 +54,10 @@ class Session:
         self.unacked: list[int] = []
         self.batches = 0
         self.clipboard = ""  # stands in for the system clipboard
+        # Files and a picture on that clipboard, which a paste into an
+        # agent's input cell asks for before text (doc/ACP.md AT4).
+        self.clipboard_files: list[str] = []
+        self.clipboard_image: bytes | None = None
         self.open_frame_requests = 0
         self.scale: int | None = None  # the last `ui.scale`, in percent
         self.on_redraw: Callable[[], None] | None = None
@@ -511,6 +516,13 @@ class Session:
         return self._answer(view, lambda mono: mono.rect(line, offset))
 
     def _clipboard_get(self, which: str, formats: list[str]) -> Any:
+        """The clipboard in the first of FORMATS that it holds (ENGINE 4.5)."""
+        for wanted in formats:
+            if wanted == "files" and self.clipboard_files:
+                return {"files": list(self.clipboard_files)}
+            if wanted == "image" and self.clipboard_image is not None:
+                data = base64.b64encode(self.clipboard_image).decode("ascii")
+                return {"image": {"data": data, "mime": "image/png"}}
         return {"text": self.clipboard}
 
 

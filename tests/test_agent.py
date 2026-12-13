@@ -1712,10 +1712,17 @@ def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> N
         def item(text: str, what: str) -> dict[str, Any]:
             return {"text": text, "command": ["agent.choose", what]}
 
-        return [[item(mode, "mode")], [item(model, "model"), item(effort, "effort"), plan]]
+        attach = {
+            "text": "",
+            "symbol": "plus",
+            "title": "Attach files",
+            "command": ["agent.attach"],
+        }
+        return [[attach, item(mode, "mode")], [item(model, "model"), item(effort, "effort"), plan]]
 
     # Two lines while it holds fewer, as wide as the conversation's column, and
-    # a row under what is typed: the mode at the left, and the model and the
+    # a row under what is typed: the button that attaches files (doc/ACP.md
+    # AT1) and the mode at the left, and the model and the
     # effort at the right, each of which a click chooses, and the plan's ring.
     # Nothing is under the cell's border (doc/CONSISTENCY.md stage 4).
     cell = value(ui, f"{S}.cell.view.id")
@@ -2405,6 +2412,112 @@ def test_a_file_is_attached_where_there_is_no_input_cell(
     wait_for(ui, "idle")
     assert [block["type"] for block in prompts(record)[0]] == ["resource_link", "text"]
     assert value(ui, f"{S}.draft") == ""
+
+
+# -- attaching files and pictures, and pasting them (doc/ACP.md 31) ------------------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+
+
+def test_the_button_attaches_the_files_chosen_in_the_dialog(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    import base64
+
+    record = tmp_path / "record"
+    picture = tmp_path / "shot.png"
+    picture.write_bytes(PNG)
+    start(ui, project, record=record)
+    asked: list[Any] = []
+
+    def choose(options: Any) -> Any:
+        asked.append(options)
+        return [str(project / "notes.txt"), str(picture)]
+
+    ui.client.request_handlers["ui.choose_files"] = choose
+    ui.eval("_f.capabilities.append('choose_files')")
+    ui.call("agent.attach")
+    assert asked == [{"title": "Attach files for Scripted agent"}]
+    assert value(ui, f"{S}.cell.text") == f"@notes.txt @{picture} "
+    assert ui.message == f"Attached notes.txt, {picture}"
+    send(ui, "please")
+    wait_for(ui, "idle")
+    # The scripted agent takes pictures, so the picture is sent with its bytes.
+    assert prompts(record) == [
+        [
+            {"type": "resource_link", "uri": (project / "notes.txt").as_uri(), "name": "notes.txt"},
+            {
+                "type": "image",
+                "data": base64.b64encode(PNG).decode("ascii"),
+                "mimeType": "image/png",
+                "uri": picture.as_uri(),
+            },
+            {"type": "text", "text": " please"},
+        ]
+    ]
+    # To choose nothing attaches nothing.
+    def choose_nothing(options: Any) -> Any:
+        return None
+
+    ui.client.request_handlers["ui.choose_files"] = choose_nothing
+    ui.call("agent.attach")
+    assert value(ui, f"{S}.cell.text") == ""
+
+
+def test_without_a_dialog_the_button_asks_in_the_prompt_area(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    start(ui, project)
+    # A click on the button runs the command (`engine.call`), which asks.
+    ui.client.eval("ed.loop.create_task(ed.call('agent.attach'))")
+    until(ui, lambda: (ui.prompt or "").startswith("Attach file: "))
+    ui.keys("C-a", "C-k")
+    ui.type("notes.txt")
+    ui.keys("<return>")
+    until(ui, lambda: value(ui, f"{S}.cell.text") == "@notes.txt ")
+
+
+def test_c_y_in_the_cell_pastes_files_then_a_picture_then_text(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    import base64
+
+    record = tmp_path / "record"
+    start(ui, project, record=record)
+    ui.clipboard_files = [str(project / "notes.txt"), str(tmp_path / "missing.txt")]
+    ui.clipboard_image = PNG  # a file manager puts a file's icon there too
+    ui.clipboard = "notes.txt"
+    ui.keys("C-y")
+    # A file that is not there is passed over.
+    assert value(ui, f"{S}.cell.text") == "@notes.txt "
+    ui.clipboard_files = []
+    ui.keys("C-y")
+    assert value(ui, f"{S}.cell.text") == "@notes.txt @pasted-1.png "
+    pasted = Path(value(ui, f"str({S}.pasted['@pasted-1.png'])"))
+    assert pasted.read_bytes() == PNG
+    ui.clipboard_image = None
+    ui.clipboard = "and words"
+    ui.keys("C-y")
+    assert value(ui, f"{S}.cell.text") == "@notes.txt @pasted-1.png and words"
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    assert prompts(record) == [
+        [
+            {"type": "resource_link", "uri": (project / "notes.txt").as_uri(), "name": "notes.txt"},
+            {
+                "type": "image",
+                "data": base64.b64encode(PNG).decode("ascii"),
+                "mimeType": "image/png",
+                "uri": pasted.as_uri(),
+            },
+            {"type": "text", "text": " and words"},
+        ]
+    ]
+    # The pictures that were pasted go with the session.
+    ui.eval(f"_s = {S}")
+    ui.call("agent.close")
+    until(ui, lambda: value(ui, "_s._closing.done()"))
+    assert not pasted.exists()
 
 
 # -- unsaved buffers, and the files that an agent changes (doc/ACP.md 12.2 and 12.3) -----------

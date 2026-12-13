@@ -577,8 +577,9 @@ being typed.
   is as wide as the conversation's column, 90 columns of its font at most
   (`COLUMN`, sent as the window's `max_columns`), and its left edge is the
   text's (doc/CONSISTENCY.md stage 4).
-- A row inside the cell, under what is typed, has the mode at the left, and
-  the model and the effort at the right. An agent that has no modes has
+- A row inside the cell, under what is typed, has the button that attaches
+  files and the mode at the left (section 31), and the model and the
+  effort at the right. An agent that has no modes has
   nothing at the left, one that names no model has its own name at the
   right, and one whose model offers no choice of effort (an option of the
   category `thought_level`) has no effort. The row follows the session as
@@ -596,6 +597,8 @@ being typed.
   key that goes round the modes never lands there: the menu or
   `agent.mode` chooses it, after asking.
 - `<return>` sends the prompt. `S-<return>` and `C-j` start a new line.
+  `C-y` pastes files and a picture from the clipboard as tokens, and text
+  as `yank` does (section 31).
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
   It is kept in memory only. `rig/history.py` writes every named history to
@@ -635,6 +638,8 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.next`, `agent.previous` | `n`, `p` | Moves to the next or previous tool call. |
 | `agent.mode`, `agent.model`, `agent.set` | `m`, `M` | Chooses a mode, a model, or any option that the agent offers. |
 | `agent.add_file`, `agent.add_selection` | | Attaches a file, or the selection of the window that was last used, to the prompt. |
+| `agent.attach` | a click on the button at the start of the cell's row | Attaches the files chosen in the system's dialog (section 31). |
+| `agent.yank` | `C-y` in the cell | Pastes the files or the picture on the clipboard as tokens, or else text (section 31). |
 | `agent.login`, `agent.logout` | | Section 8. |
 | `agent.resume` | | Lists the agent's earlier sessions for this project and continues one (section 14). |
 | `agent.restart` | | Starts the process again and continues the session. |
@@ -4002,3 +4007,70 @@ asked on 2026-12-12: "run /usage at startup to fill the plan ring".
   test in `tests/test_agent.py` runs the scripted agent under the
   adapter's name.
 
+
+## 31. Attaching files and pictures, and pasting them
+
+The owner asked for two things on 2026-12-13:
+
+- "input box for chat sessions should show a "+" button that allows for
+  the attachment of images and files (pdfs, md, etc.)"
+- "if an image or file is on the clipboard, allow it to be pasted by C-y
+  in the chat session input box"
+
+Both put tokens in the input cell, as `agent.add_file` does (12.1), so a
+prompt says in its words what it carries, and a token that is deleted
+before the prompt is sent is not sent.
+
+### 31.1 Decisions
+
+The owner has not confirmed these. They are the defaults that this section
+was written with.
+
+| # | Decision | Reason |
+|---|---|---|
+| AT1 | The row of the input cell begins with a button that has the icon `plus` and the tooltip "Attach files". A click runs `agent.attach`. It is there whenever the cell is, before the mode. | Where the owner asked for it. The icon is the set's own (INTERFACE I1), and a button with only an icon has a name for a screen reader (INTERFACE 10). |
+| AT2 | `agent.attach` asks for files with the system's own dialog, which may choose several, of any kind. A frontend that has no such dialog is asked in the prompt area, with the completion of file names, for one file, as `agent.add_file` asks. To choose nothing does nothing. | The dialog is what the owner expects of a "+" in a chat. The terminal frontend has the prompt area. |
+| AT3 | A token that names a picture (PNG, JPEG, GIF or WebP, by the ending of its name) is sent as an `image` block with its bytes and its address, when the agent has the prompt capability `image` and the file is at most 3.75 MiB, which is 5 MiB as base64. Any other file, and a picture that is too big or that the agent does not take, is a `resource_link`, as today. A PDF and a Markdown file are links, and the agent reads them itself. | Every agent must take a link, and one that reads a picture with a tool may scale it down. A picture that is sent is seen by the model at once. 5 MiB is the most that Claude's API takes for one picture. |
+| AT4 | `C-y` in the input cell is `agent.yank`. It asks the frontend for the clipboard as files, then as a picture, then as text, and takes the first that it has. Files become their tokens. A picture is written as a PNG file and becomes a token such as `@pasted-1.png`. Text is yanked as `yank` does, from the kill ring and the clipboard (KILLRING.md). | Files come first, because a file that is copied in a file manager is on the clipboard as its icon and its name too. |
+| AT5 | A pasted picture is written to a folder of the session's own, which is removed when the session ends. The session keeps the token that stands for it, as it keeps a selection's, and the name is not read as a file of the project. | The picture must still be there when a queued prompt is sent. A name such as `pasted-1.png` must not be taken for a file of the project. |
+| AT6 | The menu's Paste, and `s-v` on a Mac, still paste text only. | The owner asked for `C-y`. A follow-up can send them to `agent.yank` in the cell. |
+
+### 31.2 The protocol (ENGINE 4.3 and 4.5)
+
+- An item of a field's row may have `"symbol"`, the name of an icon of the
+  frontend's set, which is drawn in place of its text. Its `"title"` is its
+  name, for the pointer and for a screen reader.
+- `clipboard.get(which, formats)` may ask for `"files"` and `"image"` as
+  well as `"text"`. The reply has the first of `formats` that the clipboard
+  holds: `{"files": [path, ...]}`, `{"image": {"data": base64, "mime":
+  "image/png"}}`, or `{"text": ...}`. A frontend that knows only text
+  answers with text, which the engine takes as it is.
+- `ui.choose_files(options)` is a request from the engine to a frontend
+  with the capability `choose_files`. `options` has `"title"`. The answer
+  is a list of absolute paths, or null when nothing was chosen.
+
+### 31.3 Changes
+
+- `rig/agent/context.py`: `Prompt` has `pasted`, the files that are kept
+  under a token, and `blocks` takes `images`, whether the agent takes
+  pictures. `file_block` makes an `image` block or a link (AT3).
+- `rig/agent/session.py`: the row begins with the button (AT1); the
+  session keeps its pasted pictures and their folder (AT5).
+- `rig/std/agent.py`: `agent.attach` (AT2) and `agent.yank` (AT4), which
+  `C-y` runs in the input cell.
+- The Electron frontend: the symbol of a row's item; `ui.choose_files`
+  with the system's dialog; `clipboard.get` with files and pictures, read
+  in the main process.
+- `rig/frontends/session.py`, which the terminal frontend and the tests
+  use, answers `clipboard.get` with files and a picture when it has them.
+
+### 31.4 How it is checked
+
+- Unit: `tests/test_agent_context.py` for the image block and its limits,
+  and for a pasted token; `frontend/test/field.test.ts` for the symbol;
+  `frontend/test/clipfiles.test.ts` for reading the names of copied files.
+- Integration: `tests/test_agent.py` attaches with the dialog and without
+  it, and pastes files, a picture and text with `C-y`.
+- By hand, on a Mac: copy a file in the Finder and a screenshot, and paste
+  each into the cell with `C-y`; click the button and choose a PDF and a
+  picture.

@@ -18,6 +18,7 @@ import { zoomFactor } from "./scale.ts";
 import { appIconPath, showAppIcon } from "./appicon.ts";
 import { ABOUT_HOST, aboutResponse, closeAbout, showAbout } from "./about.ts";
 import { runSmoke } from "./smoke.ts";
+import { holdsFiles, pathsOfType } from "./clipfiles.ts";
 
 const SCHEME = "rig-app";
 const RESOURCES = "rig-resource";
@@ -71,6 +72,8 @@ export interface Shell {
    * the id of the one chosen.  A native menu cannot be driven by a test.
    */
   answerContextMenu: ((items: { id: string; label: string }[]) => string | null) | null;
+  /** How to answer the dialog of files, in place of showing it: the paths chosen, or null. */
+  answerChooseFiles: ((title: string) => string[] | null) | null;
   /**
    * Whether the smoke test wants closing the last window asked about, as it
    * is for a user.  It is not otherwise, so that the test can close windows.
@@ -97,6 +100,7 @@ const shell: Shell = {
   bells: 0,
   lastEngineGoneDetail: "",
   answerContextMenu: null,
+  answerChooseFiles: null,
   askBeforeQuit: false,
 };
 
@@ -335,6 +339,40 @@ ipcMain.on("rig:clipboard-write", (event, which: string, text: string) => {
   if (stateOf(event.sender) && typeof text === "string") void board.writeText(text, clipboardType(which));
 });
 
+// The clipboard in the first of FORMATS that it holds: the files that a file
+// manager copied, a picture, or text (ENGINE 4.5, doc/ACP.md AT4).  Files come
+// first, because a copied file is on the clipboard as its icon and its name too.
+ipcMain.handle("rig:clipboard-read-as", async (event, which: string, formats: unknown) => {
+  if (!stateOf(event.sender)) return { text: "" };
+  const wanted = Array.isArray(formats) ? formats : ["text"];
+  const items = which === "clipboard" ? await clipboard.read().catch(() => []) : [];
+  const bytesOf = async (item: Electron.ClipboardItem, type: string) => {
+    const blob = await item.getType(type).catch(() => null);
+    return blob instanceof Blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+  };
+  for (const format of wanted) {
+    if (format === "files") {
+      const files = new Set<string>();
+      for (const item of items) {
+        for (const type of item.types) {
+          if (!holdsFiles(type)) continue;
+          const bytes = await bytesOf(item, type);
+          for (const one of bytes ? (pathsOfType(type, bytes) ?? []) : []) files.add(one);
+        }
+      }
+      if (files.size > 0) return { files: [...files] };
+    }
+    if (format === "image") {
+      for (const item of items) {
+        if (!item.types.includes("image/png")) continue;
+        const bytes = await bytesOf(item, "image/png");
+        if (bytes && bytes.length > 0) return { image: { data: Buffer.from(bytes).toString("base64"), mime: "image/png" } };
+      }
+    }
+  }
+  return { text: await board.readText(clipboardType(which)) };
+});
+
 ipcMain.on("rig:menu", (event, items: EngineMenuItem[]) => {
   const state = stateOf(event.sender);
   if (!state || !Array.isArray(items)) return;
@@ -348,6 +386,15 @@ ipcMain.handle("rig:choose-directory", async (event) => {
   if (!state) return null;
   const chosen = await dialog.showOpenDialog(state.window, { title: "Add a project", properties: ["openDirectory", "createDirectory"] });
   return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+});
+// The system's dialog of files, for what an agent's prompt attaches (doc/ACP.md AT2).
+ipcMain.handle("rig:choose-files", async (event, title: unknown) => {
+  const state = stateOf(event.sender);
+  if (!state) return null;
+  const said = typeof title === "string" && title ? title : "Attach files";
+  if (shell.answerChooseFiles) return shell.answerChooseFiles(said);
+  const chosen = await dialog.showOpenDialog(state.window, { title: said, buttonLabel: "Attach", properties: ["openFile", "multiSelections"] });
+  return chosen.canceled || chosen.filePaths.length === 0 ? null : chosen.filePaths;
 });
 ipcMain.handle("rig:context-menu", (event, items: unknown) => {
   const state = stateOf(event.sender);

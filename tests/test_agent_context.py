@@ -160,3 +160,59 @@ def test_what_ends_a_sentence_after_a_selection_is_not_part_of_its_token(root: P
         ", please. And ",
         ".",
     ]
+
+
+# -- pictures and pasted files (doc/ACP.md 31) --------------------------------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+
+
+def test_a_picture_is_sent_with_its_bytes_to_an_agent_that_takes_pictures(root: Path) -> None:
+    import base64
+
+    (root / "plot.png").write_bytes(PNG)
+    picture = {
+        "type": "image",
+        "data": base64.b64encode(PNG).decode("ascii"),
+        "mimeType": "image/png",
+        "uri": (root / "plot.png").as_uri(),
+    }
+    assert Prompt("See @plot.png").blocks(root, images=True) == [
+        {"type": "text", "text": "See "},
+        picture,
+    ]
+    # An agent that does not take pictures is sent a link, which it reads itself.
+    assert Prompt("See @plot.png").blocks(root) == [
+        {"type": "text", "text": "See "},
+        link(root, "plot.png"),
+    ]
+
+
+def test_a_picture_that_is_too_big_and_a_pdf_are_links(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rig.agent import context
+
+    (root / "plot.png").write_bytes(PNG)
+    (root / "paper.pdf").write_bytes(b"%PDF-1.7\n")
+    monkeypatch.setattr(context, "PICTURE_LIMIT", len(PNG) - 1)
+    assert Prompt("@plot.png @paper.pdf").blocks(root, images=True) == [
+        link(root, "plot.png"),
+        link(root, "paper.pdf"),
+    ]
+
+
+def test_a_pasted_file_is_named_by_its_token_and_not_read_from_the_project(
+    root: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    folder = tmp_path_factory.mktemp("pasted")
+    pasted = folder / "pasted-1.png"
+    pasted.write_bytes(PNG)
+    # A file of the project with the same name is not what the token names.
+    (root / "pasted-1.png").write_bytes(b"other")
+    blocks = Prompt("Look: @pasted-1.png.", pasted={"@pasted-1.png": pasted}).blocks(root)
+    assert blocks == [
+        {"type": "text", "text": "Look: "},
+        {"type": "resource_link", "uri": pasted.as_uri(), "name": "pasted-1.png"},
+        {"type": "text", "text": "."},
+    ]

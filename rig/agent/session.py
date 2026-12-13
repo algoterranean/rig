@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import shutil
+import tempfile
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -23,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 import rig
 from rig import paths
 from rig.agent import acp, attention, find, lines, login, quota, status, usage
-from rig.agent.context import Prompt, Selection
+from rig.agent.context import Prompt, Selection, named
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.review import Review
@@ -265,6 +267,11 @@ class Session:
         # The selections that were attached to the prompt that is being
         # typed, each by the token that stands for it (doc/ACP.md 12.1).
         self.attached: dict[str, Selection] = {}
+        # The pictures that were pasted into the prompt, each by the token
+        # that stands for it, and the folder that they were written to
+        # (doc/ACP.md AT5).
+        self.pasted: dict[str, Path] = {}
+        self._pasted_folder: Path | None = None
         # What the next prompt begins with, where there is no input cell.
         self.draft = ""
         # The prompts that were submitted while a turn ran and wait for it
@@ -830,8 +837,10 @@ class Session:
                     async with asyncio.timeout(GRACE):
                         await acp.close_session(peer, session_id)
         self._drop_requests()
-        # The snapshots of the turns are of no use to a session that is gone.
+        # The snapshots of the turns are of no use to a session that is gone,
+        # and neither are the pictures that were pasted.
         await self.review.close()
+        self.forget_pasted()
         if transport is None:
             # The process has not been started yet: the task stops before it is.
             if self.task is not None:
@@ -848,6 +857,28 @@ class Session:
                 break
             stop()
         await transport.wait()
+
+    def paste_picture(self, data: bytes) -> str:
+        """Write DATA, a PNG picture from the clipboard, to the session's
+        folder of pasted pictures, and return the token that stands for it
+        in a prompt, such as `@pasted-1.png` (doc/ACP.md AT4, AT5)."""
+        if self._pasted_folder is None:
+            self._pasted_folder = Path(tempfile.mkdtemp(prefix="rig-pasted-"))
+        number = len(self.pasted) + 1
+        while named(f"pasted-{number}.png") in self.pasted:
+            number += 1
+        path = self._pasted_folder / f"pasted-{number}.png"
+        path.write_bytes(data)
+        token = named(path.name)
+        self.pasted[token] = path
+        return token
+
+    def forget_pasted(self) -> None:
+        """Remove the pictures that were pasted, and their folder."""
+        self.pasted.clear()
+        if self._pasted_folder is not None:
+            shutil.rmtree(self._pasted_folder, ignore_errors=True)
+            self._pasted_folder = None
 
     # -- a turn ------------------------------------------------------------------------
 
@@ -930,7 +961,8 @@ class Session:
         """The content blocks that PROMPT is sent as (doc/ACP.md 12.1)."""
         found = self.initialized
         embedded = found is not None and found.capabilities.embedded_context
-        return prompt.blocks(self.root, embedded=embedded)
+        images = found is not None and found.capabilities.image
+        return prompt.blocks(self.root, embedded=embedded, images=images)
 
     async def _recorded(self, first: int) -> bool:
         """Record the working tree before a turn whose prompt is the entry
@@ -1336,13 +1368,20 @@ class Session:
         an item with a `meter`, the share from 0 to 1, its percentage as its
         text, and a `title`.  Last is the ring of the plan's limits
         (doc/ACP.md 30.4), so that nothing is under the cell's border
-        (doc/CONSISTENCY.md stage 4)."""
+        (doc/CONSISTENCY.md stage 4).  The row begins with the button that
+        attaches files (doc/ACP.md AT1)."""
         mode, model, effort, usage = self.mode, self.model, self.effort, self.usage
 
         def item(text: str, what: str) -> dict[str, Any]:
             return {"text": text, "command": ["agent.choose", what]}
 
-        left = [item(mode[1], "mode")] if mode is not None else []
+        attach = {
+            "text": "",
+            "symbol": "plus",
+            "title": "Attach files",
+            "command": ["agent.attach"],
+        }
+        left = [attach] + ([item(mode[1], "mode")] if mode is not None else [])
         right = [item(model[1], "model") if model is not None else {"text": self.title}]
         if effort is not None:
             right.append(item(effort[1], "effort"))

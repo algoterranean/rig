@@ -12,6 +12,7 @@ that the blocks of a prompt can be tested with no engine and no agent.
 
 from __future__ import annotations
 
+import base64
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -25,6 +26,16 @@ from rig.agent.acp import text_block
 TOKEN = re.compile(r'(?<!\S)@(?:"([^"\n]+)"|(\S+))')
 # What may end a sentence after a token, and is not part of the file's name.
 AFTER = ".,;:!?)]}'\""
+# A picture that is sent with its bytes, by the ending of its name (doc/ACP.md AT3).
+PICTURES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+# The most bytes of a picture that is sent with them: 5 MiB as base64.
+PICTURE_LIMIT = 5 * 1024 * 1024 * 3 // 4
 
 
 @dataclass(frozen=True)
@@ -68,18 +79,23 @@ class Prompt:
     EXTRA are what the option `agent_context` attaches without being asked
     to: files that are linked, and selections.  RESTORED are the files
     that the user restored since the last prompt, which the agent is told
-    before anything else (doc/ACP.md 27.5)."""
+    before anything else (doc/ACP.md 27.5).  PASTED are the files that
+    stand under a token of their own, such as a picture that was pasted
+    (doc/ACP.md AT5)."""
 
     text: str
     selections: Mapping[str, Selection] = field(default_factory=dict[str, Selection])
     files: tuple[Path, ...] = ()
     extra: tuple[Selection, ...] = ()
     restored: tuple[str, ...] = ()
+    pasted: Mapping[str, Path] = field(default_factory=dict[str, Path])
 
-    def blocks(self, root: Path, *, embedded: bool = False) -> list[dict[str, Any]]:
+    def blocks(
+        self, root: Path, *, embedded: bool = False, images: bool = False
+    ) -> list[dict[str, Any]]:
         """The content blocks of `session/prompt`.  ROOT is the directory
         that a file's name is read from.  EMBEDDED is whether the agent has
-        the capability `embeddedContext`."""
+        the capability `embeddedContext`, and IMAGES whether it has `image`."""
         found: list[dict[str, Any]] = []
         if self.restored:
             found.append(text_block(restored_text(self.restored)))
@@ -103,7 +119,9 @@ class Prompt:
                 found.append(selection_block(named_by, embedded=embedded))
             else:
                 linked.add(named_by)
-                found.append(link_block(named_by, name_of(named_by, root)))
+                pasted = named_by in self.pasted.values()
+                name = named_by.name if pasted else name_of(named_by, root)
+                found.append(file_block(named_by, name, images=images))
             if not quoted:
                 end = start + 1 + length  # what ends the sentence is not the name's
             at = end
@@ -118,7 +136,8 @@ class Prompt:
     def _named(
         self, root: Path, name: str, *, exact: bool = False
     ) -> tuple[Selection | Path, int] | None:
-        """What NAME names: a selection that was attached, or a file.  The
+        """What NAME names: a selection that was attached, a file that was
+        pasted, or a file of the project.  The
         number is how much of NAME is the name, because a sentence may end
         just after a token.  With EXACT, all of NAME is the name."""
         tried = name
@@ -126,6 +145,9 @@ class Prompt:
             selection = self.selections.get(named(tried))
             if selection is not None:
                 return selection, len(tried)
+            pasted = self.pasted.get(named(tried))
+            if pasted is not None:
+                return pasted, len(tried)
             path = _file(root, tried)
             if path is not None:
                 return path, len(tried)
@@ -192,6 +214,21 @@ def _file(root: Path, name: str) -> Path | None:
 def link_block(path: Path, name: str) -> dict[str, Any]:
     """A link to the file PATH, which every agent must accept."""
     return {"type": "resource_link", "uri": path.as_uri(), "name": name}
+
+
+def file_block(path: Path, name: str, *, images: bool) -> dict[str, Any]:
+    """The file PATH as one block: a picture with its bytes, for an agent
+    that takes pictures, when it is not too big; otherwise a link, which
+    the agent reads itself (doc/ACP.md AT3)."""
+    mime = PICTURES.get(path.suffix.lower())
+    if images and mime is not None:
+        try:
+            if path.stat().st_size <= PICTURE_LIMIT:
+                data = base64.b64encode(path.read_bytes()).decode("ascii")
+                return {"type": "image", "data": data, "mimeType": mime, "uri": path.as_uri()}
+        except OSError:
+            pass
+    return link_block(path, name)
 
 
 def selection_block(selection: Selection, *, embedded: bool) -> dict[str, Any]:

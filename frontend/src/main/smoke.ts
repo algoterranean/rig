@@ -1742,8 +1742,9 @@ export async function runSmoke(
         field !== null &&
           Math.abs((field.box[2] as number) - (field.line[2] as number)) <= 1 && Math.abs((field.box[0] as number) - (field.line[0] as number)) <= 1 &&
           Math.abs(field.scroller - 2 * field.row) <= 1 &&
+          // First is the button that attaches files, an icon with no text (doc/ACP.md AT1).
           // Last is the plan's grey ring, which has no figure (doc/CONSISTENCY.md stage 4).
-          field.info.join("|") === "Default|Large,Medium," &&
+          field.info.join("|") === ",Default|Large,Medium," &&
           // The row is inside the cell's box, under what is typed.
           (field.infoBox[1] as number) + (field.infoBox[3] as number) <= (field.box[1] as number) + (field.box[3] as number) &&
           (field.infoBox[1] as number) >= (field.box[1] as number) + field.scroller &&
@@ -1774,6 +1775,34 @@ export async function runSmoke(
         "agent.a_click_on_the_model_chooses_it_from_a_menu",
         toSmall === "'small'" && toLarge === "'large'" && offeredModels[0]?.join("|") === "✓  Large|     Small",
         { toSmall, toLarge, offeredModels },
+      );
+      // The button at the start of the row attaches the files chosen in the system's
+      // dialog (doc/ACP.md AT1, AT2).  The dialog is native, so the test answers it.
+      await control.eval("(_ad / 'notes.md').write_text('hello')");
+      const titles: string[] = [];
+      const notes = await pyJson<string>("str(_ad / 'notes.md')");
+      shell.answerChooseFiles = (title) => {
+        titles.push(title);
+        return [notes];
+      };
+      const button = await js<{ at: number[]; label: string | null; role: string | null; icon: boolean; width: number } | null>(
+        `(() => { const item = document.querySelector('.rig-inline-info .rig-inline-info-symbol'); if (!item) return null;
+          const r = item.getBoundingClientRect(); const svg = item.querySelector('svg.rig-symbol');
+          return { at: [r.left + r.width / 2, r.top + r.height / 2], label: item.getAttribute('aria-label'), role: item.getAttribute('role'),
+            icon: !!svg && svg.dataset.symbol === 'plus', width: svg ? svg.getBoundingClientRect().width : 0 }; })()`,
+      );
+      if (button) await mouseAt(Math.round(button.at[0] ?? 0), Math.round(button.at[1] ?? 0));
+      await frames(6);
+      await settle();
+      shell.answerChooseFiles = null;
+      const attached = await pyText("_as.cell.text");
+      await control.eval("_as.cell.buffer.delete(0, len(_as.cell.buffer))");
+      await settle();
+      check(
+        "agent.the_button_attaches_the_files_chosen",
+        button !== null && button.label === "Attach files" && button.role === "button" && button.icon && button.width > 8 && button.width < 30 &&
+          titles.join("|") === "Attach files for Scripted agent" && attached === "'@notes.md '",
+        { button, titles, attached },
       );
       // Once the agent says how full the context is, a ring beside the effort fills that far.
       // The update is given to the session as the agent's would be, with no turn: a turn

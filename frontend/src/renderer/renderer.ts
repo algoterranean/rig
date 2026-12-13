@@ -40,12 +40,14 @@ interface Host {
   ready(): void;
   clipboardRead(which: string): Promise<string>;
   clipboardWrite(which: string, text: string): void;
+  clipboardReadAs(which: string, formats: string[]): Promise<unknown>;
   setMenu(items: unknown): void;
   onMenuCommand(callback: (command: string) => void): void;
   openFrame(options: unknown): void;
   setScale(percent: unknown): void;
   pathsOf(files: File[]): string[];
   chooseDirectory(): Promise<string | null>;
+  chooseFiles(title: string): Promise<string[] | null>;
   contextMenu(items: { id: string; label: string }[]): Promise<string | null>;
   reveal(path: string): void;
   bell(): void;
@@ -504,7 +506,18 @@ rpc.onNotification("clipboard.set", (which, content) => {
   const text = (content as { text?: Json } | null)?.text;
   if (typeof text === "string") host.clipboardWrite(typeof which === "string" ? which : "clipboard", text);
 });
-rpc.onRequest("clipboard.get", async (which) => ({ text: await host.clipboardRead(typeof which === "string" ? which : "clipboard") }));
+rpc.onRequest("clipboard.get", async (which, formats) => {
+  const board = typeof which === "string" ? which : "clipboard";
+  const wanted = Array.isArray(formats) ? formats.filter((f): f is string => typeof f === "string") : ["text"];
+  // Only text, as almost every paste asks for: the main process need not look for more.
+  if (wanted.every((f) => f === "text")) return { text: await host.clipboardRead(board) };
+  return (await host.clipboardReadAs(board, wanted)) as Json;
+});
+// The system's dialog of files, for what an agent's prompt attaches (doc/ACP.md AT2).
+rpc.onRequest("ui.choose_files", async (options) => {
+  const title = (options as { title?: Json } | null)?.title;
+  return await host.chooseFiles(typeof title === "string" ? title : "Attach files");
+});
 rpc.onNotification("ui.open_frame", (options) => host.openFrame(options ?? {}));
 // The scale of everything (FRONTEND 8.5).  The main process zooms the page:
 // nothing here changes size in the page's own units, and the page is told of
@@ -591,7 +604,7 @@ async function attach(state: ConnectState): Promise<void> {
   }
   // "panels": this frontend draws window splits and panels (ENGINE 8.5).
   // "places": the parts of the window a minibuffer can be shown in besides the prompt (ENGINE 7.5).
-  const options: { [key: string]: Json } = { protocol: PROTOCOL, capabilities: ["panels", "workbench", "scale", "preview", "context_menu", "typeset"], places: [SEARCH_PLACE, CHOOSER_PLACE] };
+  const options: { [key: string]: Json } = { protocol: PROTOCOL, capabilities: ["panels", "workbench", "scale", "preview", "context_menu", "typeset", "choose_files"], places: [SEARCH_PLACE, CHOOSER_PLACE] };
   let reply: Json;
   try {
     if (state.frame !== null && state.token !== null) {

@@ -1180,6 +1180,8 @@ body {
 
 .rig-toast {
   color: var(--rig-raised-fg);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 0.9em;
   max-width: 60ch;
   padding: 0.4em 0.8em;
   border-radius: 4px;
@@ -2196,6 +2198,15 @@ body {
 .rig-inline-info-button {
   cursor: pointer;
   border-radius: 4px;
+}
+
+/* An icon in place of a text, such as the button that attaches files
+   (doc/ACP.md AT1): as tall as the text around it, in its colour (I3). */
+.rig-inline-info-symbol {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--rig-space-1);
+  margin: 0 calc(-1 * var(--rig-space-1));
 }
 
 .rig-inline-info-button:hover {

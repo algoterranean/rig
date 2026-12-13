@@ -13,6 +13,8 @@ It has no conversation: its hooks report its state (`rig.agent.hooks`).
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import json
 import os
@@ -48,7 +50,7 @@ from rig.agent.transcript import LINK, Entry, one_line, option_keys
 from rig.commands import Ask, command
 from rig.completion import Candidate, Part
 from rig.editor import ed
-from rig.errors import Quit, RigError
+from rig.errors import FrontendGone, NoFrame, Quit, RigError, RpcError
 from rig.hooks import mouse_hover, window_changed
 from rig.keymap import Keymap
 from rig.live import keep
@@ -303,6 +305,8 @@ for _key, _name in {
     "<return>": "agent.send",
     "S-<return>": "newline",
     "C-j": "newline",
+    # Files and pictures on the clipboard are attached (doc/ACP.md AT4).
+    "C-y": "agent.yank",
     # The keys of a list of candidates, which move by a line when there is none.
     "<up>": "minibuffer.previous",
     "<down>": "minibuffer.next",
@@ -470,6 +474,7 @@ def _as_prompt(session: Session, text: str) -> Prompt:
     """TEXT as a prompt of SESSION, with the selections that were attached
     to it and with what the option `agent_context` attaches."""
     kept = {token: found for token, found in session.attached.items() if token in text}
+    pasted = {token: path for token, path in session.pasted.items() if token in text}
     files: tuple[Path, ...] = ()
     extra: tuple[Selection, ...] = ()
     wanted = ed.options.agent_context
@@ -481,7 +486,7 @@ def _as_prompt(session: Session, text: str) -> Prompt:
         found = _selected(window, session.root) if wanted == "selection" else None
         if found is not None:
             extra = (found,)
-    return Prompt(text, kept, files, extra)
+    return Prompt(text, kept, files, extra, pasted=pasted)
 
 
 # -- starting ---------------------------------------------------------------------------
@@ -1349,14 +1354,15 @@ async def agent_prompt() -> None:
     await _prompt(session)
 
 
-def _attach(session: Session, token: str) -> None:
-    """Put TOKEN in the prompt that is being typed for SESSION: at the
+def _attach(session: Session, *tokens: str) -> None:
+    """Put TOKENS in the prompt that is being typed for SESSION: at the
     cursor of the input cell, or, where there is no input cell, at the end
     of what the next prompt begins with."""
     frame = _frame()
     view = ed.show(session.buffer, ROLE, focus=True)
     cell = _cell(session, frame, view)
-    attached = token[1:].strip('"')  # the name, as it is said
+    token = " ".join(tokens)
+    attached = ", ".join(one[1:].strip('"') for one in tokens)  # the names, as they are said
     if cell is None:
         draft = session.draft
         between = "" if not draft or draft[-1].isspace() else " "
@@ -1379,13 +1385,87 @@ def agent_add_file(path: Annotated[Path, Ask.file("Attach file: ")]) -> None:
     as `@rig/git.py` is put in the input cell, and the prompt carries a link
     to the file when it is sent.  The agent reads the file itself."""
     session = _here()
-    file = Path(path).expanduser()
+    _attach(session, _file_token(session, path))
+
+
+# How long a frontend may take to show its dialog of files is up to the
+# person; how long it may take to read a picture from the clipboard is not.
+CHOOSE_WAIT = 3600.0
+PASTE_WAIT = 5.0
+
+
+def _file_token(session: Session, given: str | Path) -> str:
+    """The token of the file GIVEN, read from the project's root when it is
+    not absolute."""
+    file = Path(given).expanduser()
     if not file.is_absolute():
         inside = session.root / file
         file = inside if inside.is_file() else file.resolve()
     if not file.is_file():
         raise RigError(f"There is no file {paths.abbreviate(file)}")
-    _attach(session, context.token(file, session.root))
+    return context.token(file, session.root)
+
+
+@command(name="agent.attach")
+async def agent_attach() -> None:
+    """Choose files to attach to the prompt for this project's agent, with
+    the system's dialog where the frontend has one, and otherwise in the
+    prompt area.  Each is put in the input cell as a token, as
+    `agent.add_file` puts it (doc/ACP.md AT2).  This is the button at the
+    start of the input cell's row."""
+    session = _here()
+    frame = _frame()
+    if "choose_files" not in frame.capabilities:
+        await ed.call("agent.add_file")
+        return
+    chosen: Any = await frame.request(
+        "ui.choose_files", {"title": f"Attach files for {session.title}"}, timeout=CHOOSE_WAIT
+    )
+    if not isinstance(chosen, list) or not chosen:
+        return  # nothing was chosen
+    names = [str(one) for one in cast(list[Any], chosen) if isinstance(one, str) and one]
+    tokens = [_file_token(session, name) for name in names]
+    if tokens:
+        _attach(session, *tokens)
+
+
+@command(name="agent.yank")
+async def agent_yank() -> None:
+    """Paste into the input cell what is on the system clipboard: files that
+    were copied are attached as tokens, a picture is attached as a PNG
+    file of the session's own, such as `@pasted-1.png`, and text is yanked
+    as `yank` yanks it (doc/ACP.md AT4).  `C-y` in the input cell."""
+    session = _here()
+    frame = ed.frame
+    reply: Any = None
+    if frame is not None and frame.attached:
+        with contextlib.suppress(RpcError, FrontendGone, NoFrame, TimeoutError):
+            reply = await frame.request(
+                "clipboard.get", "clipboard", ["files", "image", "text"], timeout=PASTE_WAIT
+            )
+    found = cast(dict[str, Any], reply) if isinstance(reply, dict) else {}
+    copied = found.get("files")
+    if isinstance(copied, list):
+        names = [one for one in cast(list[Any], copied) if isinstance(one, str) and one]
+        tokens = [_file_token(session, name) for name in names if Path(name).is_file()]
+        if tokens:
+            _attach(session, *tokens)
+            return
+    picture = found.get("image")
+    if isinstance(picture, dict):
+        data = cast(dict[str, Any], picture).get("data")
+        try:
+            raw = base64.b64decode(data, validate=True) if isinstance(data, str) else b""
+        except binascii.Error, ValueError:
+            raw = b""
+        if raw:
+            try:
+                token = session.paste_picture(raw)
+            except OSError as error:
+                raise RigError(f"Could not keep the pasted picture: {error}") from None
+            _attach(session, token)
+            return
+    await ed.call("yank")
 
 
 @command(name="agent.add_selection")
