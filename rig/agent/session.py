@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 import rig
 from rig import paths
 from rig.agent import acp, attention, find, lines, login, quota, status, usage
-from rig.agent.context import Prompt, Selection, named
+from rig.agent.context import PICTURES, Prompt, Selection, attached_files, name_of
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.review import Review
@@ -267,11 +267,16 @@ class Session:
         # The selections that were attached to the prompt that is being
         # typed, each by the token that stands for it (doc/ACP.md 12.1).
         self.attached: dict[str, Selection] = {}
-        # The pictures that were pasted into the prompt, each by the token
-        # that stands for it, and the folder that they were written to
-        # (doc/ACP.md AT5).
-        self.pasted: dict[str, Path] = {}
+        # The files that are attached to the prompt that is being typed,
+        # with no token in its words: each is a preview over the input cell
+        # (doc/ACP.md 31.6).  The pictures that were pasted are written to a
+        # folder of the session's own, and are called by their names.
+        self.attachments: list[Path] = []
+        self._pasted: list[Path] = []
         self._pasted_folder: Path | None = None
+        # The pictures that the previews above the input cell show, as
+        # resources of the editor, by their files (doc/ACP.md 31.5).
+        self._previews: dict[Path, int] = {}
         # What the next prompt begins with, where there is no input cell.
         self.draft = ""
         # The prompts that were submitted while a turn ran and wait for it
@@ -841,6 +846,7 @@ class Session:
         # and neither are the pictures that were pasted.
         await self.review.close()
         self.forget_pasted()
+        self.forget_previews()
         if transport is None:
             # The process has not been started yet: the task stops before it is.
             if self.task is not None:
@@ -858,24 +864,85 @@ class Session:
             stop()
         await transport.wait()
 
-    def paste_picture(self, data: bytes) -> str:
+    def paste_picture(self, data: bytes) -> Path:
         """Write DATA, a PNG picture from the clipboard, to the session's
-        folder of pasted pictures, and return the token that stands for it
-        in a prompt, such as `@pasted-1.png` (doc/ACP.md AT4, AT5)."""
+        folder of pasted pictures as `pasted-1.png`, and so on, and return
+        its path (doc/ACP.md AT4, AT5)."""
         if self._pasted_folder is None:
             self._pasted_folder = Path(tempfile.mkdtemp(prefix="rig-pasted-"))
-        number = len(self.pasted) + 1
-        while named(f"pasted-{number}.png") in self.pasted:
-            number += 1
-        path = self._pasted_folder / f"pasted-{number}.png"
+        path = self._pasted_folder / f"pasted-{len(self._pasted) + 1}.png"
         path.write_bytes(data)
-        token = named(path.name)
-        self.pasted[token] = path
-        return token
+        self._pasted.append(path)
+        return path
+
+    @property
+    def names(self) -> dict[Path, str]:
+        """What the pictures that were pasted are called: their names,
+        and not their paths, which are of no use to anyone."""
+        return {path: path.name for path in self._pasted}
+
+    def attach(self, paths: list[Path]) -> list[Path]:
+        """Attach PATHS to the prompt that is being typed, each once, and
+        return those that were not attached already."""
+        added = [path for path in dict.fromkeys(paths) if path not in self.attachments]
+        self.attachments += added
+        self.show_previews()
+        return added
+
+    def detach(self, path: Path) -> bool:
+        """Take PATH out of what is attached; False if it was not."""
+        if path not in self.attachments:
+            return False
+        self.attachments.remove(path)
+        self.show_previews()
+        return True
+
+    def show_previews(self) -> None:
+        """Draw the previews over the input cell again."""
+        if self.cell is not None and not self.cell.closed:
+            self.cell.above = self.previews(self.cell.text)
+
+    def previews(self, text: str) -> list[dict[str, Any]]:
+        """What the input cell shows above its border while it holds TEXT:
+        a preview of each file that is attached, and then of each that a
+        token of TEXT names, with the command that takes it out (doc/ACP.md
+        31.5, 31.6).  A picture's preview is the picture."""
+        names = self.names
+        shown = [(path, str(path)) for path in self.attachments]
+        shown += [
+            (path, token)
+            for token, path in attached_files(text, self.root)
+            if path not in self.attachments
+        ]
+        found: list[dict[str, Any]] = []
+        for path, what in shown:
+            item: dict[str, Any] = {
+                "name": path.name,
+                "title": names.get(path) or name_of(path, self.root),
+                "command": ["agent.detach", what],
+            }
+            if path.suffix.lower() in PICTURES:
+                number = self._previews.get(path)
+                if number is None:
+                    number = self._previews[path] = self.editor.resources.image(path)
+                item["image"] = number
+            found.append(item)
+        return found
+
+    def cell_changed(self, text: str) -> None:
+        """The text of the input cell changed: its previews follow it."""
+        if self.cell is not None:
+            self.cell.above = self.previews(text)
+
+    def forget_previews(self) -> None:
+        """Let go of the pictures that the previews showed."""
+        for number in self._previews.values():
+            self.editor.resources.forget(number)
+        self._previews.clear()
 
     def forget_pasted(self) -> None:
         """Remove the pictures that were pasted, and their folder."""
-        self.pasted.clear()
+        self._pasted.clear()
         if self._pasted_folder is not None:
             shutil.rmtree(self._pasted_folder, ignore_errors=True)
             self._pasted_folder = None
@@ -912,7 +979,7 @@ class Session:
         if isinstance(prompt, str):
             prompt = Prompt(prompt)
         self.check_ready()
-        if not prompt.text.strip():
+        if not prompt.text.strip() and not prompt.attached:
             raise RigError("There is nothing to send")
         # A prompt that would steer a turn waits too while that turn's own
         # prompt has not been sent, so that the two arrive in their order.

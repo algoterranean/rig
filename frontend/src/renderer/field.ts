@@ -18,6 +18,18 @@ export interface InfoItem {
   symbol: string | null;
 }
 
+/** A preview of a file that what is typed attaches, over the field's border (doc/ACP.md 31.5). */
+export interface Preview {
+  /** The file's name, which picks its icon and is shown beside it. */
+  name: string;
+  /** Its name in the project, which the pointer over it shows. */
+  title: string;
+  /** The command that takes it out of what is typed: the preview's x runs it. */
+  command: [string, ...string[]] | null;
+  /** The resource of the picture, where the file is one: the preview is the picture. */
+  image: number | null;
+}
+
 export interface Field {
   /** The fewest and the most lines shown, for a field of several lines. */
   lines: [number, number] | null;
@@ -27,19 +39,37 @@ export interface Field {
   info: [InfoItem[], InfoItem[]] | null;
   /** What is under the field's border, at its right. */
   below: InfoItem[];
+  /** What is over the field's border, at its left: a preview of each file that is attached. */
+  above: Preview[];
 }
 
 /** The field that OBJECT describes.  Only a field of several lines has a width or a row. */
 export function fieldOf(object: Record<string, unknown>): Field {
   const given = Array.isArray(object["lines"]) ? (object["lines"] as unknown[]).map(Number) : null;
-  if (!given) return { lines: null, columns: null, info: null, below: [] };
+  if (!given) return { lines: null, columns: null, info: null, below: [], above: [] };
   const fewest = Math.max(1, given[0] || 1);
   const lines: [number, number] = [fewest, Math.max(fewest, given[1] || 1)];
   const width = object["width"];
   const columns = typeof width === "number" && Number.isFinite(width) && width >= 1 ? Math.floor(width) : null;
   const said = Array.isArray(object["info"]) ? (object["info"] as unknown[]) : [];
   const info: [InfoItem[], InfoItem[]] = [itemsOf(said[0]), itemsOf(said[1])];
-  return { lines, columns, info: info[0].length || info[1].length ? info : null, below: itemsOf(object["below"]) };
+  return { lines, columns, info: info[0].length || info[1].length ? info : null, below: itemsOf(object["below"]), above: previewsOf(object["above"]) };
+}
+
+/** The previews of the files that are attached; what is not one is left out. */
+function previewsOf(given: unknown): Preview[] {
+  if (!Array.isArray(given)) return [];
+  return given.flatMap((item): Preview[] => {
+    const { name, title, command, image } = (item ?? {}) as { name?: unknown; title?: unknown; command?: unknown; image?: unknown };
+    if (typeof name !== "string" || !name) return [];
+    const run = Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === "string");
+    return [{
+      name,
+      title: typeof title === "string" && title ? title : name,
+      command: run ? (command as [string, ...string[]]) : null,
+      image: typeof image === "number" && Number.isInteger(image) ? image : null,
+    }];
+  });
 }
 
 /** A side of the row: a text, or a list of items, each a text and a command, a meter, or an icon. */

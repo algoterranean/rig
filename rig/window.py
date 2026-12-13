@@ -594,6 +594,10 @@ class View:
             else:
                 for face in object_faces(run[1]):
                     self.frame.use_face(face)
+                # The previews of what a field's text attaches (doc/ACP.md 31.5).
+                for item in run[1].get("above", ()):
+                    if "image" in item:
+                        self.frame.use_resource(item["image"])
         for mark in line[0].get("gutter", {}).values():
             self.frame.use_face(mark[1])
         if "face" in line[0]:

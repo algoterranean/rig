@@ -202,17 +202,50 @@ def test_a_picture_that_is_too_big_and_a_pdf_are_links(
     ]
 
 
-def test_a_pasted_file_is_named_by_its_token_and_not_read_from_the_project(
+def test_what_was_attached_comes_first_and_is_shown_under_the_words(
     root: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    folder = tmp_path_factory.mktemp("pasted")
-    pasted = folder / "pasted-1.png"
+    import base64
+
+    pasted = tmp_path_factory.mktemp("pasted") / "pasted-1.png"
     pasted.write_bytes(PNG)
-    # A file of the project with the same name is not what the token names.
-    (root / "pasted-1.png").write_bytes(b"other")
-    blocks = Prompt("Look: @pasted-1.png.", pasted={"@pasted-1.png": pasted}).blocks(root)
-    assert blocks == [
-        {"type": "text", "text": "Look: "},
-        {"type": "resource_link", "uri": pasted.as_uri(), "name": "pasted-1.png"},
-        {"type": "text", "text": "."},
+    notes = root / "notes.txt"
+    prompt = Prompt(
+        "What is in @notes.txt?",
+        attached=(pasted, notes),
+        names={pasted: "pasted-1.png"},
+    )
+    picture = {
+        "type": "image",
+        "data": base64.b64encode(PNG).decode("ascii"),
+        "mimeType": "image/png",
+        "uri": pasted.as_uri(),
+    }
+    # A file that is attached and named in the words too is sent once.
+    assert prompt.blocks(root, images=True) == [
+        picture,
+        link(root, "notes.txt"),
+        {"type": "text", "text": "What is in @notes.txt?"},
     ]
+    assert prompt.shown(root) == "What is in @notes.txt?\n\nAttached: pasted-1.png, notes.txt"
+    # A prompt may be only what was attached.
+    only = Prompt("", attached=(pasted,), names={pasted: "pasted-1.png"})
+    assert only.blocks(root) == [
+        {"type": "resource_link", "uri": pasted.as_uri(), "name": "pasted-1.png"}
+    ]
+    assert only.shown(root) == "Attached: pasted-1.png"
+
+
+def test_the_files_that_words_name_are_listed_once_with_their_tokens(root: Path) -> None:
+    from rig.agent.context import attached_files
+
+    (root / "my notes.txt").write_text("x")
+    text = (
+        'See @rig/git.py, @"my notes.txt"; @rig/git.py:1 is a selection, '
+        "@missing.py is no file, and @rig/git.py again."
+    )
+    assert attached_files(text, root) == [
+        ("@rig/git.py", root / "rig" / "git.py"),
+        ('@"my notes.txt"', root / "my notes.txt"),
+    ]
+    assert attached_files("no tokens", root) == []

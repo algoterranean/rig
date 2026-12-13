@@ -2,13 +2,13 @@
 // exist as elements; the rest is a spacer of estimated height.
 
 import { type BelowAction, type BelowBlock, belowOf, hasBelow } from "./below.ts";
-import { fieldOf, type InfoItem } from "./field.ts";
+import { fieldOf, type InfoItem, type Preview } from "./field.ts";
 import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
 import { gridPadding, gridSize, gridTop, wheelTurns } from "./grid.ts";
 import { HeightIndex } from "./heights.ts";
-import { SYMBOLS, symbolElement } from "./icons.ts";
+import { iconElement, iconFor, SYMBOLS, symbolElement } from "./icons.ts";
 import type { FrameModel, Line, Run, ViewModel } from "./model.ts";
 import { cpLength } from "./positions.ts";
 import { MediaView } from "./media.ts";
@@ -88,7 +88,7 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
     span.dataset["minibuffer"] = String(minibuffer);
     // A multi-line one says how many lines it may have, and is as wide as its
     // line unless it says how many columns it takes: it is then in the middle.
-    const { lines, columns, info, below } = fieldOf(object);
+    const { lines, columns, info, below, above } = fieldOf(object);
     if (lines) span.classList.add("rig-inline-multiline");
     if (columns !== null) {
       span.classList.add("rig-inline-centred");
@@ -108,6 +108,22 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
         row.append(part);
       }
       span.append(row);
+    }
+    if (root && above.length > 0) {
+      // Over the field's border, at its left: a preview of each file that is
+      // attached, with an x that takes it out (doc/ACP.md 31.5).
+      const over = document.createElement("div");
+      over.className = "rig-inline-above";
+      over.setAttribute("role", "list");
+      over.setAttribute("aria-label", "Attached files");
+      // A press here is not a press in the text, which would move the cursor.
+      over.addEventListener("mousedown", (event) => {
+        event.stopPropagation();
+        event.preventDefault(); // the keyboard stays where it was
+      });
+      for (const preview of above) over.append(previewTile(preview, host));
+      span.classList.add("rig-inline-has-above");
+      span.append(over);
     }
     if (root && below.length > 0) {
       // Under the field's border, at its right, such as the ring of a plan's limits.
@@ -177,6 +193,46 @@ function belowButton(content: string, face: number, does: BelowAction, host: Vie
     host?.command(does.command[0] as string, does.command.slice(1));
   });
   return button;
+}
+
+/** The preview of a file that is attached: the picture, where it is one, and
+ *  otherwise the file's icon and name; and the x that takes it out. */
+function previewTile(preview: Preview, host: ViewHost | null): HTMLDivElement {
+  const tile = document.createElement("div");
+  tile.className = "rig-attachment";
+  tile.setAttribute("role", "listitem");
+  tile.title = preview.title;
+  const url = preview.image !== null ? (host?.resourceUrl(preview.image) ?? null) : null;
+  if (url) {
+    tile.classList.add("rig-attachment-picture");
+    const img = document.createElement("img");
+    img.className = "rig-attachment-image";
+    img.alt = preview.name;
+    img.draggable = false;
+    img.src = url;
+    tile.append(img);
+  } else {
+    tile.append(iconElement(iconFor(preview.name, false)));
+    const name = document.createElement("span");
+    name.className = "rig-attachment-name";
+    name.textContent = preview.name; // text, never markup
+    tile.append(name);
+  }
+  const command = preview.command;
+  if (command) {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "rig-attachment-remove";
+    remove.title = `Remove ${preview.name}`;
+    remove.setAttribute("aria-label", `Remove ${preview.name}`);
+    remove.append(symbolElement("close"));
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
+      host?.command(command[0], command.slice(1));
+    });
+    tile.append(remove);
+  }
+  return tile;
 }
 
 /** One item of a field's row of information: a text, or a meter, either of which a click may run a command on. */

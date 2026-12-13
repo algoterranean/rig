@@ -79,16 +79,19 @@ class Prompt:
     EXTRA are what the option `agent_context` attaches without being asked
     to: files that are linked, and selections.  RESTORED are the files
     that the user restored since the last prompt, which the agent is told
-    before anything else (doc/ACP.md 27.5).  PASTED are the files that
-    stand under a token of their own, such as a picture that was pasted
-    (doc/ACP.md AT5)."""
+    before anything else (doc/ACP.md 27.5).  ATTACHED are the files that
+    were attached with no token: chosen, pasted or added, and shown as
+    previews over the input cell (doc/ACP.md 31.6).  NAMES are what some
+    of them are called, such as a picture that was pasted, which is not a
+    file of the project."""
 
     text: str
     selections: Mapping[str, Selection] = field(default_factory=dict[str, Selection])
     files: tuple[Path, ...] = ()
     extra: tuple[Selection, ...] = ()
     restored: tuple[str, ...] = ()
-    pasted: Mapping[str, Path] = field(default_factory=dict[str, Path])
+    attached: tuple[Path, ...] = ()
+    names: Mapping[Path, str] = field(default_factory=dict[Path, str])
 
     def blocks(
         self, root: Path, *, embedded: bool = False, images: bool = False
@@ -100,6 +103,12 @@ class Prompt:
         if self.restored:
             found.append(text_block(restored_text(self.restored)))
         linked: set[Path] = set()
+        # What was attached comes first, as a picture does best before the
+        # words about it.
+        for path in self.attached:
+            if path not in linked:
+                linked.add(path)
+                found.append(file_block(path, self.name(path, root), images=images))
         at = 0
 
         def words(until: int) -> None:
@@ -113,15 +122,15 @@ class Prompt:
             what = self._named(root, quoted, exact=True) if quoted else self._named(root, word)
             if what is None:
                 continue  # an `@` that names nothing is a part of the words
+            if isinstance(what[0], Path) and what[0] in linked:
+                continue  # a file that is sent already is named in the words
             words(start)
             named_by, length = what
             if isinstance(named_by, Selection):
                 found.append(selection_block(named_by, embedded=embedded))
             else:
                 linked.add(named_by)
-                pasted = named_by in self.pasted.values()
-                name = named_by.name if pasted else name_of(named_by, root)
-                found.append(file_block(named_by, name, images=images))
+                found.append(file_block(named_by, name_of(named_by, root), images=images))
             if not quoted:
                 end = start + 1 + length  # what ends the sentence is not the name's
             at = end
@@ -136,8 +145,7 @@ class Prompt:
     def _named(
         self, root: Path, name: str, *, exact: bool = False
     ) -> tuple[Selection | Path, int] | None:
-        """What NAME names: a selection that was attached, a file that was
-        pasted, or a file of the project.  The
+        """What NAME names: a selection that was attached, or a file.  The
         number is how much of NAME is the name, because a sentence may end
         just after a token.  With EXACT, all of NAME is the name."""
         tried = name
@@ -145,9 +153,6 @@ class Prompt:
             selection = self.selections.get(named(tried))
             if selection is not None:
                 return selection, len(tried)
-            pasted = self.pasted.get(named(tried))
-            if pasted is not None:
-                return pasted, len(tried)
             path = _file(root, tried)
             if path is not None:
                 return path, len(tried)
@@ -156,11 +161,16 @@ class Prompt:
             tried = tried[:-1]
         return None
 
+    def name(self, path: Path, root: Path) -> str:
+        """What the file PATH is called in the conversation."""
+        return self.names.get(path) or name_of(path, root)
+
     def shown(self, root: Path) -> str:
         """What the conversation shows of the prompt: its words, and a line
-        for what was attached without being asked to, so that nothing is
-        sent that is not shown."""
-        unasked = [name_of(path, root) for path in self.files]
+        for what was attached with no token in the words, so that nothing
+        is sent that is not shown."""
+        unasked = [self.name(path, root) for path in self.attached]
+        unasked += [name_of(path, root) for path in self.files]
         unasked += [f"{selection.lines} of {selection.name}" for selection in self.extra]
         lines: list[str] = []
         if self.restored:
@@ -169,7 +179,30 @@ class Prompt:
             lines.append(f"Attached: {', '.join(unasked)}")
         if not lines:
             return self.text
+        if not self.text.strip():
+            return "\n".join(lines)
         return "\n".join([self.text, "", *lines])
+
+
+def attached_files(text: str, root: Path) -> list[tuple[str, Path]]:
+    """The files that the tokens of TEXT name, in order and each once, each
+    with its token as it is written: what the previews above the input cell
+    show for words that name a file (doc/ACP.md 31.5).  A selection's token
+    is not a file's."""
+    prompt = Prompt(text)
+    found: list[tuple[str, Path]] = []
+    seen: set[Path] = set()
+    for match in TOKEN.finditer(text):
+        quoted, word = match.group(1), match.group(2)
+        what = prompt._named(root, quoted, exact=True) if quoted else prompt._named(root, word)  # pyright: ignore[reportPrivateUsage]
+        if what is None:
+            continue
+        path, length = what
+        if not isinstance(path, Path) or path in seen:
+            continue  # a selection, or a file listed already
+        seen.add(path)
+        found.append((match.group(0) if quoted else "@" + word[:length], path))
+    return found
 
 
 def restored_text(names: Sequence[str]) -> str:

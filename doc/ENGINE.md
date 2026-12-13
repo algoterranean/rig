@@ -363,7 +363,13 @@ marks (`gutter`, below). Each run is one of:
   icon of the frontend's set, which is drawn in place of its text; its
   text may then be empty, and its title is its name for a screen reader.
   The button that attaches files to a prompt is such an item (`doc/ACP.md`
-  AT1). An item's `"tone"` gives a meter another
+  AT1). A field may also have `"above"`, a list of previews that the
+  frontend draws over the field's border at its left, each `{"name": ...,
+  "title": ..., "command": [name, ...args], "image": resource}`: a file
+  that what is typed attaches, drawn as its picture where it has `image`
+  and otherwise as its icon and name, with an x that runs `command`
+  (`doc/ACP.md` 31.5). A frame is sent each `image` resource as it is sent
+  one in a line. An item's `"tone"` gives a meter another
   colour: `unknown` (grey, with no arc), `warning` or `error`. A field may
   also have `"below"`, a side of items as `info` has, which the frontend
   draws under the field's border at its right: the ring of a plan's limits

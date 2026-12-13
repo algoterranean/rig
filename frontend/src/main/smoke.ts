@@ -1779,11 +1779,14 @@ export async function runSmoke(
       // The button at the start of the row attaches the files chosen in the system's
       // dialog (doc/ACP.md AT1, AT2).  The dialog is native, so the test answers it.
       await control.eval("(_ad / 'notes.md').write_text('hello')");
+      // A real picture, so that its preview can be seen to load: the app's icon.
+      await control.eval("(_ad / 'icon.png').write_bytes((pathlib.Path(rig.__file__).parent.parent / 'frontend' / 'assets' / 'icon.png').read_bytes())");
       const titles: string[] = [];
       const notes = await pyJson<string>("str(_ad / 'notes.md')");
+      const icon = await pyJson<string>("str(_ad / 'icon.png')");
       shell.answerChooseFiles = (title) => {
         titles.push(title);
-        return [notes];
+        return [notes, icon];
       };
       const button = await js<{ at: number[]; label: string | null; role: string | null; icon: boolean; width: number } | null>(
         `(() => { const item = document.querySelector('.rig-inline-info .rig-inline-info-symbol'); if (!item) return null;
@@ -1795,14 +1798,49 @@ export async function runSmoke(
       await frames(6);
       await settle();
       shell.answerChooseFiles = null;
-      const attached = await pyText("_as.cell.text");
-      await control.eval("_as.cell.buffer.delete(0, len(_as.cell.buffer))");
-      await settle();
+      // Nothing is put in the words: each is a preview over the cell (doc/ACP.md 31.6).
+      const attached = await pyJson<[string, string[]]>("[_as.cell.text, [p.name for p in _as.attachments]]");
       check(
         "agent.the_button_attaches_the_files_chosen",
         button !== null && button.label === "Attach files" && button.role === "button" && button.icon && button.width > 8 && button.width < 30 &&
-          titles.join("|") === "Attach files for Scripted agent" && attached === "'@notes.md '",
+          titles.join("|") === "Attach files for Scripted agent" && attached[0] === "" && attached[1].join("|") === "notes.md|icon.png",
         { button, titles, attached },
+      );
+      // Over the cell's border is a preview of each: the file's icon and name, and the
+      // picture itself, each with an x that takes it out (doc/ACP.md 31.5).
+      for (let i = 0; i < 50; i++) {
+        const loaded = await js<boolean>(`(() => { const img = document.querySelector('.rig-attachment-image'); return !!img && img.complete && img.naturalWidth > 0; })()`);
+        if (loaded) break;
+        await frames(2);
+      }
+      await settle();
+      const previews = await js<{ names: string[]; titles: string[]; loaded: boolean; above: boolean; height: number; em: number; x: number[] | null; xLabel: string | null } | null>(
+        `(() => { const field = document.querySelector('.rig-inline-has-above'); if (!field) return null;
+          const box = field.getBoundingClientRect(); const tiles = [...field.querySelectorAll('.rig-attachment')];
+          const img = field.querySelector('.rig-attachment-image'); const x = tiles[0] && tiles[0].querySelector('.rig-attachment-remove');
+          const xr = x && x.getBoundingClientRect();
+          return { names: tiles.map((t) => { const name = t.querySelector('.rig-attachment-name'); return name ? name.textContent : (t.querySelector('img') || {}).alt; }),
+            titles: tiles.map((t) => t.title), loaded: !!img && img.naturalWidth > 0,
+            above: tiles.every((t) => t.getBoundingClientRect().bottom <= box.top),
+            height: tiles[0] ? tiles[0].getBoundingClientRect().height : 0, em: parseFloat(getComputedStyle(field).fontSize),
+            x: xr ? [xr.left + xr.width / 2, xr.top + xr.height / 2] : null, xLabel: x && x.getAttribute('aria-label') }; })()`,
+      );
+      await shot("agent-attachments");
+      if (previews?.x) await mouseAt(Math.round(previews.x[0] ?? 0), Math.round(previews.x[1] ?? 0));
+      await frames(6);
+      await settle();
+      const afterX = await pyJson<string[]>("[p.name for p in _as.attachments]");
+      const left = await js<number>(`document.querySelectorAll('.rig-attachment').length`);
+      await control.eval("_as.attachments.clear()");
+      await control.eval("_as.show_previews()");
+      await settle();
+      const none = await js<number>(`document.querySelectorAll('.rig-attachment').length`);
+      check(
+        "agent.attached_files_are_previewed_over_the_cell_and_an_x_removes_one",
+        previews !== null && previews.names.join("|") === "notes.md|icon.png" && previews.titles.join("|") === "notes.md|icon.png" &&
+          previews.loaded && previews.above && Math.abs(previews.height - 3.5 * previews.em) <= 2 && previews.xLabel === "Remove notes.md" &&
+          afterX.join("|") === "icon.png" && left === 1 && none === 0,
+        { previews, afterX, left, none },
       );
       // Once the agent says how full the context is, a ring beside the effort fills that far.
       // The update is given to the session as the agent's would be, with no turn: a turn

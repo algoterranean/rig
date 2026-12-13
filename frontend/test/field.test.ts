@@ -4,13 +4,13 @@ import { test } from "node:test";
 import { fieldOf } from "../src/renderer/field.ts";
 
 test("a field of one line has no lines, no width and no row", () => {
-  assert.deepEqual(fieldOf({ minibuffer: 3, covers: 0 }), { lines: null, columns: null, info: null, below: [] });
+  assert.deepEqual(fieldOf({ minibuffer: 3, covers: 0 }), { lines: null, columns: null, info: null, below: [], above: [] });
   // What is for a field of several lines is passed over without them.
-  assert.deepEqual(fieldOf({ minibuffer: 3, width: 80, info: ["a", "b"] }), { lines: null, columns: null, info: null, below: [] });
+  assert.deepEqual(fieldOf({ minibuffer: 3, width: 80, info: ["a", "b"] }), { lines: null, columns: null, info: null, below: [], above: [] });
 });
 
 test("a field of several lines says how many are shown", () => {
-  assert.deepEqual(fieldOf({ minibuffer: 3, lines: [2, 12] }), { lines: [2, 12], columns: null, info: null, below: [] });
+  assert.deepEqual(fieldOf({ minibuffer: 3, lines: [2, 12] }), { lines: [2, 12], columns: null, info: null, below: [], above: [] });
   // At least one line, and never fewer at most than at least.
   assert.deepEqual(fieldOf({ lines: [0, 0] }).lines, [1, 1]);
   assert.deepEqual(fieldOf({ lines: [3, 1] }).lines, [3, 3]);
@@ -82,4 +82,21 @@ test("an item may be an icon with no text, such as the button that attaches file
   // A symbol that is not a name is none, and with no text it makes no item.
   assert.equal(fieldOf({ lines: [2, 12], info: [[{ ...attach, symbol: 3 }], []] }).info, null);
   assert.equal(fieldOf({ lines: [2, 12], info: [[{ ...attach, symbol: "" }], []] }).info, null);
+});
+
+test("over the field may be a preview of each file that is attached, with what removes it", () => {
+  const above = [
+    { name: "notes.md", title: "doc/notes.md", command: ["agent.detach", "@doc/notes.md"] },
+    { name: "pasted-1.png", title: "pasted-1.png", command: ["agent.detach", "@pasted-1.png"], image: 7 },
+    { title: "no name" },
+    "odd",
+  ];
+  assert.deepEqual(fieldOf({ lines: [2, 12], above }).above, [
+    { name: "notes.md", title: "doc/notes.md", command: ["agent.detach", "@doc/notes.md"], image: null },
+    { name: "pasted-1.png", title: "pasted-1.png", command: ["agent.detach", "@pasted-1.png"], image: 7 },
+  ]);
+  // A title that is missing is the name; a resource that is not a whole number is none.
+  assert.deepEqual(fieldOf({ lines: [2, 12], above: [{ name: "a.pdf", image: 1.5 }] }).above, [{ name: "a.pdf", title: "a.pdf", command: null, image: null }]);
+  // A field of one line has no previews.
+  assert.deepEqual(fieldOf({ above }).above, []);
 });

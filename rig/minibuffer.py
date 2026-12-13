@@ -108,6 +108,7 @@ class Minibuffer:
         width: int | None = None,
         info: tuple[InfoSide, InfoSide] = ("", ""),
         below: InfoSide = "",
+        above: list[dict[str, Any]] | None = None,
     ) -> None:
         self.frame = frame
         self.label = label
@@ -126,6 +127,7 @@ class Minibuffer:
         self._info = (_side(info[0]), _side(info[1]))
         # What is under the field's border, at its right: items, as a side of INFO.
         self._below = _side(below)
+        self._above: list[dict[str, Any]] = [dict(item) for item in above or []]
         self.masked = masked
         self.completer = completer
         self.history = history
@@ -227,6 +229,24 @@ class Minibuffer:
         if self.host[:1] == ("inline",) and not self.closed:
             self.host[2].set(display=self.display())
 
+    @property
+    def above(self) -> list[dict[str, Any]]:
+        """What is over the border of a field of several lines that is
+        embedded in a buffer's text, at its left: a preview of each file
+        that what is typed attaches (doc/ACP.md 31.5).  Each item has a
+        `name`, a `title`, a `command` that removes it, and an `image`
+        resource where it is a picture.  Setting it draws it again."""
+        return self._above
+
+    @above.setter
+    def above(self, value: list[dict[str, Any]]) -> None:
+        value = [dict(item) for item in value]
+        if value == self._above:
+            return
+        self._above = value
+        if self.host[:1] == ("inline",) and not self.closed:
+            self.host[2].set(display=self.display())
+
     def display(self) -> dict[str, Any]:
         """What the line that this is embedded in says of it to a frontend
         (ENGINE 4.3)."""
@@ -242,6 +262,8 @@ class Minibuffer:
                 display["info"] = list(self._info)
             if self._below:
                 display["below"] = self._below
+            if self._above:
+                display["above"] = self._above
         return display
 
     def options(self) -> dict[str, Any]:

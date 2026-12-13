@@ -18,6 +18,7 @@ import binascii
 import contextlib
 import json
 import os
+import re
 import stat
 import time
 from datetime import datetime
@@ -474,7 +475,6 @@ def _as_prompt(session: Session, text: str) -> Prompt:
     """TEXT as a prompt of SESSION, with the selections that were attached
     to it and with what the option `agent_context` attaches."""
     kept = {token: found for token, found in session.attached.items() if token in text}
-    pasted = {token: path for token, path in session.pasted.items() if token in text}
     files: tuple[Path, ...] = ()
     extra: tuple[Selection, ...] = ()
     wanted = ed.options.agent_context
@@ -486,7 +486,9 @@ def _as_prompt(session: Session, text: str) -> Prompt:
         found = _selected(window, session.root) if wanted == "selection" else None
         if found is not None:
             extra = (found,)
-    return Prompt(text, kept, files, extra, pasted=pasted)
+    return Prompt(
+        text, kept, files, extra, attached=tuple(session.attachments), names=session.names
+    )
 
 
 # -- starting ---------------------------------------------------------------------------
@@ -698,6 +700,7 @@ def _add_cell(
         width=CELL_WIDTH,
         info=session.cell_info,
         below=session.cell_below,
+        above=session.previews(initial),
         placeholder=f"Ask {session.title}",
         completer=_Completer(session),
         history=HISTORY,
@@ -705,6 +708,7 @@ def _add_cell(
         initial=initial,
     )
     cell.buffer.locals["agent_session"] = session
+    cell.on_change.add(session.cell_changed)
     view.embed(cell, len(session.buffer))
     session.cell = cell
     if focus:
@@ -1290,20 +1294,22 @@ async def agent_send() -> None:
         cell.accept_candidate()
         return
     text = cell.text
-    if not text.strip():
+    if not text.strip() and not session.attachments:
         return
     session.check_ready()
     if not await _settled(session):
         return
     # The question about unsaved buffers may have been open for a while.
     text = cell.text
-    if cell.closed or not text.strip():
+    if cell.closed or (not text.strip() and not session.attachments):
         return
     session.check_ready()
     prompt = _as_prompt(session, text)
     cell.submit()  # which keeps the prompt in the history
-    cell.text = ""
     session.attached.clear()
+    session.attachments.clear()
+    cell.text = ""
+    session.show_previews()
     _send(session, prompt)
 
 
@@ -1328,10 +1334,11 @@ async def _prompt(session: Session) -> None:
     # What was typed is kept until it has been sent or queued: the question
     # about unsaved buffers may be left, and a save may fail.
     session.draft = text if text.strip() else ""
-    if text.strip() and await _settled(session):
+    if (text.strip() or session.attachments) and await _settled(session):
         session.check_ready()
         prompt = _as_prompt(session, text)
         session.attached.clear()
+        session.attachments.clear()
         session.draft = ""
         _send(session, prompt)
 
@@ -1381,11 +1388,12 @@ def _attach(session: Session, *tokens: str) -> None:
 
 @command(name="agent.add_file")
 def agent_add_file(path: Annotated[Path, Ask.file("Attach file: ")]) -> None:
-    """Attach a file to the prompt for this project's agent: a token such
-    as `@rig/git.py` is put in the input cell, and the prompt carries a link
-    to the file when it is sent.  The agent reads the file itself."""
+    """Attach a file to the prompt for this project's agent.  It is shown
+    as a preview over the input cell, and the prompt carries it when it is
+    sent: a picture as itself, to an agent that takes pictures, and any
+    other file as a link, which the agent reads itself (doc/ACP.md 31.6)."""
     session = _here()
-    _attach(session, _file_token(session, path))
+    _attach_files(session, [_file(session, path)])
 
 
 # How long a frontend may take to show its dialog of files is up to the
@@ -1394,25 +1402,42 @@ CHOOSE_WAIT = 3600.0
 PASTE_WAIT = 5.0
 
 
-def _file_token(session: Session, given: str | Path) -> str:
-    """The token of the file GIVEN, read from the project's root when it is
-    not absolute."""
+def _file(session: Session, given: str | Path) -> Path:
+    """The file GIVEN, read from the project's root when it is not absolute."""
     file = Path(given).expanduser()
     if not file.is_absolute():
         inside = session.root / file
         file = inside if inside.is_file() else file.resolve()
     if not file.is_file():
         raise RigError(f"There is no file {paths.abbreviate(file)}")
-    return context.token(file, session.root)
+    return file
+
+
+def _attach_files(session: Session, files: list[Path]) -> None:
+    """Attach FILES to the prompt that is being typed for SESSION, with no
+    token in its words: each is shown as a preview over the input cell, and
+    is sent with the prompt (doc/ACP.md 31.6).  The conversation is shown,
+    and its cell has the keyboard."""
+    frame = _frame()
+    view = ed.show(session.buffer, ROLE, focus=True)
+    cell = _cell(session, frame, view)
+    session.attach(files)
+    names = session.names
+    said = ", ".join(names.get(file) or context.name_of(file, session.root) for file in files)
+    if cell is None:
+        ed.message(f"Attached {said}: agent.prompt asks for the prompt")
+        return
+    frame.focus_view(cell.view)
+    ed.message(f"Attached {said}")
 
 
 @command(name="agent.attach")
 async def agent_attach() -> None:
     """Choose files to attach to the prompt for this project's agent, with
     the system's dialog where the frontend has one, and otherwise in the
-    prompt area.  Each is put in the input cell as a token, as
-    `agent.add_file` puts it (doc/ACP.md AT2).  This is the button at the
-    start of the input cell's row."""
+    prompt area, as `agent.add_file` asks (doc/ACP.md AT2).  Each is shown
+    as a preview over the input cell.  This is the button at the start of
+    the input cell's row."""
     session = _here()
     frame = _frame()
     if "choose_files" not in frame.capabilities:
@@ -1424,17 +1449,18 @@ async def agent_attach() -> None:
     if not isinstance(chosen, list) or not chosen:
         return  # nothing was chosen
     names = [str(one) for one in cast(list[Any], chosen) if isinstance(one, str) and one]
-    tokens = [_file_token(session, name) for name in names]
-    if tokens:
-        _attach(session, *tokens)
+    files = [_file(session, name) for name in names]
+    if files:
+        _attach_files(session, files)
 
 
 @command(name="agent.yank")
 async def agent_yank() -> None:
     """Paste into the input cell what is on the system clipboard: files that
-    were copied are attached as tokens, a picture is attached as a PNG
-    file of the session's own, such as `@pasted-1.png`, and text is yanked
-    as `yank` yanks it (doc/ACP.md AT4).  `C-y` in the input cell."""
+    were copied are attached, a picture is attached as a PNG file of the
+    session's own, such as `pasted-1.png`, and text is yanked as `yank`
+    yanks it (doc/ACP.md AT4).  What is attached is shown as a preview over
+    the cell.  `C-y` in the input cell."""
     session = _here()
     frame = ed.frame
     reply: Any = None
@@ -1447,9 +1473,9 @@ async def agent_yank() -> None:
     copied = found.get("files")
     if isinstance(copied, list):
         names = [one for one in cast(list[Any], copied) if isinstance(one, str) and one]
-        tokens = [_file_token(session, name) for name in names if Path(name).is_file()]
-        if tokens:
-            _attach(session, *tokens)
+        files = [Path(name) for name in names if Path(name).is_file()]
+        if files:
+            _attach_files(session, files)
             return
     picture = found.get("image")
     if isinstance(picture, dict):
@@ -1460,12 +1486,39 @@ async def agent_yank() -> None:
             raw = b""
         if raw:
             try:
-                token = session.paste_picture(raw)
+                path = session.paste_picture(raw)
             except OSError as error:
                 raise RigError(f"Could not keep the pasted picture: {error}") from None
-            _attach(session, token)
+            _attach_files(session, [path])
             return
     await ed.call("yank")
+
+
+@command(name="agent.detach")
+def agent_detach(what: str) -> None:
+    """Take WHAT out of the prompt that is being typed for this project's
+    agent: a file that is attached, by its path, or a token that names a
+    file, from every place in the words where it is written, with the space
+    after it.  The small x on a preview over the input cell (doc/ACP.md
+    31.5)."""
+    session = _here()
+    if session.detach(Path(what)):
+        ed.message(f"Removed {session.names.get(Path(what)) or Path(what).name}")
+        return
+    cell = session.cell
+    if not isinstance(cell, Minibuffer) or cell.closed:
+        return
+    buffer = cell.buffer
+    text = buffer.text
+    # A token is a word of its own, which what ends a sentence may follow.
+    ends = re.escape(context.AFTER)
+    found = re.finditer(rf"(?<!\S){re.escape(what)}(?=\s|$|[{ends}])[ \t]?", text)
+    spans = [match.span() for match in found]
+    for start, end in reversed(spans):
+        buffer.delete(start, end)
+    if spans:
+        name = what[1:].strip('"')
+        ed.message(f"Removed {name}")
 
 
 @command(name="agent.add_selection")
@@ -1494,6 +1547,8 @@ def agent_unqueue() -> None:
     if prompt is None:
         raise RigError(f"No prompt is queued for {session.title}")
     session.attached.update(prompt.selections)
+    session.attachments[:0] = [path for path in prompt.attached if path not in session.attachments]
+    session.show_previews()
     frame = _frame()
     view = ed.show(session.buffer, ROLE, focus=True)
     cell = _cell(session, frame, view)

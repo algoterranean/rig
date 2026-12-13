@@ -2333,12 +2333,13 @@ def test_a_file_and_a_selection_are_attached(ui: HeadlessUI, project: Path, tmp_
     record = tmp_path / "record"
     open_notes(ui, project, (0, 5))
     start(ui, project, record=record)
-    ui.type("Read")
+    ui.type("Read this ")
+    # A file is attached with no token in the words: a preview shows it (doc/ACP.md 31.6).
     ui.call("agent.add_file", "notes.txt")
-    assert value(ui, f"{S}.cell.text") == "Read @notes.txt "
-    ui.type("and")
+    assert value(ui, f"{S}.cell.text") == "Read this "
+    assert value(ui, f"[str(p) for p in {S}.attachments]") == [str(project / "notes.txt")]
     ui.call("agent.add_selection")
-    assert value(ui, f"{S}.cell.text") == "Read @notes.txt and @notes.txt:1 "
+    assert value(ui, f"{S}.cell.text") == "Read this @notes.txt:1 "
     assert value(ui, f"_f.focus is {S}.cell.view") is True
     ui.type("please")
     ui.keys("<return>")
@@ -2346,17 +2347,19 @@ def test_a_file_and_a_selection_are_attached(ui: HeadlessUI, project: Path, tmp_
     address = (project / "notes.txt").as_uri()
     assert prompts(record) == [
         [
-            {"type": "text", "text": "Read "},
+            # What was attached comes first.
             {"type": "resource_link", "uri": address, "name": "notes.txt"},
-            {"type": "text", "text": " and "},
+            {"type": "text", "text": "Read this "},
             # The scripted agent takes whole resources.
             {"type": "resource", "resource": {"uri": f"{address}#L1-L1", "text": "hello"}},
             {"type": "text", "text": " please"},
         ]
     ]
-    # The conversation shows what was typed, and the selection is kept no longer.
-    assert "\nRead @notes.txt and @notes.txt:1 please\n" in text(ui)
+    # The conversation shows what was typed and what was attached, and neither
+    # the selection nor the file is kept any longer.
+    assert "\nRead this @notes.txt:1 please\n\nAttached: notes.txt\n" in text(ui)
     assert value(ui, f"{S}.attached") == {}
+    assert value(ui, f"{S}.attachments") == []
     # A file that is not there is not attached, and neither is no selection.
     ui.eval("_f.windows()[0].selections.set([(2, 2)])")
     ui.call("agent.add_file", "missing.txt")
@@ -2399,19 +2402,16 @@ def test_a_file_is_attached_where_there_is_no_input_cell(
     record = tmp_path / "record"
     ui.eval("ed.options.agent_input = 'prompt'")
     start(ui, project, record=record)
-    # A token is a word of its own, whatever the prompt begins with already.
-    ui.eval(f"{S}.draft = 'see this'")
+    # The file is kept for the next prompt, which the prompt area asks for.
     ui.call("agent.add_file", "notes.txt")
-    assert value(ui, f"{S}.draft") == "see this @notes.txt "
-    ui.eval(f"{S}.draft = ''")
-    ui.call("agent.add_file", "notes.txt")
+    assert ui.message == "Attached notes.txt: agent.prompt asks for the prompt"
+    assert value(ui, f"{S}.draft") == ""
     ui.keys("i")
-    assert value(ui, "_f.prompts[-1].text") == "@notes.txt "
     ui.type("is short")
     ui.keys("<return>")
     wait_for(ui, "idle")
     assert [block["type"] for block in prompts(record)[0]] == ["resource_link", "text"]
-    assert value(ui, f"{S}.draft") == ""
+    assert value(ui, f"{S}.attachments") == []
 
 
 # -- attaching files and pictures, and pasting them (doc/ACP.md 31) ------------------------------
@@ -2419,11 +2419,24 @@ def test_a_file_is_attached_where_there_is_no_input_cell(
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 
 
+def picture_block(path: Path) -> dict[str, Any]:
+    import base64
+
+    data = base64.b64encode(PNG).decode("ascii")
+    return {"type": "image", "data": data, "mimeType": "image/png", "uri": path.as_uri()}
+
+
+def above(ui: HeadlessUI) -> list[dict[str, Any]]:
+    """The previews over the input cell, as the frontend is told them."""
+    ui.idle()
+    view = ui.view_showing("*agent: kit*")
+    assert view is not None
+    return view.lines[-1][1][-1][1].get("above", [])  # the object of the cell's line
+
+
 def test_the_button_attaches_the_files_chosen_in_the_dialog(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:
-    import base64
-
     record = tmp_path / "record"
     picture = tmp_path / "shot.png"
     picture.write_bytes(PNG)
@@ -2438,7 +2451,9 @@ def test_the_button_attaches_the_files_chosen_in_the_dialog(
     ui.eval("_f.capabilities.append('choose_files')")
     ui.call("agent.attach")
     assert asked == [{"title": "Attach files for Scripted agent"}]
-    assert value(ui, f"{S}.cell.text") == f"@notes.txt @{picture} "
+    # Nothing is put in the words: a preview over the cell shows each (doc/ACP.md 31.6).
+    assert value(ui, f"{S}.cell.text") == ""
+    assert [item["name"] for item in above(ui)] == ["notes.txt", "shot.png"]
     assert ui.message == f"Attached notes.txt, {picture}"
     send(ui, "please")
     wait_for(ui, "idle")
@@ -2446,22 +2461,21 @@ def test_the_button_attaches_the_files_chosen_in_the_dialog(
     assert prompts(record) == [
         [
             {"type": "resource_link", "uri": (project / "notes.txt").as_uri(), "name": "notes.txt"},
-            {
-                "type": "image",
-                "data": base64.b64encode(PNG).decode("ascii"),
-                "mimeType": "image/png",
-                "uri": picture.as_uri(),
-            },
-            {"type": "text", "text": " please"},
+            picture_block(picture),
+            {"type": "text", "text": "please"},
         ]
     ]
+    # Once sent, nothing is attached, and the conversation says what was.
+    assert above(ui) == []
+    assert f"\nplease\n\nAttached: notes.txt, {picture}\n" in text(ui)
+
     # To choose nothing attaches nothing.
     def choose_nothing(options: Any) -> Any:
         return None
 
     ui.client.request_handlers["ui.choose_files"] = choose_nothing
     ui.call("agent.attach")
-    assert value(ui, f"{S}.cell.text") == ""
+    assert value(ui, f"{S}.attachments") == []
 
 
 def test_without_a_dialog_the_button_asks_in_the_prompt_area(
@@ -2474,50 +2488,107 @@ def test_without_a_dialog_the_button_asks_in_the_prompt_area(
     ui.keys("C-a", "C-k")
     ui.type("notes.txt")
     ui.keys("<return>")
-    until(ui, lambda: value(ui, f"{S}.cell.text") == "@notes.txt ")
+    until(ui, lambda: value(ui, f"[p.name for p in {S}.attachments]") == ["notes.txt"])
+    assert value(ui, f"{S}.cell.text") == ""
 
 
 def test_c_y_in_the_cell_pastes_files_then_a_picture_then_text(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:
-    import base64
-
     record = tmp_path / "record"
     start(ui, project, record=record)
     ui.clipboard_files = [str(project / "notes.txt"), str(tmp_path / "missing.txt")]
     ui.clipboard_image = PNG  # a file manager puts a file's icon there too
     ui.clipboard = "notes.txt"
     ui.keys("C-y")
-    # A file that is not there is passed over.
-    assert value(ui, f"{S}.cell.text") == "@notes.txt "
+    # A file that is not there is passed over, and nothing is put in the words.
+    assert value(ui, f"[p.name for p in {S}.attachments]") == ["notes.txt"]
+    assert value(ui, f"{S}.cell.text") == ""
     ui.clipboard_files = []
     ui.keys("C-y")
-    assert value(ui, f"{S}.cell.text") == "@notes.txt @pasted-1.png "
-    pasted = Path(value(ui, f"str({S}.pasted['@pasted-1.png'])"))
+    assert value(ui, f"[p.name for p in {S}.attachments]") == ["notes.txt", "pasted-1.png"]
+    pasted = Path(value(ui, f"str({S}.attachments[1])"))
     assert pasted.read_bytes() == PNG
+    assert [item["title"] for item in above(ui)] == ["notes.txt", "pasted-1.png"]
     ui.clipboard_image = None
-    ui.clipboard = "and words"
+    ui.clipboard = "what are these"
     ui.keys("C-y")
-    assert value(ui, f"{S}.cell.text") == "@notes.txt @pasted-1.png and words"
+    assert value(ui, f"{S}.cell.text") == "what are these"
     ui.keys("<return>")
     wait_for(ui, "idle")
+    # A pasted picture is called by its name, not by its path.
     assert prompts(record) == [
         [
             {"type": "resource_link", "uri": (project / "notes.txt").as_uri(), "name": "notes.txt"},
-            {
-                "type": "image",
-                "data": base64.b64encode(PNG).decode("ascii"),
-                "mimeType": "image/png",
-                "uri": pasted.as_uri(),
-            },
-            {"type": "text", "text": " and words"},
+            picture_block(pasted),
+            {"type": "text", "text": "what are these"},
         ]
     ]
+    assert "\nwhat are these\n\nAttached: notes.txt, pasted-1.png\n" in text(ui)
+    # A picture alone may be sent, with no words.
+    ui.clipboard_image = PNG
+    ui.keys("C-y", "<return>")
+    wait_for(ui, "idle")
+    second = Path(value(ui, "str(_agent.sessions()[-1]._pasted[-1])"))
+    assert second.name == "pasted-2.png"
+    assert prompts(record)[-1] == [picture_block(second)]
     # The pictures that were pasted go with the session.
     ui.eval(f"_s = {S}")
     ui.call("agent.close")
     until(ui, lambda: value(ui, "_s._closing.done()"))
     assert not pasted.exists()
+
+
+def test_previews_over_the_cell_show_what_is_attached_and_an_x_removes_each(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    assert above(ui) == []
+    ui.call("agent.add_file", "notes.txt")
+    ui.clipboard_image = PNG
+    ui.keys("C-y")
+    ui.type("compare these")
+    shown = above(ui)
+    # A picture's preview is the picture, as a resource that the frame was sent.
+    picture = shown[1].pop("image")
+    assert isinstance(picture, int) and picture in ui.model.resources
+    pasted = value(ui, f"str({S}.attachments[1])")
+    assert shown == [
+        {
+            "name": "notes.txt",
+            "title": "notes.txt",
+            "command": ["agent.detach", str(project / "notes.txt")],
+        },
+        {"name": "pasted-1.png", "title": "pasted-1.png", "command": ["agent.detach", pasted]},
+    ]
+    # The x of a preview takes the file out, and the preview goes.
+    ui.call("agent.detach", str(project / "notes.txt"))
+    assert [item["name"] for item in above(ui)] == ["pasted-1.png"]
+    assert value(ui, f"{S}.cell.text") == "compare these"
+    # A file that the words name has a preview too, whose x takes the token out.
+    ui.type(" with @notes.txt")
+    assert [item["command"] for item in above(ui)] == [
+        ["agent.detach", pasted],
+        ["agent.detach", "@notes.txt"],
+    ]
+    ui.call("agent.detach", "@notes.txt")
+    assert value(ui, f"{S}.cell.text") == "compare these with "
+    ui.call("agent.detach", pasted)
+    assert above(ui) == []
+
+
+def test_a_prompt_taken_back_brings_its_attachments(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    start(ui, project)
+    send(ui, "wait")
+    until(ui, lambda: "sleep 600  running" in text(ui))
+    ui.call("agent.add_file", "notes.txt")
+    send(ui, "second")
+    assert value(ui, f"{S}.attachments") == []
+    ui.call("agent.unqueue")
+    assert value(ui, f"{S}.cell.text") == "second"
+    assert [item["name"] for item in above(ui)] == ["notes.txt"]
 
 
 # -- unsaved buffers, and the files that an agent changes (doc/ACP.md 12.2 and 12.3) -----------

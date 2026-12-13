@@ -1355,7 +1355,7 @@
   {
    "name": "rig.minibuffer.Minibuffer",
    "kind": "class",
-   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[InfoSide, InfoSide]' = ('', ''), below: 'InfoSide' = '') -> 'None'",
+   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[InfoSide, InfoSide]' = ('', ''), below: 'InfoSide' = '', above: 'list[dict[str, Any]] | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

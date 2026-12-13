@@ -597,7 +597,7 @@ being typed.
   key that goes round the modes never lands there: the menu or
   `agent.mode` chooses it, after asking.
 - `<return>` sends the prompt. `S-<return>` and `C-j` start a new line.
-  `C-y` pastes files and a picture from the clipboard as tokens, and text
+  `C-y` attaches files and a picture from the clipboard, and pastes text
   as `yank` does (section 31).
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
@@ -639,7 +639,8 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.mode`, `agent.model`, `agent.set` | `m`, `M` | Chooses a mode, a model, or any option that the agent offers. |
 | `agent.add_file`, `agent.add_selection` | | Attaches a file, or the selection of the window that was last used, to the prompt. |
 | `agent.attach` | a click on the button at the start of the cell's row | Attaches the files chosen in the system's dialog (section 31). |
-| `agent.yank` | `C-y` in the cell | Pastes the files or the picture on the clipboard as tokens, or else text (section 31). |
+| `agent.yank` | `C-y` in the cell | Attaches the files or the picture on the clipboard, or else pastes text (section 31). |
+| `agent.detach` | a click on the x of a preview over the cell | Takes a file out of what is attached, or a token out of the words (section 31.5). |
 | `agent.login`, `agent.logout` | | Section 8. |
 | `agent.resume` | | Lists the agent's earlier sessions for this project and continues one (section 14). |
 | `agent.restart` | | Starts the process again and continues the session. |
@@ -899,9 +900,11 @@ which the user decided on 2026-12-04.
 ### 12.1 What a prompt carries
 
 - The text of the input cell is a `text` block.
-- `agent.add_file` puts a token such as `@rig/git.py` in the input cell. When
-  the prompt is sent, the token becomes a `resource_link` block with a
-  `file://` address, which every agent must accept.
+- `agent.add_file` attaches a file with no token in the words: a preview
+  over the input cell shows it (section 31.6). When the prompt is sent, it
+  is a `resource_link` block with a `file://` address, which every agent
+  must accept, or a picture (AT3). A token such as `@rig/git.py` that is
+  typed becomes such a block in its place in the words.
 - `agent.add_selection` attaches the selected text. For an agent with the
   capability `embeddedContext` it is a `resource` block whose address names
   the file and the lines. For any other agent it is a fenced block of text
@@ -4017,9 +4020,9 @@ The owner asked for two things on 2026-12-13:
 - "if an image or file is on the clipboard, allow it to be pasted by C-y
   in the chat session input box"
 
-Both put tokens in the input cell, as `agent.add_file` does (12.1), so a
-prompt says in its words what it carries, and a token that is deleted
-before the prompt is sent is not sent.
+Both were first built to put tokens in the input cell. The owner then
+asked for none (31.6): what is attached is shown as a preview over the
+cell, and is sent with the prompt.
 
 ### 31.1 Decisions
 
@@ -4031,8 +4034,8 @@ was written with.
 | AT1 | The row of the input cell begins with a button that has the icon `plus` and the tooltip "Attach files". A click runs `agent.attach`. It is there whenever the cell is, before the mode. | Where the owner asked for it. The icon is the set's own (INTERFACE I1), and a button with only an icon has a name for a screen reader (INTERFACE 10). |
 | AT2 | `agent.attach` asks for files with the system's own dialog, which may choose several, of any kind. A frontend that has no such dialog is asked in the prompt area, with the completion of file names, for one file, as `agent.add_file` asks. To choose nothing does nothing. | The dialog is what the owner expects of a "+" in a chat. The terminal frontend has the prompt area. |
 | AT3 | A token that names a picture (PNG, JPEG, GIF or WebP, by the ending of its name) is sent as an `image` block with its bytes and its address, when the agent has the prompt capability `image` and the file is at most 3.75 MiB, which is 5 MiB as base64. Any other file, and a picture that is too big or that the agent does not take, is a `resource_link`, as today. A PDF and a Markdown file are links, and the agent reads them itself. | Every agent must take a link, and one that reads a picture with a tool may scale it down. A picture that is sent is seen by the model at once. 5 MiB is the most that Claude's API takes for one picture. |
-| AT4 | `C-y` in the input cell is `agent.yank`. It asks the frontend for the clipboard as files, then as a picture, then as text, and takes the first that it has. Files become their tokens. A picture is written as a PNG file and becomes a token such as `@pasted-1.png`. Text is yanked as `yank` does, from the kill ring and the clipboard (KILLRING.md). | Files come first, because a file that is copied in a file manager is on the clipboard as its icon and its name too. |
-| AT5 | A pasted picture is written to a folder of the session's own, which is removed when the session ends. The session keeps the token that stands for it, as it keeps a selection's, and the name is not read as a file of the project. | The picture must still be there when a queued prompt is sent. A name such as `pasted-1.png` must not be taken for a file of the project. |
+| AT4 | `C-y` in the input cell is `agent.yank`. It asks the frontend for the clipboard as files, then as a picture, then as text, and takes the first that it has. Files are attached. A picture is written as a PNG file, `pasted-1.png`, and is attached. Text is yanked as `yank` does, from the kill ring and the clipboard (KILLRING.md). | Files come first, because a file that is copied in a file manager is on the clipboard as its icon and its name too. |
+| AT5 | A pasted picture is written to a folder of the session's own, which is removed when the session ends. It is called by its name, `pasted-1.png`, in the conversation and in the block that is sent, and not by its path. | The picture must still be there when a queued prompt is sent. Its path is of no use to anyone. |
 | AT6 | The menu's Paste, and `s-v` on a Mac, still paste text only. | The owner asked for `C-y`. A follow-up can send them to `agent.yank` in the cell. |
 
 ### 31.2 The protocol (ENGINE 4.3 and 4.5)
@@ -4074,3 +4077,48 @@ was written with.
 - By hand, on a Mac: copy a file in the Finder and a screenshot, and paste
   each into the cell with `C-y`; click the button and choose a PDF and a
   picture.
+
+### 31.5 Previews over the input cell
+
+The owner asked on 2026-12-13: "if the user pastes a file or image or
+attaches a file or image, I want a miniature preview of it to be shown
+above the input box, with a small x button to remove it".
+
+| # | Decision | Reason |
+|---|---|---|
+| AT7 | Over the cell's border, at its left, is a preview of each file that is attached (31.6), and then of each file that a token typed in the words names, once each. A selection's token has none. | One glance says everything that will be sent. |
+| AT8 | A picture's preview is the picture, cut to a square 3.5em high. Any other file's is its icon from the file tree's set and its name, as high. The pointer over a preview shows the file's name in the project. | One glance says what is attached. A PDF's first page would need the viewer for each preview. |
+| AT9 | Each preview has a small x at its top right corner, which runs `agent.detach`: with the path of a file that is attached, it takes the file out; with a typed token, every place that the token is written is taken out of the cell, with the space after it. The x is a button whose name is "Remove notes.md", and its click is 24 pixels square (INTERFACE K7). | What the owner asked for. |
+| AT10 | The session registers each picture that it previews as a resource of the editor, once, and lets go of them when it ends. | The cell is drawn again at each key; the picture is sent to a frame once. |
+
+- `rig/agent/context.py`: `attached_files` lists the files that the
+  tokens of a text name. `Session.previews` makes the items, and the cell's
+  `on_change` sets them as the minibuffer's `above` (ENGINE 4.3).
+- The Electron frontend draws them in `view.ts` (`previewTile`); the
+  terminal frontend has no cell, and shows the tokens as it did.
+- Tests: `tests/test_agent_context.py` for `attached_files`;
+  `tests/test_agent.py` for what the frontend is told, the x, and a token
+  deleted by hand; `frontend/test/field.test.ts` for reading the
+  previews; a smoke check that the previews are over the cell, that the
+  picture loads, and that an x removes one.
+
+### 31.6 No tokens for what is attached
+
+The owner said on 2026-12-13, of a picture that was pasted: "I don't need
+the "@pasted-1.png" text, just show the image and make it available to
+the model".
+
+| # | Decision | Reason |
+|---|---|---|
+| AT11 | The button, `C-y` and `agent.add_file` put nothing in the words. The session keeps a list of the files that are attached to the prompt that is being typed, and the previews show it. A token that is typed is still read as before (12.1). | The owner's decision, made for a pasted picture and taken for every file that is attached, so that there is one way to attach. |
+| AT12 | When the prompt is sent, what is attached comes first in its blocks, in the order that it was attached, and the words after. A file that is attached and named by a typed token too is sent once, and the token stays in the words. | A picture does best before the words about it. The words still read as they were typed. |
+| AT13 | A prompt may be only what is attached, with no words. The conversation shows the line "Attached: notes.md, pasted-1.png" under the prompt's words, or in their place. | Nothing is sent that is not shown (12.1). |
+| AT14 | Sending the prompt empties the list. `agent.unqueue` brings back a queued prompt's attachments with its words. `M-p` brings back the words alone: the history is of text. | A queued prompt keeps its files. The history list is shared with the prompt area, which has no previews. |
+| AT15 | Where there is no input cell, the list is kept for the next prompt, which the prompt area asks for. | The terminal frontend can attach too, with no previews; the message says what was attached. |
+
+- `Prompt` has `attached` and `names`; `Session` has `attachments`,
+  `attach`, `detach` and `show_previews`. `agent.detach` takes a path or a
+  token.
+- Tests: `tests/test_agent_context.py` for the order of the blocks and the
+  line under the words; `tests/test_agent.py` for each way to attach, a
+  picture sent with no words, the x, and a prompt taken back.
