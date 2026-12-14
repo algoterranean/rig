@@ -331,10 +331,10 @@ shows its own colours.
 | Face | For | In `base` |
 |---|---|---|
 | `agent-user` | The heading of the user's prompt. | the same as `keyword` |
-| `agent-agent` | The heading of the agent's answer, and of the plan. | the same as `heading` |
+| `agent-agent` | The heading of the agent's answer, of the plan, and of a question of a form. | the same as `heading` |
 | `agent-thought` | The agent's reasoning. | the same as `comment` |
 | `agent-tool` | A tool call and its output. | the same as `dim` |
-| `agent-asking` | The status of a tool call that a permission request waits on, and the number of sessions that wait on a project's row of the project sidebar. | the same as `warning` |
+| `agent-asking` | The status of a tool call that a permission request waits on, and of the question of a form that is asked, and the number of sessions that wait on a project's row of the project sidebar. | the same as `warning` |
 | `agent-notice` | A notice, and a line that is neither side's words. | the same as `warning` |
 | `agent-unguarded` | The header and the status bar's item of an agent that does not ask before it acts. | the same as `error` |
 

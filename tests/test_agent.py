@@ -2301,14 +2301,14 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     assert sent["params"]["clientCapabilities"]["elicitation"] == {"form": {}}
     send(ui, "form")
     until(ui, lambda: "Branch name" in ui.prompt_label())
-    assert ui.prompt_label() == "Scripted agent: Name the branch  Branch name: "
+    assert ui.prompt_label() == "Branch name (1 of 5): "
     # A field that must be filled in is asked again while it is empty.
     ui.keys("<return>")
     until(ui, lambda: "Branch name wants something" in ui.message)
     ui.type("alg-49")
     ui.keys("<return>")
     # A number has its default, and what is not a number is asked again.
-    until(ui, lambda: ui.prompt_label() == "How many: ")
+    until(ui, lambda: ui.prompt_label() == "How many (2 of 5): ")
     ui.keys("C-a", "C-k")
     ui.type("many")
     ui.keys("<return>")
@@ -2316,14 +2316,14 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     ui.keys("C-a", "C-k")
     ui.type("3")
     ui.keys("<return>")
-    until(ui, lambda: ui.prompt_label() == "Push it (yes or no): ")
+    until(ui, lambda: ui.prompt_label() == "Push it (3 of 5, yes or no): ")
     ui.type("no")
     ui.keys("<return>")
     # A value is chosen by what it is called.
-    until(ui, lambda: ui.prompt_label() == "Kind: ")
+    until(ui, lambda: ui.prompt_label() == "Kind (4 of 5): ")
     ui.type("A feature")
     ui.keys("<return>")
-    until(ui, lambda: ui.prompt_label() == "Note (may be empty): ")
+    until(ui, lambda: ui.prompt_label() == "Note (5 of 5, may be empty): ")
     ui.keys("<return>")
     wait_for(ui, "idle")
     wanted = {
@@ -2353,6 +2353,70 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     send(ui, "form url")
     wait_for(ui, "idle")
     assert answers(record)[-1]["code"] == -32602
+
+
+def test_the_questions_of_a_form_are_shown_whole(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    """ALG-228: each question of a form is in the conversation, whole and
+    numbered, with what the agent says of each choice, and stays there with
+    its answer.  The prompt counts the questions."""
+    record = tmp_path / "record"
+    start(ui, project, record=record)
+    send(ui, "questions")
+    until(ui, lambda: ui.prompt_label() == "Window (1 of 2, may be empty): ")
+    ui.eval(f"{S}.flush()")
+    shown = text(ui)
+    assert (
+        "Please answer the following questions.\n\n"
+        "1 of 2  Window  needs you\n"
+        "Which window should the ring of the input cell show?\n"
+        "  · The shortest window\n"
+        "  · Closest to running out  The window that is nearest its limit\n"
+        "  · Your own words\n"
+        "\n"
+        "2 of 2  Figures\n"
+        "Which figures should its tooltip give?\n"
+        "  · Percent\n"
+        "  · Reset  When it resets\n"
+        "  · Your own words\n"
+    ) in shown
+    # Each choice has what the agent says of it beside it in the prompt too.
+    assert value(ui, "[(c.text, c.annotation) for c in _f.prompts[-1].candidates]") == [
+        ("The shortest window", ""),
+        ("Closest to running out", "The window that is nearest its limit"),
+    ]
+    ui.type("Closest to running out")
+    ui.keys("<return>")
+    until(ui, lambda: ui.prompt_label() == "Figures (2 of 2, several, with commas, may be empty): ")
+    ui.eval(f"{S}.flush()")
+    shown = text(ui)
+    assert "1 of 2  Window\n" in shown and "2 of 2  Figures  needs you\n" in shown
+    # What names no choice is the answer in the user's own words.
+    ui.type("Reset, the hour too")
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    wanted = {
+        "action": "accept",
+        "content": {
+            "question_0": "Closest to running out",
+            "question_1": ["Reset"],
+            "question_1_custom": "the hour too",
+        },
+    }
+    assert answers(record)[-1] == wanted
+    # The questions stay, each with what the user answered under it.
+    shown = text(ui)
+    assert "  · Your own words\nClosest to running out\n\n2 of 2  Figures\n" in shown
+    assert "  · Your own words\nReset, the hour too\n" in shown
+    assert "needs you" not in shown
+    # A form that is left says so at the question that was asked.
+    send(ui, "questions")
+    until(ui, lambda: "Window" in ui.prompt_label())
+    ui.keys("C-g")
+    wait_for(ui, "idle")
+    assert answers(record)[-1] == {"action": "cancel"}
+    assert text(ui).count("1 of 2  Window  cancelled\n") == 1
 
 
 def test_the_outline_of_a_conversation(ui: HeadlessUI, project: Path) -> None:

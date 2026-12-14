@@ -544,6 +544,29 @@ def test_an_agent_that_wants_a_login_fails_the_new_session() -> None:
     asyncio.run(go())
 
 
+def test_the_questions_of_a_form() -> None:
+    """A field of text named for a question with choices, and `_custom`, is
+    where that question is answered in the user's own words.  Each
+    question's text is its field's description."""
+    pick = acp.FormField(
+        "q0", title="Window", description="Which one?", choices=(acp.Choice("a", "A"),)
+    )
+    own = acp.FormField("q0_custom", title="Other", description="Your own")
+    free = acp.FormField("q1", title="Note", description="Anything else?")
+    # A field of that name that does not follow a question with choices is one of its own.
+    lone = acp.FormField("q1_custom", title="Other")
+    form = acp.Elicitation("form", "Please answer.", (pick, own, free, lone))
+    assert acp.questions(form) == (
+        acp.Question(pick, own, "Which one?"),
+        acp.Question(free, None, "Anything else?"),
+        acp.Question(lone, None, ""),
+    )
+    # One question with no description has the form's message for its text.
+    bare = acp.FormField("q0", title="Window", choices=(acp.Choice("a", "A"),))
+    form = acp.Elicitation("form", "Which window?", (bare, own))
+    assert acp.questions(form) == (acp.Question(bare, own, "Which window?"),)
+
+
 def test_a_form_that_an_agent_wants_filled_in() -> None:
     found = acp.elicitation(
         {
@@ -557,7 +580,10 @@ def test_a_form_that_an_agent_wants_filled_in() -> None:
                     "name": {"type": "string", "title": "Branch", "description": "Its name"},
                     "count": {"type": "integer", "default": 2},
                     "kind": {"type": "string", "enum": ["fix", "feat"]},
-                    "size": {"type": "string", "oneOf": [{"const": "s", "title": "Small"}]},
+                    "size": {
+                        "type": "string",
+                        "oneOf": [{"const": "s", "title": "Small", "description": "Not big"}],
+                    },
                     "tags": {
                         "type": "array",
                         "items": {"anyOf": [{"const": "a", "title": "A"}, {"const": "b"}]},
@@ -578,10 +604,16 @@ def test_a_form_that_an_agent_wants_filled_in() -> None:
         acp.FormField("name", "string", "Branch", "Its name", required=True),
         acp.FormField("count", "integer", "count", default=2),
         acp.FormField(
-            "kind", "string", "kind", choices=(("fix", "fix"), ("feat", "feat")), required=True
+            "kind",
+            "string",
+            "kind",
+            choices=(acp.Choice("fix", "fix"), acp.Choice("feat", "feat")),
+            required=True,
         ),
-        acp.FormField("size", "string", "size", choices=(("s", "Small"),)),
-        acp.FormField("tags", "array", "tags", choices=(("a", "A"), ("b", "b"))),
+        acp.FormField("size", "string", "size", choices=(acp.Choice("s", "Small", "Not big"),)),
+        acp.FormField(
+            "tags", "array", "tags", choices=(acp.Choice("a", "A"), acp.Choice("b", "b"))
+        ),
     )
     # A form with no fields is not one, and another mode has none.
     with pytest.raises(acp.Malformed):

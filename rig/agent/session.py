@@ -17,7 +17,7 @@ import contextlib
 import shutil
 import tempfile
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -1366,21 +1366,37 @@ class Session:
             raise RemoteError(INVALID_PARAMS, f"Rig does not offer the mode {form.mode!r}")
         if not self.alive:
             return acp.declined()
+        # The questions are shown whole in the conversation, and stay there
+        # with their answers (doc/ACP.md 26.3).
+        entry = self.transcript.form(form)
+        self._dirty()
+        answer: dict[str, Any] = acp.declined()
         # The form is asked in a task of its own, so that it can be taken
         # away when its turn is cancelled or ends, as a request is.
         asked = asyncio.ensure_future(self.elicit(self, form))
         self._forms[asked] = attention.now()
         agent_session_changed.run(self, "state")  # it waits for the form
         try:
-            return await asked
+            answer = await asked
+            return answer
         except asyncio.CancelledError:
             if asked.cancelled():
-                return acp.declined()  # taken away with its turn
+                return answer  # taken away with its turn
             asked.cancel()  # the connection has gone
             raise
         finally:
             del self._forms[asked]
+            self.transcript.form_ended(entry, answer.get("action") == "accept")
+            self._dirty()
             agent_session_changed.run(self, "state")
+
+    def form_asks(self, form: acp.Elicitation, at: int, replies: Mapping[str, str]) -> None:
+        """The form FORM asks its question AT now, and has REPLIES so far,
+        each as the user's answer is shown."""
+        entry = next((e for e in reversed(self.transcript.entries) if e.form is form), None)
+        if entry is not None:
+            self.transcript.form_asks(entry, at, replies)
+            self._dirty()
 
     def answer(self, asking: Asking, option_id: str) -> None:
         """Answer a permission request with one of its options."""

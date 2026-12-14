@@ -232,7 +232,7 @@ Rig answers these methods.
 | Method | What Rig does |
 |---|---|
 | `session/request_permission` | Asks the user (section 11). |
-| `elicitation/create`, form mode | Asks each field of the form in a minibuffer. Built in stage 3 (section 26.3). |
+| `elicitation/create`, form mode | Shows the questions of the form in the conversation, and asks each in the prompt area. Built in stage 3, and shown whole since ALG-228 (section 26.3). |
 | `fs/read_text_file`, `fs/write_text_file` | Not answered, because stage 7 is cancelled (section 16). Rig does not offer them, and a request for one gets the error -32601. |
 
 Rig handles the notification `session/update`, with these kinds of update:
@@ -1449,7 +1449,7 @@ date.
 | F14 | The sentences quoted in section 4 are on the vendors' pages as quoted. | Stage 4, on 2026-12-04: they are, and one was corrected by one word (26.4) | The rule is rewritten from the page. |
 | F15 | Parsing the largest message that an agent sends takes less than the 50 ms of one turn of the loop. | Stage 2: parsing holds, and writing the message to the buffer did not, so it is written in pieces (26.2) | Large lines are parsed in a worker thread, in order. |
 | F16 | How each agent's own question about trusting a folder appears over ACP: as a request, not at all, or as a refusal to start. | Stage 1: none of the three asks (26.1) | If an agent skips its question, the question of section 9.2 is the only one that a person gets. |
-| F17 | `elicitation/create` has the fields that the protocol's RFD for elicitation gives: `mode`, `message`, `requestedSchema`, and an answer with `action` and `content`. The page of the protocol could not be read in stage 3. | When a vendor's agent first sends a form | The record `acp.Elicitation` and the answer are changed to what the agent sends. |
+| F17 | `elicitation/create` has the fields that the protocol's RFD for elicitation gives: `mode`, `message`, `requestedSchema`, and an answer with `action` and `content`. The page of the protocol could not be read in stage 3. | ALG-228, on 2026-12-14, in the code of `claude-agent-acp` 0.114.0 (`askUserQuestionsToCreateRequest` in `dist/elicitation.js`): it sends these fields. Its question tool's form has one field of the kind `string` (or `array`, for several answers) for each question, named `question_N`, whose `title` is the question's short heading and whose `description` is the question. A form of one question has the question as its `message` and no `description`. Each choice is an item of `oneOf` (`anyOf` in `items`) with `const`, `title` and, where Claude gives one, `description`. Each question has a field of text after it, `question_N_custom`, titled "Other", for an answer in the user's own words. No field is `required`. | The record `acp.Elicitation` and the answer are changed to what the agent sends. |
 
 ## 23. Not in this plan
 
@@ -2052,6 +2052,39 @@ offered. The shape of the request is taken from the protocol's RFD for
 elicitation, since the page of the protocol could not be read: fact F17
 below.
 
+**Forms, since ALG-228.** Until then the prompt showed only each field's
+short title, and the questions themselves were lost: a form of several
+questions from `claude-agent-acp` carries each question in its field's
+description. Now:
+
+- A form is an entry of the conversation, after the agent's words. It has
+  the form's message, then each question: "1 of 3" when there are
+  several, the question's title in the face `agent-agent`, the question's
+  whole text, and its choices, each with what the agent says of it in the
+  face `dim`. The question that is asked now says "needs you" in the face
+  `agent-asking`, the words of a permission request.
+- A question's text is its field's description. The one question of a
+  form has the form's message for its text when its field has none, and
+  the message is then not said twice.
+- A field of text whose name is a question's name and `_custom`, after a
+  question with choices, is where that question is answered in the user's
+  own words (`acp.questions`). It is no question of its own: the question
+  offers "Your own words" after its choices, and an answer that names no
+  choice goes into that field. For several answers, the ones that name no
+  choice go into it, with commas between them.
+- The prompt has the question's title, which question of how many it is,
+  and what it takes: "Window (1 of 3, may be empty): ". Each choice has
+  what the agent says of it beside it in the completion. When the frame
+  of the prompt does not show the conversation, the prompt begins with the
+  session's title and the question, cut to one line, as before.
+- The questions stay in the conversation when the form is answered, which
+  the owner decided on 2026-12-14. Each answer is under its question, on
+  the ground of the user's words. A form that is left or taken away says
+  "cancelled" at the question that was asked.
+- The owner decided on 2026-12-14 that the form is shown in the
+  conversation and answered in the prompt area, rather than answered by a
+  click in the conversation.
+
 **The faces.** Each of the seven faces is, in `base`, the same as a face
 that every theme already defines: `agent-user` is `keyword`, `agent-agent`
 is `heading`, `agent-thought` is `comment`, `agent-tool` is `dim`,
@@ -2086,7 +2119,9 @@ gained `agent.beside_the_file`, `agent.reply_is_drawn`,
 **Not built, or not verified.**
 
 - F17: the fields of `elicitation/create` have not been checked against a
-  vendor's agent. No vendor's agent is known to send a form yet.
+  vendor's agent. No vendor's agent is known to send a form yet. (ALG-228
+  checked them against `claude-agent-acp`, which sends a form for Claude's
+  questions: see F17 in the table of facts.)
 - An option of a form that is a list of several values is typed and not
   chosen from a list.
 - The placeholder of the input cell is still not drawn.
