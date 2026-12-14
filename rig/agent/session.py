@@ -291,6 +291,7 @@ class Session:
         # to end, oldest first (doc/ACP.md 9.3).
         self.queued: list[Prompt] = []
         self._turns = 0  # the prompts that the agent has not answered yet
+        self._steering = 0  # the prompts sent to steer a turn, with no answer yet
         self._turn_began: float | None = None  # when the turn that runs began (time.monotonic)
         # The snapshots of the turns, the files that were restored and the
         # comments that wait to be sent (doc/ACP.md 27).
@@ -1014,10 +1015,16 @@ class Session:
         """Whether a turn is running."""
         return self.state in ("working", "asking")
 
+    @property
+    def steers(self) -> bool:
+        """Whether the agent takes a prompt into the turn that runs, with
+        the extension `_session/steering` (doc/ACP.md 9.3)."""
+        return self.initialized is not None and self.initialized.steering
+
     def check_ready(self) -> None:
         """Raise an error that says why a prompt cannot be submitted now.
-        One that is submitted while a turn runs is queued or is sent at
-        once, as the profile's `busy` says."""
+        One that is submitted while a turn runs is queued, steers the turn
+        or is sent at once, as the profile's `busy` says."""
         if self.state == "idle" or self.busy:
             return
         if self.state == "starting":
@@ -1028,27 +1035,76 @@ class Session:
             raise RigError(f"{self.title} has stopped: agent.restart starts it again")
         raise RigError(f"This session with {self.title} has ended")
 
-    def send(self, prompt: str | Prompt) -> bool:
+    def send(self, prompt: str | Prompt, *, queue: bool = False) -> bool:
         """Send PROMPT, which starts a turn.  A prompt that is only text
         carries the files that it names, and nothing else.
 
         While a turn runs, what happens is the profile's `busy`: with
-        `queue` the prompt is kept and is sent when the turn ends, and with
-        `send` it is sent at once, for the agent to make of it what it does.
-        False if the prompt was queued."""
+        `queue` the prompt is kept and is sent when the turn ends, with
+        `steer` it goes into the turn that runs where the agent offers that
+        and is kept where it does not, and with `send` it is sent at once,
+        for the agent to make of it what it does.  With QUEUE it is kept
+        whatever the profile says.  False if the prompt was queued."""
         if isinstance(prompt, str):
             prompt = Prompt(prompt)
         self.check_ready()
         if not prompt.text.strip() and not prompt.attached:
             raise RigError("There is nothing to send")
-        # A prompt that would steer a turn waits too while that turn's own
-        # prompt has not been sent, so that the two arrive in their order.
-        if self.busy and (self.profile.busy == "queue" or self._recording):
-            self.queued.append(prompt)
-            self._show_queue()
-            return False
+        if self.busy:
+            way = self.profile.busy
+            # A prompt that would steer a turn waits too while that turn's
+            # own prompt has not been sent, so that the two arrive in their
+            # order.
+            if queue or self._recording or (way == "steer" and not self.steers):
+                way = "queue"
+            if way == "queue":
+                self.queued.append(prompt)
+                self._show_queue()
+                return False
+            if way == "steer":
+                self._steering += 1
+                self.editor.start_task(
+                    self._steer(prompt, len(self.queued)),
+                    name=f"agent {self.label} steer",
+                    frame=self.frame,
+                    owner="rig.agent",
+                )
+                return True
         self._send(prompt)
         return True
+
+    async def _steer(self, prompt: Prompt, ahead: int) -> None:
+        """Send PROMPT into the turn that runs, when AHEAD prompts were
+        queued.  It is shown when the agent
+        has taken it, in its place among what the turn says, marked as a
+        prompt that steered.  When the turn has ended meanwhile, the agent
+        gives it back, and it is sent as the next turn's prompt: Rig starts
+        every turn, so that each has its snapshot (doc/ACP.md 27.1)."""
+        peer, session_id = self._peer, self.session_id
+        assert peer is not None and session_id is not None
+        try:
+            outcome = await acp.steer(peer, session_id, self.blocks(prompt))
+        except Gone:
+            # The process went: the prompt is kept, as a queued one is.
+            outcome = acp.PROMPT_REQUIRED
+        except RemoteError as exc:
+            self.note(
+                f"{self.title} did not take the prompt into the turn: {exc.message} "
+                f"({exc.code}). It is queued.",
+                "error",
+            )
+            outcome = acp.PROMPT_REQUIRED
+        finally:
+            self._steering -= 1
+        if outcome == acp.PROMPT_REQUIRED:
+            # It is queued in the order in which the prompts were submitted:
+            # after those that were queued before it, and before the others.
+            self.queued.insert(min(ahead, len(self.queued)), prompt)
+            self._show_queue()
+            self._send_queued()
+            return
+        self._entry(prompt, steered=True)
+        self.flush()
 
     def unqueue(self) -> Prompt | None:
         """Take back the prompt that was queued last.  None if none is queued."""
@@ -1062,11 +1118,18 @@ class Session:
         self.transcript.queue([prompt.shown(self.root) for prompt in self.queued])
         self._dirty()
 
-    def _send(self, prompt: Prompt) -> None:
-        restored = self.review.take_restored()
-        if restored:
-            # The agent still remembers what it wrote in them (doc/ACP.md 27.5).
-            prompt = replace(prompt, restored=(*prompt.restored, *restored))
+    def _send_queued(self) -> None:
+        """Send the oldest prompt that waits, if no turn runs.  The others
+        wait for its turn.  Nothing is sent while a prompt that was to
+        steer a turn has no answer: the agent may give it back, and it
+        then comes first."""
+        if self.state == "idle" and self.queued and not self._steering:
+            prompt = self.queued.pop(0)
+            self._show_queue()
+            self._send(prompt)
+
+    def _entry(self, prompt: Prompt, *, steered: bool = False) -> Entry:
+        """Show PROMPT in the conversation, as it is sent."""
         # The pictures that were attached are drawn in miniature, each
         # named as its preview over the cell was, and the line under the
         # words names the rest (doc/ACP.md AT16).
@@ -1076,7 +1139,14 @@ class Session:
             if kept is not None and kept[1] == "image":
                 pictured[path] = Shown(kept[0], path.name, kept[1])
         said = prompt.shown(self.root, pictured=pictured)
-        entry = self.transcript.user(said, shown=tuple(pictured.values()))
+        return self.transcript.user(said, shown=tuple(pictured.values()), steered=steered)
+
+    def _send(self, prompt: Prompt) -> None:
+        restored = self.review.take_restored()
+        if restored:
+            # The agent still remembers what it wrote in them (doc/ACP.md 27.5).
+            prompt = replace(prompt, restored=(*prompt.restored, *restored))
+        entry = self._entry(prompt)
         # A prompt that is sent while a turn runs steers that turn, and
         # starts none.
         starts = self._turns == 0
@@ -1170,11 +1240,7 @@ class Session:
             self.attention.ended = attention.now()
             agent_session_changed.run(self, "state")
         agent_turn_ended.run(self, reason)
-        if self.state == "idle" and self.queued:
-            # The oldest prompt that waited is sent, and the others wait for its turn.
-            prompt = self.queued.pop(0)
-            self._show_queue()
-            self._send(prompt)
+        self._send_queued()
 
     def cancel(self) -> bool:
         """Ask the agent to stop the turn.  False if no turn is running.

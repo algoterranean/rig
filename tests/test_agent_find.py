@@ -385,10 +385,10 @@ def test_the_builtin_profiles() -> None:
     assert (claude.needs, claude.needs_version) == ("claude", "2.1.328")
     assert claude.env == {"CLAUDE_CODE_EXECUTABLE": "{needs}", "CLAUDE_AGENT_ACP_PROTOCOL": "v1"}
     assert claude.sign_in == ("claude", "auth", "login")
-    assert (claude.unguarded, claude.busy) == (("bypassPermissions",), "queue")
+    assert (claude.unguarded, claude.busy) == (("bypassPermissions",), "steer")
     codex = BUILTIN["codex"]
     assert (codex.command, codex.env) == (("codex-acp",), {"CODEX_PATH": "{needs}"})
-    assert codex.unguarded == ("agent-full-access",)
+    assert (codex.unguarded, codex.busy) == (("agent-full-access",), "steer")
     agy = BUILTIN["antigravity"]
     assert (agy.command, agy.needs, agy.busy) == (("agy", "acp"), "agy", "send")
     assert agy.sign_in == ("agy", "acp", "--login") and agy.unguarded == ()
@@ -464,7 +464,7 @@ def test_the_option_changes_a_builtin_profile_and_leaves_the_rest() -> None:
         ({"command": ["x"], "env": {"A": 1}}, "agents.x.env must be a table of strings"),
         ({"command": ["x"], "providers": ["A"]}, "agents.x.providers must be a table of strings"),
         ({"command": ["x"], "sign_out": "x out"}, "agents.x.sign_out must be a list of strings"),
-        ({"command": ["x"], "busy": "drop"}, "agents.x.busy must be one of queue, send"),
+        ({"command": ["x"], "busy": "drop"}, "agents.x.busy must be one of queue, send, steer"),
         (
             {"command": ["x"], "hooks": "cursor"},
             "agents.x.hooks must be one of claude, codex, antigravity, or empty",
