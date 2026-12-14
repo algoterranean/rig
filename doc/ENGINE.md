@@ -348,7 +348,8 @@ marks (`gutter`, below). Each run is one of:
   invisible text is simply left out of the runs.
 - `[offset, object]`: an inline object standing for the buffer text at
   `offset`, e.g. `{"image": resource_id, "width": ..., "height": ...,
-  "alt": ..., "covers": n}`, or `{"minibuffer": view_id, "covers": n}` for a
+  "alt": ..., "covers": n}` (an image may have `"miniature": true`, and
+  the frontend then draws it small, as a preview: `doc/ACP.md` AT17), or `{"minibuffer": view_id, "covers": n}` for a
   minibuffer embedded in the text (7.5). A multi-line one also has
   `"lines": [fewest, most]`, which is how many lines of it are shown. It
   may have `"width": columns`, the most columns that it takes: the frontend

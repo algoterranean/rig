@@ -430,9 +430,11 @@ class Transcript:
         self.touch(entry)
         return entry
 
-    def user(self, text: str, sent: float | None = None) -> Entry:
-        """A prompt that was sent, at SENT, or now."""
-        entry = self._add(Entry("user"))
+    def user(self, text: str, sent: float | None = None, shown: Sequence[Shown] = ()) -> Entry:
+        """A prompt that was sent, at SENT, or now.  SHOWN are the pictures
+        that were attached to it, drawn in miniature under its words
+        (doc/ACP.md AT16)."""
+        entry = self._add(Entry("user", shown=tuple(shown)))
         entry.parts.append(text)
         entry.sent = time.time() if sent is None else sent
         return entry
@@ -660,15 +662,33 @@ class Transcript:
         entry.shown = tuple(found)
 
     def _chunk(self, kind: str, content: acp.Content, ident: str | None) -> Entry | None:
-        kept = self.keep(content) if kind == "agent" else None
-        if kept is not None:
+        pictured = kind == "agent" or (kind == "user" and isinstance(content, acp.Image))
+        kept = self.keep(content) if pictured else None
+        if kept is not None and kind == "agent":
             # A picture or a PDF in an agent's message is an entry of its
             # own, after what the message said before it.
             shown = Shown(kept[0], shown_name(None, content), kept[1])
             return self._add(Entry("shown", shown=(shown,)))
+        if kept is not None:
+            # A picture in a message of the user's, as a conversation that
+            # is loaded gives it, is drawn in miniature in that message, as
+            # it was when it was sent (doc/ACP.md AT16).
+            entry = self._message(kind, ident)
+            entry.shown = (*entry.shown, Shown(kept[0], shown_name(None, content), kept[1]))
+            self.touch(entry)
+            return entry
         text = words(content)
         if not text:
             return None
+        entry = self._message(kind, ident)
+        entry.parts.append(text)
+        entry.streaming = kind == "agent" and entry is self._last()
+        self.touch(entry)
+        return entry
+
+    def _message(self, kind: str, ident: str | None) -> Entry:
+        """The message of KIND that a chunk with the identifier IDENT goes
+        in, which is made if there is none."""
         entry: Entry | None = None
         if ident is not None:
             # Chunks with one identifier are one message, wherever they arrive.
@@ -680,9 +700,6 @@ class Transcript:
             entry = self._add(Entry(kind, ident=ident))
             if ident is not None:
                 self._messages[(kind, ident)] = entry
-        entry.parts.append(text)
-        entry.streaming = kind == "agent" and entry is self._last()
-        self.touch(entry)
         return entry
 
     def _last(self) -> Entry | None:
@@ -1482,6 +1499,32 @@ def _plan(entry: Entry) -> Drawn:
     return Drawn("".join(text), tuple(spans), marks=tuple(marks))
 
 
+def _user(entry: Entry, body: str, gap: str) -> Drawn:
+    """A message of the user's, and under its words, on its ground, a
+    miniature of each picture that was attached to it.  Each is its name
+    between brackets, in whose place a frontend draws the picture small;
+    one that draws none shows the name.  A click on one, or `RET` on it,
+    shows it enlarged (doc/ACP.md AT16, I6)."""
+    text = body
+    links: list[tuple[int, int, Mapping[str, Any]]] = []
+    pictures: list[tuple[int, int, Mapping[str, Any]]] = []
+    if entry.shown:
+        text = f"{body}\n" if body else ""
+        for index, item in enumerate(entry.shown):
+            if index:
+                text += " "
+            label = f"[{item.name}]"
+            at = len(gap) + len(text)
+            text += label
+            display = {"image": item.resource, "alt": item.name, "miniature": True}
+            pictures.append((at, at + len(label), {"display": display}))
+            # A click on a picture's right half is a click after it, on the
+            # space or the line's end, which the link takes in too.
+            links.append((at, at + len(label) + 1, {LINK: ("picture", item.resource, item.name)}))
+    marks = [*_said(text, len(gap)), *pictures]
+    return Drawn(f"{gap}{text}\n", links=tuple(links), marks=tuple(marks))
+
+
 def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, Mapping[str, Any]]]:
     """The marks of a message of the user's, BODY, which starts at AT:
     every line on the ground of `FACE_USER_MESSAGE`, with room above its
@@ -1619,7 +1662,7 @@ def _draw(
         return Drawn(f"{gap}{shown}\n", ((len(gap), len(gap) + len(shown), FACE_THOUGHT),))
     at = len(gap)
     if kind == "user":
-        return Drawn(f"{gap}{body}\n", marks=tuple(_said(body, at)))
+        return _user(entry, body, gap)
     # The agent's words are Markdown, drawn as such (doc/ACP.md 10.7), with
     # no dot before them, as the user's have none.
     marks: list[tuple[int, int, Mapping[str, Any]]] = []

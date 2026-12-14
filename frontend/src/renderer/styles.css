@@ -5,6 +5,9 @@
   --rig-space-2: 0.5em;
   --rig-space-3: 1em;
   --rig-space-4: 2em;
+  /* A picture in miniature: a preview over the input cell, and a picture
+     in a prompt that was sent (doc/ACP.md AT8, AT16). */
+  --rig-attachment-size: 3.5em;
 }
 
 html,
@@ -1938,6 +1941,18 @@ body {
   border-radius: 3px;
 }
 
+/* A picture that was attached to a prompt, in miniature under its words,
+   cut to a square as its preview over the input cell was (doc/ACP.md
+   AT16).  Two classes, to outweigh the size of a picture in a column. */
+.rig-image.rig-image-miniature {
+  width: var(--rig-attachment-size);
+  height: var(--rig-attachment-size);
+  max-height: none;
+  margin: var(--rig-space-1) 0;
+  object-fit: cover;
+  border-radius: 3px;
+}
+
 /* A click on a picture shows it enlarged (doc/ACP.md 10.10, I6); a click
    inside a PDF is its viewer's, so a button over its corner does. */
 .rig-capped .rig-image,
@@ -2316,7 +2331,6 @@ body {
    typed attaches, with an x that takes it out (doc/ACP.md 31.5).  Out of the
    flow, as what is under the border is, with room made over the field. */
 .rig-inline-has-above {
-  --rig-attachment-size: 3.5em;
   position: relative;
   margin-top: calc(var(--rig-attachment-size) + var(--rig-space-3));
 }

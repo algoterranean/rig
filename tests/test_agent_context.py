@@ -234,6 +234,10 @@ def test_what_was_attached_comes_first_and_is_shown_under_the_words(
         {"type": "resource_link", "uri": pasted.as_uri(), "name": "pasted-1.png"}
     ]
     assert only.shown(root) == "Attached: pasted-1.png"
+    # The pictures that the conversation draws are not named (doc/ACP.md AT16).
+    assert prompt.pictures() == (pasted,)
+    assert prompt.shown(root, pictured={pasted}) == "What is in @notes.txt?\n\nAttached: notes.txt"
+    assert only.shown(root, pictured={pasted}) == ""
 
 
 def test_the_files_that_words_name_are_listed_once_with_their_tokens(root: Path) -> None:

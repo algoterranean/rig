@@ -4121,7 +4121,7 @@ the model".
 |---|---|---|
 | AT11 | The button, `C-y` and `agent.add_file` put nothing in the words. The session keeps a list of the files that are attached to the prompt that is being typed, and the previews show it. A token that is typed is still read as before (12.1). | The owner's decision, made for a pasted picture and taken for every file that is attached, so that there is one way to attach. |
 | AT12 | When the prompt is sent, what is attached comes first in its blocks, in the order that it was attached, and the words after. A file that is attached and named by a typed token too is sent once, and the token stays in the words. | A picture does best before the words about it. The words still read as they were typed. |
-| AT13 | A prompt may be only what is attached, with no words. The conversation shows the line "Attached: notes.md, pasted-1.png" under the prompt's words, or in their place. | Nothing is sent that is not shown (12.1). |
+| AT13 | A prompt may be only what is attached, with no words. The conversation shows the line "Attached: notes.md" under the prompt's words, or in their place, for each file that it does not draw as a picture (AT16). | Nothing is sent that is not shown (12.1). |
 | AT14 | Sending the prompt empties the list. `agent.unqueue` brings back a queued prompt's attachments with its words. `M-p` brings back the words alone: the history is of text. | A queued prompt keeps its files. The history list is shared with the prompt area, which has no previews. |
 | AT15 | Where there is no input cell, the list is kept for the next prompt, which the prompt area asks for. | The terminal frontend can attach too, with no previews; the message says what was attached. |
 
@@ -4131,3 +4131,25 @@ the model".
 - Tests: `tests/test_agent_context.py` for the order of the blocks and the
   line under the words; `tests/test_agent.py` for each way to attach, a
   picture sent with no words, the x, and a prompt taken back.
+
+### 31.7 Pictures in a prompt that was sent
+
+The owner asked on 2026-12-14 to "show the image in miniature instead of
+saying 'attached:pasted-1.png'".
+
+| # | Decision | Reason |
+|---|---|---|
+| AT16 | Each picture that was attached to a prompt (PNG, JPEG, GIF or WebP, by the ending of its name) is drawn in miniature in the prompt's message, on its ground, under its words, all on one line. The "Attached:" line (AT13) names only the other files. Each picture is the row text `[pasted-1.png]`, its file's name between brackets, and an inline object stands in its place: `{"image": resource, "alt": name, "miniature": true}` (ENGINE 4.3). | What the owner asked for. The name is the one that the preview over the cell showed (AT8). |
+| AT17 | The Electron frontend draws a miniature as it draws the preview over the cell: cut to a square 3.5em high (`--rig-attachment-size`). A click on it, or `RET` on it, shows it enlarged, as I6 says. The terminal frontend shows the name between brackets. | The picture looks the same before and after it is sent (P3). The terminal frontend shows what is there in the same words (PL2). |
+| AT18 | The conversation keeps a copy of each picture, as it keeps a file that a tool read (I4). When a conversation is loaded, a picture in a message of the user's is drawn in miniature in that message too. A queued prompt still names its pictures in its line. | A pasted picture is removed when the session ends, and the copy keeps the conversation whole until then. |
+
+- `rig/agent/context.py`: `Prompt.pictures`, and `Prompt.shown` takes the
+  pictures that are drawn and leaves them out of the line.
+- `rig/agent/transcript.py`: `Transcript.user` takes the pictures, and
+  `_user` draws them. `Session._send` keeps them with `keep_file`.
+- The Electron frontend: the class `rig-image-miniature` in `view.ts` and
+  `styles.css`.
+- Tests: `tests/test_agent_context.py` for the line,
+  `tests/test_agent_transcript.py` for the drawing and a loaded prompt,
+  and `tests/test_agent.py` for what the frontend is told and for a click
+  that enlarges a picture.
