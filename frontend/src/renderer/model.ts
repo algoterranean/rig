@@ -3,6 +3,7 @@
 
 // A text run, or an inline object standing for buffer text (an image, a minibuffer).
 import type { GitInfo } from "./gitpanel.ts";
+import type { ConnectionsInfo } from "./connectionspanel.ts";
 import type { ContextInfo } from "./contextpanel.ts";
 import type { OutlineInfo } from "./outlinerows.ts";
 import type { KeyMenuDescription } from "./keymenu.ts";
@@ -239,6 +240,8 @@ export class FrameModel {
   outline: OutlineInfo | null = null;
   /** How full the context of the conversation on show is, while the options sidebar is shown (ACP 30.5). */
   context: ContextInfo | null = null;
+  /** The agents' sign-ins and MCP servers, while the options sidebar is shown (WORKSPACE 5.6). */
+  connections: ConnectionsInfo | null = null;
   faces = new Map<number, FaceAttrs>();
   // Images and other resources by id.  Drawing them is stage F3.
   resources = new Map<number, { kind: string; source: Record<string, unknown> }>();
@@ -334,6 +337,9 @@ export class FrameModel {
           break;
         case "context":
           this.context = a[0] as ContextInfo | null;
+          break;
+        case "connections":
+          this.connections = a[0] as ConnectionsInfo | null;
           break;
         case "files_changed":
           this.filesChanged += 1;
