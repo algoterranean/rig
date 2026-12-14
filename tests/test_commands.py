@@ -606,7 +606,13 @@ def test_history(ui: HeadlessUI) -> None:
     assert ui.prompt == "Name: grace"
     ui.keys("M-n")
     assert ui.prompt == "Name: "
-    ui.keys("M-p", "<return>")
+    # What was typed before stepping back is there again past the newest entry.
+    ui.type("gr")
+    ui.keys("M-n")  # nothing after it: it stays
+    assert ui.prompt == "Name: gr"
+    ui.keys("M-p", "M-p", "M-n", "M-n")
+    assert ui.prompt == "Name: gr"
+    ui.keys("C-a", "C-k", "M-p", "<return>")
     assert ui.client.eval("log") == "['ada', 'grace', 'grace']"
     assert ui.client.eval("ed.histories['t-names']") == "['ada', 'grace']"  # no adjacent repeats
 

@@ -1381,6 +1381,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.minibuffer.Minibuffer.recalled",
+   "kind": "property",
+   "signature": "(self) -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.minibuffer.Minibuffer.result",
    "kind": "method",
    "signature": "(self) -> 'str'",

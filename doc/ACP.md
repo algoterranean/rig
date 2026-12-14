@@ -601,7 +601,16 @@ being typed.
   as `yank` does (section 31).
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
-  It is kept in memory only. `rig/history.py` writes every named history to
+  So do the arrows, as at a shell's prompt (ALG-232): `<up>` on the cell's
+  first row goes back a prompt, and `<down>` on its last row comes forward
+  one. Elsewhere in the cell they move by a row. A prompt that is brought
+  back has the cursor at the end of its first line, so that the next `<up>`
+  goes on to the one before. Past the newest prompt is what was being typed
+  when `<up>` or `M-p` was first pressed, so that a draft is not lost. While
+  the cell holds a prompt as it was brought back, the arrows go on through
+  the prompts even where it has candidates, as `/compact` does; once it is
+  changed, they choose among the candidates again.
+  The list is kept in memory only. `rig/history.py` writes every named history to
   `history.json` while `history_persist` is on, which is the default, and a
   prompt is part of a conversation (A10). Section 17 describes the change
   that keeps this list out of the file. The prompt area uses the same list,

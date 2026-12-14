@@ -2182,6 +2182,59 @@ def test_a_mode_that_does_not_ask(ui: HeadlessUI, project: Path, tmp_path: Path)
     )
 
 
+def test_the_arrows_go_through_the_earlier_prompts(ui: HeadlessUI, project: Path) -> None:
+    # ALG-232: <up> on the first row of the cell goes back through the
+    # prompts sent before, and <down> on its last row comes forward again.
+    start(ui, project)
+    ui.eval("ed.histories['agent'] = ['/compact', 'one\\ntwo', 'three']")
+
+    def cell() -> tuple[str, int]:
+        return value(ui, f"({S}.cell.text, {S}.cell.view.cursor.pos)")
+
+    ui.type("draft")
+    ui.keys("<up>")
+    assert cell() == ("three", 5)
+    # An entry of several lines is gone into at the end of its first line,
+    # so that the next <up> goes on to the entry before it.
+    ui.keys("<up>")
+    assert cell() == ("one\ntwo", 3)
+    ui.keys("<up>")
+    assert cell() == ("/compact", 8)
+    # It has candidates, as the command is offered after the slash, but the
+    # arrows go on through the prompts while it is as it was brought back.
+    until(ui, lambda: ui.model.popup is not None)
+    ui.keys("<up>")  # there is no prompt before the first
+    assert cell() == ("/compact", 8)
+    ui.keys("<down>")
+    assert cell() == ("one\ntwo", 7)
+    # Inside an entry of several lines, the arrows move by a line.
+    ui.keys("<up>")
+    assert cell() == ("one\ntwo", 3)
+    ui.keys("<down>")
+    assert cell() == ("one\ntwo", 7)
+    ui.keys("<down>")
+    assert cell() == ("three", 5)
+    # Past the last prompt is what was being typed, which is kept.
+    ui.keys("<down>")
+    assert cell() == ("draft", 5)
+    ui.keys("<down>")
+    assert cell() == ("draft", 5)
+    ui.keys("C-j")
+    ui.type("more")
+    ui.keys("<up>")
+    assert cell() == ("draft\nmore", 4)
+    # A recalled prompt that is changed is the user's: its candidates take
+    # the arrows again.
+    ui.keys("<up>", "<up>", "<up>", "<up>")
+    assert cell()[0] == "/compact"
+    ui.type("x")
+    ui.keys("C-a", "C-k")
+    ui.type("/")
+    until(ui, lambda: ui.model.popup is not None and len(ui.model.popup["items"]) == 2)
+    ui.keys("<down>")
+    assert ui.model.popup["selected"] == 0 and cell()[0] == "/"
+
+
 def test_the_completer_of_the_input_cell(ui: HeadlessUI, project: Path) -> None:
     (project / "src").mkdir()
     (project / "src" / "marker.py").write_text("x = 1\n")
