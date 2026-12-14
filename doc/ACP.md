@@ -732,6 +732,15 @@ for by the user, after the Markdown of 10.7.
   in a tool's line the command that is run or the words in quotes. A
   face's `family` may name a generic family, such as `system-ui` or
   `monospace`, which is then not quoted.
+- **A command is coloured as a shell script.** The command of a tool call
+  that runs one is in the faces that the mode `shell` gives it, over
+  `agent-literal`: its strings, comments, variables and builtins in the
+  theme's faces of syntax, from the parse tree of `bash` where the grammar
+  can be loaded and from the mode's table otherwise. The user asked for it
+  in ALG-231. A command longer than 10,000 characters is not coloured
+  (`COMMAND_COLOURS`). A tool call's line is not Markdown: its span is
+  `plain` (ENGINE 5.4), so the colours of the mode's Markdown are not laid
+  under it, and the backticks and stars of a command are not code or bold.
 - **No headings and no dots.** A message has no line that names who said
   it, and nothing is drawn before it. The user's messages are on a ground
   of their own, which sets them apart. Each message once began with a

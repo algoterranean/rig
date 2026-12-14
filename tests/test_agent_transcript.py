@@ -503,6 +503,57 @@ def test_what_is_literal_in_a_tool_call_is_in_a_face_of_fixed_widths() -> None:
     ]
 
 
+def test_a_command_is_coloured_as_the_shell_would_colour_it() -> None:
+    transcript = Transcript("A")
+    transcript.apply(acp.ToolCall("t1", "echo 'a `b` c' # done", kind="execute"))
+    drawn = transcript.draw(transcript.entries[0])
+    found: dict[str, list[str]] = {}
+    for start, end, face in drawn.spans:
+        found.setdefault(drawn.text[start:end], []).append(face)
+    # Each piece of the command is literal, and its strings and comments are
+    # in the faces of the syntax over that.
+    assert found["'a `b` c'"] == ["agent-literal", "string"]
+    assert found["# done"] == ["agent-literal", "comment"]
+    command = range(drawn.text.index("echo"), drawn.text.index("done") + 4)
+    literal = {at for a, b, face in drawn.spans if face == "agent-literal" for at in range(a, b)}
+    assert set(command) <= literal
+
+
+def test_a_tool_calls_line_is_not_coloured_as_markdown() -> None:
+    from rig.display.faces import FaceTable
+    from rig.display.view import build_line
+    from rig.modes.docs import MarkdownMode
+    from rig.text.buffer import Buffer
+
+    transcript = Transcript("A")
+    transcript.apply(acp.ToolCall("t1", "ls **a** *b*", kind="execute"))
+    transcript.apply(chunk("Then `c`.\n"))
+    transcript.apply(acp.ToolCall("t2", "Read `d`", kind="read"))
+    buffer = Buffer("c", whole(transcript))
+    buffer.set_mode(MarkdownMode)
+    layer = buffer.layer("x")
+    for entry in transcript.entries:
+        drawn = transcript.draw(entry)
+        base = buffer.text.index(drawn.text)
+        for start, end, face in drawn.spans:
+            layer.add(base + start, base + end, face=face)
+        for start, end, props in drawn.marks:
+            layer.add(base + start, base + end, **props)
+    faces = FaceTable()
+    string = faces.attrs(faces.id_for("string"))["fg"]
+    lines = buffer.text.split("\n")
+    for line, text in enumerate(lines, 1):
+        _, runs = build_line(buffer, line, faces, list(buffer.providers))
+        marked = [
+            run[1]
+            for run in runs
+            if faces.attrs(run[2]).get("fg") == string
+            or {"weight", "slant"} & set(faces.attrs(run[2]))
+        ]
+        # The agent's message is Markdown, and a tool call's line is not.
+        assert marked == (["c"] if text.startswith("Then") else []), text
+
+
 def test_a_folded_output_is_short_and_an_open_one_is_whole() -> None:
     rows = ["", "Links: " + "x" * 300, "", "", "found it", "", "then", "last"]
     entry = Transcript("A").apply(
@@ -886,8 +937,12 @@ def test_tool_calls_that_follow_one_another_are_a_group_that_opens() -> None:
     # its changes, with a sign that it opens.
     assert whole(transcript) == "go\n\nCreated, read, and edited demo.txt, ran 2 commands  +3\n"
     head = transcript.draw(transcript.entries[1])
-    # The sign is before the line, as the file tree has it.
-    assert head.marks == ((1, 1, {"before_text": "▸ ", "face": "clickable"}),)
+    # The sign is before the line, as the file tree has it.  The line is
+    # not Markdown.
+    assert head.marks == (
+        (1, 1, {"before_text": "▸ ", "face": "clickable"}),
+        (1, 55, {"plain": True}),
+    )
     # Open: a line for each, in a box with a rule between them.  The box is
     # rounded at its top and its bottom.
     transcript.toggle_group(transcript.entries[3])  # any of them opens it

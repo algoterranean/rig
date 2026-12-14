@@ -836,7 +836,9 @@ Two mechanisms, deliberately separate:
   `before_text`/`after_text` for virtual text, `display` to show an inline
   object such as an image in place of the text, `gutter` to put a mark in a
   gutter column on the span's first line (4.3), and `line` for
-  paragraph-level attributes and for blocks drawn below the line (4.3). Used for
+  paragraph-level attributes and for blocks drawn below the line (4.3), and
+  `plain` for text that the decoration providers below do not colour, such as
+  a command that a conversation shows in a buffer of Markdown. Used for
   search matches, diagnostics, clickable text. Stored in a sorted list per
   layer at first; an interval tree if profiling asks for it.
 - **Decoration providers** compute faces on demand for a range of lines and
