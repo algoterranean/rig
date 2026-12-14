@@ -46,7 +46,7 @@ All by the user, 2026-11-27, unless a reason says otherwise.
 | W5 | Editor tabs are per window, as in VS Code. | |
 | W6 | In scope: tabs, git actions with side-by-side diffs, session restore. Out: section 1's non-goals. | |
 | W7 | The meta bar holds a field and toggles for the sidebars. The field ran `M-x` at first; since ALG-19 it searches everything (`doc/SEARCH.md`). | |
-| W8 | The options sidebar is built as a region that can be shown and hidden, and is empty. | Its contents are to be decided later. ALG-38 decided them: it holds the outline (5.6). |
+| W8 | The options sidebar is built as a region that can be shown and hidden, and is empty. | Its contents are to be decided later. ALG-38 decided them: it holds the outline (5.6). ALG-226 added the connections panel under it. |
 | W9 | One engine holds every project. The kill ring, configuration, extensions and key bindings are shared. | Proposed here. Switching is then instant and nothing has to be handed between processes. |
 | W10 | The user-facing word is "project". In engine code the class is `Workspace`. | `rig/project.py` already means a directory's `.rig/settings.toml` (ENGINE D31). |
 | W11 | The two sides of a diff are not kept level row for row. They scroll together by matching lines. | Level rows need filler the protocol cannot ask for yet. ALG-40 left it so: the filler is to be designed with the hidden lines of ALG-38, as one change to the `lines` event (section 8.7). |
@@ -510,7 +510,8 @@ alone.
 ### 5.6 Options sidebar
 
 The options sidebar holds the outline (ALG-38): the symbols of the buffer in
-the focused window, as a tree. It is hidden by default.
+the focused window, as a tree. Under it is the connections panel (ALG-226),
+which comes after the outline below. It is hidden by default.
 
 - The symbols are those of `buf.syntax.symbols()` (ENGINE 5.9): the
   functions, classes and types of code, and the headings of a document. A
@@ -571,6 +572,78 @@ the same symbols are listed by `symbol.search` (`doc/SEARCH.md` 4).
 
 Nothing is worked out for the outline while the options sidebar is hidden.
 
+#### The connections panel (ALG-226)
+
+At the bottom of the options sidebar, under the outline, the connections
+panel lists what the agents of the current project are connected to: each
+agent's sign-in, and its MCP servers. The owner decided these on 2026-12-14:
+
+- "API connections" means the agent's sign-in only, and not Rig's own
+  connections to services such as GitHub and Linear.
+- The panel lists the servers of every session of the project, and not only
+  those of the conversation on show.
+- Rig reads the agent's servers from the agent's settings files. It
+  therefore shows what is configured, and not what has connected.
+- A server's row shows its name, where it is configured, its state, and how
+  many tools it gives.
+
+So the options sidebar holds something of the project, where INTERFACE L1
+keeps it for the focused buffer. L1 records the exception.
+
+- The panel has a group for each agent that has a session in the current
+  project, in the order of each agent's oldest session. The group's heading
+  is the agent's name. With no session, the panel says "No conversation
+  with an agent in this project" (INTERFACE X5).
+- The first row of a group is the agent's sign-in, in the words of the
+  conversation's header (`login.billing`): "Signed in: …", "Not signed in",
+  "Billed through …", or "Sign-in not reported" when the agent has not said.
+  No key is ever shown.
+- After it comes a row for each MCP server, with a dot in the colour of its
+  state, its name, and a line that gives its source, its state in words
+  (INTERFACE C2), and its tools where Rig knows how many there are.
+
+| Source | Where the server is configured | Agent |
+|---|---|---|
+| Rig | Rig's own server of buffer tools (doc/ACP.md 28). | Every agent. |
+| project | `.mcp.json` at the project's root; `.codex/config.toml` there. | Claude; Codex. |
+| local | The project's entry in `~/.claude.json`. | Claude. |
+| user | `mcpServers` in `~/.claude.json`; `[mcp_servers]` in `~/.codex/config.toml`. | Claude; Codex. |
+
+| State | Face | Means |
+|---|---|---|
+| connected | `added` | Rig's server: an agent of the group asked it for its tools (doc/ACP.md 28.6). |
+| starting | `dim` | Rig's server: passed to the agent, which has not asked for its tools yet. |
+| failed | `error` | The agent said that the server did not start. |
+| needs sign-in | `warning` | The agent said that the server needs to be authenticated. |
+| configured | `dim` | In a settings file. Rig cannot tell whether it connected, because ACP does not say. |
+| off | `dim` | Turned off in its settings file, or `agent_buffer_tools` is off for Rig's. |
+
+- The agent says that a server failed or needs sign-in in a notice (ACP's
+  `notice` update), whose title names the server: `MCP server "rig" failed
+  to start`. `claude-agent-acp` sends one only for the servers that Rig
+  passes, so in practice only Rig's own server can be failed. For the other
+  servers, the panel says only what the settings files say.
+- Rig's server is connected if any session of the group has its tools,
+  failed if none has them and one failed, and starting otherwise. Its tools
+  are counted, and no other server's are, because Rig does not know them.
+- Rig reads only a server's name and whether it is turned off. It never
+  reads the command, the address, the environment or the headers into a
+  row, because they can hold a token.
+- A server that is in none of these files is not listed. That includes the
+  connectors of claude.ai, which are kept by Anthropic and not in a file,
+  and the servers of plugins.
+- A click on a server that failed, or that needs sign-in, says in a message
+  what the agent said of it. Other rows take no click.
+- `agent.connections` lists every row: in a menu of lines in the Electron
+  frontend, and as a message in the terminal frontend, which has no
+  sidebars (INTERFACE P2, PL2). Given a server's name, it says that row
+  alone, which is what a click runs.
+- The settings files are read at most once in 5 seconds, and only while the
+  sidebar is shown (INTERFACE L3). A change to one of them shows within
+  that time.
+- The panel is as tall as its rows, up to a third of the sidebar, and
+  scrolls beyond that. It stays at the bottom while the outline is folded.
+
 ### 5.7 Status bar
 
 One strip across the bottom of the frame.
@@ -611,6 +684,7 @@ Engine to frontend, in `redraw`:
 | `["files_changed", workspace]` | Listings the frontend holds for this project may be out of date: ask again. |
 | `["outline", {"view", "name", "symbols"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, first, last]` in the order of the text, where `depth` is 0 for a symbol with no parent, and `first` and `last` are the lines of the whole symbol. `null` while the options sidebar is hidden or the outline is folded under its heading. Sent again when the window, the buffer or the symbols change. The frontend marks the row that holds the cursor itself: it has the cursor's line from `selections`, so that moving the cursor sends nothing more. |
 | `["context", {"title", "used", "size", "parts", "cost"} or null]` | The context panel at the top of the options sidebar (`doc/ACP.md` 30.5): how full the context of the conversation in the described window is. `null` while the options sidebar is hidden, and for a buffer that is not a conversation. Sent again when the figures change. |
+| `["connections", {"groups": [{"title", "rows": [{"name", "state", "detail", "title", "command", "args"}]}], "empty"} or null]` | The connections panel at the bottom of the options sidebar (5.6). `state` is one of `signed-in`, `signed-out`, `unknown`, `connected`, `starting`, `failed`, `needs-auth`, `configured` and `off`, and gives only the dot's colour: the words are in `name` and `detail`. `title` is the row's tooltip. A row that takes a click has `command` and `args`, which the frontend runs with `engine.call`. `empty` is what the panel says when there is no group. `null` while the options sidebar is hidden. Sent again when a row changes. |
 
 Two notifications outside `redraw`. `ui.focus("files")` asks the frontend
 to give the keyboard to its file tree, `ui.focus("git")` to its git panel,
