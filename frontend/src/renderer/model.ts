@@ -180,6 +180,8 @@ export interface PanelInfo {
 export interface RegionState {
   shown: boolean;
   width?: number;
+  /** The options sidebar's: whether the outline is folded under its heading (WORKSPACE 5.6). */
+  outline_folded?: boolean;
 }
 
 /** A project, as the project sidebar lists it. */

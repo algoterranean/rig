@@ -238,6 +238,8 @@ export const SYMBOLS: Record<string, string[]> = {
   "new-folder": ["M2 4h4l1.5 1.5H14v7H2z", "M10.5 7.5v3", "M9 9h3"],
   // A box with a bar: everything folded.
   "fold-all": ["M3 3.5h10v9H3z", "M5.5 8h5"],
+  // A box with a cross: everything unfolded.
+  "unfold-all": ["M3 3.5h10v9H3z", "M5.5 8h5", "M8 5.5v5"],
   // A window over another: float the panel.
   float: ["M2.5 6.5h7.5v6.5H2.5z", "M6 6.5V3h7.5v6.5H10"],
   // A frame with its bottom part marked off: dock the panel at the bottom.

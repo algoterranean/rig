@@ -159,6 +159,10 @@ export class Workbench {
   readonly outline: Outline;
   /** How full the context of the conversation on show is, above the outline. */
   readonly context: ContextPanel;
+  /** The outline's heading folds the outline under it (`view.toggle_outline`). */
+  private readonly outlineToggle: HTMLButtonElement;
+  private readonly outlineTwist: HTMLSpanElement;
+  private readonly outlineBody: HTMLDivElement;
   private dragging: Sidebar | null = null;
 
   /** `main` is where the views go; `messages` is the message strip, which sits in the status bar. */
@@ -265,10 +269,25 @@ export class Workbench {
     this.outline = new Outline({
       choose: (index, name) => host.outline(index, name),
       refocus: () => host.refocus(),
+      command: (name) => host.command(name),
     });
-    const outlineBody = el("div", "rig-pane-body rig-outline-body");
-    outlineBody.append(this.outline.element);
-    options.append(this.context.element, this.heading("Outline"), outlineBody);
+    this.outlineBody = el("div", "rig-pane-body rig-outline-body");
+    this.outlineBody.id = "rig-outline-body";
+    this.outlineBody.append(this.outline.element);
+    // Its heading has a twist at its left, as a row that folds has (INTERFACE X2):
+    // a click on the heading folds the outline under it.  The button at its right
+    // folds the rows at the top of the outline.
+    const outlineHeading = el("div", "rig-sidebar-heading rig-pane-heading rig-outline-heading");
+    this.outlineToggle = el("button", "rig-outline-toggle");
+    this.outlineToggle.type = "button";
+    this.outlineToggle.setAttribute("aria-controls", this.outlineBody.id);
+    this.outlineTwist = el("span", "rig-outline-twist");
+    this.outlineToggle.append(this.outlineTwist, el("span", "rig-outline-title"));
+    (this.outlineToggle.lastChild as HTMLSpanElement).textContent = "Outline";
+    this.outlineToggle.addEventListener("click", () => host.command("view.toggle_outline"));
+    outlineHeading.append(this.outlineToggle, this.outline.tools);
+    options.append(this.context.element, outlineHeading, this.outlineBody);
+    this.drawOutlineFolded(false);
 
     this.sidebars.set("project", project).set("details", details).set("options", options);
     for (const name of SIDEBARS) this.resizers.set(name, this.resizer(name));
@@ -414,12 +433,22 @@ export class Workbench {
       const width = regions[name]?.width;
       if (typeof width === "number" && this.dragging !== name) sidebar.style.width = `${width}em`;
     }
+    this.drawOutlineFolded(regions["options"]?.outline_folded === true);
     // With the status bar hidden its strip is still where messages are shown.
     this.statusBar.classList.toggle("rig-status-plain", !shown("status"));
     for (const [region, button] of this.toggles) {
       button.classList.toggle("rig-on", shown(region));
       button.setAttribute("aria-pressed", shown(region) ? "true" : "false");
     }
+  }
+
+  /** The outline folded under its heading, or not: its rows and its button go with it. */
+  private drawOutlineFolded(folded: boolean): void {
+    this.outlineTwist.textContent = folded ? "▸" : "▾";
+    this.outlineToggle.setAttribute("aria-expanded", folded ? "false" : "true");
+    this.outlineToggle.title = folded ? "Unfold the outline" : "Fold the outline";
+    this.outlineBody.hidden = folded;
+    this.outline.tools.hidden = folded;
   }
 
   private updateWorkspaces(workspaces: WorkspaceInfo[]): void {
@@ -578,6 +607,17 @@ export class Workbench {
       tree: this.files.snapshot(),
       gitPanel: this.git.snapshot(),
       outline: this.outline.snapshot(),
+      outlineHeading: (() => {
+        const r = this.outlineToggle.getBoundingClientRect();
+        return {
+          twist: this.outlineTwist.textContent,
+          expanded: this.outlineToggle.getAttribute("aria-expanded"),
+          bodyHidden: this.outlineBody.hidden,
+          toolsHidden: this.outline.tools.hidden,
+          at: [r.left + r.width / 2, r.top + r.height / 2],
+          size: [r.width, r.height],
+        };
+      })(),
       context: this.context.snapshot(),
       centre: this.centre.textContent,
       toggles: Object.fromEntries([...this.toggles].map(([name, button]) => [name, button.classList.contains("rig-on")])),

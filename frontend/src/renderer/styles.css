@@ -643,6 +643,37 @@ body {
   background: var(--rig-hover);
 }
 
+/* The outline's heading folds the outline under it (WORKSPACE 5.6): the
+   twist and the word are one button, as wide as the heading leaves, and as
+   tall as a target of a click is at least (INTERFACE K7). */
+.rig-outline-heading {
+  padding-left: var(--rig-space-1);
+}
+
+.rig-outline-toggle {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rig-outline-twist {
+  flex: none;
+  width: 1.4em;
+  text-align: center;
+  opacity: 0.7;
+}
+
 .rig-pane-hint {
   padding: 0.6em 0.9em;
   color: var(--rig-dim);
@@ -780,6 +811,7 @@ body {
 /* `display` on these would otherwise outdo the `hidden` attribute. */
 .rig-git-list[hidden],
 .rig-pane-hint[hidden],
+.rig-pane-tools[hidden],
 .rig-pane-tool[hidden] {
   display: none;
 }

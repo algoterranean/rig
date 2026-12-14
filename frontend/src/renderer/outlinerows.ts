@@ -51,6 +51,37 @@ export function pathOf(symbols: OutlineSymbol[], index: number): string {
   return names.join("\u0000");
 }
 
+/** The paths of the rows at the top of the outline that have rows under them. */
+export function topParents(symbols: OutlineSymbol[]): string[] {
+  const found: string[] = [];
+  for (let i = 0; i < symbols.length; i++) {
+    if (depth(symbols, i) === 0 && hasChildren(symbols, i)) found.push(pathOf(symbols, i));
+  }
+  return found;
+}
+
+/** Whether every row at the top that has rows under it is folded.  False when there is none. */
+export function topFolded(symbols: OutlineSymbol[], folded: ReadonlySet<string>): boolean {
+  const top = topParents(symbols);
+  return top.length > 0 && top.every((path) => folded.has(path));
+}
+
+/**
+ * What is folded once the rows at the top are folded together
+ * (`view.fold_outline_rows`): every one of them that has rows under it, or,
+ * if they all were folded, none of them.  The folds of rows further down are
+ * kept, as they are when a row is unfolded by hand.
+ */
+export function foldTop(symbols: OutlineSymbol[], folded: ReadonlySet<string>): Set<string> {
+  const next = new Set(folded);
+  const unfold = topFolded(symbols, folded);
+  for (const path of topParents(symbols)) {
+    if (unfold) next.delete(path);
+    else next.add(path);
+  }
+  return next;
+}
+
 /** The indexes of the symbols on show: those not under a folded one. */
 export function shownRows(symbols: OutlineSymbol[], folded: ReadonlySet<string>): number[] {
   const shown: number[] = [];

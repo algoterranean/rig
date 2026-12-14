@@ -59,6 +59,7 @@ class Session:
         self.clipboard_files: list[str] = []
         self.clipboard_image: bytes | None = None
         self.open_frame_requests = 0
+        self.outline_rows_folded = 0  # how many times `ui.fold_outline_rows` asked
         self.scale: int | None = None  # the last `ui.scale`, in percent
         self.on_redraw: Callable[[], None] | None = None
         self._reported: dict[int, tuple[int, int, int]] = {}
@@ -151,6 +152,9 @@ class Session:
             return
         if method == "ui.open_frame":
             self.open_frame_requests += 1
+            return
+        if method == "ui.fold_outline_rows":
+            self.outline_rows_folded += 1
             return
         if method == "ui.scale":
             self.scale = int(params[0])

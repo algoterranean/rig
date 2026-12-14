@@ -3362,6 +3362,41 @@ export async function runSmoke(
               JSON.stringify(foldedAgain) === JSON.stringify(foldedRows),
             { foldedRows, markedFolded, foldedAgain, unfolded },
           );
+          // The button in the heading folds the rows at the top, and unfolds them once they all are;
+          // a click on the heading folds the outline under it, and the engine keeps that (WORKSPACE 5.6).
+          interface FoldRows { label: string; title: string; symbol: string; disabled: boolean; at: number[]; size: number[] }
+          interface Heading { twist: string; expanded: string; bodyHidden: boolean; toolsHidden: boolean; at: number[]; size: number[] }
+          const heading = async () =>
+            (await js<{ workbench: { outline: { foldRows: FoldRows; rows: OutlineRow[] }; outlineHeading: Heading } }>("window.rigDebug.snapshot()")).workbench;
+          const atFirst = await heading();
+          await mouseAt(atFirst.outline.foldRows.at[0] ?? 0, atFirst.outline.foldRows.at[1] ?? 0);
+          await settle();
+          const topFolded = await heading();
+          await shot("16e-outline-rows-folded");
+          await mouseAt(topFolded.outline.foldRows.at[0] ?? 0, topFolded.outline.foldRows.at[1] ?? 0);
+          await settle();
+          const topUnfolded = await heading();
+          await mouseAt(atFirst.outlineHeading.at[0] ?? 0, atFirst.outlineHeading.at[1] ?? 0);
+          await settle();
+          const outlineFolded = await heading();
+          const keptFolded = await pyText("_wf.regions['options']['outline_folded']");
+          await shot("16f-outline-folded");
+          await mouseAt(atFirst.outlineHeading.at[0] ?? 0, atFirst.outlineHeading.at[1] ?? 0);
+          await settle();
+          const outlineBack = await heading();
+          const names = (shown: { outline: { rows: OutlineRow[] } }) => JSON.stringify(shown.outline.rows.map((r) => r.name));
+          check(
+            "outline.the_heading_folds_the_outline_and_its_button_folds_the_rows_at_the_top",
+            atFirst.outlineHeading.twist === "▾" && atFirst.outlineHeading.expanded === "true" &&
+              atFirst.outline.foldRows.symbol === "fold-all" && atFirst.outline.foldRows.title === "Fold every row" && !atFirst.outline.foldRows.disabled &&
+              (atFirst.outline.foldRows.size[0] ?? 0) >= 24 && (atFirst.outlineHeading.size[1] ?? 0) >= 24 &&
+              names(topFolded) === '["Shape","main"]' && topFolded.outline.foldRows.symbol === "unfold-all" && topFolded.outline.foldRows.title === "Unfold every row" &&
+              names(topUnfolded) === '["Shape","area","draw","main"]' &&
+              outlineFolded.outlineHeading.twist === "▸" && outlineFolded.outlineHeading.expanded === "false" &&
+              outlineFolded.outlineHeading.bodyHidden && outlineFolded.outlineHeading.toolsHidden && keptFolded === "True" &&
+              !outlineBack.outlineHeading.bodyHidden && names(outlineBack) === '["Shape","area","draw","main"]',
+            { atFirst, topFolded: names(topFolded), topUnfolded: names(topUnfolded), outlineFolded: outlineFolded.outlineHeading, keptFolded, outlineBack: names(outlineBack) },
+          );
           // With the keyboard: the arrows move over the rows and return goes to one, and the engine hears no key.
           // The sidebar is hidden first: the command shows it, and the keyboard
           // is the outline's once the symbols have arrived, which is after the command.

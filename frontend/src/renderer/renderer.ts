@@ -552,6 +552,8 @@ rpc.onNotification("ui.focus", (what) => {
   if (what === "git") workbench.focusGit();
   if (what === "outline") workbench.focusOutline();
 });
+// `view.fold_outline_rows`: the rows at the top of the outline fold, or unfold.
+rpc.onNotification("ui.fold_outline_rows", () => workbench.outline.foldTopRows());
 // While the file tree or the git panel has the keyboard, bare keys are its own.
 input.intercept = (event) => {
   if (mediaOverlay.key(event)) return true;

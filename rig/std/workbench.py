@@ -56,6 +56,12 @@ def toggle_options_sidebar() -> None:
     _toggle("options")
 
 
+def _show_outline(frame: Frame) -> None:
+    """Show the options sidebar, and the outline unfolded in it."""
+    frame.regions["options"]["outline_folded"] = False
+    workbench.set_region(frame, "options", True)
+
+
 @command(name="view.focus_outline")
 def focus_outline() -> None:
     """Show the options sidebar and move the keyboard to the outline in it:
@@ -63,8 +69,34 @@ def focus_outline() -> None:
     frame = _frame()
     if frame.conn is None:
         raise RigError("This frontend has no outline")
-    workbench.set_region(frame, "options", True)
+    _show_outline(frame)
     frame.conn.notify("ui.focus", "outline")
+
+
+@command(name="view.toggle_outline")
+def toggle_outline() -> None:
+    """Fold the outline under its heading in the options sidebar, or unfold
+    it.  With the sidebar hidden, show the sidebar and the outline in it."""
+    frame = _frame()
+    options = frame.regions["options"]
+    if not options["shown"] or options["outline_folded"]:
+        _show_outline(frame)
+        return
+    options["outline_folded"] = True
+    frame.schedule_update()
+
+
+@command(name="view.fold_outline_rows")
+def fold_outline_rows() -> None:
+    """Fold every row at the top of the outline, so that only those rows are
+    shown: the turns of a conversation, without their tool calls.  If they
+    are all folded, unfold them.  Which rows are folded is the frontend's
+    own (WORKSPACE 5.6), so it is told to do it."""
+    frame = _frame()
+    if frame.conn is None:
+        raise RigError("This frontend has no outline")
+    _show_outline(frame)
+    frame.conn.notify("ui.fold_outline_rows")
 
 
 @command(name="view.toggle_status_bar")

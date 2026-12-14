@@ -123,6 +123,8 @@ def test_projects_files_windows_tabs_and_cursors_come_back(tmp_path: Path, tree:
         ui.eval("_f.root.ratios = [0.3, 0.7]; _f.schedule_update()")
         ui.client.notify("ui.region", "details", None, 23.5)
         ui.call("view.toggle_project_sidebar")
+        ui.call("view.toggle_outline")  # shows the options sidebar
+        ui.call("view.toggle_outline")  # and folds its outline
         stop(ui)
     with engine(data) as ui:
         after = state(ui)
@@ -131,6 +133,7 @@ def test_projects_files_windows_tabs_and_cursors_come_back(tmp_path: Path, tree:
         assert value(ui, "[round(r, 2) for r in _f.root.ratios]") == [0.3, 0.7]
         assert ui.model.regions["details"]["width"] == 23.5
         assert ui.model.regions["project"]["shown"] is False
+        assert ui.model.regions["options"]["outline_folded"] is True
         # The frontend was told of it as of any layout: two windows, with their tabs.
         assert [tab["title"] for tab in ui.view.info["tabs"]] == ALL
         # A tab that was not showing has the cursor it had: the split gave
