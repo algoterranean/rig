@@ -2301,14 +2301,21 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     assert sent["params"]["clientCapabilities"]["elicitation"] == {"form": {}}
     send(ui, "form")
     until(ui, lambda: "Branch name" in ui.prompt_label())
-    assert ui.prompt_label() == "Branch name (1 of 5): "
+    assert (
+        ui.prompt_label() == "Branch name (1 of 5, <prior> and <next> go between the questions): "
+    )
     # A field that must be filled in is asked again while it is empty.
     ui.keys("<return>")
     until(ui, lambda: "Branch name wants something" in ui.message)
     ui.type("alg-49")
     ui.keys("<return>")
     # A number has its default, and what is not a number is asked again.
-    until(ui, lambda: ui.prompt_label() == "How many (2 of 5): ")
+    until(
+        ui,
+        lambda: (
+            ui.prompt_label() == "How many (2 of 5, <prior> and <next> go between the questions): "
+        ),
+    )
     ui.keys("C-a", "C-k")
     ui.type("many")
     ui.keys("<return>")
@@ -2316,14 +2323,29 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     ui.keys("C-a", "C-k")
     ui.type("3")
     ui.keys("<return>")
-    until(ui, lambda: ui.prompt_label() == "Push it (3 of 5, yes or no): ")
+    until(
+        ui,
+        lambda: (
+            ui.prompt_label()
+            == "Push it (3 of 5, yes or no, <prior> and <next> go between the questions): "
+        ),
+    )
     ui.type("no")
     ui.keys("<return>")
     # A value is chosen by what it is called.
-    until(ui, lambda: ui.prompt_label() == "Kind (4 of 5): ")
+    until(
+        ui,
+        lambda: ui.prompt_label() == "Kind (4 of 5, <prior> and <next> go between the questions): ",
+    )
     ui.type("A feature")
     ui.keys("<return>")
-    until(ui, lambda: ui.prompt_label() == "Note (5 of 5, may be empty): ")
+    until(
+        ui,
+        lambda: (
+            ui.prompt_label()
+            == "Note (5 of 5, may be empty, <prior> and <next> go between the questions): "
+        ),
+    )
     ui.keys("<return>")
     wait_for(ui, "idle")
     wanted = {
@@ -2332,6 +2354,23 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     }
     assert answers(record)[-1] == wanted
     assert f"The form gave {json.dumps(wanted, sort_keys=True)}." in text(ui)
+    # A question that must be answered may be passed with <next>, and is
+    # asked again when the last one is answered.
+    send(ui, "form")
+    until(ui, lambda: "Branch name" in ui.prompt_label())
+    ui.keys("<next>")
+    until(ui, lambda: "How many" in ui.prompt_label())
+    ui.keys("<next>", "<next>")
+    until(ui, lambda: "Kind" in ui.prompt_label())
+    ui.type("A feature")
+    ui.keys("<next>")
+    until(ui, lambda: "Note" in ui.prompt_label())
+    ui.keys("<return>")
+    until(ui, lambda: ui.prompt_label().startswith("Branch name"))
+    assert "Branch name wants something" in ui.message
+    ui.keys("C-g")
+    wait_for(ui, "idle")
+    assert answers(record)[-1] == {"action": "cancel"}
     # A form that is left is answered as cancelled, and nothing is made up.
     send(ui, "form")
     until(ui, lambda: "Branch name" in ui.prompt_label())
@@ -2365,7 +2404,10 @@ def test_the_questions_of_a_form_are_shown_whole(
     record = tmp_path / "record"
     start(ui, project, record=record)
     send(ui, "questions")
-    window = "Which window should the ring of the input cell show?  Window (1 of 2, may be empty): "
+    window = (
+        "Which window should the ring of the input cell show?  "
+        "Window (1 of 2, may be empty, <prior> and <next> go between the questions): "
+    )
     until(ui, lambda: ui.prompt_label() == window)
     # The conversation is on screen, and the prompt still says the question.
     assert value(ui, f"any(v.buffer is {S}.buffer for v in _f.views_in_order())") is True
@@ -2390,9 +2432,13 @@ def test_the_questions_of_a_form_are_shown_whole(
         ("The shortest window", ""),
         ("Closest to running out", "The window that is nearest its limit"),
     ]
-    ui.type("Closest to running out")
+    ui.type("The shortest window")
     ui.keys("<return>")
-    figures = "Which figures should its tooltip give?  Figures (2 of 2, several, with commas, may be empty): "
+    figures = (
+        "Which figures should its tooltip give?  "
+        "Figures (2 of 2, may be empty, several: <return> adds one, <return> again sends, "
+        "<prior> and <next> go between the questions): "
+    )
     until(ui, lambda: ui.prompt_label() == figures)
     ui.eval(f"{S}.flush()")
     shown = text(ui)
@@ -2404,9 +2450,31 @@ def test_the_questions_of_a_form_are_shown_whole(
         return value(ui, "[[c.text, c.annotation] for c in _f.prompts[-1].candidates]")
 
     until(ui, lambda: offered() == [["Reset", "When it resets"], ["Percent", ""]])
-    ui.type("Reset, ")
+    # <prior> goes back to the question before, with its answer, which can be
+    # changed; <next> comes back with what was typed here kept.
+    ui.type("Perc")
+    ui.keys("<prior>")
+    until(ui, lambda: ui.prompt_label() == window)
+    until(ui, lambda: value(ui, "_f.prompts[-1].text") == "The shortest window")
+    ui.keys("C-a", "C-k")
+    ui.type("Closest to running out")
+    ui.keys("M-<down>")
+    until(ui, lambda: ui.prompt_label() == figures)
+    until(ui, lambda: value(ui, "_f.prompts[-1].text") == "Perc")
+    # There is no question after the last.
+    ui.keys("<next>")
+    until(ui, lambda: "This is the last question" in ui.message)
+    assert ui.prompt_label() == figures
+    ui.keys("C-a", "C-k")
+    until(ui, lambda: offered() == [["Reset", "When it resets"], ["Percent", ""]])
+    # <return> on a highlighted choice adds it, and the prompt stays open for
+    # the next, which is chosen from the choices that are left.
+    ui.keys("<down>", "<return>")
+    until(ui, lambda: value(ui, "_f.prompts[-1].text") == "Reset, ")
+    assert ui.prompt_label() == figures
     until(ui, lambda: offered() == [["Percent", ""]])
-    # What names no choice is the answer in the user's own words.
+    # What names no choice is the answer in the user's own words, and
+    # <return> with no choice highlighted sends the answer.
     ui.type("the hour too")
     ui.keys("<return>")
     wait_for(ui, "idle")

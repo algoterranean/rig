@@ -270,7 +270,7 @@
   {
    "name": "rig.completion.Part",
    "kind": "class",
-   "signature": "(start: 'int', end: 'int', text: 'str') -> None",
+   "signature": "(start: 'int', end: 'int', text: 'str', more: 'bool' = False) -> None",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1355,7 +1355,7 @@
   {
    "name": "rig.minibuffer.Minibuffer",
    "kind": "class",
-   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[InfoSide, InfoSide]' = ('', ''), below: 'InfoSide' = '', above: 'list[dict[str, Any]] | None' = None) -> 'None'",
+   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, steps: 'bool' = False, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[InfoSide, InfoSide]' = ('', ''), below: 'InfoSide' = '', above: 'list[dict[str, Any]] | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1388,6 +1388,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.minibuffer.Minibuffer.step",
+   "kind": "method",
+   "signature": "(self, by: 'int') -> 'bool'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.minibuffer.Minibuffer.submit",
    "kind": "method",
    "signature": "(self) -> 'None'",
@@ -1411,7 +1418,14 @@
   {
    "name": "rig.minibuffer.MinibufferAPI.read",
    "kind": "method",
-   "signature": "(self, label: 'str', *, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', multiline: 'bool' = False, masked: 'bool' = False, submit_selects: 'bool' = False, keys: 'Collection[str]' = ()) -> 'str'",
+   "signature": "(self, label: 'str', *, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', multiline: 'bool' = False, masked: 'bool' = False, submit_selects: 'bool' = False, keys: 'Collection[str]' = (), steps: 'bool' = False) -> 'str'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.minibuffer.Step",
+   "kind": "class",
+   "signature": "(by: 'int', text: 'str') -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

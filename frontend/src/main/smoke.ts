@@ -5517,6 +5517,18 @@ export async function runSmoke(
               document.querySelectorAll('.rig-popup-item[aria-selected=true]').length],
             prompt: a('.rig-palette .rig-view', 'aria-label') }; })()`,
       );
+      // The prompt's label and its choices are the chrome's, in the system's
+      // font, and what is typed is in face 0 (INTERFACE T1).
+      const promptFonts = await js<{ label: string; choice: string; typed: string }>(
+        `(() => { const f = (sel) => { const el = document.querySelector(sel); return el ? getComputedStyle(el).fontFamily : ''; };
+          return { label: f('.rig-palette-label'), choice: f('.rig-palette .rig-popup-item'), typed: f('.rig-palette .rig-view .rig-line') }; })()`,
+      );
+      await shot("15d-prompt-in-the-system-font");
+      check(
+        "f5.the_prompt_label_and_choices_are_in_the_system_font",
+        promptFonts.label.includes("system-ui") && promptFonts.choice.includes("system-ui") && promptFonts.typed !== "" && !promptFonts.typed.includes("system-ui"),
+        promptFonts,
+      );
       press("g", ["control"]);
       await settle();
       check(

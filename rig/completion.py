@@ -27,11 +27,14 @@ class Part:
     """As the `value` of a candidate: accepting the candidate puts TEXT in
     place of the input from START to END, and leaves the rest of the input
     as it is.  A completer for one word of a longer text gives it, so that
-    its candidates read as that word and not as the whole text."""
+    its candidates read as that word and not as the whole text.  With MORE,
+    Return on the candidate puts it in place and the prompt stays open, for
+    the next word: an answer of several choices is made so."""
 
     start: int
     end: int
     text: str
+    more: bool = False
 
 
 @provisional("0.1")

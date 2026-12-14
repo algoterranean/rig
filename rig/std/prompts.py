@@ -27,6 +27,22 @@ def cancel() -> None:
     _minibuffer().cancel()
 
 
+@command(name="minibuffer.step_back")
+def step_back() -> None:
+    """Go to the prompt before this one, in a series of prompts such as the
+    questions of a form.  What was typed here is kept."""
+    if not _minibuffer().step(-1):
+        ed.message("This prompt is not one of several")
+
+
+@command(name="minibuffer.step_forward")
+def step_forward() -> None:
+    """Go to the prompt after this one, in a series of prompts such as the
+    questions of a form.  What was typed here is kept."""
+    if not _minibuffer().step(1):
+        ed.message("This prompt is not one of several")
+
+
 @command(name="minibuffer.history_previous")
 def history_previous() -> None:
     """Replace the input with the previous entry of this prompt's history."""

@@ -34,6 +34,19 @@ def _side(side: InfoSide) -> InfoSide:
     return [dict(item) for item in side]
 
 
+@provisional("0.1")
+class Step(Exception):  # noqa: N818 - not an error: the user moved on
+    """A prompt that was read with `steps` was left by a key that goes to
+    another of a series of prompts, such as the questions of a form: BY is
+    -1 for the one before and 1 for the one after.  TEXT is what had been
+    typed, which the series keeps for when it comes back."""
+
+    def __init__(self, by: int, text: str) -> None:
+        super().__init__(f"step {by}")
+        self.by = by
+        self.text = text
+
+
 class MinibufferMode(Mode):
     """The major mode of a single-line minibuffer."""
 
@@ -62,6 +75,11 @@ for _key, _command in [
     ("C-p", "minibuffer.previous"),
     ("C-n", "minibuffer.next"),
     ("<tab>", "minibuffer.complete"),
+    # Between the prompts of a series, such as the questions of a form.
+    ("<prior>", "minibuffer.step_back"),
+    ("<next>", "minibuffer.step_forward"),
+    ("M-<up>", "minibuffer.step_back"),
+    ("M-<down>", "minibuffer.step_forward"),
 ]:
     MinibufferMode.keymap.bind(_key, _command)
 MultilineMinibufferMode.keymap.bind("<return>", "newline")
@@ -104,6 +122,7 @@ class Minibuffer:
         history: str | None = None,
         initial: str = "",
         submit_selects: bool = False,
+        steps: bool = False,
         mode: type[Mode] | None = None,
         width: int | None = None,
         info: tuple[InfoSide, InfoSide] = ("", ""),
@@ -133,6 +152,8 @@ class Minibuffer:
         self.history = history
         # Submitting takes the highlighted candidate rather than the text as typed.
         self.submit_selects = submit_selects
+        # One of a series of prompts: `step` leaves it for another (`Step`).
+        self.steps = steps
         self.host: tuple[Any, ...] = ()
         self.candidates: list[Candidate] = []
         # How many candidates are kept of those the completer finds.
@@ -311,6 +332,10 @@ class Minibuffer:
                 # A candidate for one word of the input: the answer is the
                 # input with that word replaced.  One that was found for
                 # another place of the cursor is no longer what Return means.
+                if part.more and self._current():
+                    # One of several: it is put in, and the next is chosen.
+                    self.accept_candidate()
+                    return
                 if self._current():
                     text = text[: part.start] + part.text + text[part.end :]
                     self.chosen = chosen
@@ -336,6 +361,20 @@ class Minibuffer:
             if not waiter.done():
                 waiter.set_result(text)
         self._close_if_reader_is_frozen(waiters)
+
+    @provisional("0.1")
+    def step(self, by: int) -> bool:
+        """Leave this prompt for the one BY places away in its series, with
+        what was typed: the reader gets a `Step`.  False if the prompt is not
+        one of a series."""
+        if not self.steps:
+            return False
+        waiters, self._waiters = self._waiters, []
+        for waiter in waiters:
+            if not waiter.done():
+                waiter.set_exception(Step(by, self.text))
+        self._close_if_reader_is_frozen(waiters)
+        return True
 
     @provisional("0.1")
     def cancel(self) -> None:
@@ -503,12 +542,17 @@ class MinibufferAPI:
         masked: bool = False,
         submit_selects: bool = False,
         keys: Collection[str] = (),
+        steps: bool = False,
     ) -> str:
         """Ask the user for text in the frame's prompt area.
 
         KEYS are answers of one letter, such as `y` and `n`: typing one of
         them, in either case, answers the prompt with no Return.  Other text,
         such as `yes`, is still answered with Return.
+
+        With STEPS the prompt is one of a series: `<prior>` and `<next>`
+        (`M-<up>` and `M-<down>`) leave it, and raise `Step` with what was
+        typed.
 
         Gives up the command lane while waiting, so the keys that answer can
         run their own commands.  Raises Quit if the prompt is cancelled.
@@ -525,6 +569,7 @@ class MinibufferAPI:
             history=history,
             initial=initial,
             submit_selects=submit_selects,
+            steps=steps,
         )
         if keys:
             letters = {key.lower() for key in keys}
