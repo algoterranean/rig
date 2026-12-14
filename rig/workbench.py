@@ -159,6 +159,7 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
 # Tasks that are the editor's own business.
 _QUIET = (
     "timer ",
+    "background tasks of agents",
     "clipboard",
     "exit of ",
     "git status",
@@ -224,6 +225,16 @@ def describe_context(frame: Frame) -> dict[str, Any] | None:
     give: Any = described_view(frame).buffer.locals.get("context_info")
     found: Any = give() if callable(give) else None
     return cast("dict[str, Any]", found) if isinstance(found, dict) else None
+
+
+def describe_background(frame: Frame) -> dict[str, Any] | None:
+    """What the panel of background tasks shows (doc/ACP.md 32.4): None
+    while the options sidebar is hidden, and while no session is alive and
+    no task is followed."""
+    if not frame.draws_workbench or not frame.regions.get("options", {}).get("shown"):
+        return None
+    sampler: Any = frame.editor.kept.get("agent background tasks")
+    return sampler.describe(frame.workspace) if sampler is not None else None
 
 
 def give_up_questions(frame: Frame) -> None:
@@ -360,6 +371,11 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "context" not in frame.sent_workbench or context != frame.sent_workbench["context"]:
         body.append(["context", context])
         frame.sent_workbench["context"] = context
+    # The panel of background tasks under the outline (doc/ACP.md 32.4).
+    background = describe_background(frame)
+    if "background" not in frame.sent_workbench or background != frame.sent_workbench["background"]:
+        body.append(["background", background])
+        frame.sent_workbench["background"] = background
     status = describe_status(frame)
     if status != frame.sent_workbench.get("status"):
         body.append(["status", status[0], status[1]])

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import time
 from collections.abc import Callable, Iterator
 from datetime import datetime
@@ -2001,6 +2002,45 @@ def test_the_options_sidebar_says_how_full_the_conversations_context_is(
     ui.eval(f"_f.focus_view(next(w for w in _f.windows() if w.buffer is not {S}.buffer))")
     ui.idle()
     assert ui.model.context is None
+
+
+def test_the_options_sidebar_lists_an_agents_background_tasks_and_stops_one(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    ui.idle()
+    assert ui.model.background is None  # the options sidebar is hidden
+    ui.call("view.toggle_options_sidebar")
+    until(ui, lambda: ui.model.background is not None)
+    assert ui.model.background["empty"] == "No background tasks"
+    send(ui, "background 30")
+    wait_for(ui, "idle")
+    until(ui, lambda: bool((ui.model.background or {}).get("groups")))
+    panel = ui.model.background
+    assert panel is not None and panel["count"] == "1" and panel["empty"] is None
+    group = panel["groups"][0]
+    assert group["title"] == value(ui, f"{S}.label")
+    row = group["rows"][0]
+    assert (row["name"], row["tool"], row["stop"]) == ("sleep 30", "bg-1", "Stop sleep 30")
+    assert row["detail"].startswith("CPU ") and row["bar"] is None
+    pid = row["id"]
+    os.kill(pid, 0)  # it runs
+    # Below its tool call, the conversation says that it runs (doc/ACP.md 32.6).
+    until(ui, lambda: value(ui, f"{S}.transcript.tool('bg-1').running") is not None)
+    # A click on the row shows the tool call that started it.
+    ui.call("agent.show_background_task", pid)
+    ui.idle()
+    assert value(ui, f"{S}.entry_at(_f.focus.cursor.pos).ident") == "bg-1"
+    ui.call("agent.stop_background_task", pid)
+    assert "Stopped sleep 30" in ui.model.message
+    until(ui, lambda: (ui.model.background or {}).get("empty") == "No background tasks")
+    # It has ended.  The scripted agent does not wait for it, as a vendor's
+    # does, so it may be left as a zombie until the agent ends.
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    assert state.stdout.strip() in ("", "Z") or state.stdout.startswith("Z")
+    assert value(ui, f"{S}.transcript.tool('bg-1').running") is None
+    # Its length is kept, for the time left of its next run.
+    assert value(ui, "_agent.background_tasks().runs.get('sleep 30')")
 
 
 def test_the_mode_model_and_effort_are_chosen_from_a_menu(engine: Any, project: Path) -> None:

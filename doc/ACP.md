@@ -2,7 +2,7 @@
 
 Status: stages 1 to 6 of 7 are built (ALG-47 to ALG-52). Stage 7 is cancelled
 (ALG-53), because none of the three agents calls the methods that it would
-answer (section 16). The buffer tools over MCP (ALG-55) are section 28, and
+answer (section 16). The buffer tools over MCP (ALG-55) are section 28,
 a git worktree for each session (ALG-58) is section 29, and the background
 tasks of agents (ALG-227) are section 32.
 Section 26 says how what was built differs from what is
@@ -4264,7 +4264,8 @@ such work only as a tool call's line, such as "Ran 2 commands". The user
 cannot see what runs, how far it has come, what it costs the machine, or
 when it will end.
 
-Status: designed. Stage 1 of 32.11 is this section.
+Status: built (ALG-227), in the four stages of 32.11. 32.13 says how what
+was built differs from what is described before it.
 
 ### 32.1 Decisions
 
@@ -4334,7 +4335,7 @@ on macOS.
 | CPU | The CPU time (`time`) of each process of the task, less what it was at the sample before, over the time between the samples, summed over the task. A process that is new since the last sample counts with its `pcpu`. One core is 100%. | "CPU 140%" |
 | Memory | The resident memory (`rss`) of the processes of the task, summed. | "312 MB", "1.2 GB" |
 | Time run | The shell's `etime`. | "1m 20s", as `transcript.elapsed` writes the length of a turn. |
-| Progress | The last of these in the last lines of the output: a percentage, `[ 45%]` or `45%`, or a count, `[12/40]` or `12/40`, that is not part of a date or a path. | "45%" |
+| Progress | The last of these in the last five lines of the output: a percentage, `[ 45%]` or `45%`, or else a count between brackets, `[12/40]` or `(12/40)`. A bare `12/40` is not read, because a date or a path has that shape. | "45%" |
 | Time left | From the progress, when there is one and the task has run 5 seconds: the time run times (1 − p) / p. Otherwise from the earlier runs (BT3): the median of the last five runs of the same command, less the time run. | "about 40s left" |
 | GPU | The whole machine's: `Device Utilization %` of `ioreg -r -d 1 -c IOAccelerator` on macOS; `nvidia-smi --query-gpu=utilization.gpu` on Linux, or `gpu_busy_percent` of a card in `/sys/class/drm`. Read at each sample. | "GPU 23%" |
 
@@ -4402,9 +4403,11 @@ its next turn, and the user's message is the place to say why.
 
 A tool call that a task is tied to has a line under it while the task
 runs: "Running · CPU 140% · 312 MB · 1m 20s · about 40s left". It is drawn
-as the line that says how long a turn took (`Entry.took`), and is not in the
-conversation's text. It goes when the task ends. In a group of tool calls
-that is folded, the group's line says "1 running" at its end.
+as the line that says how long a turn took (`Entry.took`), above that line
+when there is one, and is not in the conversation's text. It goes when the
+task ends. Under the line of a group of tool calls that is folded, each
+task of the group has a line that names its command: "Running npm test ·
+CPU 140% · …".
 
 ### 32.7 The protocol and the commands
 
@@ -4428,7 +4431,7 @@ Commands:
 
 | Command | Does |
 |---|---|
-| `agent.background_tasks` | Lists every task with its figures. The Electron frontend shows a menu of lines; the terminal frontend a message. A choice shows the task's tool call. |
+| `agent.background_tasks` | Lists every task, with its figures, as the choices of the prompt area, in both frontends. The one chosen is shown in its conversation. |
 | `agent.stop_background_task` | Stops a task (32.5). |
 | `agent.show_background_task` | Shows a task's tool call in its conversation: what a click on a row runs. |
 
@@ -4443,7 +4446,8 @@ Commands:
 - `rig/agent/transcript.py` and `rig/agent/session.py`: the line under a
   tool call (32.6).
 - The Electron frontend: `backgroundpanel.ts`, with a pure function that
-  works out the rows; the icon `stop` in `icons.ts`, if the set has none.
+  works out the rows; the symbol `stop` in `icons.ts`, which the set did
+  not have.
 - `doc/WORKSPACE.md` 5.6 and the table of redraw events,
   `doc/INTERFACE.md` L1 (the options sidebar now holds something of every
   project), and the glossary of `doc/CONSISTENCY.md` 7.
@@ -4495,3 +4499,42 @@ Commands:
   `agent.stop_background_task` ends it.
 - End to end: the smoke test shows the panel under the outline, with a
   task, and a click on its stop button ends it.
+
+### 32.13 As built
+
+- `rig/agent/background.py` holds everything of 32.2 and 32.3. Its pure
+  functions are `processes` (the reading of `ps`), `clock`, `children`,
+  `subtree`, `shell_command`, `tasks_under`, `progress_of`, `outlook`,
+  `memory`, `gpu_of`, `tie` and `output_file`. `Sampler` keeps the tasks:
+  `take` brings them up to date from one table of processes, `describe`
+  gives the event, `stop` stops a task, and `sample` runs `ps` and reads
+  the GPU. A process whose id was a task's, with other arguments, is
+  another task, and the earlier one has ended.
+- `rig/std/agent.py` keeps one `Sampler` (`background_tasks()`). The hook
+  `agent_session_changed` starts its loop, a task of the engine named
+  "background tasks of agents", which the status bar does not list. The
+  loop ends when no session is alive and no task is followed, and the next
+  session starts it again.
+- `Entry.running` holds the command and the figures that are said below a
+  tool call (32.6). `Session.redraw` draws an entry again; the loop calls
+  it for each tool call whose line changed in a sample.
+- `rig/workbench.py` sends `background` from the sampler as it sends
+  `context`, only when it has changed.
+- The Electron frontend draws the panel in `backgroundpanel.ts`. The
+  command's name and the stop button are buttons, so that each is a stop of
+  the keyboard's focus; the bar has the role `progressbar`. The panel's
+  border at its top is `divider` (SH2).
+- Tests: `tests/test_agent_background.py` (the reading, the figures, the
+  sampler, stopping), `tests/test_agent_transcript.py` (the line below a
+  tool call and below a closed group), the test of the panel in
+  `tests/test_agent.py` with the scripted agent's turn `background`, which
+  runs `sleep` in a shell as Claude Code does, and
+  `frontend/test/backgroundpanel.test.ts`. The smoke test checks that the
+  panel is under the outline with a stop button of at least 24 pixels, and
+  that a click on it ends the task.
+- F28 is verified: on 2026-12-14, Claude Code answered a command that it
+  ran in the background with "Output is being written to:
+  /private/tmp/claude-501/…/tasks/bi0jy2b5b.output". F27, F29 and F30 are
+  not verified yet.
+- Not built: the terminal panel's agents (doc/ACP.md 15) are not sampled,
+  because Rig did not start their processes. Their tasks are not listed.

@@ -32,6 +32,7 @@ from rig import session as session_file
 from rig.agent import (
     acp,
     attention,
+    background,
     context,
     find,
     hook,
@@ -331,6 +332,39 @@ for _key, _name in {
 def sessions() -> list[Session]:
     """Every session that has a conversation, oldest first."""
     return keep("agent sessions", list[Session])
+
+
+def background_tasks() -> background.Sampler:
+    """The background tasks of every session (doc/ACP.md 32)."""
+    return keep("agent background tasks", background.Sampler)
+
+
+def _sample_tasks(session: Any, what: str) -> None:
+    """A session came, went or changed: the processes are read every two
+    seconds while one is alive or a task is followed (ACP 32.2)."""
+    sampler = background_tasks()
+    if sampler.running or not isinstance(session, Session):
+        return
+    sampler.running = True
+    ed.start_task(_sampling(sampler), name="background tasks of agents")
+
+
+async def _sampling(sampler: background.Sampler) -> None:
+    try:
+        while True:
+            if await sampler.sample(ed, sessions()):
+                ed.update_frames()
+            for session, entry in sampler.touched:
+                if isinstance(session, Session):
+                    session.redraw(entry)
+            if not sampler.live and not sampler.tasks:
+                return
+            await asyncio.sleep(background.EVERY)
+    finally:
+        sampler.running = False
+
+
+agent_session_changed.add(_sample_tasks)
 
 
 def session_of(buffer: Buffer) -> Session | None:
@@ -2164,6 +2198,77 @@ def _step(direction: int) -> None:
         target = found[-2]
     view.selections.set([(target, target)])
     view.reveal(target, "nearest")
+
+
+# -- background tasks (doc/ACP.md 32) ---------------------------------------------------
+
+
+async def _task(label: str, given: int) -> background.Task:
+    """The background task whose shell is GIVEN, or the one that the user
+    chooses, by its line, when GIVEN is 0."""
+    sampler = background_tasks()
+    if given:
+        found = sampler.tasks.get(given)
+        if found is None:
+            raise RigError("That background task has ended")
+        return found
+    shown = sampler.shown()
+    if not shown:
+        raise RigError(background.UNLISTED if sampler.unlisted else background.EMPTY)
+    lines = {sampler.line(task): task for task in shown}
+    ranked = [Candidate(line) for line in lines]
+
+    def found_lines(text: str) -> list[Candidate]:
+        return [c for c in ranked if completion.matches(c.text, text, "substring")]
+
+    chosen = await ed.minibuffer.read(
+        label, completer=completion.FunctionCompleter(found_lines), submit_selects=True
+    )
+    task = lines.get(chosen)
+    if task is None:
+        raise RigError(f"There is no background task {chosen!r}")
+    return task
+
+
+@command(name="agent.background_tasks")
+async def agent_background_tasks() -> None:
+    """List what the agents' commands still run, with the CPU, the memory
+    and the time of each.  The one chosen is shown in its conversation."""
+    task = await _task("Background task: ", 0)
+    _show_task(task)
+
+
+@command(name="agent.show_background_task")
+async def agent_show_background_task(task: int = 0) -> None:
+    """Show the tool call that started a background task, in its
+    conversation.  TASK is the process of its shell."""
+    _show_task(await _task("Show background task: ", task))
+
+
+def _show_task(task: background.Task) -> None:
+    session = task.session
+    if not isinstance(session, Session) or session not in sessions():
+        name = background.first_line(task.command)
+        raise RigError(f"The conversation that started {name} has ended")
+    _show(session)
+    place = session.place_of(task.entry) if task.entry is not None else None
+    if place is None:
+        return
+    view = ed.show(session.buffer, ROLE, focus=True)
+    view.selections.set([(place, place)])
+    view.reveal(place, "nearest")
+
+
+@command(name="agent.stop_background_task")
+async def agent_stop_background_task(task: int = 0) -> None:
+    """Stop a background task of an agent, and every program that it
+    started.  TASK is the process of its shell; without it, which is asked."""
+    chosen = await _task("Stop background task: ", task)
+    loop = asyncio.get_running_loop()
+    stopped = background_tasks().stop(chosen.pid, loop.call_later)
+    if stopped is None:
+        raise RigError("Rig cannot stop processes on Windows")
+    ed.message(f"Stopped {background.first_line(stopped.command)}")
 
 
 @command(name="agent.next")

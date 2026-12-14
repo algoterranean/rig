@@ -824,6 +824,44 @@ def test_below_a_turn_that_ended_is_how_long_it_took() -> None:
     assert transcript.end_turn() is entry and transcript.take_changed() == []
 
 
+def _below(transcript: Transcript, entry: Any) -> list[Any]:
+    return [
+        m["line"]["below"][0]["rows"]
+        for _, _, m in transcript.draw(entry).marks
+        if "below" in m.get("line", {})
+    ]
+
+
+def test_below_a_tool_call_whose_command_runs_is_what_it_uses() -> None:
+    transcript = Transcript("A")
+    transcript.user("go")
+    entry = transcript.apply(acp.ToolCall("t1", "`npm test`", kind="execute", status="completed"))
+    assert entry is not None and _below(transcript, entry) == []
+    entry.running = ("npm test", "CPU 140% · 312 MB · 30s")
+    assert _below(transcript, entry) == [[[["Running · CPU 140% · 312 MB · 30s", "dim"]]]]
+    # It comes before the line that says how long the turn took.
+    transcript.end_turn((4, datetime(2026, 12, 12, 20, 10).timestamp()))
+    rows = _below(transcript, entry)[0]
+    assert [row[0][0] for row in rows] == [
+        "Running · CPU 140% · 312 MB · 30s",
+        "✻ Worked for 4s · done 8:10 PM",
+    ]
+
+
+def test_below_a_closed_group_is_each_command_that_runs_with_its_name() -> None:
+    transcript = Transcript("A")
+    transcript.user("go")
+    first = transcript.apply(acp.ToolCall("t1", "`make`", kind="execute", status="completed"))
+    second = transcript.apply(acp.ToolCall("t2", "`npm test`", kind="execute", status="completed"))
+    assert first is not None and second is not None and second.group is first
+    second.running = ("npm test", "CPU 1% · 2 MB · 3s")
+    assert _below(transcript, first) == [[[["Running npm test · CPU 1% · 2 MB · 3s", "dim"]]]]
+    # An open group says it under the tool call itself.
+    first.group_open = True
+    assert _below(transcript, first) == []
+    assert _below(transcript, second) == [[[["Running · CPU 1% · 2 MB · 3s", "dim"]]]]
+
+
 def test_the_line_of_a_turn_has_a_button_that_copies_its_answer() -> None:
     transcript = Transcript("A")
     transcript.owner = "kit"
