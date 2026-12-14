@@ -25,7 +25,8 @@ The turns of stage 3: `askdiff` asks about a change to a file, `plan` sends
 a plan and changes it, `think` reasons before it answers, `notice` sends a
 notice and a compaction, `output` uses a tool that gives twelve lines,
 `usage` says how much of the context is used, `title` names the session,
-and `form` has a form filled in.
+`form` has a form filled in, and `questions` asks two questions as
+`claude-agent-acp` asks them (doc/ACP.md, fact F17).
 
 The turn of stage 5: `edit NAME` writes the file NAME in its working
 directory, as an agent's own tool does, says so with a tool call, and then
@@ -795,6 +796,66 @@ FORM = {
 }
 
 
+# Two questions, as `claude-agent-acp` 0.114.0 sends the questions of Claude's
+# tool `AskUserQuestion`: each question is a field whose title is a short
+# heading and whose description is the question, and each has a field after
+# it for an answer in the user's own words.
+QUESTIONS = {
+    "type": "object",
+    "properties": {
+        "question_0": {
+            "type": "string",
+            "title": "Window",
+            "description": "Which window should the ring of the input cell show?",
+            "oneOf": [
+                {"const": "The shortest window", "title": "The shortest window"},
+                {
+                    "const": "Closest to running out",
+                    "title": "Closest to running out",
+                    "description": "The window that is nearest its limit",
+                },
+            ],
+        },
+        "question_0_custom": {
+            "type": "string",
+            "title": "Other",
+            "description": "Type your own answer, or add a note to the option you chose above.",
+        },
+        "question_1": {
+            "type": "array",
+            "title": "Figures",
+            "description": "Which figures should its tooltip give?",
+            "items": {
+                "anyOf": [
+                    {"const": "Percent", "title": "Percent"},
+                    {"const": "Reset", "title": "Reset", "description": "When it resets"},
+                ]
+            },
+        },
+        "question_1_custom": {
+            "type": "string",
+            "title": "Other",
+            "description": "Type your own answer to add to your selection above.",
+        },
+    },
+}
+
+
+def _turn_questions(agent: Agent, rest: str) -> str:
+    """Asks the questions of `QUESTIONS`, and says what came back."""
+    answer = agent.ask(
+        "elicitation/create",
+        {
+            "sessionId": SESSION,
+            "mode": "form",
+            "message": "Please answer the following questions.",
+            "requestedSchema": QUESTIONS,
+        },
+    )
+    say(agent, f"The questions gave {json.dumps(answer.get('result'), sort_keys=True)}.")
+    return "end_turn"
+
+
 def _turn_form(agent: Agent, rest: str) -> str:
     """Has a form filled in, and says what came back."""
     answer = agent.ask(
@@ -915,6 +976,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "/usage": _turn_usage_command,
     "title": _turn_title,
     "form": _turn_form,
+    "questions": _turn_questions,
     "die": _turn_die,
     "refuse": _turn_refuse,
     "fail": _turn_fail,

@@ -1108,15 +1108,15 @@ def permission_request(params: Any) -> PermissionRequest:
 class FormField:
     """One thing that a form asks for.  The kind is `string`, `number`,
     `integer`, `boolean` or `array`.  `choices` are the values that it may
-    have, each with what it is called, and a field of the kind `array`
-    takes several of them."""
+    have, each with what it is called and what the agent says of it, and a
+    field of the kind `array` takes several of them."""
 
     name: str
     kind: str = "string"
     title: str = ""
     description: str | None = None
     default: Any = None
-    choices: tuple[tuple[str, str], ...] = ()
+    choices: tuple[Choice, ...] = ()
     required: bool = False
 
 
@@ -1131,18 +1131,62 @@ class Elicitation:
     tool_call_id: str | None = None
 
 
-def _choices(raw: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+# The name of the field in which a question of a form is answered in the
+# user's own words is the question's name and this (`claude-agent-acp`).
+OTHER = "_custom"
+
+
+@dataclass(frozen=True)
+class Question:
+    """One question of a form, as it is shown: the field that is asked, the
+    field in which it may be answered in the user's own words instead, and
+    the question's whole text, which is empty if the agent gave none."""
+
+    field: FormField
+    other: FormField | None = None
+    text: str = ""
+
+
+def _choices(raw: Mapping[str, Any]) -> tuple[Choice, ...]:
     """The values that a field may have: a plain list, or a list of values
-    that each have a title."""
-    found: list[tuple[str, str]] = []
+    that each have a title and maybe a description."""
+    found: list[Choice] = []
     for value in _list(raw.get("enum")):
         if isinstance(value, str):
-            found.append((value, value))
+            found.append(Choice(value, value))
     for key in ("oneOf", "anyOf"):
         for item in _tables(raw, key):
             value = item.get("const")
             if isinstance(value, str):
-                found.append((value, _text(item, "title", value)))
+                found.append(
+                    Choice(value, _text(item, "title", value), _maybe(item, "description"))
+                )
+    return tuple(found)
+
+
+def questions(form: Elicitation) -> tuple[Question, ...]:
+    """The questions of FORM, in order.  A field of text that is named for a
+    field with choices, with `OTHER` after the name, is where that question
+    is answered in the user's own words: it is a part of the question, and
+    not a question of its own.  A question's text is its field's
+    description.  The one question of a form has the form's message for its
+    text if its field has no description, as `claude-agent-acp` sends it
+    (doc/ACP.md, fact F17)."""
+    by_name = {item.name: item for item in form.fields}
+    others: dict[str, FormField] = {}
+    for item in form.fields:
+        asked = by_name.get(item.name.removesuffix(OTHER))
+        if item.name.endswith(OTHER) and asked is not None and asked.choices:
+            if item.kind == "string" and not item.choices:
+                others[asked.name] = item
+    taken = {other.name for other in others.values()}
+    found = [
+        Question(item, others.get(item.name), item.description or "")
+        for item in form.fields
+        if item.name not in taken
+    ]
+    if len(found) == 1 and not found[0].text:
+        found[0] = replace(found[0], text=form.message)
     return tuple(found)
 
 

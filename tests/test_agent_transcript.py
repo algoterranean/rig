@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import random
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -174,6 +175,47 @@ def test_a_note_and_the_reason_that_a_turn_stopped() -> None:
     assert stop_reason("max_tokens") == "stopped: out of tokens"
     assert stop_reason("max_turn_requests") == "stopped: too many requests"
     assert stop_reason("made_up") == "stopped: made_up"
+
+
+def test_a_form_shows_its_questions_whole_and_then_their_answers() -> None:
+    pick = acp.FormField(
+        "q0",
+        title="Window",
+        description="Which window?",
+        choices=(acp.Choice("a", "Short"), acp.Choice("b", "Long", "The longest one")),
+    )
+    own = acp.FormField("q0_custom", title="Other")
+    free = acp.FormField("q1", title="Note", description="Anything else?\nSay it.")
+    form = acp.Elicitation("form", "Please answer.", (pick, own, free))
+    transcript = Transcript("A")
+    transcript.user("go")
+    entry = transcript.form(form)
+    assert whole(transcript) == (
+        "go\n\nPlease answer.\n\n"
+        "1 of 2  Window  needs you\nWhich window?\n"
+        "  · Short\n  · Long  The longest one\n  · Your own words\n"
+        "\n2 of 2  Note\nAnything else?\nSay it.\n"
+    )
+    assert ("needs you", "agent-asking") in faces(transcript, 1)
+    assert ("Window", "agent-agent") in faces(transcript, 1)
+    assert ("The longest one", "dim") in faces(transcript, 1)
+    transcript.form_asks(entry, 1, {"q0": "Long"})
+    transcript.form_ended(entry, answered=False)
+    drawn = transcript.draw(entry)
+    assert "Say it.\n" in drawn.text and "2 of 2  Note  cancelled\n" in drawn.text
+    assert "  · Your own words\nLong\n\n2 of 2" in drawn.text
+    # The answer is on the ground of the user's words.
+    at = drawn.text.index("Long\n\n")
+    assert any(m[0] == at and m[2]["line"]["face"] == "agent-user-message" for m in drawn.marks)
+    # The one question of a form has the form's message for its text, which
+    # is not said twice, and is not numbered.
+    one = acp.Elicitation("form", "Which window?", (replace(pick, description=None), own))
+    transcript = Transcript("A")
+    entry = transcript.form(one)
+    transcript.form_ended(entry, answered=True)
+    assert whole(transcript) == (
+        "Window\nWhich window?\n  · Short\n  · Long  The longest one\n  · Your own words\n"
+    )
 
 
 def test_content_that_is_not_text() -> None:

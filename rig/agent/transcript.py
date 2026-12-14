@@ -74,6 +74,9 @@ PLAN_SERIAL = 1 << 62
 # The key that answers a permission request with the first option of a kind.
 ANSWER_KEYS = {"allow_once": "a", "allow_always": "A", "reject_once": "r", "reject_always": "R"}
 ASKING = "needs you"  # the status of a tool call that a request waits on
+# What a question of a form offers when it may be answered in the user's
+# own words (doc/ACP.md 26.3).
+OWN_WORDS = "Your own words"
 # What is said under a tool call that changed a file under unsaved text.
 COLLIDES = "differs from your unsaved text"
 
@@ -208,7 +211,7 @@ def stop_reason(reason: str) -> str:
 @dataclass(eq=False)
 class Entry:
     """One thing that a conversation shows.  The kind is `header`, `user`,
-    `agent`, `thought`, `tool`, `note` or `plan`."""
+    `agent`, `thought`, `tool`, `note`, `form` or `plan`."""
 
     kind: str
     # Its place in the conversation: a later entry has a larger number.
@@ -232,6 +235,13 @@ class Entry:
     options: tuple[acp.PermissionOption, ...] = ()
     # The plan.
     plan: tuple[acp.PlanEntry, ...] = ()
+    # A form that the agent asked to be filled in, which keeps its status:
+    # `pending` while it is asked, then `completed` or `cancelled`.  The
+    # question that is asked now, by its place, and what the user answered
+    # to each question so far, by its field's name, as it is shown.
+    form: acp.Elicitation | None = None
+    at: int = -1
+    replies: dict[str, str] = field(default_factory=dict[str, str])
     # The prompts that wait for the turn to end, which are shown after the
     # plan and are a part of its entry: both stay above the input cell.
     queued: tuple[str, ...] = ()
@@ -445,6 +455,26 @@ class Transcript:
         entry = self._add(Entry("note", severity=severity))
         entry.parts.append(text)
         return entry
+
+    def form(self, form: acp.Elicitation) -> Entry:
+        """The agent asks for FORM to be filled in: its questions are shown
+        whole, each with its choices, and later with its answer."""
+        entry = self._add(Entry("form", form=form))
+        entry.at = 0
+        return entry
+
+    def form_asks(self, entry: Entry, at: int, replies: Mapping[str, str]) -> None:
+        """The form of ENTRY asks its question AT now, and has REPLIES so far."""
+        entry.at = at
+        entry.replies = dict(replies)
+        self.touch(entry)
+
+    def form_ended(self, entry: Entry, answered: bool) -> None:
+        """The form of ENTRY was ANSWERED, or else it was left or taken away."""
+        entry.status = "completed" if answered else "cancelled"
+        if answered:
+            entry.at = -1
+        self.touch(entry)
 
     def cancel_tools(self) -> list[Entry]:
         """Mark the tool calls that have not finished as cancelled, which is
@@ -1499,6 +1529,55 @@ def _plan(entry: Entry) -> Drawn:
     return Drawn("".join(text), tuple(spans), marks=tuple(marks))
 
 
+def _form(entry: Entry) -> Drawn:
+    """A form that the agent asked to be filled in (doc/ACP.md 26.3): its
+    message, unless that is the text of its one question, and then each
+    question, numbered if there are several, under its title.  The question
+    that is asked now says that it needs the user, and one that was asked
+    when the form was left says so.  Each choice has what the agent says of
+    it after it.  What the user answered is under the question, on the
+    ground of the user's words."""
+    form = entry.form
+    rows = _Rows()
+    if form is None:
+        return rows.drawn()
+    if entry.after is not None:
+        rows.add("\n")
+    asked = acp.questions(form)
+    message = form.message.strip()
+    if message and not (len(asked) == 1 and asked[0].text == form.message):
+        rows.add(f"{message}\n\n")
+    for index, question in enumerate(asked):
+        if index:
+            rows.add("\n")
+        field_ = question.field
+        pieces: list[tuple[str, str | Sequence[str] | None]] = []
+        if len(asked) > 1:
+            pieces += [(f"{index + 1} of {len(asked)}", FACE_HEADER), ("  ", None)]
+        pieces.append((one_line(field_.title or field_.name), FACE_AGENT))
+        if index == entry.at:
+            if entry.status == "pending":
+                pieces += [("  ", None), (ASKING, FACE_ASKING)]
+            elif entry.status == "cancelled":
+                pieces += [("  ", None), (STATUSES["cancelled"][1], FACE_TOOL)]
+        rows.row(pieces)
+        text = question.text.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+        if text:
+            rows.add(f"{text}\n")
+        for choice in field_.choices:
+            said: list[tuple[str, str | Sequence[str] | None]] = [(f"  · {choice.name}", None)]
+            if choice.description:
+                said += [("  ", None), (one_line(choice.description), FACE_HEADER)]
+            rows.row(said)
+        if question.other is not None:
+            rows.row([(f"  · {OWN_WORDS}", FACE_HEADER)])
+        reply = entry.replies.get(field_.name, "")
+        if reply:
+            rows.marks += _said(reply, rows.at)
+            rows.add(f"{reply}\n")
+    return rows.drawn()
+
+
 def _user(entry: Entry, body: str, gap: str) -> Drawn:
     """A message of the user's, and under its words, on its ground, a
     miniature of each picture that was attached to it.  Each is its name
@@ -1632,6 +1711,8 @@ def _draw(
     kind = entry.kind
     if kind == "tool":
         return _tool(entry, output_lines)
+    if kind == "form":
+        return _form(entry)
     if kind == "plan":
         return _plan(entry)
     if kind == "shown":

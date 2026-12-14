@@ -995,18 +995,27 @@ async def _elicit(session: Session, form: acp.Elicitation) -> dict[str, Any]:
     return cast(dict[str, Any], answer) if isinstance(answer, dict) else acp.declined()
 
 
+def _choice(field: acp.FormField, word: str) -> str | None:
+    """The value of the choice of FIELD that WORD names, by its name or its
+    value, or None if it names none."""
+    folded = word.casefold()
+    for choice in field.choices:
+        if folded in (choice.name.casefold(), choice.value.casefold()):
+            return choice.value
+    return None
+
+
 def _from_text(field: acp.FormField, typed: str) -> Any:
     """What was TYPED for FIELD, as the value that the form wants.  Raises
     ValueError if it is not one."""
-    values = {title.casefold(): value for value, title in field.choices}
-    values.update({value.casefold(): value for value, _ in field.choices})
 
     def one(word: str) -> str:
         if not field.choices:
             return word
-        if word.casefold() not in values:
-            raise ValueError(f"one of {', '.join(title for _, title in field.choices)}")
-        return values[word.casefold()]
+        value = _choice(field, word)
+        if value is None:
+            raise ValueError(f"one of {', '.join(choice.name for choice in field.choices)}")
+        return value
 
     if field.kind == "boolean":
         if typed.casefold() in ("y", "yes", "true", "on"):
@@ -1023,6 +1032,30 @@ def _from_text(field: acp.FormField, typed: str) -> Any:
     return one(typed)
 
 
+def _from_answer(question: acp.Question, typed: str) -> dict[str, Any]:
+    """The values of the fields of QUESTION for what was TYPED.  A question
+    that may be answered in the user's own words takes what names none of
+    its choices as those words.  Raises ValueError if nothing fits."""
+    field, other = question.field, question.other
+    if other is None:
+        return {field.name: _from_text(field, typed)}
+    found: dict[str, Any] = {}
+    if field.kind == "array":
+        words = [word.strip() for word in typed.split(",") if word.strip()]
+        picked = [value for word in words if (value := _choice(field, word)) is not None]
+        own = [word for word in words if _choice(field, word) is None]
+        if picked:
+            found[field.name] = picked
+        if own:
+            found[other.name] = ", ".join(own)
+    else:
+        value = _choice(field, typed)
+        found = {field.name: value} if value is not None else {other.name: typed}
+    if field.required and field.name not in found:
+        raise ValueError(f"one of {', '.join(choice.name for choice in field.choices)}")
+    return found
+
+
 def _as_text(field: acp.FormField) -> str:
     """The default of FIELD, as what would be typed for it."""
     default = field.default
@@ -1030,10 +1063,39 @@ def _as_text(field: acp.FormField) -> str:
         return ""
     if isinstance(default, bool):
         return "yes" if default else "no"
-    titles = dict(field.choices)
+    names = {choice.value: choice.name for choice in field.choices}
     if isinstance(default, list):
-        return ", ".join(titles.get(str(item), str(item)) for item in cast(list[Any], default))
-    return titles.get(str(default), str(default))
+        return ", ".join(names.get(str(item), str(item)) for item in cast(list[Any], default))
+    return names.get(str(default), str(default))
+
+
+def _form_label(question: acp.Question, at: int, count: int) -> str:
+    """The prompt for the question AT of COUNT: its title, which question of
+    how many it is, and what it takes.  The question itself is in the
+    conversation, with its choices (doc/ACP.md 26.3)."""
+    field = question.field
+    notes = [f"{at + 1} of {count}"] if count > 1 else []
+    if field.kind == "boolean":
+        notes.append("yes or no")
+    elif field.kind == "array":
+        notes.append("several, with commas")
+    if not field.required:
+        notes.append("may be empty")
+    title = field.title or field.name
+    return f"{title} ({', '.join(notes)}): " if notes else f"{title}: "
+
+
+def _completer(field: acp.FormField) -> completion.Completer | None:
+    """What completes an answer to FIELD: its choices, each with what the
+    agent says of it beside it."""
+    if field.kind == "boolean":
+        return completion.choices(["yes", "no"])
+    if not field.choices or field.kind == "array":
+        return None
+    offered = [
+        Candidate(choice.name, one_line(choice.description or "")) for choice in field.choices
+    ]
+    return completion.FunctionCompleter(lambda text: completion.rank(offered, text, "substring"))
 
 
 async def _fill(session: Session, form: acp.Elicitation) -> dict[str, Any]:
@@ -1045,38 +1107,36 @@ async def _fill(session: Session, form: acp.Elicitation) -> dict[str, Any]:
 
 async def _fill_in(session: Session, form: acp.Elicitation) -> dict[str, Any]:
     answers: dict[str, Any] = {}
-    said = one_line(form.message)
-    for field in form.fields:
-        label = field.title or field.name
-        if field.kind == "boolean":
-            label += " (yes or no)"
-        elif field.kind == "array":
-            label += " (several, with commas)"
-        if not field.required:
-            label += " (may be empty)"
-        # The first question says what the form is for.
-        question = f"{session.title}: {said}  {label}: " if said and not answers else f"{label}: "
-        completer = None
-        if field.kind == "boolean":
-            completer = completion.choices(["yes", "no"])
-        elif field.choices and field.kind != "array":
-            completer = completion.choices([title for _, title in field.choices])
+    replies: dict[str, str] = {}
+    asked = acp.questions(form)
+    for at, question in enumerate(asked):
+        session.form_asks(form, at, replies)
+        field = question.field
+        label = _form_label(question, at, len(asked))
+        frame = form_frame(session)
+        if frame is None or not _on_screen(session, frame):
+            # The conversation is not in sight, so the prompt says what is asked.
+            said = one_line(question.text or form.message)
+            label = f"{session.title}: {said}  {label}" if said else f"{session.title}: {label}"
+        completer = _completer(field)
+        name = field.title or field.name
         while True:
             typed = (
-                await ed.minibuffer.read(question, initial=_as_text(field), completer=completer)
+                await ed.minibuffer.read(label, initial=_as_text(field), completer=completer)
             ).strip()
-            name = field.title or field.name
             if not typed:
                 if not field.required:
                     break
                 ed.message(f"{name} wants something", "warning")
                 continue
             try:
-                answers[field.name] = _from_text(field, typed)
+                answers.update(_from_answer(question, typed))
+                replies[field.name] = typed
                 break
             except ValueError as exc:
                 wanted = "a number" if field.kind in ("integer", "number") else str(exc)
                 ed.message(f"{name} wants {wanted}", "warning")
+    session.form_asks(form, -1, replies)
     return acp.accepted(answers)
 
 
