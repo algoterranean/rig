@@ -65,7 +65,8 @@ FACE_LINK = "link"
 
 # The name, among the properties of a span, of what a click or <return> on
 # it does: `("answer", OPTION)`, `("diff",)`, `("output",)`, `("expand",)`,
-# `("collapse",)`, `("group",)`, `("tool",)` or `("open",)`.
+# `("collapse",)`, `("group",)`, `("tool",)`, `("open",)`, or `("file", FILE,
+# LINE, COLUMN)` for a file named in an agent's message.
 LINK = "agent_link"
 
 # The plan is one entry, and it is after every other (doc/ACP.md 10.2).
@@ -271,6 +272,12 @@ class Entry:
     # Where the text of an agent's message was cut into chunks when it was
     # drawn last, so that drawing it again looks only at what arrived since.
     chunks: markup.Chunks | None = field(default=None, compare=False, repr=False)
+    # The files that the names in an agent's message name, by the name as
+    # it was written, without its line; None for a name that names no file.
+    # Each is looked for once, away from the loop (doc/ACP.md 10.7, M5).
+    files: dict[str, str | None] = field(
+        default_factory=dict[str, "str | None"], compare=False, repr=False
+    )
     # The last entry of a turn that ended: how long the turn took, in
     # seconds, and when it ended, as `time.time` gives it.  A line below
     # the entry says so; it is drawn, and is not in the text.
