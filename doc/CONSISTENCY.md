@@ -373,6 +373,7 @@ one of them uses the word as it is here.
 | Mode | How the agent asks before it acts. | permission mode |
 | Model | The model that answers. | — |
 | Effort | How hard the model thinks. | reasoning, thinking level |
+| Background task | A command that an agent started and that still runs, with every program that it started (ACP 32). | job, process (in the interface), terminal |
 
 ## 8. Risks
 

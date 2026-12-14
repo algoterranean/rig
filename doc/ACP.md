@@ -3,7 +3,8 @@
 Status: stages 1 to 6 of 7 are built (ALG-47 to ALG-52). Stage 7 is cancelled
 (ALG-53), because none of the three agents calls the methods that it would
 answer (section 16). The buffer tools over MCP (ALG-55) are section 28, and
-a git worktree for each session (ALG-58) is section 29.
+a git worktree for each session (ALG-58) is section 29, and the background
+tasks of agents (ALG-227) are section 32.
 Section 26 says how what was built differs from what is
 described before it, what the vendors' agents did when the tool of stage 1
 was run against them, and what stage 2 measured. Section 20 names the ticket
@@ -4249,3 +4250,248 @@ saying 'attached:pasted-1.png'".
   `tests/test_agent_transcript.py` for the drawing and a loaded prompt,
   and `tests/test_agent.py` for what the frontend is told and for a click
   that enlarges a picture.
+
+## 32. Background tasks of agents
+
+The owner asked on 2026-12-14 (ALG-227): "have the agent mode display a
+progress bar for background tasks. preferably with information on their
+cpu/gpu/ram consumption and ETA. we need visibility into all background
+tasks."
+
+An agent often starts work that goes on after its tool call has ended: a
+test suite, a build, the smoke test, a server. Today the conversation shows
+such work only as a tool call's line, such as "Ran 2 commands". The user
+cannot see what runs, how far it has come, what it costs the machine, or
+when it will end.
+
+Status: designed. Stage 1 of 32.11 is this section.
+
+### 32.1 Decisions
+
+The owner answered the questions of ALG-227 on 2026-12-14. BT1 to BT5 are
+those answers. The others are my defaults, which the owner has not
+confirmed.
+
+| # | Decision | Reason |
+|---|---|---|
+| BT1 | The tasks are listed in a panel of the options sidebar, under the outline. Each task that Rig can tie to a tool call also has a line under that tool call in the conversation. | The owner's answer. The panel is the one place that lists every task. The line is where the user looks while they read the conversation. |
+| BT2 | Rig finds the tasks in the processes under each agent's process. It does not offer the ACP capability `terminal`, and does not run the agents' commands itself. | The owner's answer. The agents keep their own tools for commands, and `client_capabilities` is not changed (32.2). |
+| BT3 | The time left is guessed from how long the same command took before, when its own output does not say how far it has come. A task whose output says so has a bar from that. | The owner's answer. Most commands print nothing that Rig can read, and most of an agent's commands run many times. |
+| BT4 | Each task has a button that stops it. | The owner's answer. |
+| BT5 | The GPU is shown as the whole machine's use, once, at the top of the panel. | The owner left the default. The use of the GPU by one process cannot be read on macOS without the rights of the administrator. |
+| BT6 | The panel lists the tasks of every session of every project, grouped by session. A group's heading names the session and, when it is not the current project's, the project. | The owner asked for "all background tasks". |
+| BT7 | A task is a shell that an agent started with `-c` (`sh`, `bash`, `zsh`, `dash`, `fish`), with every process under it. Its figures are the sums over those processes. A task is listed once it has run for a second. | Claude Code and Codex both run each command in a shell with `-c` (32.2). A command that ends within a second is not worth a row (INTERFACE F5), and a hook of Rig's own ends within that. |
+| BT8 | A task that Rig has seen is followed while its process lives, even when it is no longer under the agent's process: after its session has ended, for example. | A server that outlives its session is a task that the user most needs to see. |
+| BT9 | Stopping a task asks nothing. The message after it says what was stopped. | A command can be run again, so nothing is lost that cannot be had back (INTERFACE F6, P7). |
+| BT10 | Rig reads the processes with `ps`, and the GPU with `ioreg` on macOS and `nvidia-smi` on Linux. It adds no package to its dependencies. On Windows the panel says that Rig cannot list the processes there. | `pyproject.toml` has no dependencies, and `psutil` would be the first, with code that is compiled. `ps -A` takes 40 ms on the owner's machine. |
+| BT11 | The word is "background task", added to the glossary of CONSISTENCY 7. The panel's heading is "Background tasks". | The owner's own words. "Command" means a command of Rig's in the interface, and "process" speaks of Rig's workings (INTERFACE W7). |
+
+### 32.2 How Rig finds the tasks
+
+Rig starts each agent as a child process (`Session.pid`). Under it are the
+agent's own program, its MCP servers, and a shell for each command that it
+runs. On the owner's machine the tree of a Claude session is this:
+
+```
+node claude-agent-acp                 Session.pid
+└── claude --output-format stream-json …
+    ├── /bin/zsh -c source …/snapshot-zsh-….sh … && eval 'npm test' < /dev/null && pwd -P >| …
+    │   └── node …/npm test
+    │       └── …
+    └── node some-mcp-server
+```
+
+`codex-acp` runs a command as `bash -lc 'npm test'`, inside `sandbox-exec`
+on macOS.
+
+- **Sampling.** Every two seconds, while any session is alive or a task is
+  followed (BT8), Rig runs `ps -A -o pid=,ppid=,pcpu=,rss=,etime=,time=,args=`
+  in the background and reads its output. A line that does not begin with
+  the six numbers continues the line before it, because a command's
+  arguments can hold a newline.
+- **The tasks.** Under each live session's process, the topmost processes
+  that are shells with `-c` are the tasks (BT7). A process under a task is a
+  part of it, even when it is a shell too.
+- **The command.** The command is read back out of the shell's arguments:
+  the word after `eval` for Claude Code, and what follows `-c` (or `-lc`)
+  otherwise, unquoted with `shlex`. A task is named by its command.
+- **The tool call.** A task is tied to a tool call of its session whose kind
+  is `execute` and whose title, without the backticks that
+  `claude-agent-acp` puts around it, is the task's command. The latest such
+  call is taken. Once a task is tied, it stays tied. A task that is tied to
+  no tool call is still listed.
+- **Its output.** When the tool call's text says `Output is being written
+  to: PATH`, which Claude Code says of a command that it runs in the
+  background, Rig reads the last 4 KiB of that file at each sample. For a
+  tool call of `codex-acp`, the output is what the tool call's updates sent
+  (`Entry.terminal`).
+- **The end.** A task ends when its shell is no longer in the table.
+
+### 32.3 The figures
+
+| Figure | How it is worked out | Written |
+|---|---|---|
+| CPU | The CPU time (`time`) of each process of the task, less what it was at the sample before, over the time between the samples, summed over the task. A process that is new since the last sample counts with its `pcpu`. One core is 100%. | "CPU 140%" |
+| Memory | The resident memory (`rss`) of the processes of the task, summed. | "312 MB", "1.2 GB" |
+| Time run | The shell's `etime`. | "1m 20s", as `transcript.elapsed` writes the length of a turn. |
+| Progress | The last of these in the last lines of the output: a percentage, `[ 45%]` or `45%`, or a count, `[12/40]` or `12/40`, that is not part of a date or a path. | "45%" |
+| Time left | From the progress, when there is one and the task has run 5 seconds: the time run times (1 − p) / p. Otherwise from the earlier runs (BT3): the median of the last five runs of the same command, less the time run. | "about 40s left" |
+| GPU | The whole machine's: `Device Utilization %` of `ioreg -r -d 1 -c IOAccelerator` on macOS; `nvidia-smi --query-gpu=utilization.gpu` on Linux, or `gpu_busy_percent` of a card in `/sys/class/drm`. Read at each sample. | "GPU 23%" |
+
+- **The earlier runs.** When a task ends, its time run is kept under its
+  command, with the spaces in the command made single. The last five runs
+  of each command are kept, for the 200 commands that ran last, in
+  `agent-tasks.json` in Rig's cache directory (`paths.cache_dir()`), which
+  is written at most once in ten seconds.
+- **The bar.** A task with progress has a bar of that share. A task with
+  earlier runs and no progress has a bar of the time run over the median,
+  which stops at 99%: the bar is a guess, and the words say so ("about").
+  A task that has run longer than the median says "longer than the usual
+  2m", and its bar stays at 99%. A task with neither has no bar, and says
+  only how long it has run.
+
+### 32.4 The panel
+
+The panel is in the options sidebar, under the outline (WORKSPACE 5.6). It
+is shown while any session is alive or any task is followed, and hidden
+otherwise. The terminal frontend has no sidebars, and lists the tasks with
+`agent.background_tasks` (32.7).
+
+From the top:
+
+1. The heading "Background tasks", with a count of the tasks at its right
+   in `dim` while there is one (T3: the count is not bold, because it does
+   not need attention).
+2. "GPU 23%", at the right of a line of its own, in `dim`, with the tooltip
+   "The whole machine's use of the GPU". Left out where the GPU cannot be
+   read, and while there is no task.
+3. A group for each session that has a task, in the order of the
+   sessions: a heading in `dim`, "claude<2>", or "claude<2> · other-project"
+   for a session of another project. A task that is followed after its
+   session ended (BT8) is in a group "Ended sessions".
+4. Two lines for each task:
+   - its command, cut at its end, with the whole command in its tooltip
+     (T6), and at its right a button with the icon `stop` and the tooltip
+     "Stop npm test";
+   - its figures in `dim`, small, with tabular figures (T4): "CPU 140% ·
+     312 MB · 1m 20s · about 40s left". Under them is its bar, when it has
+     one: 3 pixels high, its track in `divider`, its fill in `info`.
+5. With no task: "No background tasks" (INTERFACE X5).
+
+On Windows the only line is "Rig cannot list processes on Windows".
+
+A click on a task's command shows its conversation, with the cursor on its
+tool call (`agent.show_background_task`). A click on the stop button runs
+`agent.stop_background_task` with the task's process (32.5). The panel is
+as tall as its rows, up to a third of the sidebar, and scrolls beyond that.
+
+### 32.5 Stopping
+
+`agent.stop_background_task` sends `SIGTERM` to every process of the task,
+from the shell down, and `SIGKILL` to those that still live three seconds
+later. The message says "Stopped npm test". The engine stops only a process
+that is a task in its last sample, so that a frontend cannot name any
+other. Given no process, the command asks for a task in the prompt area,
+with each task's command as a choice. That is the way from the keyboard and
+from the terminal frontend (INTERFACE P2).
+
+The agent sees its command end as if it had failed. Claude Code says so in
+its next turn, and the user's message is the place to say why.
+
+### 32.6 The line under a tool call
+
+A tool call that a task is tied to has a line under it while the task
+runs: "Running · CPU 140% · 312 MB · 1m 20s · about 40s left". It is drawn
+as the line that says how long a turn took (`Entry.took`), and is not in the
+conversation's text. It goes when the task ends. In a group of tool calls
+that is folded, the group's line says "1 running" at its end.
+
+### 32.7 The protocol and the commands
+
+Engine to frontend, in `redraw`:
+
+`["background", {"heading", "count", "gpu", "gpu_title", "groups", "empty"} or null]`
+
+- `groups` is a list of `{"title", "rows"}`, and a row is `{"id", "name",
+  "title", "detail", "bar", "stop", "session", "tool"}`. `id` is the shell's
+  process, `name` the command as the row shows it and `title` the whole of
+  it, `detail` the line of figures, `bar` a share from 0 to 1 or `null`,
+  and `stop` the stop button's tooltip. `session` and `tool` name the
+  conversation and the tool call that a click shows, or are `null`.
+- `empty` is "No background tasks", or the line for Windows, while there is
+  no task, and `null` otherwise.
+- The event is `null` while the options sidebar is hidden, and while no
+  session is alive and no task is followed. It is sent again when the
+  sample changes it, which is at most every two seconds.
+
+Commands:
+
+| Command | Does |
+|---|---|
+| `agent.background_tasks` | Lists every task with its figures. The Electron frontend shows a menu of lines; the terminal frontend a message. A choice shows the task's tool call. |
+| `agent.stop_background_task` | Stops a task (32.5). |
+| `agent.show_background_task` | Shows a task's tool call in its conversation: what a click on a row runs. |
+
+### 32.8 Changes elsewhere
+
+- `rig/agent/background.py`, new: the reading of `ps`, `ioreg` and
+  `nvidia-smi`, the tasks, the figures, the earlier runs, and the sampler.
+  Everything but the sampler is a pure function, tested without a process.
+- `rig/std/agent.py`: the commands, and the start of the sampler with the
+  first session.
+- `rig/workbench.py`: the event `background`.
+- `rig/agent/transcript.py` and `rig/agent/session.py`: the line under a
+  tool call (32.6).
+- The Electron frontend: `backgroundpanel.ts`, with a pure function that
+  works out the rows; the icon `stop` in `icons.ts`, if the set has none.
+- `doc/WORKSPACE.md` 5.6 and the table of redraw events,
+  `doc/INTERFACE.md` L1 (the options sidebar now holds something of every
+  project), and the glossary of `doc/CONSISTENCY.md` 7.
+
+### 32.9 Limits
+
+- A command that an agent runs in some other way than through a shell with
+  `-c` is not found. Claude Code's own search (`rg`) is such a command, and
+  it ends within a second.
+- An MCP server that an agent starts through a shell with `-c` is listed
+  as a task. None of the servers that the owner uses starts so.
+- A task is tied to its tool call by its command. Two tool calls with the
+  same command, of which the earlier still runs, cannot be told apart, and
+  the later is taken.
+- The figures are two seconds old at most. A task that ends within two
+  seconds of its first second may not be seen.
+- The time left from earlier runs is wrong for a command whose length
+  changes with its input, such as a test run of one file and then of all.
+  The command is the same only when its words are.
+
+### 32.10 Facts to verify
+
+| # | Fact | How |
+|---|---|---|
+| F27 | `claude-agent-acp` titles a Bash tool call with its command in backticks. | A session that runs a command; the log of the session. |
+| F28 | Claude Code's answer to a command run in the background names its output file with `Output is being written to:`. | The same session, with a command that runs in the background. |
+| F29 | `codex-acp` runs a command in a shell with `-c` that is under its own process. | A Codex session that runs `sleep 30`, and `ps`. |
+| F30 | `ps -A -o …,time=,args=` gives the same columns on Linux (procps) as on macOS. | The CI's runner, by the test of the reading of `ps`. |
+
+### 32.11 Stages
+
+1. This design. Changes to WORKSPACE 5.6, INTERFACE L1 and CONSISTENCY 7.
+2. The engine: `rig/agent/background.py`, the event, and the commands,
+   with unit tests of the reading and the figures, and an integration test
+   of the event with a session whose agent runs `sleep`.
+3. The panel in the Electron frontend, with its unit test and a smoke
+   check that it is under the outline.
+4. The line under a tool call (32.6).
+
+### 32.12 How it is checked
+
+- Unit: the reading of `ps` (with a line that a newline split, and the
+  formats of `etime` and `time` on both systems), the topmost shells, the
+  command read back from Claude Code's and Codex's shells, the progress in
+  output, the time left from progress and from earlier runs, the words of
+  the figures, and the rows that the frontend draws.
+- Integration: a session of the scripted agent that starts `sleep 30` in a
+  shell; the event lists it under its session, and
+  `agent.stop_background_task` ends it.
+- End to end: the smoke test shows the panel under the outline, with a
+  task, and a click on its stop button ends it.

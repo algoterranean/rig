@@ -510,7 +510,9 @@ alone.
 ### 5.6 Options sidebar
 
 The options sidebar holds the outline (ALG-38): the symbols of the buffer in
-the focused window, as a tree. It is hidden by default.
+the focused window, as a tree. Under it is the panel of background tasks
+(ALG-227, `doc/ACP.md` 32.4), while an agent's session is alive. It is
+hidden by default.
 
 - The symbols are those of `buf.syntax.symbols()` (ENGINE 5.9): the
   functions, classes and types of code, and the headings of a document. A
@@ -571,6 +573,18 @@ the same symbols are listed by `symbol.search` (`doc/SEARCH.md` 4).
 
 Nothing is worked out for the outline while the options sidebar is hidden.
 
+#### Background tasks (ALG-227)
+
+Under the outline, the panel of background tasks lists what the agents'
+commands still run, in every project, with the CPU, the memory and the time
+of each, a bar where Rig can tell how far a task has come, and a button
+that stops it. `doc/ACP.md` section 32 designs it. It is shown while any
+session is alive or a task that Rig has seen still runs, and is as tall as
+its rows, up to a third of the sidebar. The processes are read every two
+seconds while a session is alive, whether or not the sidebar is shown,
+because the time left is guessed from how long each command took before
+(ACP BT3), and a run that is not seen is not counted.
+
 ### 5.7 Status bar
 
 One strip across the bottom of the frame.
@@ -611,6 +625,7 @@ Engine to frontend, in `redraw`:
 | `["files_changed", workspace]` | Listings the frontend holds for this project may be out of date: ask again. |
 | `["outline", {"view", "name", "symbols"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, first, last]` in the order of the text, where `depth` is 0 for a symbol with no parent, and `first` and `last` are the lines of the whole symbol. `null` while the options sidebar is hidden or the outline is folded under its heading. Sent again when the window, the buffer or the symbols change. The frontend marks the row that holds the cursor itself: it has the cursor's line from `selections`, so that moving the cursor sends nothing more. |
 | `["context", {"title", "used", "size", "parts", "cost"} or null]` | The context panel at the top of the options sidebar (`doc/ACP.md` 30.5): how full the context of the conversation in the described window is. `null` while the options sidebar is hidden, and for a buffer that is not a conversation. Sent again when the figures change. |
+| `["background", {"heading", "count", "gpu", "gpu_title", "groups", "empty"} or null]` | The panel of background tasks under the outline (`doc/ACP.md` 32.4 and 32.7): each task of each agent, grouped by session, with its figures and its bar. `null` while the options sidebar is hidden, and while no session is alive and no task is followed. Sent again when a sample changes it, at most every two seconds. |
 
 Two notifications outside `redraw`. `ui.focus("files")` asks the frontend
 to give the keyboard to its file tree, `ui.focus("git")` to its git panel,
