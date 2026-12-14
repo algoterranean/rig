@@ -2079,6 +2079,11 @@ description. Now:
   of the conversation, so it says the question even while the conversation
   is on screen: the owner found the question missing there on 2026-12-14.
   Each choice has what the agent says of it beside it in the completion.
+  A question of several answers is completed too: the choices are offered
+  for the answer after the last comma, but for those already given, and
+  one that is taken is followed by a comma, so that `<tab>` takes it and
+  the next is typed. Until 2026-12-14 such a question offered no choices
+  in the prompt, and the owner could not answer it.
   When the frame of the prompt does not show the conversation, the prompt
   begins with the session's title, and the form's message stands for a
   question that has no text of its own.

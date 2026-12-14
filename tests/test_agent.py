@@ -2397,8 +2397,17 @@ def test_the_questions_of_a_form_are_shown_whole(
     ui.eval(f"{S}.flush()")
     shown = text(ui)
     assert "1 of 2  Window\n" in shown and "2 of 2  Figures  needs you\n" in shown
+
+    # A question of several answers offers its choices too, for the one that
+    # is being typed after the last comma, but for those already given.
+    def offered() -> list[list[str]]:
+        return value(ui, "[[c.text, c.annotation] for c in _f.prompts[-1].candidates]")
+
+    until(ui, lambda: offered() == [["Reset", "When it resets"], ["Percent", ""]])
+    ui.type("Reset, ")
+    until(ui, lambda: offered() == [["Percent", ""]])
     # What names no choice is the answer in the user's own words.
-    ui.type("Reset, the hour too")
+    ui.type("the hour too")
     ui.keys("<return>")
     wait_for(ui, "idle")
     wanted = {
