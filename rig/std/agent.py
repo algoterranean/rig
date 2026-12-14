@@ -47,7 +47,7 @@ from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.session import EFFORT, KEPT_OPTIONS, Asking, Session, agent_session_changed
-from rig.agent.transcript import LINK, Entry, one_line, option_keys
+from rig.agent.transcript import LINK, QUEUED_KEY, Entry, one_line, option_keys
 from rig.commands import Ask, command
 from rig.completion import Candidate, Part
 from rig.editor import ed
@@ -1570,13 +1570,27 @@ def agent_add_selection() -> None:
 
 
 @command(name="agent.unqueue")
-def agent_unqueue() -> None:
-    """Take the prompt that was queued last back into the input cell, in
-    front of what is typed there.  A prompt is queued when it is sent while
-    the agent works, and is sent when the turn ends."""
-    session = _here()
-    prompt = session.unqueue()
+def agent_unqueue(conversation: str = "", key: str = "") -> None:
+    """Take a queued prompt back into the input cell, in front of what is
+    typed there: the one that the cursor is on, or else the one that was
+    queued last.  A prompt is queued when it is sent while the agent works,
+    and is sent when the turn ends.  The button of a queued prompt names
+    its CONVERSATION and its KEY (doc/ACP.md 9.3)."""
+    if conversation:
+        found = next((s for s in sessions() if s.label == conversation), None)
+        if found is None:
+            raise RigError(f"There is no conversation {conversation}")
+        session = found
+    else:
+        session = _here()
+    if key:
+        chosen: int | None = int(key) if key.isdigit() else -1
+    else:
+        chosen = _queued_at(session)
+    prompt = session.unqueue(chosen)
     if prompt is None:
+        if chosen is not None:
+            raise RigError("That prompt is no longer queued: it has been sent")
         raise RigError(f"No prompt is queued for {session.title}")
     session.attached.update(prompt.selections)
     session.attachments[:0] = [path for path in prompt.attached if path not in session.attachments]
@@ -1591,6 +1605,20 @@ def agent_unqueue() -> None:
     typed = cell.text
     cell.text = f"{prompt.text}\n{typed}" if typed.strip() else prompt.text
     frame.focus_view(cell.view)
+
+
+def _queued_at(session: Session) -> int | None:
+    """The key of the queued prompt that the cursor is on, in the view of
+    the conversation of SESSION that has the keyboard.  None if it is on
+    none."""
+    view = _conversation(session)
+    if view is None:
+        return None
+    for span in session.buffer.layer("agent").at(view.cursor.pos):
+        found = span.get(QUEUED_KEY)
+        if isinstance(found, int):
+            return found
+    return None
 
 
 @command(name="agent.cancel")

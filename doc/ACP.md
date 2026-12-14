@@ -479,7 +479,13 @@ runs and while none does.
 
 A prompt that is submitted while a turn runs depends on the profile's `busy`
 field. With `queue`, the prompt is kept and shown as "queued", and is sent
-when the turn ends. `agent.unqueue` takes it back into the input cell. With
+when the turn ends. `agent.unqueue` takes it back into the input cell: the
+queued prompt that the cursor is on, or else the one that was queued last.
+In the Electron frontend each queued prompt has a button with the sign of
+stop at the lower right corner of its ground, on the row that says
+"· queued", which runs `agent.unqueue` on that prompt (ALG-219, asked for
+by the owner). A prompt that has been sent has no button. The terminal
+frontend draws no button, and the key does the same there. With
 `send`, the prompt is sent at once, which the Antigravity CLI treats as
 steering of the running turn.
 
@@ -629,7 +635,7 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.send` | `<return>` in the input cell | Sends the prompt. |
 | `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
 | `agent.cancel` | `C-c C-c` | Cancels the turn. |
-| `agent.unqueue` | `C-c C-u` | Takes the queued prompt back into the input cell. |
+| `agent.unqueue` | `C-c C-u` | Takes a queued prompt back into the input cell: the one that the cursor is on, or else the last. The button of a queued prompt runs it on that prompt. |
 | `agent.allow`, `agent.allow_always` | `a`, `A`; `C-c C-a` in the cell | Answers the oldest permission request. |
 | `agent.reject`, `agent.reject_always` | `r`, `R`; `C-c C-r` in the cell | Answers the oldest permission request. |
 | `agent.answer` | `C-c i y` outside a conversation too | Asks about the oldest permission request in the prompt area, from any buffer. |
@@ -2354,8 +2360,17 @@ and the marks in the gutter up to date.
 plan. An entry is only ever added at the end of a conversation, and what a
 turn still says must go above a prompt that waits.
 
-- Several prompts can be queued. `agent.unqueue` takes back the one that was
-  queued last, and puts it in front of what is typed in the input cell.
+- Several prompts can be queued. `agent.unqueue` takes back the one that the
+  cursor is on in the conversation, or else the one that was queued last,
+  and puts it in front of what is typed in the input cell. Each queued
+  prompt has a key, which `Session.queued_keys` holds in the order of
+  `Session.queued`. The button of a prompt names the conversation and the
+  key, not the place in the queue, so a click that arrives after an earlier
+  prompt was sent still takes the prompt that it was on; a click on a
+  prompt that has been sent says so and takes nothing (ALG-219).
+- The prompt is put back into the input cell and is not thrown away, so
+  that a click by mistake loses neither the words nor the attachments
+  (AT14). P7 asks for this: undo is better than a question.
 - The oldest queued prompt is sent when the turn ends, whatever the stop
   reason was, and the others wait for its turn. A turn that the user
   cancelled also ends, so `agent.unqueue` comes before `agent.cancel` for a

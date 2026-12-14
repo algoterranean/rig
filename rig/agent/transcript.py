@@ -35,6 +35,11 @@ if TYPE_CHECKING:
 
 PLAN = "▍Plan"
 QUEUED = "queued"  # what is said of a prompt that waits for the turn to end
+# The button at the right of a queued prompt's last line, which takes the
+# prompt out of the queue and back into the input cell (doc/ACP.md 9.3).
+UNQUEUE_TITLE = "Take this prompt out of the queue (C-c C-u)"
+# The mark over a queued prompt: its key in the session's queue.
+QUEUED_KEY = "queued_key"
 THINKING = "Thinking"
 NO_APPROVALS = "no approvals"
 
@@ -235,6 +240,8 @@ class Entry:
     # The prompts that wait for the turn to end, which are shown after the
     # plan and are a part of its entry: both stay above the input cell.
     queued: tuple[str, ...] = ()
+    # The key of each of them in the session's queue, if it has one.
+    queued_keys: tuple[int, ...] = ()
     # A header of a session whose agent does not ask before it acts.
     unguarded: bool = False
     # The files that a tool call changed under a buffer with unsaved text
@@ -530,15 +537,17 @@ class Transcript:
         self.touch(entry)
         return entry
 
-    def queue(self, prompts: Sequence[str]) -> Entry | None:
+    def queue(self, prompts: Sequence[str], keys: Sequence[int] = ()) -> Entry | None:
         """PROMPTS are the prompts that wait for the turn to end, in the
         order in which they will be sent (doc/ACP.md 9.3).  They are shown
         after everything else, because what the turn still says goes above
-        them."""
+        them.  KEYS are their keys in the session's queue: each that has one
+        has a button that takes it out of the queue."""
         if not prompts and self._plan is None:
             return None
         entry = self._foot()
         entry.queued = tuple(prompts)
+        entry.queued_keys = tuple(keys)
         self.touch(entry)
         return entry
 
@@ -852,6 +861,7 @@ class Transcript:
             show_thoughts=self.show_thoughts,
             output_lines=self.output_lines,
             copy=copy,
+            owner=self.owner,
         )
 
     def answer(self, serial: int) -> str:
@@ -1470,10 +1480,11 @@ def _output(entry: Entry, rows: _Rows, indent: str, output_lines: int) -> None:
         )
 
 
-def _plan(entry: Entry) -> Drawn:
+def _plan(entry: Entry, owner: str = "") -> Drawn:
     """The plan: a heading and one line for each of its entries.  A plan
     with no entries is nothing.  The prompts that are queued are after it,
-    each under a heading that says that it waits."""
+    each of which says that it waits.  Of the conversation OWNER, each that
+    has a key has a button that runs `agent.unqueue` on it."""
     text: list[str] = []
     spans: list[tuple[int, int, str]] = []
     at = 0
@@ -1488,12 +1499,21 @@ def _plan(entry: Entry) -> Drawn:
         at += len(text[-1])
         above = True
     marks: list[tuple[int, int, Mapping[str, Any]]] = []
-    for prompt in entry.queued:
+    for index, prompt in enumerate(entry.queued):
         gap = "\n" if above else ""
         body = prompt.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
         text.append(f"{gap}{body}\n")
         start = at + len(gap)
-        marks += _said(body, start, queued=True)
+        key = entry.queued_keys[index] if index < len(entry.queued_keys) else None
+        button: dict[str, Any] | None = None
+        if key is not None:
+            # From its first character to its last line's end: where the
+            # cursor is on it (doc/ACP.md 9.3).
+            marks.append((start, start + len(body) + 1, {QUEUED_KEY: key}))
+            if owner:
+                command = ["agent.unqueue", owner, str(key)]
+                button = {"command": command, "title": UNQUEUE_TITLE, "icon": "stop"}
+        marks += _said(body, start, queued=True, button=button)
         at += len(text[-1])
         above = True
     return Drawn("".join(text), tuple(spans), marks=tuple(marks))
@@ -1525,12 +1545,15 @@ def _user(entry: Entry, body: str, gap: str) -> Drawn:
     return Drawn(f"{gap}{text}\n", links=tuple(links), marks=tuple(marks))
 
 
-def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, Mapping[str, Any]]]:
+def _said(
+    body: str, at: int, *, queued: bool = False, button: Mapping[str, Any] | None = None
+) -> list[tuple[int, int, Mapping[str, Any]]]:
     """The marks of a message of the user's, BODY, which starts at AT:
     every line on the ground of `FACE_USER_MESSAGE`, with room above its
     first line and below its last.  No dot begins it: the ground sets it
     apart, which the owner decided on 2026-12-12 (doc/ACP.md 10.8).  A
-    prompt that is QUEUED says so after its last line."""
+    prompt that is QUEUED says so after its last line.  BUTTON is drawn at
+    the right of its last line, inside the ground (ENGINE 4.3)."""
     marks: list[tuple[int, int, Mapping[str, Any]]] = []
     starts = [at]
     for index, char in enumerate(body):
@@ -1551,6 +1574,8 @@ def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, M
             row["spacing_before"] = ROOM_SMALL
         if number == last:
             row["spacing_after"] = ROOM_SMALL
+            if button is not None:
+                row["button"] = dict(button)
         if last == 0:
             row["corners"] = "all"
         elif number in (0, last):
@@ -1569,12 +1594,14 @@ def draw(
     show_thoughts: bool = False,
     output_lines: int = 10,
     copy: Sequence[str] = (),
+    owner: str = "",
 ) -> Drawn:
     """ENTRY as text and faces, as `_draw` gives them, and below its last
     line, if a turn ended at it, how long the turn took.  COPY is the
     command, with its arguments, that copies the turn's answer: it is a
-    button at the right of that line."""
-    drawn = _draw(entry, title, show_thoughts=show_thoughts, output_lines=output_lines)
+    button at the right of that line.  OWNER is the label of the
+    conversation, which the buttons of its queued prompts name."""
+    drawn = _draw(entry, title, show_thoughts=show_thoughts, output_lines=output_lines, owner=owner)
     took = entry.took
     if entry.kind == "tool" and took is None and entry.group in (None, entry):
         if not group_open(entry):
@@ -1618,7 +1645,12 @@ def elapsed(seconds: float) -> str:
 
 
 def _draw(
-    entry: Entry, title: str, *, show_thoughts: bool = False, output_lines: int = 10
+    entry: Entry,
+    title: str,
+    *,
+    show_thoughts: bool = False,
+    output_lines: int = 10,
+    owner: str = "",
 ) -> Drawn:
     """ENTRY as text and faces.  TITLE is what the agent is called.
     SHOW_THOUGHTS shows the agent's reasoning and not one line for it, and
@@ -1633,7 +1665,7 @@ def _draw(
     if kind == "tool":
         return _tool(entry, output_lines)
     if kind == "plan":
-        return _plan(entry)
+        return _plan(entry, owner)
     if kind == "shown":
         rows = _Rows()
         if entry.after is not None:

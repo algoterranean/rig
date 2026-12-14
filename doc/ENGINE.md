@@ -339,7 +339,11 @@ the ground of a row's face, `rule`, which is `top` and draws a rule
 across the top of the row, and `fit`, which is `true` where the ground of
 the row's face is as wide as its text and not the row: the rows of one
 block, from the row with `corners` at its top to the one with them at its
-bottom, are then as wide as the widest of them) and the line's gutter
+bottom, are then as wide as the widest of them, and `button`, which is
+`{"command": [name, args...], "title": ..., "icon": ...}` and is a button
+at the right of the row, inside its ground and after its text, that a
+click runs the command on: the button of a queued prompt, doc/ACP.md 9.3;
+a frontend that draws no buttons leaves it out) and the line's gutter
 marks (`gutter`, below). Each run is one of:
 
 - `[offset, text, face_id]`: text. `offset` is where the run's text starts

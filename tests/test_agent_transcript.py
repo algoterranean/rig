@@ -14,6 +14,8 @@ from rig.agent.transcript import (
     LINK,
     OPEN_LINES,
     PREVIEW_WIDTH,
+    QUEUED_KEY,
+    UNQUEUE_TITLE,
     Shown,
     Transcript,
     counts,
@@ -668,6 +670,36 @@ def test_queued_prompts_are_after_the_plan_and_after_what_arrives_later() -> Non
     assert whole(transcript).endswith("\nsecond\n\n▍Plan\n  · Read the file\n")
     # The plan alone is in the outline.
     assert [name for _, name, _, _ in transcript.outline()][-1] == "Plan"
+
+
+def test_a_queued_prompt_has_a_button_that_takes_it_out_of_the_queue() -> None:
+    # (doc/ACP.md 9.3, ALG-219.)
+    transcript = Transcript("Scripted agent")
+    transcript.owner = "kit-1"
+    transcript.user("first")
+    foot = transcript.queue(["second\nline", "third"], [4, 7])
+    assert foot is not None
+    drawn = transcript.draw(foot)
+    assert drawn.text == "\nsecond\nline\n\nthird\n"
+    rows = [(at, m["line"]) for at, _, m in drawn.marks if "line" in m]
+    # The button is on the last row of each, the one that says it waits.
+    buttons = [(at, row["button"]["command"]) for at, row in rows if "button" in row]
+    assert buttons == [(8, ["agent.unqueue", "kit-1", "4"]), (14, ["agent.unqueue", "kit-1", "7"])]
+    assert all(
+        row["button"]["icon"] == "stop" and row["button"]["title"] == UNQUEUE_TITLE
+        for _, row in rows
+        if "button" in row
+    )
+    # Each prompt is marked with its key, from its first character to the
+    # end of its last line, where the cursor can be.
+    keys = [(a, b, m[QUEUED_KEY]) for a, b, m in drawn.marks if QUEUED_KEY in m]
+    assert keys == [(1, 13, 4), (14, 20, 7)]
+    # A prompt that has no key, or a conversation with no label, has no button.
+    transcript.queue(["second"])
+    assert not any("button" in m.get("line", {}) for _, _, m in transcript.draw(foot).marks)
+    transcript.owner = ""
+    transcript.queue(["second"], [4])
+    assert not any("button" in m.get("line", {}) for _, _, m in transcript.draw(foot).marks)
 
 
 def test_an_edit_under_unsaved_text_is_said_under_the_tool_call() -> None:

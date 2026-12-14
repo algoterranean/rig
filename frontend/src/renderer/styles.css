@@ -2181,6 +2181,13 @@ body {
   display: block;
 }
 
+/* The button at the right of a row, inside its ground: the one of a queued
+   prompt, at the lower right corner of the prompt. */
+.rig-below-button.rig-line-button {
+  float: right;
+  margin-left: var(--rig-space-3);
+}
+
 .rig-below-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
