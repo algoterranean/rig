@@ -1067,6 +1067,13 @@ class Session:
         if restored:
             # The agent still remembers what it wrote in them (doc/ACP.md 27.5).
             prompt = replace(prompt, restored=(*prompt.restored, *restored))
+        # A prompt that is sent while a turn runs steers that turn, and
+        # starts none.
+        starts = self._turns == 0
+        if starts and self.clears(prompt):
+            # The agent forgets the conversation, so it is not shown either:
+            # the prompt that cleared it is the first thing that is left.
+            self._reset()
         # The pictures that were attached are drawn in miniature, each
         # named as its preview over the cell was, and the line under the
         # words names the rest (doc/ACP.md AT16).
@@ -1077,9 +1084,6 @@ class Session:
                 pictured[path] = Shown(kept[0], path.name, kept[1])
         said = prompt.shown(self.root, pictured=pictured)
         entry = self.transcript.user(said, shown=tuple(pictured.values()))
-        # A prompt that is sent while a turn runs steers that turn, and
-        # starts none.
-        starts = self._turns == 0
         if starts:
             self._turn_began = time.monotonic()
         self._turns += 1
@@ -1092,6 +1096,14 @@ class Session:
             frame=self.frame,
             owner="rig.agent",
         )
+
+    def clears(self, prompt: Prompt) -> bool:
+        """Whether PROMPT is a command that clears the agent's context: one
+        that the profile's `clears` names, alone, with nothing attached."""
+        words = prompt.text.split()
+        if len(words) != 1 or not words[0].startswith("/") or prompt.attached:
+            return False
+        return words[0][1:] in self.profile.clears
 
     def blocks(self, prompt: Prompt) -> list[dict[str, Any]]:
         """The content blocks that PROMPT is sent as (doc/ACP.md 12.1)."""
