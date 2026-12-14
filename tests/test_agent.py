@@ -2522,6 +2522,19 @@ def above(ui: HeadlessUI) -> list[dict[str, Any]]:
     return view.lines[-1][1][-1][1].get("above", [])  # the object of the cell's line
 
 
+def miniatures(ui: HeadlessUI) -> list[dict[str, Any]]:
+    """The pictures in miniature in the conversation, as the frontend is told them."""
+    ui.idle()
+    view = ui.view_showing("*agent: kit*")
+    assert view is not None
+    return [
+        run[1]
+        for line in view.lines
+        for run in line[1]
+        if len(run) == 2 and isinstance(run[1], dict) and run[1].get("miniature")
+    ]
+
+
 def test_the_button_attaches_the_files_chosen_in_the_dialog(
     ui: HeadlessUI, project: Path, tmp_path: Path
 ) -> None:
@@ -2553,9 +2566,14 @@ def test_the_button_attaches_the_files_chosen_in_the_dialog(
             {"type": "text", "text": "please"},
         ]
     ]
-    # Once sent, nothing is attached, and the conversation says what was.
+    # Once sent, nothing is attached, and the conversation says what was:
+    # the picture in miniature, and the rest by name (doc/ACP.md AT16).
     assert above(ui) == []
-    assert f"\nplease\n\nAttached: notes.txt, {picture}\n" in text(ui)
+    assert "\nplease\n\nAttached: notes.txt\n[shot.png]\n" in text(ui)
+    (drawn,) = miniatures(ui)
+    assert drawn["alt"] == "shot.png" and drawn["miniature"] is True
+    # Shown from a copy: the file may change or go.
+    assert value(ui, f"ed.resources.describe({drawn['image']})[1]['path']") != str(picture)
 
     # To choose nothing attaches nothing.
     def choose_nothing(options: Any) -> Any:
@@ -2612,7 +2630,15 @@ def test_c_y_in_the_cell_pastes_files_then_a_picture_then_text(
             {"type": "text", "text": "what are these"},
         ]
     ]
-    assert "\nwhat are these\n\nAttached: notes.txt, pasted-1.png\n" in text(ui)
+    assert "\nwhat are these\n\nAttached: notes.txt\n[pasted-1.png]\n" in text(ui)
+    (drawn,) = miniatures(ui)
+    assert drawn["alt"] == "pasted-1.png"
+    # A click on it, or RET, shows it enlarged (doc/ACP.md I6).
+    ui.eval("_f.capabilities.append('show_media')")
+    at = text(ui).index("[pasted-1.png]")
+    assert value(ui, f"_agent._follow({S}, {at})") is True
+    ui.idle()
+    assert ui.model.media_shown == [(drawn["image"], "pasted-1.png")]
     # A picture alone may be sent, with no words.
     ui.clipboard_image = PNG
     ui.keys("C-y", "<return>")

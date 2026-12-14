@@ -36,6 +36,7 @@ from rig.agent.transcript import (
     NO_APPROVALS,
     PLAN_SERIAL,
     Entry,
+    Shown,
     Transcript,
     difference,
     stop_reason,
@@ -1010,7 +1011,16 @@ class Session:
         if restored:
             # The agent still remembers what it wrote in them (doc/ACP.md 27.5).
             prompt = replace(prompt, restored=(*prompt.restored, *restored))
-        entry = self.transcript.user(prompt.shown(self.root))
+        # The pictures that were attached are drawn in miniature, each
+        # named as its preview over the cell was, and the line under the
+        # words names the rest (doc/ACP.md AT16).
+        pictured: dict[Path, Shown] = {}
+        for path in prompt.pictures():
+            kept = self.transcript.keep_file(str(path))
+            if kept is not None and kept[1] == "image":
+                pictured[path] = Shown(kept[0], path.name, kept[1])
+        said = prompt.shown(self.root, pictured=pictured)
+        entry = self.transcript.user(said, shown=tuple(pictured.values()))
         # A prompt that is sent while a turn runs steers that turn, and
         # starts none.
         starts = self._turns == 0

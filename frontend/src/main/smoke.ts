@@ -2419,6 +2419,40 @@ export async function runSmoke(
           pdfShown.cover.join() === [0, 0, ...page].join() && !pdfClosed.open,
         { pictureShown, larger, pictureClosed, pdfShown, pdfClosed, page, inlinePdf: inline.pdfHeight },
       );
+      // A picture attached to a prompt that was sent is in miniature under its words: cut to
+      // a square as its preview over the cell was, and a click shows it enlarged (doc/ACP.md AT16, AT17).
+      await control.eval(
+        [
+          String.raw`from rig.agent.transcript import Shown as _Sh`,
+          String.raw`_mp = _tf.mkdtemp() + '/shot.png'`,
+          String.raw`open(_mp, 'wb').write(_png)`,
+          String.raw`_as.transcript.user('look at this', shown=(_Sh(_as.transcript.keep_file(_mp)[0], 'shot.png', 'image'),))`,
+          String.raw`_as.flush()`,
+        ].join("\n"),
+      );
+      await settle();
+      await frames(30);
+      const miniatureSelector = ".rig-line .rig-image.rig-image-miniature[alt='shot.png']";
+      await centreOf(miniatureSelector);
+      await frames(10);
+      const miniature = await js<{ width: number; height: number; em: number; loaded: boolean } | null>(
+        `(() => { const img = document.querySelector(${JSON.stringify(miniatureSelector)}); if (!img) return null;
+          const r = img.getBoundingClientRect();
+          return { width: r.width, height: r.height, em: parseFloat(getComputedStyle(img).fontSize), loaded: img.naturalWidth === 96 }; })()`,
+      );
+      await shot("6-agent-prompt-miniature");
+      const miniatureAt = await centreOf(miniatureSelector);
+      if (miniatureAt) await mouseAt(miniatureAt[0]!, miniatureAt[1]!);
+      await frames(20);
+      const miniatureShown = await enlarged();
+      await ownKey("Escape");
+      check(
+        "agent.a_picture_in_a_sent_prompt_is_a_miniature_that_a_click_enlarges",
+        miniature !== null && miniature.loaded && Math.abs(miniature.width - 3.5 * miniature.em) <= 2 &&
+          Math.abs(miniature.height - miniature.width) <= 1 &&
+          miniatureShown.open && miniatureShown.name === "shot.png" && miniatureShown.width === 96,
+        { miniature, miniatureShown },
+      );
       // A picture that a tool read arrives after its line was laid out, and is taller than
       // the line was: the conversation, which was at its end, stays there, with its cell in view.
       await control.eval(`next(w for w in ${fr}.windows() if w.buffer is _as.buffer).reveal(len(_as.buffer), 'bottom')`);

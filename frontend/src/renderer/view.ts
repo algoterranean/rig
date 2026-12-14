@@ -72,6 +72,8 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
     if (url) {
       const img = document.createElement("img");
       img.className = "rig-image";
+      // A picture attached to a prompt is drawn small (doc/ACP.md AT16).
+      if (object["miniature"] === true) img.classList.add("rig-image-miniature");
       img.alt = alt;
       img.draggable = false;
       const size = (value: unknown) => (typeof value === "number" && value > 0 ? Math.min(MAX_IMAGE, value) : null);

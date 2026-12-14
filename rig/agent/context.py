@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import base64
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -165,11 +165,17 @@ class Prompt:
         """What the file PATH is called in the conversation."""
         return self.names.get(path) or name_of(path, root)
 
-    def shown(self, root: Path) -> str:
+    def pictures(self) -> tuple[Path, ...]:
+        """The pictures that were attached with no token, which the
+        conversation shows in miniature (doc/ACP.md AT16)."""
+        return tuple(path for path in self.attached if path.suffix.lower() in PICTURES)
+
+    def shown(self, root: Path, *, pictured: Collection[Path] = ()) -> str:
         """What the conversation shows of the prompt: its words, and a line
         for what was attached with no token in the words, so that nothing
-        is sent that is not shown."""
-        unasked = [self.name(path, root) for path in self.attached]
+        is sent that is not shown.  The files in PICTURED are shown as
+        pictures, and the line does not name them (doc/ACP.md AT16)."""
+        unasked = [self.name(path, root) for path in self.attached if path not in pictured]
         unasked += [name_of(path, root) for path in self.files]
         unasked += [f"{selection.lines} of {selection.name}" for selection in self.extra]
         lines: list[str] = []

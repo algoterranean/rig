@@ -14,6 +14,7 @@ from rig.agent.transcript import (
     LINK,
     OPEN_LINES,
     PREVIEW_WIDTH,
+    Shown,
     Transcript,
     counts,
     difference,
@@ -1120,6 +1121,44 @@ def test_a_picture_or_a_pdf_that_a_tool_read_is_shown_from_a_copy(tmp_path: Path
         acp.ToolCall("t4", "Edit", kind="edit", locations=(acp.Location(str(picture)),))
     )
     assert transcript.entries[-1].shown == ()
+
+
+def test_the_pictures_of_a_prompt_are_in_miniature_under_its_words() -> None:
+    # (doc/ACP.md AT16.)  On the message's ground, on one line, each a link
+    # that shows it enlarged.
+    transcript = Transcript("A")
+    shown = (Shown(5, "a.png", "image"), Shown(6, "b.png", "image"))
+    transcript.user("look", shown=shown)
+    assert whole(transcript) == "look\n[a.png] [b.png]\n"
+    assert shown_marks(transcript, 0) == [
+        ("[a.png]", {"image": 5, "alt": "a.png", "miniature": True}),
+        ("[b.png]", {"image": 6, "alt": "b.png", "miniature": True}),
+    ]
+    # A click on a picture's right half is on the space or the end after it.
+    assert links(transcript, 0) == [
+        ("[a.png] ", ("picture", 5, "a.png")),
+        ("[b.png]", ("picture", 6, "b.png")),
+    ]
+    drawn = transcript.draw(transcript.entries[0])
+    rows = [p["line"] for _, _, p in drawn.marks if "line" in p]
+    assert [row.get("corners") for row in rows] == ["top", "bottom"]
+    assert all(row["face"] == rows[0]["face"] for row in rows)
+    # A prompt of pictures alone is their line.
+    transcript.user("", shown=shown[:1])
+    assert transcript.draw(transcript.entries[1]).text == "\n[a.png]\n"
+
+
+def test_a_picture_in_a_loaded_prompt_is_in_miniature_in_it() -> None:
+    transcript, _ = with_resources()
+    picture = acp.UserMessageChunk(acp.Image(PNG, "image/png", uri="file:///p/shot.png"), "u1")
+    transcript.apply(picture, loading=True)
+    transcript.apply(acp.UserMessageChunk(acp.Text("what is this"), "u1"), loading=True)
+    assert [entry.kind for entry in transcript.entries] == ["user"]
+    assert whole(transcript) == "what is this\n[shot.png]\n"
+    number = transcript.entries[0].shown[0].resource
+    assert shown_marks(transcript, 0) == [
+        ("[shot.png]", {"image": number, "alt": "shot.png", "miniature": True})
+    ]
 
 
 def test_a_picture_in_an_agents_message_is_an_entry_of_its_own() -> None:
