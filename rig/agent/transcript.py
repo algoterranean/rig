@@ -46,6 +46,10 @@ FACE_USER_MESSAGE = "agent-user-message"
 FACE_AGENT = "agent-agent"
 FACE_THOUGHT = "agent-thought"
 FACE_TOOL = "agent-tool"
+# The tool of a tool call's line, which is what a reader looks for there:
+# its verb, or, for a tool of the kind `other`, the tool's own name; and
+# each verb of the line of a group (ALG-234).
+FACE_TOOL_NAME = "agent-tool-name"
 # What is literal in a conversation, which is otherwise in a font of varying
 # widths: a tool's output, and the command or the quoted words of a tool's
 # line (doc/ACP.md 10.8).
@@ -1110,6 +1114,12 @@ def _wants(entry: Entry) -> bool:
 def summary(members: Sequence[Entry]) -> str:
     """What a group of tool calls did, in a few words: "Created, read and
     edited demo.txt, ran 3 commands"."""
+    return "".join(text for text, _ in summary_pieces(members))
+
+
+def summary_pieces(members: Sequence[Entry]) -> list[tuple[str, str | None]]:
+    """The words of `summary` as pieces, each verb in the face of a tool's
+    name and the rest in the text's."""
     files: dict[str, list[str]] = {}
     counted = {"execute": 0, "search": 0, "fetch": 0, "think": 0, "other": 0}
     for member in members:
@@ -1127,37 +1137,52 @@ def summary(members: Sequence[Entry]) -> str:
                 verbs.append(verb)
         else:
             counted[kind if kind in counted else "other"] += 1
-    clauses: list[str] = []
+    clauses: list[list[tuple[str, str | None]]] = []
     if len(files) == 1:
         [(name, verbs)] = files.items()
-        clauses.append(f"{_and(verbs)} {name}")
+        clauses.append([*_and(verbs), (f" {name}", None)])
     elif files:
         order: list[str] = []
         for verbs in files.values():
             order += [verb for verb in verbs if verb not in order]
         for verb in order:
             names = [name for name, verbs in files.items() if verb in verbs]
-            clauses.append(f"{verb} {names[0] if len(names) == 1 else f'{len(names)} files'}")
+            said_of = names[0] if len(names) == 1 else f"{len(names)} files"
+            clauses.append([(verb, FACE_TOOL_NAME), (f" {said_of}", None)])
     said = {
-        "execute": ("ran a command", "ran {} commands"),
-        "search": ("searched once", "searched {} times"),
-        "fetch": ("fetched a page", "fetched {} pages"),
-        "other": ("used a tool", "used {} tools"),
+        "execute": ("ran", "a command", "{} commands"),
+        "search": ("searched", "once", "{} times"),
+        "fetch": ("fetched", "a page", "{} pages"),
+        "other": ("used", "a tool", "{} tools"),
     }
-    for kind, (one, many) in said.items():
+    for kind, (verb, one, many) in said.items():
         number = counted[kind]
         if number:
-            clauses.append(one if number == 1 else many.format(number))
+            what = one if number == 1 else many.format(number)
+            clauses.append([(verb, FACE_TOOL_NAME), (f" {what}", None)])
     if not clauses and counted["think"]:
-        clauses.append("thought")
-    words = ", ".join(clauses)
-    return words[:1].upper() + words[1:]
+        clauses.append([("thought", FACE_TOOL_NAME)])
+    pieces: list[tuple[str, str | None]] = []
+    for clause in clauses:
+        if pieces:
+            pieces.append((", ", None))
+        pieces += clause
+    if pieces:
+        text, face = pieces[0]
+        pieces[0] = (text[:1].upper() + text[1:], face)
+    return pieces
 
 
-def _and(words: list[str]) -> str:
-    if len(words) <= 2:
-        return " and ".join(words)
-    return ", ".join(words[:-1]) + ", and " + words[-1]
+def _and(verbs: list[str]) -> list[tuple[str, str | None]]:
+    """VERBS joined by commas and "and", each in the face of a tool's name."""
+    pieces: list[tuple[str, str | None]] = []
+    for at, verb in enumerate(verbs):
+        if at and at == len(verbs) - 1:
+            pieces.append((", and " if at > 1 else " and ", None))
+        elif at:
+            pieces.append((", ", None))
+        pieces.append((verb, FACE_TOOL_NAME))
+    return pieces
 
 
 def _worst(members: Sequence[Entry]) -> str:
@@ -1230,19 +1255,27 @@ def _counts(found: tuple[int, int] | None) -> list[tuple[str, str | Sequence[str
 
 def _words(entry: Entry) -> list[tuple[str, str | Sequence[str] | None]]:
     """The line of a tool call as pieces: its verb, what it worked on, which
-    is literal for a command, the counts of its change and its status."""
+    is literal for a command, the counts of its change and its status.
+
+    The tool is in the face of a tool's name: its verb, or, where the verb
+    is only "Used", the tool's own name, which is its title."""
     target = _target(entry)
     literal = FACE_LITERAL if entry.tool_kind == "execute" else None
-    pieces: list[tuple[str, str | Sequence[str] | None]] = [(_verb(entry), FACE_TOOL)]
+    named = entry.tool_kind == "other" and bool(target)
+    pieces: list[tuple[str, str | Sequence[str] | None]] = [
+        (_verb(entry), FACE_TOOL if named else FACE_TOOL_NAME)
+    ]
     if target:
         pieces.append((" ", None))
+        plain = FACE_TOOL_NAME if named else None
         at = 0
         if literal is None:
             # The words in quotes are literal.
             for found in _QUOTED.finditer(target):
-                pieces += [(target[at : found.start()], None), (found.group(), FACE_LITERAL)]
+                quoted = (FACE_TOOL_NAME, FACE_LITERAL) if named else FACE_LITERAL
+                pieces += [(target[at : found.start()], plain), (found.group(), quoted)]
                 at = found.end()
-        pieces.append((target[at:], literal))
+        pieces.append((target[at:], literal or plain))
     pieces += _counts(entry.counts)
     status = _status(entry)
     if status:
@@ -1274,7 +1307,7 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
             totals = [member.counts for member in members if member.counts is not None]
             found = (sum(a for a, _ in totals), sum(b for _, b in totals)) if totals else None
             # What a click opens is in the text's colour (doc/CONSISTENCY.md stage 2).
-            pieces = [(summary(members), None), *_counts(found)]
+            pieces = [*summary_pieces(members), *_counts(found)]
             status = _worst(members)
             if status:
                 face = FACE_ASKING if status == ASKING else FACE_TOOL

@@ -2110,14 +2110,17 @@ export async function runSmoke(
             .map((l) => ({ text: l.textContent, rule: l.classList.contains('rig-rule-top'), radius: l.style.borderRadius }))`,
         );
       const closedGroup = await groupLines();
-      // The pointer over the sign that opens a group, before its line, and over its line, is a hand.
+      // The pointer over the sign that opens a group, before its line, and over its line, is a hand;
+      // and the line's verb is bold (ALG-234).
       const signCursor = await js<string[]>(
         `(() => { const l = [...document.querySelectorAll('.rig-line')].find((l) => l.textContent.includes('ran 2 commands'));
           if (!l) return [];
           const spans = [...l.querySelectorAll('.rig-content span')];
           const sign = spans.find((span) => span.textContent === '▸ ');
-          const words = spans.find((span) => span.textContent.includes('ran 2 commands'));
-          return [sign ? getComputedStyle(sign).cursor : '', words ? getComputedStyle(words).cursor : '']; })()`,
+          const words = spans.find((span) => span.textContent.includes('2 commands'));
+          const verb = spans.find((span) => span.textContent === 'ran');
+          return [sign ? getComputedStyle(sign).cursor : '', words ? getComputedStyle(words).cursor : '',
+            verb ? getComputedStyle(verb).fontWeight : '']; })()`,
       );
       const headAt = await js<number[] | null>(
         `(() => { const l = [...document.querySelectorAll('.rig-line')].find((l) => l.textContent.includes('ran 2 commands'));
@@ -2135,7 +2138,7 @@ export async function runSmoke(
           openGroup.map((l) => l.text).join("|") === "▾ Read demo.txt, ran 2 commands|▸ Ran date|▸ Ran uname -m|▸ Read demo.txt" &&
           openGroup[1]?.radius === "8px 8px 0px 0px" && openGroup[3]?.radius === "0px 0px 8px 8px" &&
           openGroup[2]?.rule === true && openGroup[1]?.rule === false &&
-          signCursor.join("|") === "pointer|pointer",
+          signCursor.join("|") === "pointer|pointer|700",
         { closedGroup, openGroup, signCursor },
       );
       // The click gave the conversation the keyboard: what is typed next is for the cell.
