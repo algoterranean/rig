@@ -2597,6 +2597,19 @@ def test_c_y_in_the_cell_pastes_files_then_a_picture_then_text(
     assert not pasted.exists()
 
 
+def test_m_y_in_the_cell_yanks_what_is_chosen_from_the_ring(ui: HeadlessUI, project: Path) -> None:
+    start(ui, project)
+    for text in ("older", "newer"):
+        ui.eval(f"ed.kill_ring.push([{text!r}], ed.frames[{ui.frame_id}])")
+    ui.keys("M-y")
+    until(ui, lambda: value(ui, "ed.buffers.get('*kill ring*') is not None"))
+    # The preview does not take the mode of the cell, which is for typing in.
+    assert value(ui, "ed.buffers.get('*kill ring*').mode") is None
+    ui.keys("<down>", "<return>")
+    until(ui, lambda: value(ui, f"{S}.cell.text") == "older")
+    assert value(ui, f"ed.frame.focus is {S}.cell.view") is True
+
+
 def test_previews_over_the_cell_show_what_is_attached_and_an_x_removes_each(
     ui: HeadlessUI, project: Path
 ) -> None:

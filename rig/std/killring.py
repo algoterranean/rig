@@ -108,9 +108,14 @@ class Chooser:
         self.buffer = ed.buffers.new(PREVIEW)
         self.buffer.locals["no_journal"] = True
         self.buffer.option_values["gutter_columns"] = []  # text to look at, not lines to count
-        # Shown as the text will look where it is going.
+        # Shown as the text will look where it is going, unless that is a
+        # prompt: a prompt's mode is for typing in, not for showing text.
         origin_mode: Any = origin.mode
-        if origin_mode is not None and type(self.buffer.mode) is not type(origin_mode):
+        if (
+            origin_mode is not None
+            and not isinstance(origin_mode, MinibufferMode)
+            and type(self.buffer.mode) is not type(origin_mode)
+        ):
             self.buffer.set_mode(type(origin_mode))
         self.view: View | None = None
         self._panel: Any = None
@@ -174,7 +179,8 @@ def _chooser() -> Chooser:
 @command
 async def yank_from_ring() -> None:
     """Show the kill ring and insert what is chosen from it.  Straight after
-    a yank, the choice replaces what was yanked.
+    a yank, the choice replaces what was yanked.  In a prompt, such as the
+    input of an agent, the choice goes into the prompt.
 
     Typing narrows the list to entries with that text in them.  M-y again
     moves down, Return chooses, C-d removes the entry from the ring, and C-g
@@ -182,8 +188,6 @@ async def yank_from_ring() -> None:
     view = ed.view
     frame = ed.frame
     assert frame is not None
-    if Minibuffer.of(view) is not None:
-        raise RigError("Cannot yank from the ring into a prompt")
     replace = last_yank(view)
     origin, tick = view.buffer, view.buffer.tick
     ring = ed.kill_ring
