@@ -2530,11 +2530,15 @@ export async function runSmoke(
       await control.eval("_as.send('questions')");
       for (let i = 0; i < 100 && !(await js<boolean>("!!document.querySelector('.rig-palette:not([hidden]) .rig-popup-item')")); i++) await frames(3);
       await settle();
-      const formFonts = await js<{ label: string; labelText: string; choice: string; note: string; typed: string } | null>(
+      const formFonts = await js<{ label: string; labelText: string; choice: string; note: string; typed: string;
+        gap: number; left: number; width: number; above: boolean } | null>(
         `(() => { const palette = document.querySelector('.rig-palette:not([hidden])'); if (!palette) return null;
           const f = (sel) => { const el = palette.querySelector(sel); return el ? getComputedStyle(el).fontFamily : ''; };
+          const box = palette.getBoundingClientRect(); const cell = document.querySelector('.rig-inline-minibuffer')?.getBoundingClientRect();
           return { label: f('.rig-palette-label'), labelText: palette.querySelector('.rig-palette-label')?.textContent ?? '',
-            choice: f('.rig-popup-text'), note: f('.rig-popup-note'), typed: f('.rig-view .rig-line') }; })()`,
+            choice: f('.rig-popup-text'), note: f('.rig-popup-note'), typed: f('.rig-view .rig-line'),
+            gap: cell ? Math.round(cell.top - box.bottom) : -1, left: cell ? Math.round(box.left - cell.left) : -1,
+            width: cell ? Math.round(box.width - cell.width) : -1, above: palette.classList.contains('rig-palette-above') }; })()`,
       );
       await shot("6-agent-form-question");
       press("g", ["control"]);
@@ -2543,6 +2547,12 @@ export async function runSmoke(
         "agent.a_question_of_a_form_is_in_the_system_font",
         formFonts !== null && formFonts.labelText.startsWith("Which window") &&
           [formFonts.label, formFonts.choice, formFonts.note].every((family) => family.includes("system-ui")),
+        formFonts,
+      );
+      // It is drawn just above the conversation's input cell, as wide as it (doc/ACP.md 26.3).
+      check(
+        "agent.a_question_of_a_form_is_just_above_the_input_cell",
+        formFonts !== null && formFonts.above && formFonts.gap >= 0 && formFonts.gap <= 10 && Math.abs(formFonts.left) <= 1 && Math.abs(formFonts.width) <= 1,
         formFonts,
       );
       await control.call("engine.call", "view.toggle_workbench", []);

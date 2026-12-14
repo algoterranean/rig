@@ -127,6 +127,7 @@ class Minibuffer:
         initial: str = "",
         submit_selects: bool = False,
         steps: bool = False,
+        anchor: int | None = None,
         mode: type[Mode] | None = None,
         width: int | None = None,
         info: tuple[InfoSide, InfoSide] = ("", ""),
@@ -158,6 +159,10 @@ class Minibuffer:
         self.submit_selects = submit_selects
         # One of a series of prompts: `step` leaves it for another (`Step`).
         self.steps = steps
+        # The view that a prompt is drawn just above, where a frontend can
+        # and the view is on screen: the input cell of a conversation, for
+        # the questions of its agent (doc/ACP.md 26.3).
+        self.anchor = anchor
         self.host: tuple[Any, ...] = ()
         self.candidates: list[Candidate] = []
         # How many candidates are kept of those the completer finds.
@@ -300,6 +305,7 @@ class Minibuffer:
             "placeholder": self.placeholder,
             "masked": self.masked,
             **({"preview": self.preview.id} if self.preview is not None else {}),
+            **({"anchor": self.anchor} if self.anchor is not None else {}),
             **({"switches": [self._switch(s) for s in self.switches]} if self.switches else {}),
         }
 
@@ -547,6 +553,7 @@ class MinibufferAPI:
         submit_selects: bool = False,
         keys: Collection[str] = (),
         steps: bool = False,
+        anchor: int | None = None,
     ) -> str:
         """Ask the user for text in the frame's prompt area.
 
@@ -558,6 +565,9 @@ class MinibufferAPI:
         the input and `<right>` at its end leave it, as `<prior>` and
         `<next>` (`M-<up>` and `M-<down>`) do anywhere, and raise `Step`
         with what was typed.
+
+        ANCHOR is a view that the prompt is drawn just above, where the
+        frontend can and the view is on screen.
 
         Gives up the command lane while waiting, so the keys that answer can
         run their own commands.  Raises Quit if the prompt is cancelled.
@@ -575,6 +585,7 @@ class MinibufferAPI:
             initial=initial,
             submit_selects=submit_selects,
             steps=steps,
+            anchor=anchor,
         )
         if keys:
             letters = {key.lower() for key in keys}

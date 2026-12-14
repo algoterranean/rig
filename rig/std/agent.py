@@ -1169,9 +1169,16 @@ async def _fill_in(session: Session, form: acp.Elicitation) -> dict[str, Any]:
         name = field.title or field.name
         initial = replies.get(field.name, _as_text(field) if at not in found else "")
         by = 1
+        # Drawn just above the input cell, where the user's eyes are.
+        cell = session.cell
+        anchor = cell.view.id if cell is not None and not cell.closed else None
         try:
             typed = await ed.minibuffer.read(
-                label, initial=initial, completer=_completer(field), steps=len(asked) > 1
+                label,
+                initial=initial,
+                completer=_completer(field),
+                steps=len(asked) > 1,
+                anchor=anchor,
             )
             stepped = False
         except Step as step:

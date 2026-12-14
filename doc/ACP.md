@@ -2088,6 +2088,12 @@ description. Now:
   again sends". Until 2026-12-14 such a question offered no choices in the
   prompt, and then `<return>` on a choice sent it alone: the owner could
   choose only one.
+- The prompt is drawn just above the input cell of the conversation, as
+  wide as it, where the frame shows that cell and there is room above it
+  (the `anchor` of `minibuffer_show`, ENGINE 4.3). The question is then
+  where the user was looking to type, and the conversation's own copy of
+  the questions is above it. The owner asked for this on 2026-12-14.
+  Elsewhere the prompt is where a prompt goes.
 - The prompt's label and its choices are in the system's font, as the
   chrome is (INTERFACE T1), so that a question reads as prose. What is
   typed is in face 0.

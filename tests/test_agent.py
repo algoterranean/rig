@@ -2411,6 +2411,8 @@ def test_the_questions_of_a_form_are_shown_whole(
     until(ui, lambda: ui.prompt_label() == window)
     # The conversation is on screen, and the prompt still says the question.
     assert value(ui, f"any(v.buffer is {S}.buffer for v in _f.views_in_order())") is True
+    # The prompt is drawn just above the conversation's input cell.
+    assert value(ui, f"_f.prompts[-1].options().get('anchor') == {S}.cell.view.id") is True
     ui.eval(f"{S}.flush()")
     shown = text(ui)
     assert (

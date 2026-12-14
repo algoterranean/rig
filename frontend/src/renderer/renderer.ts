@@ -315,7 +315,13 @@ function syncViews(): void {
       live.add(previewModel);
       preview = elementFor(previewModel, false);
     }
-    chrome.setPrompt(label, prompt.root, preview ? preview.root : null);
+    // A prompt may be drawn just above a view on screen: the questions of an
+    // agent's form, above the input cell of its conversation (doc/ACP.md 26.3).
+    const anchorId = shown.options["anchor"];
+    const anchorModel = typeof anchorId === "number" ? frame.views.get(anchorId) : undefined;
+    const anchorElement = anchorModel ? elements.get(anchorModel) : undefined;
+    const anchorRoot = anchorElement?.root.isConnected ? (anchorElement.root.closest<HTMLElement>(".rig-inline-minibuffer") ?? anchorElement.root) : null;
+    chrome.setPrompt(label, prompt.root, preview ? preview.root : null, anchorRoot);
   }
   if (!prompt) chrome.setPrompt(null, null);
   if (!search) chrome.setSearch(null, null);
@@ -379,6 +385,7 @@ function render(): void {
     }
   }
   workspace.placeFloating();
+  chrome.placePrompt();
   placeAnchoredPopup();
   if (frame.menu !== sentMenu) {
     // The application menu is the main process's to build (FRONTEND 8.4).
