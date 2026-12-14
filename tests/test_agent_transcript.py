@@ -15,6 +15,7 @@ from rig.agent.transcript import (
     LINK,
     OPEN_LINES,
     PREVIEW_WIDTH,
+    TITLE_WIDTH,
     Shown,
     Transcript,
     counts,
@@ -501,6 +502,32 @@ def test_what_is_literal_in_a_tool_call_is_in_a_face_of_fixed_widths() -> None:
         ('"games today"', "agent-literal"),
         ("`notes`", "agent-literal"),
     ]
+
+
+def test_a_long_command_is_cut_until_its_line_is_opened() -> None:
+    command = " && ".join(f"step{n} --flag" for n in range(40))
+    transcript = Transcript("A")
+    alone = transcript.apply(acp.ToolCall("t1", command, kind="execute", status="completed"))
+    assert alone is not None
+    # Closed, a group of one is the call's line, cut at its end (INTERFACE T6).
+    line = whole(transcript).split("\n")[0]
+    assert line == "Ran " + command[: TITLE_WIDTH - 1] + "…"
+    # Opened, the line is the whole command.
+    transcript.toggle_group(alone)
+    assert whole(transcript).split("\n")[0] == "Ran " + command
+    # In a group of several, a call's row is cut until the row is opened.
+    transcript.apply(acp.ToolCall("t2", "date", kind="execute", status="completed"))
+    row = whole(transcript).split("\n")[1]
+    assert row == "Ran " + command[: TITLE_WIDTH - 1] + "…"
+    transcript.toggle_details(alone)
+    assert whole(transcript).split("\n")[1] == "Ran " + command
+    # A short command is never cut.
+    assert whole(transcript).split("\n")[-2] == "Ran date"
+    # A command that a request waits on is read whole before it is allowed.
+    asked = Transcript("A")
+    asked.apply(acp.ToolCall("t1", command, kind="execute"))
+    asked.ask(acp.ToolCallUpdate("t1"), OPTIONS)
+    assert whole(asked).split("\n")[0] == "Run " + command + "  needs you"
 
 
 def test_a_folded_output_is_short_and_an_open_one_is_whole() -> None:
