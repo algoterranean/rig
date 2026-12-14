@@ -364,11 +364,19 @@ def test_the_preview_takes_the_mode_of_where_the_text_is_going_and_scrolls(
     assert value(ui, "ed.buffers.get('*kill ring*')") is None  # and it goes with the chooser
 
 
-def test_not_into_a_prompt(ui: HeadlessUI) -> None:
-    kills(ui, "x")
+def test_into_a_prompt(ui: HeadlessUI) -> None:
+    kills(ui, "older", "newer")
     ui.keys("M-x", "M-y")
-    assert ui.message == "Cannot yank from the ring into a prompt"
+    # The chooser is a prompt over the prompt; the preview is plain text.
+    assert value(ui, "len(ed.frame.prompts)") == 2
+    assert value(ui, "ed.buffers.get('*kill ring*').mode") is None
+    ui.keys("<down>", "<return>")
+    # What is chosen goes into the prompt, which has the keyboard again.
+    assert value(ui, "len(ed.frame.prompts)") == 1
+    assert value(ui, "ed.frame.prompts[0].text") == "older"
+    assert value(ui, "ed.frame.focus is ed.frame.prompts[0].view") is True
     ui.keys("C-g")
+    assert value(ui, "_b.text") == ""
 
 
 # -- a frontend with a place for it -------------------------------------------------------------
