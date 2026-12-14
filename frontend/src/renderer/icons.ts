@@ -261,6 +261,8 @@ export const SYMBOLS: Record<string, string[]> = {
   "tool-fetch": ["M14 8a6 6 0 1 1-12 0a6 6 0 1 1 12 0", "M2 8h12", "M8 2c-2.2 2.2-2.2 9.8 0 12", "M8 2c2.2 2.2 2.2 9.8 0 12"],
   "tool-switch_mode": ["M3 5.5h9", "M10 3.5l2 2-2 2", "M13 10.5H4", "M6 8.5l-2 2 2 2"],
   "tool-other": ["M10.5 8a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0"],
+  // A square: stop what runs (a background task, doc/ACP.md 32.4).
+  stop: ["M4.5 4.5h7v7h-7z"],
   // A speech bubble: a conversation with an agent.
   conversation: ["M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7.5L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z"],
 };

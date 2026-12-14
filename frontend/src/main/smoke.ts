@@ -2555,6 +2555,41 @@ export async function runSmoke(
         formFonts !== null && formFonts.above && formFonts.gap >= 0 && formFonts.gap <= 10 && Math.abs(formFonts.left) <= 1 && Math.abs(formFonts.width) <= 1,
         formFonts,
       );
+      // -- the background tasks, under the outline (doc/ACP.md 32.4) --
+      // The agent runs `sleep 30` in a shell and ends its turn: the panel lists it under the
+      // outline, and a click on its stop button ends it.
+      await control.call("engine.call", "view.toggle_options_sidebar", []);
+      await control.eval("_as.send('background 30')");
+      await agentState("idle");
+      const tasksShown = () =>
+        js<{ hidden: boolean; text: string; tasks: number[]; belowOutline: boolean; stop: number[] | null; stopName: string } | null>(
+          `(() => { const pane = document.querySelector('.rig-background-pane'); const outline = document.querySelector('.rig-outline-body');
+            if (!pane || !outline) return null; const snap = window.rigDebug.snapshot().workbench.background;
+            const stop = pane.querySelector('.rig-background-stop'); const r = stop ? stop.getBoundingClientRect() : null;
+            return { ...snap, belowOutline: pane.getBoundingClientRect().top >= outline.getBoundingClientRect().bottom - 1,
+              stop: r ? [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height] : null, stopName: stop ? stop.getAttribute('aria-label') : '' }; })()`,
+        );
+      let tasks = await tasksShown();
+      for (let i = 0; i < 100 && !(tasks && tasks.tasks.length > 0); i++) {
+        await frames(6);
+        tasks = await tasksShown();
+      }
+      await shot("agent-background-tasks");
+      check(
+        "agent.the_background_tasks_are_listed_under_the_outline_with_a_stop_button",
+        tasks !== null && !tasks.hidden && tasks.tasks.length === 1 && tasks.text.includes("sleep 30") && tasks.text.includes("CPU ") &&
+          tasks.belowOutline && tasks.stopName === "Stop sleep 30" && tasks.stop !== null && (tasks.stop[2] ?? 0) >= 24 && (tasks.stop[3] ?? 0) >= 24,
+        tasks,
+      );
+      if (tasks?.stop) await mouseAt(tasks.stop[0] ?? 0, tasks.stop[1] ?? 0);
+      let stopped = await tasksShown();
+      for (let i = 0; i < 100 && !(stopped && stopped.tasks.length === 0); i++) {
+        await frames(6);
+        stopped = await tasksShown();
+      }
+      check("agent.a_click_on_its_stop_button_ends_a_background_task", stopped !== null && stopped.tasks.length === 0 && stopped.text.includes("No background tasks"), stopped);
+      await control.call("engine.call", "view.toggle_options_sidebar", []);
+      await settle();
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();
       await control.eval(

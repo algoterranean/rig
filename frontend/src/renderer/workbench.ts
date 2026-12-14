@@ -12,6 +12,7 @@
 import { type FileEntry, FileTree } from "./filetree.ts";
 import { GitPanel } from "./gitpanel.ts";
 import { symbolElement } from "./icons.ts";
+import { BackgroundPanel } from "./backgroundpanel.ts";
 import { ContextPanel } from "./contextpanel.ts";
 import { Outline } from "./outline.ts";
 import type { FrameModel, RegionState, StatusItem, WorkspaceInfo } from "./model.ts";
@@ -159,6 +160,8 @@ export class Workbench {
   readonly outline: Outline;
   /** How full the context of the conversation on show is, above the outline. */
   readonly context: ContextPanel;
+  /** What the agents' commands still run, under the outline (ACP 32.4). */
+  readonly background: BackgroundPanel;
   /** The outline's heading folds the outline under it (`view.toggle_outline`). */
   private readonly outlineToggle: HTMLButtonElement;
   private readonly outlineTwist: HTMLSpanElement;
@@ -286,7 +289,9 @@ export class Workbench {
     (this.outlineToggle.lastChild as HTMLSpanElement).textContent = "Outline";
     this.outlineToggle.addEventListener("click", () => host.command("view.toggle_outline"));
     outlineHeading.append(this.outlineToggle, this.outline.tools);
-    options.append(this.context.element, outlineHeading, this.outlineBody);
+    // Under the outline, while an agent's session is alive: its background tasks (ACP 32.4).
+    this.background = new BackgroundPanel({ command: (name, args) => host.command(name, args) });
+    options.append(this.context.element, outlineHeading, this.outlineBody, this.background.element);
     this.drawOutlineFolded(false);
 
     this.sidebars.set("project", project).set("details", details).set("options", options);
@@ -388,6 +393,7 @@ export class Workbench {
     const outlined = frame.outline === null ? undefined : frame.views.get(frame.outline.view);
     this.outline.update(frame.outline, outlined?.selections[outlined.primary]?.[2] ?? 0);
     this.context.update(frame.context);
+    this.background.update(frame.background);
   }
 
   /** The file tree shows the current project, and reads it again when told it is stale. */
@@ -606,6 +612,7 @@ export class Workbench {
         };
       })(),
       context: this.context.snapshot(),
+      background: this.background.snapshot(),
       centre: this.centre.textContent,
       toggles: Object.fromEntries([...this.toggles].map(([name, button]) => [name, button.classList.contains("rig-on")])),
       projects: [...this.projectList.querySelectorAll(".rig-project")].map((row) => ({
