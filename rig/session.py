@@ -467,6 +467,8 @@ class Session:
                 region["shown"] = bool(state.get("shown", region["shown"]))
                 if "width" in region and isinstance(state.get("width"), (int, float)):
                     region["width"] = float(state["width"])
+                if "outline_folded" in region and isinstance(state.get("outline_folded"), bool):
+                    region["outline_folded"] = state["outline_folded"]
         current = self._workspace(record.get("current"))
         arrangements = cast(dict[str, Any], record.get("arrangements", {}))
         # The project that was showing is done last, so that it is the one left showing.

@@ -527,6 +527,31 @@ the focused window, as a tree. It is hidden by default.
   seconds after the last edit. Between the two, the marked row can be a line
   or two out of place.
 - A buffer with no symbols gets the heading and the words "No symbols".
+- The heading has a twist at its left, ▾ while the outline is shown and ▸
+  while it is folded under the heading, as a row that folds has (INTERFACE
+  X2). A click on the heading, or `view.toggle_outline`, folds and unfolds
+  it. The heading stays, and so does the context panel above it. Folded,
+  the outline is not worked out, as when the sidebar is hidden (INTERFACE
+  L3). The engine keeps the fold for each frame, as `outline_folded` of the
+  options sidebar's region, and for the next time the editor starts, as it
+  keeps which regions are shown (INTERFACE L7). `view.toggle_outline` with
+  the sidebar hidden shows the sidebar and the outline in it, and
+  `view.focus_outline` unfolds the outline too.
+- A button at the right of the heading folds every row at the top of the
+  outline that has rows under it, so that only those rows are shown: the
+  turns of a conversation, without their tool calls. Once they are all
+  folded, the button unfolds them. Its icon is the file tree's "Close every
+  folder" box with a bar, and a box with a cross once it unfolds, and its
+  tooltip is "Fold every row" or "Unfold every row". The folds of rows
+  further down are kept both ways. Which rows are folded is the frontend's
+  own, as above, so the button runs `view.fold_outline_rows`, which shows
+  the outline and tells the frontend with `ui.fold_outline_rows` (section
+  6). Where no row has rows under it, the button is disabled, and its
+  tooltip says "No row has rows under it" (INTERFACE X4). While the outline
+  is folded, the button is hidden. The owner asked for both on 2026-12-14:
+  "there should be an arrow to toggle visibility of the entire OUTLINE
+  panel, and to hide subchildren (i.e. toggle collapse of all top-level
+  conversations)".
 - `view.focus_outline` (`C-c f s`) shows the sidebar and gives the keyboard
   to the outline, where `<up>` and `<down>` move, `RET` jumps and `<escape>`
   goes back to the text. `view.toggle_options_sidebar` shows and hides the
@@ -572,17 +597,19 @@ Engine to frontend, in `redraw`:
 
 | Event | Meaning |
 |---|---|
-| `["regions", {name: {"shown": bool, "width": ems}}]` | Which regions are shown: `meta`, `project`, `details`, `options`, `status`, and `bottom` for the bottom panel. The sidebars have a width. |
+| `["regions", {name: {"shown": bool, "width": ems}}]` | Which regions are shown: `meta`, `project`, `details`, `options`, `status`, and `bottom` for the bottom panel. The sidebars have a width. `options` also has `outline_folded`, whether the outline is folded under its heading (5.6). |
 | `["workspaces", [{"id", "name", "root", "current", "unsaved", "waiting", "folders", "git_folded"}]]` | The project list, in order. `waiting` is how many of the project's sessions with agents wait for the user (5.3). It was added without a new protocol version (STABILITY 5.2), so a frontend takes a project that has no `waiting` as one with none. `folders` is the directories open in the project's file tree, as a frontend last reported them: a frontend that has not shown the project yet opens those. `git_folded` is the sections folded in its git panel, kept in the same way. `buffers` is the project's rows of buffers, each `{"name", "modified", "active", "path", "git", "kind"}`, where `kind` is `agent` for the conversation of a session with an agent, which the sidebar shows in the accent's colour. |
 | `["status", left, right]` | The status bar's items at each end: `{"text", "command", "title"}`, the last two optional. Clicking an item with a `command` runs it. An item may also have `icon`, the name of a picture to draw in place of the text (`tree-sitter` is the only one), and with it `on`: in colour if true, greyed if not. A frontend that draws no pictures shows the text. An item may have `face`, the name of a face for its text where that is not the status bar's own (`agent-unguarded`, doc/ACP.md 11.3). The engine may keep `args` in an item, which it passes to the item's command. The middle of the bar is the `message` events there have always been. |
 | `["git", {"top", "branch", "head", "upstream", "ahead", "behind", "staged", "changes", "untracked", "conflicted", "head_subject", "upstream_subject", "recent", "stashes", "unpulled", "unpushed"} or null]` | The repository the current project is in; `null` when it is in none, or git has not answered yet. Each of the first four lists is of `{"path", "state"}`, the path from the repository's `top`; a state is `modified`, `added`, `deleted`, `renamed`, `copied`, `untracked` or `conflicted`. `recent`, `unpulled` and `unpushed` are lists of commits, newest first: `{"hash", "subject", "refs"}`, where `hash` is abbreviated and each of `refs` is `{"name", "kind"}` with a kind of `current`, `local`, `remote`, `remote-head` or `tag`. `stashes` is a list of `{"ref", "subject"}`. |
 | `["files_changed", workspace]` | Listings the frontend holds for this project may be out of date: ask again. |
-| `["outline", {"view", "name", "symbols"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, first, last]` in the order of the text, where `depth` is 0 for a symbol with no parent, and `first` and `last` are the lines of the whole symbol. `null` while the options sidebar is hidden. Sent again when the window, the buffer or the symbols change. The frontend marks the row that holds the cursor itself: it has the cursor's line from `selections`, so that moving the cursor sends nothing more. |
+| `["outline", {"view", "name", "symbols"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, first, last]` in the order of the text, where `depth` is 0 for a symbol with no parent, and `first` and `last` are the lines of the whole symbol. `null` while the options sidebar is hidden or the outline is folded under its heading. Sent again when the window, the buffer or the symbols change. The frontend marks the row that holds the cursor itself: it has the cursor's line from `selections`, so that moving the cursor sends nothing more. |
 | `["context", {"title", "used", "size", "parts", "cost"} or null]` | The context panel at the top of the options sidebar (`doc/ACP.md` 30.5): how full the context of the conversation in the described window is. `null` while the options sidebar is hidden, and for a buffer that is not a conversation. Sent again when the figures change. |
 
-One notification outside `redraw`: `ui.focus("files")` asks the frontend to
-give the keyboard to its file tree, `ui.focus("git")` to its git panel, and
-`ui.focus("outline")` to its outline.
+Two notifications outside `redraw`. `ui.focus("files")` asks the frontend
+to give the keyboard to its file tree, `ui.focus("git")` to its git panel,
+and `ui.focus("outline")` to its outline. `ui.fold_outline_rows()` asks it
+to fold the rows at the top of its outline, or to unfold them if they are
+all folded (5.6).
 
 `win_info` gains `tabs`: `[{"title", "modified", "active", "path"}]`, the last
 only for a buffer with a file (section 7). It is absent when the `tabs`

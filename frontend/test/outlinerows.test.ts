@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type OutlineSymbol, currentSymbol, hasChildren, keyAction, parentOf, pathOf, rowFor, shownRows } from "../src/renderer/outlinerows.ts";
+import { type OutlineSymbol, currentSymbol, foldTop, hasChildren, keyAction, parentOf, pathOf, rowFor, shownRows, topFolded, topParents } from "../src/renderer/outlinerows.ts";
 
 // class Shape (4-9) with area (5-6) and draw (8-9), in which is inner (9-9); then main (12-13).
 const SYMBOLS: OutlineSymbol[] = [
@@ -74,4 +74,22 @@ test("return chooses the row, escape leaves, and other keys are not the outline'
   assert.equal(keyAction("Enter", SYMBOLS, none, -1), null);
   assert.deepEqual(keyAction("Escape", SYMBOLS, none, 2), { do: "leave" });
   assert.equal(keyAction("x", SYMBOLS, none, 2), null);
+});
+
+test("the rows at the top fold together, and unfold together once they are all folded", () => {
+  // Only a row with rows under it folds: `main` has none.
+  assert.deepEqual(topParents(SYMBOLS), [pathOf(SYMBOLS, 0)]);
+  assert.equal(topFolded(SYMBOLS, none), false);
+  const all = foldTop(SYMBOLS, none);
+  assert.deepEqual(all, folded(0));
+  assert.deepEqual(shownRows(SYMBOLS, all), [0, 4]);
+  assert.equal(topFolded(SYMBOLS, all), true);
+  assert.deepEqual(foldTop(SYMBOLS, all), none);
+  // A fold further down is kept both ways.
+  assert.deepEqual(foldTop(SYMBOLS, folded(2)), folded(0, 2));
+  assert.deepEqual(foldTop(SYMBOLS, folded(0, 2)), folded(2));
+  // With nothing to fold, nothing is folded, and they are not said to be.
+  const flat: OutlineSymbol[] = [["a", "function", 0, 1, 2], ["b", "function", 0, 3, 4]];
+  assert.equal(topFolded(flat, none), false);
+  assert.deepEqual(foldTop(flat, none), none);
 });

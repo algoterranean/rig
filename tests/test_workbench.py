@@ -725,6 +725,57 @@ def test_the_outline_is_sent_while_the_options_sidebar_is_shown(
     assert ui.model.outline is None
 
 
+def test_the_outline_folds_under_its_heading_and_is_not_worked_out_while_it_is(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    # (WORKSPACE 5.6.)
+    file = tmp_path / "shapes.py"
+    file.write_text(OUTLINED)
+    ui.eval("ed.options.tree_sitter = 'never'")
+    ui.open(file)
+    ui.call("view.toggle_options_sidebar")
+    assert ui.model.regions["options"]["outline_folded"] is False
+    assert ui.model.outline is not None
+    ui.call("view.toggle_outline")
+    assert ui.model.regions["options"] == {"shown": True, "width": 17.0, "outline_folded": True}
+    assert ui.model.outline is None
+    # Folded, an edit does not have the symbols read again.
+    ui.eval(f"_v = ed.frames[{ui.frame_id}].window; _v.buffer.insert(0, 'def first(): pass\\n')")
+    ui.idle()
+    time.sleep(0.4)
+    assert value(ui, "_v.buffer.locals['_outline'].stale") is True
+    ui.call("view.toggle_outline")
+    assert ui.model.regions["options"]["outline_folded"] is False
+    assert outlined(ui)[0][0] == "first"
+    # With the sidebar hidden, the command shows it with the outline unfolded,
+    # and so does `view.focus_outline`.
+    ui.call("view.toggle_outline")
+    ui.call("view.toggle_options_sidebar")
+    ui.call("view.toggle_outline")
+    assert ui.model.regions["options"]["shown"] is True
+    assert ui.model.regions["options"]["outline_folded"] is False
+    ui.call("view.toggle_outline")
+    ui.call("view.focus_outline")
+    assert ui.model.regions["options"]["outline_folded"] is False
+
+
+def test_the_rows_at_the_top_of_the_outline_are_folded_by_the_frontend(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    # Which rows are folded is the frontend's own (WORKSPACE 5.6): the command
+    # tells it, and shows the outline first.
+    file = tmp_path / "shapes.py"
+    file.write_text(OUTLINED)
+    ui.open(file)
+    ui.call("view.toggle_options_sidebar")
+    ui.call("view.toggle_outline")
+    ui.call("view.toggle_options_sidebar")
+    ui.call("view.fold_outline_rows")
+    wait_for(lambda: ui.outline_rows_folded == 1)
+    assert ui.model.regions["options"]["shown"] is True
+    assert ui.model.regions["options"]["outline_folded"] is False
+
+
 def test_the_outline_follows_the_window_and_is_read_again_after_a_pause(
     ui: HeadlessUI, tmp_path: Path
 ) -> None:

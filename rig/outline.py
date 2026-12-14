@@ -146,11 +146,18 @@ def _view(frame: Frame) -> View:
     return workbench.described_view(frame)
 
 
+def shown(frame: Frame) -> bool:
+    """Whether FRAME shows its outline: the options sidebar is shown, and
+    the outline is not folded under its heading (WORKSPACE 5.6)."""
+    options = frame.regions.get("options", {})
+    return bool(options.get("shown")) and not options.get("outline_folded")
+
+
 def stamp(frame: Frame, *, read: bool = True) -> Any:
-    """What the outline of FRAME was made from, or None while the options
-    sidebar is hidden or the frontend draws none: the outline is sent again
-    when this is different."""
-    if not frame.draws_workbench or not frame.regions.get("options", {}).get("shown"):
+    """What the outline of FRAME was made from, or None while it is not on
+    show or the frontend draws none: the outline is sent again when this is
+    different."""
+    if not frame.draws_workbench or not shown(frame):
         return None
     view = _view(frame)
     state = _outlined(frame.editor, view.buffer)
@@ -162,7 +169,7 @@ def stamp(frame: Frame, *, read: bool = True) -> Any:
 def describe(frame: Frame) -> dict[str, Any] | None:
     """The outline of FRAME as a frontend is sent it (WORKSPACE 6): the
     symbols of the buffer in the window that the status bar describes."""
-    if not frame.regions.get("options", {}).get("shown"):
+    if not shown(frame):
         return None
     view = _view(frame)
     state = _outlined(frame.editor, view.buffer)

@@ -6,14 +6,34 @@
 // same rows folded.
 
 import { SYMBOLS, symbolElement } from "./icons.ts";
-import { KIND_LETTERS, type OutlineInfo, type OutlineSymbol, currentSymbol, hasChildren, keyAction, pathOf, rowFor, shownRows } from "./outlinerows.ts";
+import {
+  KIND_LETTERS,
+  type OutlineInfo,
+  type OutlineSymbol,
+  currentSymbol,
+  foldTop,
+  hasChildren,
+  keyAction,
+  pathOf,
+  rowFor,
+  shownRows,
+  topFolded,
+  topParents,
+} from "./outlinerows.ts";
 
 export interface OutlineHost {
   /** The user chose a row: the engine goes to that symbol. */
   choose(index: number, name: string): void;
   /** Give the keyboard back to the text. */
   refocus(): void;
+  /** Run a command of the engine: the button in the heading runs `view.fold_outline_rows`. */
+  command(name: string): void;
 }
+
+/** What the button in the heading says, as it folds or unfolds the rows at the top. */
+const FOLD_ROWS = "Fold every row";
+const UNFOLD_ROWS = "Unfold every row";
+const NOTHING_TO_FOLD = "No row has rows under it";
 
 /** How many buffers have what was folded of their outlines kept. */
 const FOLDS_KEPT = 64;
@@ -26,8 +46,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): H
 
 export class Outline {
   readonly element: HTMLDivElement;
+  /** The buttons that go in the outline's heading. */
+  readonly tools: HTMLDivElement;
+  private readonly foldButton: HTMLButtonElement;
   /** Whether the outline has the keyboard (`view.focus_outline`). */
   active = false;
+  /** The rows at the top were asked to fold before the symbols had arrived. */
+  private pendingFold = false;
   private host: OutlineHost;
   private info: OutlineInfo | null = null;
   private folded = new Set<string>();
@@ -46,6 +71,49 @@ export class Outline {
     this.element = el("div", "rig-file-tree rig-outline");
     this.element.setAttribute("role", "tree");
     this.element.setAttribute("aria-label", "Outline");
+    this.tools = el("div", "rig-pane-tools");
+    this.foldButton = el("button", "rig-pane-tool rig-outline-fold-rows");
+    this.foldButton.type = "button";
+    this.foldButton.addEventListener("click", (event) => {
+      event.stopPropagation(); // not a click on the heading, which folds the outline
+      host.command("view.fold_outline_rows");
+    });
+    this.tools.append(this.foldButton);
+    this.drawFoldButton();
+  }
+
+  /** The button folds the rows at the top, or unfolds them when they are all folded. */
+  private drawFoldButton(): void {
+    const symbols = this.symbols;
+    const unfold = topFolded(symbols, this.folded);
+    const none = topParents(symbols).length === 0;
+    const label = none ? NOTHING_TO_FOLD : unfold ? UNFOLD_ROWS : FOLD_ROWS;
+    const symbol = unfold ? "unfold-all" : "fold-all";
+    if (this.foldButton.dataset["symbol"] !== symbol) {
+      this.foldButton.dataset["symbol"] = symbol;
+      this.foldButton.replaceChildren(symbolElement(symbol));
+    }
+    this.foldButton.title = label;
+    this.foldButton.setAttribute("aria-label", none ? FOLD_ROWS : label);
+    this.foldButton.disabled = none;
+  }
+
+  /**
+   * Fold every row at the top, or unfold them if they are all folded
+   * (`view.fold_outline_rows`).  Asked for before the symbols have arrived, as
+   * when the command is what unfolded the outline, it is done when they do.
+   */
+  foldTopRows(): void {
+    if (this.info === null) {
+      this.pendingFold = true;
+      return;
+    }
+    const next = foldTop(this.symbols, this.folded);
+    // In place: the set is the one kept for this buffer.
+    this.folded.clear();
+    for (const path of next) this.folded.add(path);
+    if (this.selected >= 0) this.selected = rowFor(this.symbols, this.folded, this.selected);
+    this.update(this.info, this.line);
   }
 
   private get symbols(): OutlineSymbol[] {
@@ -83,6 +151,10 @@ export class Outline {
       this.draw();
     }
     this.mark();
+    if (this.pendingFold && info !== null) {
+      this.pendingFold = false;
+      this.foldTopRows();
+    }
     if (this.pending && info !== null) {
       // `view.focus_outline` came before the outline did, as it does when
       // it is what showed the sidebar.  With no symbols there is nothing to
@@ -95,6 +167,7 @@ export class Outline {
   private draw(): void {
     const symbols = this.symbols;
     this.rowEls.clear();
+    this.drawFoldButton();
     if (this.info === null || symbols.length === 0) {
       const hint = el("div", "rig-pane-hint");
       hint.textContent = this.info === null ? "" : "No symbols";
@@ -201,9 +274,18 @@ export class Outline {
 
   /** What is drawn, for tests. */
   snapshot(): Record<string, unknown> {
+    const fold = this.foldButton.getBoundingClientRect();
     return {
       active: this.active,
       hint: this.element.querySelector(".rig-pane-hint")?.textContent ?? null,
+      foldRows: {
+        label: this.foldButton.getAttribute("aria-label"),
+        title: this.foldButton.title,
+        symbol: this.foldButton.dataset["symbol"] ?? "",
+        disabled: this.foldButton.disabled,
+        at: [fold.left + fold.width / 2, fold.top + fold.height / 2],
+        size: [fold.width, fold.height],
+      },
       rows: [...this.rowEls].map(([index, item]) => {
         const r = item.getBoundingClientRect();
         const twist = item.querySelector(".rig-file-twist") as HTMLElement;

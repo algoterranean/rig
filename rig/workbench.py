@@ -65,6 +65,8 @@ def default_regions(editor: Editor) -> dict[str, dict[str, Any]]:
         if name in WIDTHS:
             region["width"] = WIDTHS[name]
         regions[name] = region
+    # The outline is folded under its heading, in the options sidebar (WORKSPACE 5.6).
+    regions["options"]["outline_folded"] = False
     return regions
 
 
