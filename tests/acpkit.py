@@ -23,7 +23,8 @@ message of that size.  Any other prompt is said back.
 
 The turns of stage 3: `askdiff` asks about a change to a file, `plan` sends
 a plan and changes it, `think` reasons before it answers, `notice` sends a
-notice and a compaction, `output` uses a tool that gives twelve lines,
+notice and a compaction, `mcpfail NAME` says that the MCP server NAME did
+not start, `output` uses a tool that gives twelve lines,
 `usage` says how much of the context is used, `title` names the session,
 `form` has a form filled in, and `questions` asks two questions as
 `claude-agent-acp` asks them (doc/ACP.md, fact F17).
@@ -666,6 +667,19 @@ def _turn_notice(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+def _turn_mcpfail(agent: Agent, rest: str) -> str:
+    """Say, as `claude-agent-acp` does, that the MCP server REST did not start."""
+    agent.update(
+        {
+            "sessionUpdate": "notice",
+            "severity": "warning",
+            "title": f'MCP server "{rest}" failed to start',
+            "description": "Its tools are unavailable in this session. Connection closed.",
+        }
+    )
+    return "end_turn"
+
+
 def _turn_output(agent: Agent, rest: str) -> str:
     """A tool whose output has twelve lines."""
     text = "".join(f"line {number}\n" for number in range(1, 13))
@@ -969,6 +983,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "plan": _turn_plan,
     "think": _turn_think,
     "notice": _turn_notice,
+    "mcpfail": _turn_mcpfail,
     "output": _turn_output,
     "usage": _turn_usage,
     "quota": _turn_quota,

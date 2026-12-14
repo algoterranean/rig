@@ -32,6 +32,7 @@ from rig import session as session_file
 from rig.agent import (
     acp,
     attention,
+    connections,
     context,
     find,
     hook,
@@ -2346,6 +2347,24 @@ async def agent_quota() -> None:
         items.append({"id": "again", "label": "Ask again"})
     if await links.menu(frame, items) == "again":
         await session.ask_quota()
+
+
+@command(name="agent.connections")
+async def agent_connections(name: str | None = None) -> None:
+    """Say how the agents of this project are signed in, and which MCP
+    servers they have, as the connections panel of the options sidebar does
+    (doc/WORKSPACE.md 5.6): in a menu of lines where the frontend shows one,
+    and as a message where it does not.  Given a server's NAME, say what is
+    known of that server alone, which is what a click on its row does."""
+    frame = _frame()
+    described = connections.of_project(frame.editor, frame.workspace)
+    said = connections.lines(described, name)
+    if not said:
+        raise RigError(f"No agent of this project has an MCP server called {name}")
+    if name is not None or not frame.draws_menus:
+        ed.message("; ".join(said))
+        return
+    await links.menu(frame, [{"id": f"line-{i}", "label": text} for i, text in enumerate(said)])
 
 
 def _plan_changed(profile: str) -> None:

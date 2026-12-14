@@ -226,6 +226,17 @@ def describe_context(frame: Frame) -> dict[str, Any] | None:
     return cast("dict[str, Any]", found) if isinstance(found, dict) else None
 
 
+def describe_connections(frame: Frame) -> dict[str, Any] | None:
+    """What the connections panel of the options sidebar shows
+    (doc/WORKSPACE.md 5.6): the sign-ins and MCP servers of the agents of
+    the current project.  None while the options sidebar is hidden."""
+    if not frame.draws_workbench or not frame.regions.get("options", {}).get("shown"):
+        return None
+    from rig.agent import connections
+
+    return connections.of_project(frame.editor, frame.workspace)
+
+
 def give_up_questions(frame: Frame) -> None:
     """The user has turned to something else with the mouse: a question that
     was being asked is given up.  A prompt left open with the keyboard
@@ -360,6 +371,14 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "context" not in frame.sent_workbench or context != frame.sent_workbench["context"]:
         body.append(["context", context])
         frame.sent_workbench["context"] = context
+    # The connections panel at the bottom of the options sidebar (section 5.6).
+    connected = describe_connections(frame)
+    if (
+        "connections" not in frame.sent_workbench
+        or connected != frame.sent_workbench["connections"]
+    ):
+        body.append(["connections", connected])
+        frame.sent_workbench["connections"] = connected
     status = describe_status(frame)
     if status != frame.sent_workbench.get("status"):
         body.append(["status", status[0], status[1]])
