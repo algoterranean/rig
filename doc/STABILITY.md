@@ -170,6 +170,9 @@ dumping its registries.
   keys they do not know.
 - A new notification from frontend to engine, if the engine tolerates its
   absence.
+- A new last argument of a notification from frontend to engine, if the
+  engine tolerates its absence. A frontend that does not send it is
+  answered as before. `at_end` of `view.viewport` is one.
 
 The key `waiting` of a project in the `workspaces` event is a field of the
 second kind (`doc/SUPERVISION.md`, section 8). It was added with `protocol`

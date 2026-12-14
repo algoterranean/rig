@@ -1807,7 +1807,12 @@ run in this stage.
   stay.
 - A view follows the text when the last line of the buffer was in its
   viewport before the write. A frontend that has not sent a viewport is
-  judged by its cursor, as `rig.proc.append_output` judges.
+  judged by its cursor, as `rig.proc.append_output` judges. Writes may
+  come faster than a frontend draws them, so that its viewport is of text
+  some writes old: a view follows too when its frontend said that the last
+  line of its own text was in view (`at_end` of `view.viewport`), and when
+  it has not answered since a write took it to the end. Only a viewport that
+  is not at its end, as when the user scrolls back, stops it following.
 - The faces are `keyword`, `heading`, `dim` and `warning`, which every theme
   has. Stage 3 adds the faces of section 17.
 - The modeline shows the state after the mode's name, unless the state is

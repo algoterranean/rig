@@ -199,8 +199,10 @@ The frontend owns scroll position.
 
 1. The scroll container's total height is the sum of the height index.
 2. On scroll, the renderer finds the visible line range from the height
-   index, and reports it with `view.viewport(view, first, last, page_lines)`,
-   at most once per animation frame.
+   index, and reports it with `view.viewport(view, first, last, page_lines,
+   at_end)`, at most once per animation frame. `at_end` is whether the last
+   line of the text that the view has is in view. It stays true of a view at
+   its end while new lines are on their way, which `last` alone does not.
 3. Lines in the visible range plus one page either side are in the DOM. The
    engine keeps about two pages either side held (ENGINE 8.3), so the DOM
    range is normally a subset of what is held.

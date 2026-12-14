@@ -16,7 +16,14 @@ import { PreviewView } from "./previewview.ts";
 import { type PinnedRow, type Places, pinnedHeight, pinnedRows, rowLimit, topBelowPinned } from "./sticky.ts";
 import { mathElement, type Table, tableElement } from "./typeset.ts";
 
-export type Viewport = [first: number, last: number, pageLines: number];
+/**
+ * What a view reports of where it is: its first and last lines in view, the
+ * lines of a page, and whether the last line of its text is in view.  The
+ * last says so of the text that the view has now, and is how the engine
+ * knows that a view follows the end of a conversation that grows faster
+ * than it is drawn (doc/ACP.md 26.2).
+ */
+export type Viewport = [first: number, last: number, pageLines: number, atEnd: boolean];
 
 /** What a view needs from the page around it. */
 export interface ViewHost {
@@ -391,6 +398,8 @@ export class ViewElement {
   private domFirst = 1;
   private domLast = 0;
   private reported: string | null = null;
+  /** Whether the last line of the text was in view when the viewport was last reported. */
+  private reportedEnd = false;
   private settingScroll = false;
   private knownScrollTop = 0; // the scroll offset the model's position corresponds to
   private lastWidth = 0;
@@ -1432,7 +1441,8 @@ export class ViewElement {
         this.askedFor += 1;
       }
       this.reported = null; // the first render afterwards reports the real viewport again
-      this.onViewport([first, last, page]);
+      // The view has not moved: whether its end is in view is as it was.
+      this.onViewport([first, last, page, this.reportedEnd]);
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, remaining);
         this.batchWaiters.push(() => {
@@ -1603,10 +1613,12 @@ export class ViewElement {
     const first = this.heights.lineAt(scrollTop + this.coveredAt(scrollTop)).line;
     const last = this.heights.lineAt(scrollTop + page - 1).line;
     const pageLines = Math.max(1, Math.round(page / this.heights.estimate));
-    const key = `${first},${last},${pageLines}`;
+    const atEnd = last >= this.model.lineCount;
+    const key = `${first},${last},${pageLines},${atEnd}`;
     if (key !== this.reported) {
       this.reported = key;
-      this.onViewport([first, last, pageLines]);
+      this.reportedEnd = atEnd;
+      this.onViewport([first, last, pageLines, atEnd]);
     }
   }
 
