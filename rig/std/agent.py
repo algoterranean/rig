@@ -56,7 +56,7 @@ from rig.hooks import mouse_hover, window_changed
 from rig.keymap import Keymap
 from rig.live import keep
 from rig.live.run import SpecialMode, finish_special, open_location, special_buffer
-from rig.minibuffer import Minibuffer, MultilineMinibufferMode
+from rig.minibuffer import Minibuffer, MultilineMinibufferMode, Step
 from rig.modes.docs import MarkdownMode
 from rig.options import Option
 from rig.panels import Panel
@@ -1078,10 +1078,15 @@ def _form_label(question: acp.Question, at: int, count: int) -> str:
     notes = [f"{at + 1} of {count}"] if count > 1 else []
     if field.kind == "boolean":
         notes.append("yes or no")
-    elif field.kind == "array":
+    elif field.kind == "array" and not field.choices:
         notes.append("several, with commas")
     if not field.required:
         notes.append("may be empty")
+    if field.kind == "array" and field.choices:
+        # Near the end, as it says how the answer is made and sent.
+        notes.append("several: <return> adds one, <return> again sends")
+    if count > 1:
+        notes.append("<prior> and <next> go between the questions")
     title = field.title or field.name
     return f"{title} ({', '.join(notes)}): " if notes else f"{title}: "
 
@@ -1105,8 +1110,9 @@ class _SeveralCompleter:
     """What completes an answer of several choices, with commas between
     them: the choices for the one that is being typed, which is what is
     after the last comma before the cursor, but for those that were already
-    chosen.  A choice that is taken is put in that one's place with a comma
-    after it, so that `<tab>` takes it and the next one can be typed."""
+    chosen.  A choice that is taken, with `<return>` or `<tab>`, is put in
+    that one's place with a comma after it, and the prompt stays open for
+    the next: `<return>` with no choice highlighted sends the answer."""
 
     def __init__(self, offered: list[Candidate]) -> None:
         self.offered = offered
@@ -1119,7 +1125,7 @@ class _SeveralCompleter:
         rest = text[:start] + text[pos:]
         chosen = {word.strip().casefold() for word in rest.split(",") if word.strip()}
         return [
-            Candidate(found.text, found.annotation, Part(start, pos, f"{found.text}, "))
+            Candidate(found.text, found.annotation, Part(start, pos, f"{found.text}, ", more=True))
             for found in completion.rank(self.offered, text[start:pos], "substring")
             if found.text.casefold() not in chosen
         ]
@@ -1133,10 +1139,19 @@ async def _fill(session: Session, form: acp.Elicitation) -> dict[str, Any]:
 
 
 async def _fill_in(session: Session, form: acp.Elicitation) -> dict[str, Any]:
-    answers: dict[str, Any] = {}
-    replies: dict[str, str] = {}
+    """Ask the questions of FORM, one after another.  `<prior>` and `<next>`
+    go back and forth between them, keeping what was typed, so that an
+    answer can be changed before the form is sent (doc/ACP.md 26.3).
+    `<return>` on the last question sends the answers, unless a question
+    that must be answered has none: that one is asked again."""
     asked = acp.questions(form)
-    for at, question in enumerate(asked):
+    # The values of each question's fields, by its place, and what was typed
+    # for it, by its field's name, as the conversation shows it.
+    found: dict[int, dict[str, Any]] = {}
+    replies: dict[str, str] = {}
+    at = 0
+    while True:
+        question = asked[at]
         session.form_asks(form, at, replies)
         field = question.field
         # The prompt is where the user looks while answering, so it says the
@@ -1151,24 +1166,49 @@ async def _fill_in(session: Session, form: acp.Elicitation) -> dict[str, Any]:
             label = f"{said}  {label}"
         if away:
             label = f"{session.title}: {label}"
-        completer = _completer(field)
         name = field.title or field.name
-        while True:
-            typed = (
-                await ed.minibuffer.read(label, initial=_as_text(field), completer=completer)
-            ).strip()
-            if not typed:
-                if not field.required:
-                    break
+        initial = replies.get(field.name, _as_text(field) if at not in found else "")
+        by = 1
+        try:
+            typed = await ed.minibuffer.read(
+                label, initial=initial, completer=_completer(field), steps=len(asked) > 1
+            )
+            stepped = False
+        except Step as step:
+            typed, by, stepped = step.text, step.by, True
+        typed = typed.strip()
+        if not typed:
+            if field.required and not stepped:
                 ed.message(f"{name} wants something", "warning")
                 continue
+            found.pop(at, None)
+            replies.pop(field.name, None)
+        else:
             try:
-                answers.update(_from_answer(question, typed))
+                found[at] = _from_answer(question, typed)
                 replies[field.name] = typed
-                break
             except ValueError as exc:
                 wanted = "a number" if field.kind in ("integer", "number") else str(exc)
                 ed.message(f"{name} wants {wanted}", "warning")
+                continue
+        if stepped and not 0 <= at + by < len(asked):
+            last = by > 0
+            ed.message("This is the last question" if last else "This is the first question")
+            continue
+        if stepped or at + 1 < len(asked):
+            at += by
+            continue
+        # The last question was answered: every one that must be is sent.
+        missing = next(
+            (n for n, q in enumerate(asked) if q.field.required and n not in found), None
+        )
+        if missing is None:
+            break
+        at = missing
+        ed.message(f"{asked[at].field.title or asked[at].field.name} wants something", "warning")
+    answers: dict[str, Any] = {}
+    for n in sorted(found):
+        answers.update(found[n])
     session.form_asks(form, -1, replies)
     return acp.accepted(answers)
 

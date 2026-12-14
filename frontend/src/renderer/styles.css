@@ -1413,6 +1413,10 @@ body {
 }
 
 .rig-palette-label {
+  /* A label of the chrome, in the system's font (INTERFACE T1): a question
+     of an agent's form is read here as prose.  What is typed after it is in
+     face 0, as text that the user edits. */
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
@@ -1452,6 +1456,13 @@ body {
 .rig-popup-item.rig-selected {
   color: var(--rig-selected-fg, inherit);
   background: var(--rig-selected);
+}
+
+/* The choices of the prompt area are the chrome's, in the system's font
+   (INTERFACE T1).  The list at a place in a view's text completes code, and
+   keeps face 0. */
+.rig-palette .rig-popup {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 .rig-popup-note {

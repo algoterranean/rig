@@ -2080,13 +2080,32 @@ description. Now:
   is on screen: the owner found the question missing there on 2026-12-14.
   Each choice has what the agent says of it beside it in the completion.
   A question of several answers is completed too: the choices are offered
-  for the answer after the last comma, but for those already given, and
-  one that is taken is followed by a comma, so that `<tab>` takes it and
-  the next is typed. Until 2026-12-14 such a question offered no choices
-  in the prompt, and the owner could not answer it.
+  for the answer after the last comma, but for those already given.
+  `<return>` or `<tab>` on a highlighted choice puts it in with a comma
+  after it, and the prompt stays open for the next (`Part.more` of
+  `rig.completion`). `<return>` with no choice highlighted sends the
+  answer, and the prompt says so: "several: <return> adds one, <return>
+  again sends". Until 2026-12-14 such a question offered no choices in the
+  prompt, and then `<return>` on a choice sent it alone: the owner could
+  choose only one.
+- The prompt's label and its choices are in the system's font, as the
+  chrome is (INTERFACE T1), so that a question reads as prose. What is
+  typed is in face 0.
   When the frame of the prompt does not show the conversation, the prompt
   begins with the session's title, and the form's message stands for a
   question that has no text of its own.
+- `<prior>` and `<next>` (`M-<up>` and `M-<down>`) go to the question
+  before and after, and the prompt says so while there are several. What
+  was typed for a question is kept, and is in the prompt when the question
+  is asked again, so that an answer can be changed before the form is
+  sent; the conversation shows the question that is asked now. A question
+  that must be answered may be passed so. `<return>` on the last question
+  sends the form, unless such a question still has no answer: that one is
+  asked again, with a message. The owner asked for this on 2026-12-14.
+  The keys are the minibuffer's own (`minibuffer.step_back` and
+  `minibuffer.step_forward`), for any series of prompts that is read with
+  `steps` (`rig.minibuffer.Step`). In a prompt that is not one of a series
+  they say so and do nothing.
 - The questions stay in the conversation when the form is answered, which
   the owner decided on 2026-12-14. Each answer is under its question, on
   the ground of the user's words. A form that is left or taken away says
