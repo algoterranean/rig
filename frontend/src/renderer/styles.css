@@ -960,6 +960,103 @@ body {
   opacity: 0.6;
 }
 
+/* The Linear panel (WORKSPACE 5.8): the open tickets of the project's Linear
+   team, one section for each state.  A line is a row of fixed height (S3, K7):
+   the identifier, the title cut at its end, and the priority at the right. */
+.rig-linear-panel {
+  user-select: none;
+  -webkit-user-select: none;
+  padding: 0 0 var(--rig-space-2);
+}
+.rig-linear-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--rig-space-2);
+}
+.rig-linear-hint-button {
+  font: inherit;
+  color: var(--rig-button-fg);
+  background: var(--rig-button);
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 0 var(--rig-space-2);
+  min-height: 24px;
+  cursor: pointer;
+}
+.rig-linear-hint-button[hidden] {
+  display: none;
+}
+.rig-linear-section + .rig-linear-section {
+  margin-top: var(--rig-space-1);
+}
+.rig-linear-line {
+  display: flex;
+  align-items: center;
+  gap: var(--rig-space-2);
+  min-height: 24px;
+  padding: 0 var(--rig-space-2) 0 var(--rig-space-1);
+  white-space: pre;
+  cursor: pointer;
+}
+.rig-linear-line:hover {
+  background: var(--rig-hover);
+}
+.rig-linear-panel.rig-keyboard .rig-linear-line.rig-point {
+  color: var(--rig-list-selected-fg, inherit);
+  background: var(--rig-list-selected);
+  outline: 1px solid var(--rig-accent);
+  outline-offset: -1px;
+}
+.rig-linear-ticket {
+  padding-left: calc(var(--rig-space-1) + 1.1em);
+}
+/* The heading's sign and words, as close together as the git panel's. */
+.rig-linear-line.rig-linear-heading {
+  gap: 0;
+}
+.rig-linear-twist {
+  flex: none;
+  display: inline-block;
+  width: 1.1em;
+  text-align: center;
+  line-height: 1;
+  opacity: 0.7;
+}
+.rig-linear-state {
+  color: var(--rig-sidebar-heading);
+  font-weight: bold;
+}
+.rig-linear-count {
+  color: var(--rig-dim);
+  font-variant-numeric: tabular-nums;
+}
+/* The identifier is secondary to the title (INTERFACE C5). */
+.rig-linear-id {
+  flex: none;
+  color: var(--rig-dim);
+  font-variant-numeric: tabular-nums;
+}
+.rig-linear-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rig-linear-priority {
+  flex: none;
+  color: var(--rig-dim);
+  font-size: 0.85em;
+}
+/* Urgent needs attention soon (C4); the word tells it without the colour (C2). */
+.rig-linear-priority.rig-linear-urgent {
+  color: var(--rig-warning);
+}
+.rig-linear-list[hidden],
+.rig-linear-pane[hidden] {
+  display: none;
+}
+
 /* `Head:` and `Merge:`, in a column so that what follows them lines up. */
 .rig-git-label {
   display: inline-block;
