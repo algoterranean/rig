@@ -2852,7 +2852,7 @@ export async function runSmoke(
           Math.abs(openMain[0] - (dx + dw)) <= 3 && Math.abs(openMain[0] + openMain[2] - 1000) <= 1 && openMain[1] === mh &&
           // The options sidebar is there to be shown, and is not at first.
           open.options === null && !open.statusPlain &&
-          // The details sidebar is split at half its height: files above, git below.
+          // With no remote on GitHub, the details sidebar is files above and git below, in equal heights.
           Math.abs((open.files[3] as number) - (open.git[3] as number)) <= 2 && (open.files[1] as number) < (open.git[1] as number) && (open.files[3] as number) > 100,
         { open, openMain },
       );
@@ -4011,6 +4011,109 @@ export async function runSmoke(
           JSON.stringify(labels) === '["Meta bar","Project sidebar","Details sidebar","Status bar","Projects"]',
         { darkLook, lightLook, labels },
       );
+
+      // -- the pane of pull requests, below the git panel (WORKSPACE 5.5.2) --
+      // GitHub is a fake gh on the engine's PATH, and the browser a list of what it was asked to open.
+      {
+        interface PullsSnap { shown: boolean; folded: boolean; active: boolean; count: string; message: string | null; point: number | null; lines: { text: string; current: boolean; draft: boolean; height: number }[]; numberColor: string | null; titleColor: string | null }
+        interface Panes { files: number[]; git: number[]; pulls: number[]; pullsPanel: PullsSnap }
+        const panes = async () => (await js<{ workbench: Panes }>("window.rigDebug.snapshot()")).workbench;
+        const tall = (r: number[]) => r[3] ?? 0;
+        const top = (r: number[]) => r[1] ?? 0;
+        const boxOf = (selector: string, index = 0) => js<number[]>(`(() => { const r = document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+        const waitPanes = async (done: (p: Panes) => boolean) => {
+          let seen = await panes();
+          for (let i = 0; i < 100 && !done(seen); i++) {
+            await frames(3);
+            seen = await panes();
+          }
+          return seen;
+        };
+        await control.call("engine.call", "project.switch", ["alpha"]);
+        await control.eval(
+          `import json, os, subprocess, tempfile, webbrowser\nfrom pathlib import Path\n` +
+            `_pg = lambda *a: subprocess.run(['git', *a], cwd=_wd / 'alpha', check=True, capture_output=True, text=True).stdout\n` +
+            `_pb = _pg('branch', '--show-current').strip()\n_pd = Path(tempfile.mkdtemp())\n` +
+            `_pl = [{'number': 12, 'title': 'A draft whose title is far too long to fit in the pane of the details sidebar', 'isDraft': True, 'headRefName': 'elsewhere'}, ` +
+            `{'number': 11, 'title': 'This branch', 'isDraft': False, 'headRefName': _pb}, {'number': 10, 'title': 'From a fork', 'isDraft': False, 'headRefName': _pb, 'isCrossRepository': True}]\n` +
+            `for _pr in _pl: _pr['url'] = f"https://github.com/owner/repo/pull/{_pr['number']}"\n` +
+            `(_pd / 'answer.json').write_text(json.dumps(_pl))\n(_pd / 'gh').write_text(f"#!/bin/sh\\ncat '{_pd / 'answer.json'}'\\n")\n(_pd / 'gh').chmod(0o755)\n` +
+            `_pp = os.environ['PATH']\nos.environ['PATH'] = f'{_pd}{os.pathsep}{_pp}'\n` +
+            `_pw = []\n_pwo = webbrowser.open\nwebbrowser.open = lambda url, *a, **k: (_pw.append(url), True)[1]\n` +
+            `_pg('remote', 'add', 'github', 'git@github.com:owner/repo.git')\n_wf.regions['details']['shown'] = True\ned.update_frames()`,
+        );
+        await control.call("engine.call", "pulls.refresh", []);
+        const listed = await waitPanes((p) => p.pullsPanel.count === "(3)");
+        await shot("19-pull-requests");
+        const lp = listed.pullsPanel;
+        check(
+          "pulls.the_pane_lists_the_open_pull_requests_below_git",
+          lp.shown && top(listed.pulls) > top(listed.git) && top(listed.git) > top(listed.files) &&
+            Math.abs(tall(listed.files) - tall(listed.git)) <= 3 && Math.abs(tall(listed.git) - tall(listed.pulls)) <= 3 &&
+            JSON.stringify(lp.lines.map((l) => [l.text.slice(0, 9), l.current, l.draft])) === '[["#12draftA",false,true],["#11This b",true,false],["#10From a",false,false]]' &&
+            lp.lines.every((l) => l.height >= 24) && lp.numberColor !== null && lp.numberColor !== lp.titleColor && lp.message === null,
+          listed,
+        );
+
+        // A click on the heading folds the pane to its heading, and its room goes to the others.
+        await mouseAt(...centre(await boxOf(".rig-pulls-toggle")));
+        const folded = await waitPanes((p) => p.pullsPanel.folded && tall(p.pulls) < 40);
+        const keptFolded = await pyText("_wf.workspace.pulls_folded");
+        await mouseAt(...centre(await boxOf(".rig-pulls-toggle")));
+        const unfolded = await waitPanes((p) => !p.pullsPanel.folded && Math.abs(tall(p.git) - tall(p.pulls)) <= 3);
+        check(
+          "pulls.folding_the_pane_gives_its_room_to_the_others",
+          folded.pullsPanel.folded && tall(folded.pulls) < 40 && tall(folded.git) > tall(listed.git) + 50 && keptFolded === "True" && !unfolded.pullsPanel.folded,
+          { folded, keptFolded, unfolded },
+        );
+
+        // The line between git and the pull requests is dragged up: the height moves, and the engine keeps it.
+        const line = await boxOf(".rig-pane-divider", 1);
+        const [lx, ly] = centre(line);
+        await dragFrom(lx, ly, lx, ly - 60);
+        const dragged = await waitPanes((p) => tall(p.git) < tall(unfolded.git) - 30);
+        const shares = await pyJson<number[]>("_wf.workspace.details_split");
+        check(
+          "pulls.a_drag_of_the_line_between_panes_moves_height",
+          Math.abs(tall(unfolded.git) - tall(dragged.git) - 60) <= 6 && Math.abs(tall(dragged.pulls) - tall(unfolded.pulls) - 60) <= 6 &&
+            Math.abs(tall(dragged.files) - tall(unfolded.files)) <= 2 && (shares[1] ?? 0) < (shares[2] ?? 0),
+          { unfolded, dragged, shares },
+        );
+
+        // From the keyboard: the line after the first, and Return opens it; a click opens another.
+        await control.call("engine.call", "view.focus_pulls", []);
+        await frames(4);
+        const active = (await panes()).pullsPanel.active;
+        // The pane takes these keys, and the page sends none of them to the
+        // engine: they are not counted as pressed, or `settle` would wait for them.
+        const paneKey = (keyCode: string) => {
+          contents.sendInputEvent({ type: "keyDown", keyCode });
+          contents.sendInputEvent({ type: "keyUp", keyCode });
+        };
+        paneKey("Down");
+        paneKey("Return");
+        await frames(4);
+        await settle();
+        for (let i = 0; i < 50 && (await pyJson<string[]>("_pw")).length < 1; i++) await frames(3);
+        paneKey("Escape");
+        await frames(2);
+        await mouseAt(...centre(await boxOf(".rig-pulls-line", 2)));
+        for (let i = 0; i < 50 && (await pyJson<string[]>("_pw")).length < 2; i++) await frames(3);
+        const browsed = await pyJson<string[]>("_pw");
+        check(
+          "pulls.a_line_opens_its_page_from_the_keyboard_and_the_mouse",
+          active && JSON.stringify(browsed) === '["https://github.com/owner/repo/pull/11","https://github.com/owner/repo/pull/10"]',
+          { active, browsed },
+        );
+
+        // With no remote on GitHub the pane is not drawn, and the other two share the height again.
+        await control.eval(
+          `_pg('remote', 'remove', 'github')\nos.environ['PATH'] = _pp\nwebbrowser.open = _pwo\n_wf.workspace.details_split = [1.0, 1.0, 1.0]\ned.update_frames()`,
+        );
+        await control.call("engine.call", "pulls.refresh", []);
+        const gone = await waitPanes((p) => !p.pullsPanel.shown && Math.abs(tall(p.files) - tall(p.git)) <= 3);
+        check("pulls.no_remote_on_github_no_pane", !gone.pullsPanel.shown && Math.abs(tall(gone.files) - tall(gone.git)) <= 3 && tall(gone.pulls) === 0, gone);
+      }
 
       // Put everything back as the checks before and after expect it.
       await control.eval(

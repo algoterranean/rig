@@ -3,6 +3,7 @@
 
 // A text run, or an inline object standing for buffer text (an image, a minibuffer).
 import type { GitInfo } from "./gitpanel.ts";
+import type { PullInfo } from "./pulllines.ts";
 import type { ContextInfo } from "./contextpanel.ts";
 import type { OutlineInfo } from "./outlinerows.ts";
 import type { KeyMenuDescription } from "./keymenu.ts";
@@ -199,6 +200,9 @@ export interface WorkspaceInfo {
   folders?: string[];
   /** The sections folded in its git panel, as the engine has them kept. */
   git_folded?: string[];
+  /** Whether its pane of pull requests is folded, and the shares of the details sidebar's height, files first. */
+  pulls_folded?: boolean;
+  details_split?: number[];
   /** Its open buffers, by name: `active` is the one the focused window shows. */
   /** Its open buffers.  `kind` is `agent` for the conversation of a session with an agent. */
   buffers?: { name: string; title?: string; modified: boolean; active: boolean; path?: string; git?: string; kind?: string }[];
@@ -235,6 +239,8 @@ export class FrameModel {
   keymenu: KeyMenuDescription | null = null;
   /** The current project's repository as git describes it; null when it is in none. */
   git: GitInfo | null = null;
+  /** The current project's open pull requests on GitHub; null when it has no remote there (WORKSPACE 5.5.2). */
+  pulls: PullInfo | null = null;
   /** The symbols of the buffer in the focused window, while the options sidebar is shown (WORKSPACE 5.6). */
   outline: OutlineInfo | null = null;
   /** How full the context of the conversation on show is, while the options sidebar is shown (ACP 30.5). */
@@ -328,6 +334,9 @@ export class FrameModel {
           break;
         case "git":
           this.git = a[0] as GitInfo | null;
+          break;
+        case "pulls":
+          this.pulls = a[0] as PullInfo | null;
           break;
         case "outline":
           this.outline = a[0] as OutlineInfo | null;
