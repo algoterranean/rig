@@ -1960,6 +1960,37 @@ export async function runSmoke(
           after !== undefined && after.focused && after.text === "" && (await pyText("_as.cell.text")) === "''",
         { started, empty, filled, typed, ended, after, said },
       );
+      // One long line that wraps: the cell grows for its rows as for lines, up to
+      // its most, and then scrolls so that the cursor's row is in view.
+      const cellRows = () =>
+        js<{ rows: number; caret: boolean } | null>(
+          `(() => { const field = document.querySelector('.rig-inline-minibuffer .rig-scroller'); if (!field) return null;
+            const box = field.getBoundingClientRect(); const line = field.querySelector('.rig-line');
+            const row = line ? parseFloat(getComputedStyle(line).lineHeight) || 1 : 1;
+            const cursor = field.parentElement.querySelector('.rig-cursor.rig-primary'); const c = cursor && cursor.getBoundingClientRect();
+            return { rows: Math.round(box.height / row), caret: !!c && c.top >= box.top - 1 && c.bottom <= box.bottom + 1 }; })()`,
+        );
+      const atEnd = (words: number) =>
+        control.eval(`_as.cell.text = 'word ' * ${words}\n_as.cell.view.selections.set([(len(_as.cell.text), len(_as.cell.text))])`);
+      await atEnd(60);
+      await settle();
+      const some = await cellRows();
+      await atEnd(1000);
+      await settle();
+      const many = await cellRows();
+      await shot("6-agent-input-wrapped");
+      await control.eval("_as.cell.view.selections.set([(0, 0)])");
+      await settle();
+      const back = await cellRows();
+      await control.eval("_as.cell.text = ''");
+      await settle();
+      const cleared = await cellRows();
+      check(
+        "agent.a_wrapped_line_in_the_cell_grows_it_and_scrolls_to_the_cursor",
+        some !== null && some.rows > 2 && some.rows < 12 && some.caret && many !== null && many.rows === 12 && many.caret &&
+          back !== null && back.caret && cleared !== null && cleared.rows === 2,
+        { some, many, back, cleared },
+      );
       // -- what a conversation shows of the rest (doc/ACP.md 18) --
       // The conversation is in a window beside the file's, and the reply is drawn in it.
       const fileId = Number(await pyText("_w0.id"));
@@ -2248,12 +2279,14 @@ export async function runSmoke(
           `'\`\`\`text\\nSat Dec 12\\n\`\`\`'), 'cb1'))\n_as.transcript.end_turn((4, _time.time()))\n_as.flush()`,
       );
       await settle();
-      const underCode = await js<{ ground: string; codeGround: string; font: string; codeFont: string } | null>(
+      const underCode = await js<{ ground: string; codeGround: string; font: string; codeFont: string; left: number; textLeft: number; capped: boolean } | null>(
         `(() => { const rows = [...document.querySelectorAll('.rig-below-row')].filter((r) => r.textContent.includes('Worked for'));
           const row = rows[rows.length - 1]; if (!row) return null;
           const line = row.closest('.rig-line'); const content = line.querySelector('.rig-content');
           return { ground: getComputedStyle(line).backgroundColor, codeGround: getComputedStyle(content).backgroundColor,
-            font: getComputedStyle(row).fontFamily, codeFont: getComputedStyle(content).fontFamily }; })()`,
+            font: getComputedStyle(row).fontFamily, codeFont: getComputedStyle(content).fontFamily,
+            left: row.getBoundingClientRect().left, textLeft: content.getBoundingClientRect().left,
+            capped: !!line.closest('.rig-capped') }; })()`,
       );
       check(
         "agent.the_line_under_a_turn_that_ends_with_code_is_not_drawn_as_code",
@@ -2261,6 +2294,8 @@ export async function runSmoke(
           underCode.font !== underCode.codeFont,
         underCode,
       );
+      // It begins where the text of the turn does, in the column that the text is in.
+      check("agent.the_line_under_a_turn_begins_where_its_text_does", underCode !== null && Math.abs(underCode.left - underCode.textLeft) <= 1, underCode);
       // A table and maths in TeX are typeset (doc/ACP.md M12, M13): the table is an HTML table
       // in the place of its lines, and the maths is MathML, in a line and in a block of its own.
       await control.eval(
@@ -2333,6 +2368,40 @@ export async function runSmoke(
         inline.image !== null && inline.image.natural === 96 && inline.image.width === 96 &&
           inline.pdf !== null && inline.pdf.startsWith("rig-resource://") && inline.pdfHeight > 100 && inline.source.length === 0,
         inline,
+      );
+      // A picture that a tool read arrives after its line was laid out, and is taller than
+      // the line was: the conversation, which was at its end, stays there, with its cell in view.
+      await control.eval(`next(w for w in ${fr}.windows() if w.buffer is _as.buffer).reveal(len(_as.buffer), 'bottom')`);
+      await settle();
+      await frames(30);
+      await settle();
+      const fromEnd = () =>
+        js<number | null>(`(() => { const cell = document.querySelector('.rig-inline-minibuffer'); const w = cell && cell.closest('.rig-scroller'); return w ? w.scrollHeight - w.clientHeight - w.scrollTop : null; })()`);
+      const before = await fromEnd();
+      const beforeLines = await pyText("(_as.buffer.line_count, _as.state)");
+      await control.eval(
+        "(_ad / 'tall.png').write_bytes((pathlib.Path(rig.__file__).parent.parent / 'frontend' / 'assets' / 'icon.png').read_bytes())\n" +
+          "_as._update({'sessionId': _as.session_id, 'update': {'sessionUpdate': 'tool_call', 'toolCallId': 'tall', 'title': 'Read tall.png', " +
+          "'kind': 'read', 'status': 'completed', 'locations': [{'path': str(_ad / 'tall.png')}]}})\n_as.flush()",
+      );
+      for (let i = 0; i < 50; i++) {
+        const loaded = await js<boolean>(`[...document.querySelectorAll('img.rig-image')].some((img) => img.alt === 'tall.png' && img.complete && img.naturalWidth > 0)`);
+        if (loaded) break;
+        await frames(2);
+      }
+      await settle();
+      const tail = await js<{ cell: boolean; picture: number; scroll: number } | null>(
+        `(() => { const cell = document.querySelector('.rig-inline-minibuffer'); const window = cell && cell.closest('.rig-scroller'); if (!window) return null;
+          const box = window.getBoundingClientRect(); const c = cell.getBoundingClientRect();
+          const img = [...document.querySelectorAll('img.rig-image')].find((i) => i.alt === 'tall.png');
+          return { cell: c.top >= box.top - 1 && c.bottom <= box.bottom + 1, picture: img ? img.getBoundingClientRect().height : 0,
+            scroll: window.scrollHeight - window.clientHeight - window.scrollTop }; })()`,
+      );
+      await shot("6-agent-tail-picture");
+      check(
+        "agent.a_picture_that_arrives_keeps_the_conversation_at_its_end",
+        tail !== null && tail.picture > 40 && tail.cell && tail.scroll <= 1,
+        { tail, before, beforeLines, after: await pyText("(_as.buffer.line_count, _as.state)") },
       );
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();
@@ -3155,14 +3224,21 @@ export async function runSmoke(
           await settle();
           const foldedRows = (await outlineShown()).outline.rows.map((r) => [r.name, r.twist]);
           const markedFolded = await marked();
+          // Another buffer is outlined, and then this one again: what was folded still is.
+          await control.eval(`_wf.window.show(ed.buffers.new('*outline elsewhere*'))`);
+          await settle();
+          await control.eval(`_wf.window.show(_ob)`);
+          await settle();
+          const foldedAgain = (await outlineShown()).outline.rows.map((r) => [r.name, r.twist]);
           twistAt = (await rowNamed("Shape")).twistAt;
           await mouseAt(twistAt[0] ?? 0, twistAt[1] ?? 0);
           await frames(4);
           const unfolded = (await outlineShown()).outline.rows.map((r) => r.name);
           check(
             "outline.a_twist_folds_the_rows_under_it",
-            JSON.stringify(foldedRows) === '[["Shape","▸"],["main",""]]' && JSON.stringify(markedFolded) === '["Shape"]' && JSON.stringify(unfolded) === '["Shape","area","draw","main"]',
-            { foldedRows, markedFolded, unfolded },
+            JSON.stringify(foldedRows) === '[["Shape","▸"],["main",""]]' && JSON.stringify(markedFolded) === '["Shape"]' && JSON.stringify(unfolded) === '["Shape","area","draw","main"]' &&
+              JSON.stringify(foldedAgain) === JSON.stringify(foldedRows),
+            { foldedRows, markedFolded, foldedAgain, unfolded },
           );
           // With the keyboard: the arrows move over the rows and return goes to one, and the engine hears no key.
           // The sidebar is hidden first: the command shows it, and the keyboard

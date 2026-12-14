@@ -2016,6 +2016,15 @@ body {
   user-select: none;
 }
 
+/* The blocks below a line of a view whose text is capped are in the
+   text's column, as wide as it and where it is, such as the line under a
+   turn of a conversation that says how long it took. */
+.rig-capped .rig-below-column {
+  max-width: var(--rig-max-width);
+  margin-left: auto;
+  margin-right: auto;
+}
+
 /* A run of a block below a line that a click runs a command on, such as
    the button that copies a turn's answer: as quiet as the text around it
    until the pointer is on it. */

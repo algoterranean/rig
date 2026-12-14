@@ -1832,7 +1832,9 @@ class Minibuffer:
 **Single-line and multi-line.** In a single-line minibuffer a newline can
 never be inserted (pasted newlines become spaces) and `<return>` submits. In
 a multi-line one `<return>` inserts a newline and `C-<return>` submits; it
-grows from `min_lines` to `max_lines` and then scrolls. These are bindings in
+grows from `min_lines` to `max_lines` and then scrolls. A line counts for
+as many rows as it is wrapped into, and the row that holds the cursor is kept
+in view whenever the text or the cursor changes. These are bindings in
 the minibuffer's mode, so they can be changed.
 
 **One-shot and persistent.** A prompt is removed when it is submitted or

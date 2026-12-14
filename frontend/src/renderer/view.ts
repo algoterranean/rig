@@ -326,6 +326,8 @@ export class ViewElement {
   repeating = false;
   minLines = 1;
   maxLines = 1;
+  /** Where the cursor of a field of several lines was when it was last put in view. */
+  private fitted = "";
   private spacer: HTMLDivElement;
   private linesEl: HTMLDivElement;
   private selectionLayer: HTMLDivElement;
@@ -363,6 +365,8 @@ export class ViewElement {
   // then stays as lines are added; the size last reported; and what is left
   // of the wheel's movement after the whole turns that were sent.
   private atEnd = true;
+  /** The lines that the view had when it was last drawn, for `keepEnd` in `render`. */
+  private endLines = -1;
   private reportedGrid = "";
   private wheelPending = 0;
   private onViewport: (viewport: Viewport) => void;
@@ -638,6 +642,60 @@ export class ViewElement {
     this.model.topOffset = at.offset;
   }
 
+  /** Scroll to the end of the text, if it is not there; says whether it moved. */
+  private keepAtEnd(): boolean {
+    const model = this.model;
+    const h = this.heights;
+    const target = Math.max(0, h.total - this.scroller.clientHeight);
+    const current = h.top(model.topLine) + model.topOffset;
+    if (target - current < 0.5) return false;
+    const at = h.lineAt(target);
+    model.topLine = at.line;
+    model.topOffset = at.offset;
+    return true;
+  }
+
+  /**
+   * A field of several lines is as tall as its rows, the rows of a wrapped
+   * line counted, between its fewest and its most lines; past those it
+   * scrolls.  When its text or its cursor has changed, the row that holds
+   * the cursor is put in view, so that what is typed is seen.  Says whether
+   * the height or the scrolling changed.
+   */
+  private fitField(): boolean {
+    const model = this.model;
+    const h = this.heights;
+    const height = this.lineHeight;
+    const wanted = Math.max(this.minLines * height, Math.min(this.maxLines * height, h.total));
+    let changed = false;
+    if (Math.abs(wanted - this.scroller.clientHeight) > 0.5) {
+      this.scroller.style.height = `${wanted}px`;
+      changed = true;
+    }
+    const primary = model.selections[model.primary];
+    if (!primary) return changed;
+    const [, , line, offset] = primary;
+    const key = `${line}:${offset}:${model.lineCount}:${h.total}:${wanted}`;
+    if (key === this.fitted) return changed;
+    this.fitted = key;
+    const element = this.lineElement(line);
+    const caret = element ? this.geometry.caret(line, offset) : null;
+    if (!element || !caret) return changed;
+    const page = this.scroller.clientHeight;
+    const top = h.top(line) + (caret.top - element.getBoundingClientRect().top);
+    const bottom = top + (caret.bottom - caret.top);
+    const current = h.top(model.topLine) + model.topOffset;
+    let target = current;
+    if (top < current) target = top;
+    else if (bottom > current + page) target = bottom - page;
+    target = Math.max(0, Math.min(target, h.total - page));
+    if (Math.abs(target - current) < 0.5) return changed;
+    const at = h.lineAt(target);
+    model.topLine = at.line;
+    model.topOffset = at.offset;
+    return true;
+  }
+
   // -- rendering ------------------------------------------------------------
 
   private gutterColumns(side: string): { id: string; kind: string; width: string }[] {
@@ -738,6 +796,10 @@ export class ViewElement {
     const gutter = this.gutterColumns("left").map((c) => c.width);
     if (gutter.length > 0) below.style.paddingLeft = `calc(${gutter.join(" + ")})`;
     const host = ViewElement.host;
+    // In the column that the text is in, where the text's width is capped.
+    const column = document.createElement("div");
+    column.className = "rig-below-column";
+    below.append(column);
     for (const block of blocks) {
       if (block.t === "text") {
         const text = document.createElement("div");
@@ -758,7 +820,7 @@ export class ViewElement {
           }
           text.append(row);
         }
-        below.append(text);
+        column.append(text);
         continue;
       }
       const url = host?.resourceUrl(block.image) ?? null;
@@ -766,7 +828,7 @@ export class ViewElement {
         const missing = document.createElement("div");
         missing.className = "rig-below-row";
         missing.textContent = `[${block.alt || "image"}]`;
-        below.append(missing);
+        column.append(missing);
         continue;
       }
       const img = document.createElement("img");
@@ -780,7 +842,7 @@ export class ViewElement {
       img.addEventListener("load", () => host?.resized());
       img.addEventListener("error", () => host?.resized());
       img.src = url;
-      below.append(img);
+      column.append(img);
     }
     return below;
   }
@@ -934,9 +996,18 @@ export class ViewElement {
 
     this.adoptScroll();
     const grid = info.grid ?? null;
+    // A view whose end was in view keeps it in view when its rows grow by
+    // themselves, as when a picture arrives after its line was laid out: the
+    // engine asked for no other place, and no line was added.  A conversation
+    // that follows its end goes on following it, with its input cell in view.
+    // So is one that the engine has just asked to show its end: the lines
+    // that were sent with that may be taller than they were guessed to be.
+    let keepEnd = this.atEnd && !grid && !this.mini && !model.pendingReveal && model.lineCount === this.endLines;
+    this.endLines = model.lineCount;
     if (model.pendingReveal) {
       const [line, , align] = model.pendingReveal;
       model.pendingReveal = null;
+      if (!grid && !this.mini && (align === "end" || (align === "bottom" && line >= model.lineCount))) keepEnd = true;
       if (align === "end") {
         // The end of the text, wherever that is by now: the line that came
         // with it was the end when the engine said so, and more may have
@@ -956,8 +1027,10 @@ export class ViewElement {
     }
     model.topLine = Math.max(1, Math.min(model.topLine, model.lineCount));
 
-    if (this.mini) {
-      // A minibuffer is as tall as its text, between its minimum and maximum.
+    if (this.mini && !(this.maxLines > 1 && this.fitted)) {
+      // A minibuffer is as tall as its text, between its minimum and maximum:
+      // a first guess for a field of several lines, which `fitField` makes
+      // exact once its rows are measured.
       const lines = Math.max(this.minLines, Math.min(this.maxLines, model.lineCount));
       this.scroller.style.height = `${lines * this.lineHeight}px`;
     }
@@ -980,6 +1053,19 @@ export class ViewElement {
       if (!this.measure()) break;
     }
     h.refineEstimate();
+    if (keepEnd && this.keepAtEnd()) {
+      const scrollTop = h.top(model.topLine) + model.topOffset;
+      const lastVisible = h.lineAt(scrollTop + this.scroller.clientHeight - 1).line;
+      this.syncLines(Math.max(model.first, stepShown(model, model.topLine, -10)), Math.min(model.last, stepShown(model, lastVisible, 10)));
+      this.measure();
+    }
+    if (this.mini && this.maxLines > 1 && this.fitField()) {
+      // It grew, or scrolled to the cursor: draw the lines that are now in view.
+      const scrollTop = h.top(model.topLine) + model.topOffset;
+      const lastVisible = h.lineAt(scrollTop + this.scroller.clientHeight - 1).line;
+      this.syncLines(Math.max(model.first, stepShown(model, model.topLine, -10)), Math.min(model.last, stepShown(model, lastVisible, 10)));
+      this.measure();
+    }
 
     // A grid is whole rows: what is left of the height is below the last of
     // them, so that the first is at the very top when the last is in view.

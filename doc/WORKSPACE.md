@@ -516,8 +516,10 @@ the focused window, as a tree. It is hidden by default.
   the window.
 - A row with rows under it has a twist. A click on the twist, or `<left>`
   and `<right>` on the row, folds and unfolds it in the outline. This is the
-  outline's own folding and not the text's. The frontend keeps it while the
-  buffer is the one outlined, and it is not kept in the session.
+  outline's own folding and not the text's. The frontend keeps it for each
+  buffer, by name, for the 64 buffers outlined last: a buffer that is
+  outlined again, as when a conversation is gone back to from another, has
+  the same rows folded. It is not kept in the session.
 - The outline follows the focused window. While a prompt has the keyboard it
   stays with the window that last had it, as the right-hand end of the
   status bar does.

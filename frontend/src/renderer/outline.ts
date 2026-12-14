@@ -1,7 +1,9 @@
 // The outline in the options sidebar (WORKSPACE 5.6): the symbols of the
 // buffer in the focused window, as a tree.  The engine sends the symbols; the
 // row that holds the cursor is marked here, from the cursor's line.  Which
-// rows are folded is this page's own, kept while the same buffer is outlined.
+// rows are folded is this page's own, kept for each buffer, so that a buffer
+// that is outlined again, as when a conversation is gone back to, has the
+// same rows folded.
 
 import { SYMBOLS, symbolElement } from "./icons.ts";
 import { KIND_LETTERS, type OutlineInfo, type OutlineSymbol, currentSymbol, hasChildren, keyAction, pathOf, rowFor, shownRows } from "./outlinerows.ts";
@@ -12,6 +14,9 @@ export interface OutlineHost {
   /** Give the keyboard back to the text. */
   refocus(): void;
 }
+
+/** How many buffers have what was folded of their outlines kept. */
+const FOLDS_KEPT = 64;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
   const made = document.createElement(tag);
@@ -26,6 +31,8 @@ export class Outline {
   private host: OutlineHost;
   private info: OutlineInfo | null = null;
   private folded = new Set<string>();
+  /** The rows folded in each buffer that was outlined, by its name; the newest last. */
+  private foldedBy = new Map<string, Set<string>>();
   private selected = -1; // the row the arrows are on
   /** The keyboard was asked for before the symbols had arrived: it is taken when they do. */
   private pending = false;
@@ -45,12 +52,25 @@ export class Outline {
     return this.info?.symbols ?? [];
   }
 
+  /** The rows that are folded in the buffer NAME, kept for the buffers outlined last. */
+  private foldedOf(name: string): Set<string> {
+    const folded = this.foldedBy.get(name) ?? new Set<string>();
+    this.foldedBy.delete(name);
+    this.foldedBy.set(name, folded);
+    for (const oldest of this.foldedBy.keys()) {
+      if (this.foldedBy.size <= FOLDS_KEPT) break;
+      this.foldedBy.delete(oldest);
+    }
+    return folded;
+  }
+
   /** What the engine last said the outline is, and the line that the cursor of the outlined window is on. */
   update(info: OutlineInfo | null, line: number): void {
     const before = this.info;
     if (info?.view !== before?.view || info?.name !== before?.name) {
-      // Another buffer: nothing of this one's is folded, and no row is selected.
-      this.folded.clear();
+      // Another buffer: what was folded of it when it was last outlined is
+      // folded again, and no row is selected.
+      this.folded = this.foldedOf(info?.name ?? "");
       this.selected = -1;
       if (this.active) this.setActive(false);
     }
