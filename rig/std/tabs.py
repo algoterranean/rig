@@ -1,9 +1,9 @@
 """Standard commands: the tabs of a window (WORKSPACE 7).
 
-A window's tabs are the open buffers of the project it is in, the same as
-are listed under that project in the project sidebar, in the same order.  A
-frontend that draws the workbench shows them as a strip above the window;
-the commands work in any frontend.
+A window's tabs are the buffers of its project that were shown in it, in an
+order of its own: a buffer is a tab of the windows that showed it, not of
+every window.  A frontend that draws the workbench shows them as a strip
+above the window; the commands work in any frontend.
 """
 
 from __future__ import annotations
@@ -83,14 +83,22 @@ def _after_last(window: Window, last: bool) -> None:
 
 @command(name="tabs.close_others")
 def close_other_tabs() -> None:
-    """Close every tab of the window but the one it shows.  One with changes
-    that are not saved is kept, and so are the editor's own buffers."""
+    """Close every tab of the window but the one it shows.  A buffer that
+    another window has as a tab stays open there; the rest are closed.  One
+    with changes that are not saved is kept, and so are the editor's own
+    buffers."""
     window: Window = ed.window
     others = [b for b in window.tabs if b is not window.buffer]
     if not others:
         raise RigError("The window has no other tab")
     kept = 0
+    scratch = ed.buffers.get("*scratch*") or ed.buffers.new("*scratch*")
+    elsewhere = [other for other in window.frame.windows() if other is not window]
     for buffer in others:
+        if any(buffer in other.tabs for other in elsewhere):
+            # Open in another window: the tab goes from here alone.
+            window.close_tab(buffer, scratch)
+            continue
         if buffer.file is None and buffer.name.startswith("*"):
             continue  # scratch, messages: not something the user opened
         if buffer.modified:
@@ -114,7 +122,7 @@ def _move(delta: int) -> None:
 @command(name="tabs.move_left")
 def move_tab_left() -> None:
     """Move the window's tab one place to the left.  The order is the
-    project's: the project sidebar lists its buffers the same way."""
+    window's own: the other windows and the project sidebar keep theirs."""
     _move(-1)
 
 

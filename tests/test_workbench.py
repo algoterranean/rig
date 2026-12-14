@@ -648,22 +648,22 @@ def test_each_project_lists_its_open_buffers_and_meta_the_editors_own(
     ui.open(alpha / "b.txt")
     ui.open(alpha / "A.txt")
     ui.type("z")
-    # In the order of the windows' tabs, which is the order they were opened
-    # in until one is moved; the one the window shows is marked.
+    # In the order they were opened in; the one the window shows is marked.
     assert rows() == {
         "meta": [("stray.txt", False, False)],
         "alpha": [("b.txt", False, False), ("A.txt", True, True)],
     }
     assert [tab["title"] for tab in ui.view.info["tabs"]] == ["b.txt", "A.txt"]
     ui.call("tabs.move_left")
-    assert rows()["alpha"] == [("A.txt", True, True), ("b.txt", False, False)]
+    # A window's tabs have an order of their own: the rows keep theirs.
+    assert rows()["alpha"] == [("b.txt", False, False), ("A.txt", True, True)]
     assert [tab["title"] for tab in ui.view.info["tabs"]] == ["A.txt", "b.txt"]
     ui.call("project.add", str(beta))
-    assert rows()["beta"] == [] and rows()["alpha"][0] == ("A.txt", False, True)
+    assert rows()["beta"] == [] and rows()["alpha"][1] == ("A.txt", False, True)
     # A click on a row: the buffer is shown, in its own project.
     ui.call("buffers.switch", "b.txt")
     assert value(ui, "(_f.workspace.name, _f.window.buffer.name)") == ("alpha", "b.txt")
-    assert rows()["alpha"] == [("A.txt", False, True), ("b.txt", True, False)]
+    assert rows()["alpha"] == [("b.txt", True, False), ("A.txt", False, True)]
     # meta is always there, and always first, with or without a file in it;
     # and the editor's own buffers are always under it, whatever the frame shows.
     ui.eval("ed.buffers.kill(ed.buffers.get('stray.txt'))")

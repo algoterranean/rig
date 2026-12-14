@@ -1,6 +1,6 @@
-"""Editor tabs (WORKSPACE.md section 7): a window's tabs are the open buffers
-of the project it is in, the same as are listed under that project in the
-project sidebar, in the same order."""
+"""Editor tabs (WORKSPACE.md section 7): a window's tabs are the buffers of
+its project that were shown in it, in an order of its own.  A buffer is a tab
+of the windows that showed it, not of every window of the project."""
 
 from __future__ import annotations
 
@@ -99,23 +99,36 @@ def test_a_windows_tabs_are_its_projects_open_buffers(ui: HeadlessUI, files: lis
     assert [tab["modified"] for tab in sent(ui)] == [True, False, False]
     ui.keys("C-x", "C-s")
     assert [tab["modified"] for tab in sent(ui)] == [False, False, False]
-    # A buffer opened by a program, and shown nowhere, is a tab all the same.
+    # A buffer opened by a program, and shown nowhere, is a tab all the same:
+    # of the window with the keyboard.
     ui.eval(f"ed.buffers.visit({str(files[3])!r})")
     assert tabs(ui) == ["[a.txt]", "b.txt", "c.txt", "d.txt"] and sidebar(ui) == tabs(ui)
 
 
-def test_every_window_of_a_project_has_the_same_tabs(ui: HeadlessUI, files: list[Path]) -> None:
+def test_a_buffer_is_a_tab_of_the_windows_that_showed_it(ui: HeadlessUI, files: list[Path]) -> None:
     ui.open(files[0])
     ui.open(files[1])
     ui.keys("C-x", "3")
-    assert tabs(ui, 0) == ["a.txt", "[b.txt]"] and tabs(ui, 1) == ["a.txt", "[b.txt]"]
-    ui.open(files[2])  # in the new window: a tab of both
-    assert tabs(ui, 0) == ["a.txt", "[b.txt]", "c.txt"]
-    assert tabs(ui, 1) == ["a.txt", "b.txt", "[c.txt]"]
-    # The sidebar marks the one the window with the keyboard is showing.
+    # A window split off another has one tab: the buffer it shows, which is
+    # a tab of both (the owner's decision, WORKSPACE 7).
+    assert tabs(ui, 0) == ["a.txt", "[b.txt]"] and tabs(ui, 1) == ["[b.txt]"]
+    ui.open(files[2])  # in the new window, which has the keyboard: a tab of it alone
+    assert tabs(ui, 0) == ["a.txt", "[b.txt]"] and tabs(ui, 1) == ["b.txt", "[c.txt]"]
+    # The sidebar lists every buffer of the project, and marks the one the
+    # window with the keyboard is showing.
     assert sidebar(ui) == ["a.txt", "b.txt", "[c.txt]"]
+    ui.open(files[0])  # a tab of the other window, shown here: now a tab of both
+    assert tabs(ui, 0) == ["a.txt", "[b.txt]"] and tabs(ui, 1) == ["b.txt", "c.txt", "[a.txt]"]
     ui.keys("C-x", "o")
     assert sidebar(ui) == ["a.txt", "[b.txt]", "c.txt"]
+    # One opened by a program goes to the window with the keyboard alone.
+    ui.eval(f"ed.buffers.visit({str(files[3])!r})")
+    assert tabs(ui, 0) == ["a.txt", "[b.txt]", "d.txt"]
+    assert tabs(ui, 1) == ["b.txt", "c.txt", "[a.txt]"]
+    # A window that goes gives the tabs that no other window has to the one
+    # with the keyboard, so that every open buffer is a tab somewhere.
+    ui.eval("_f.delete_window(_f.windows()[0])")
+    assert tabs(ui, 0) == ["b.txt", "c.txt", "[a.txt]", "d.txt"]
 
 
 def test_one_of_the_editors_own_buffers_shown_in_a_project_comes_last(
@@ -148,12 +161,16 @@ def test_stepping_through_the_tabs_and_moving_one(ui: HeadlessUI, files: list[Pa
     ui.call("tabs.move_left")
     assert tabs(ui) == ["[b.txt]", "a.txt", "c.txt"]
     assert [tab["title"] for tab in sent(ui)] == ["b.txt", "a.txt", "c.txt"]
-    assert sidebar(ui) == tabs(ui)  # the order is the project's: the sidebar follows
+    assert sidebar(ui) == ["a.txt", "[b.txt]", "c.txt"]  # the order is the window's own
     ui.call("tabs.move_left")
     assert ui.message == "The tab is at the end already"
     ui.call("tabs.move_right")
     ui.call("tabs.move_right")
-    assert tabs(ui) == ["a.txt", "c.txt", "[b.txt]"] and sidebar(ui) == tabs(ui)
+    assert tabs(ui) == ["a.txt", "c.txt", "[b.txt]"] and sidebar(ui) == [
+        "a.txt",
+        "[b.txt]",
+        "c.txt",
+    ]
     # One opened afterwards goes at the end of the order as it now is.
     ui.open(files[3])
     assert tabs(ui) == ["a.txt", "c.txt", "b.txt", "[d.txt]"]
@@ -171,25 +188,28 @@ def test_a_tab_closed_in_one_window_stays_in_the_others(ui: HeadlessUI, files: l
     for file in files[:3]:
         ui.open(file)
     ui.keys("C-x", "3")  # both show c.txt; the new one, at the right, has the keyboard
+    ui.open(files[0])
+    assert tabs(ui, 1) == ["c.txt", "[a.txt]"]
     ui.keys("s-w")
     # The tab goes from this window alone (the owner's decision, WORKSPACE 7),
     # and the buffer stays open: the other window still has it.
-    assert tabs(ui, 1) == ["a.txt", "[b.txt]"] and tabs(ui, 0) == ["a.txt", "b.txt", "[c.txt]"]
-    assert value(ui, "ed.buffers.get('c.txt') is not None") is True
-    # Shown here again, it is a tab here again.
-    ui.eval("_f.windows()[1].show(ed.buffers.get('c.txt'))")
-    assert tabs(ui, 1) == ["a.txt", "b.txt", "[c.txt]"]
+    assert tabs(ui, 1) == ["[c.txt]"] and tabs(ui, 0) == ["a.txt", "b.txt", "[c.txt]"]
+    assert value(ui, "ed.buffers.get('a.txt') is not None") is True
+    # Shown here again, it is a tab here again, the last.
+    ui.eval("_f.windows()[1].show(ed.buffers.get('a.txt'))")
+    assert tabs(ui, 1) == ["c.txt", "[a.txt]"]
     ui.keys("s-w")
     # A tab that no other window has closes the buffer.
     ui.eval("_f.focus_view(_f.windows()[0])")
+    ui.keys("s-{", "s-w")
+    assert tabs(ui, 0) == ["[a.txt]", "c.txt"] and tabs(ui, 1) == ["[c.txt]"]
+    assert value(ui, "ed.buffers.get('b.txt') is None") is True
+    assert sidebar(ui) == ["[a.txt]", "c.txt"]  # gone from the sidebar with its tab
+    # The window's last tab closes the window, and the buffer stays for the other.
+    ui.eval("_f.focus_view(_f.windows()[1])")
     ui.keys("s-w")
-    assert tabs(ui, 0) == ["a.txt", "[b.txt]"] and tabs(ui, 1) == ["a.txt", "[b.txt]"]
-    assert value(ui, "ed.buffers.get('c.txt') is None") is True
-    assert sidebar(ui) == ["a.txt", "[b.txt]"]  # gone from the sidebar with its tab
-    # The window's last tab closes the window, and the buffers stay for the other.
-    ui.keys("s-{", "s-w", "s-w")
     assert value(ui, "len(_f.windows())") == 1
-    assert tabs(ui, 0) == ["a.txt", "[b.txt]"]
+    assert tabs(ui, 0) == ["[a.txt]", "c.txt"]
     # With one window, closing a tab closes the buffer, and the last leaves the scratch buffer.
     ui.keys("s-w", "s-w")
     assert tabs(ui, 0) == ["[*scratch*]"] and sidebar(ui) == []
@@ -254,14 +274,12 @@ def test_killing_a_buffer_takes_its_tab_from_every_window(
     for file in files[:3]:
         ui.open(file)
     ui.keys("C-x", "3")
+    ui.open(files[0])
     ui.open(files[1])
-    assert tabs(ui, 0) == ["a.txt", "b.txt", "[c.txt]"] and tabs(ui, 1) == [
-        "a.txt",
-        "[b.txt]",
-        "c.txt",
-    ]
+    assert tabs(ui, 0) == ["a.txt", "b.txt", "[c.txt]"]
+    assert tabs(ui, 1) == ["c.txt", "a.txt", "[b.txt]"]
     ui.keys("C-x", "k")  # b.txt: the window showing it shows the tab to its left
-    assert tabs(ui, 0) == ["a.txt", "[c.txt]"] and tabs(ui, 1) == ["[a.txt]", "c.txt"]
+    assert tabs(ui, 0) == ["a.txt", "[c.txt]"] and tabs(ui, 1) == ["c.txt", "[a.txt]"]
     ui.eval("ed.buffers.kill(ed.buffers.get('a.txt'))")  # by a program, not the command
     assert tabs(ui, 0) == ["[c.txt]"] and tabs(ui, 1) == ["[c.txt]"]
 
@@ -272,6 +290,10 @@ def test_a_click_on_a_tab(ui: HeadlessUI, files: list[Path]) -> None:
     ui.keys("C-x", "3")
     first, second = value(ui, "[w.id for w in _f.windows()]")
     assert value(ui, "_f.focus.id") == second
+    ui.eval(
+        "_w = _f.windows()[1]; _w.show(ed.buffers.get('a.txt')); _w.show(ed.buffers.get('c.txt'))"
+    )
+    assert tabs(ui, 1) == ["[c.txt]", "a.txt"]
     ui.client.notify("ui.tab", first, "activate", 0)
     ui.idle()
     assert tabs(ui, 0) == ["[a.txt]", "b.txt", "c.txt"]
@@ -299,20 +321,23 @@ def test_a_click_on_a_tab(ui: HeadlessUI, files: list[Path]) -> None:
     ui.client.notify("ui.tab", first, "move", 0, 2)
     ui.idle()
     assert tabs(ui, 0) == ["[b.txt]", "c.txt", "a.txt"]
-    assert tabs(ui, 1) == ["b.txt", "[c.txt]", "a.txt"]  # the order is the project's
+    # The order is the window's own: the other window and the sidebar keep theirs.
+    assert tabs(ui, 1) == ["[c.txt]", "a.txt"] and sidebar(ui) == ["a.txt", "[b.txt]", "c.txt"]
     ui.client.notify("ui.tab", first, "close", 2)  # one this window is not showing
     ui.idle()
     # It goes from this window, and stays the other's, which has it too.
-    assert tabs(ui, 0) == ["[b.txt]", "c.txt"] and tabs(ui, 1) == ["b.txt", "[c.txt]", "a.txt"]
+    assert tabs(ui, 0) == ["[b.txt]", "c.txt"] and tabs(ui, 1) == ["[c.txt]", "a.txt"]
     assert value(ui, "ed.buffers.get('a.txt') is not None") is True
-    # With the other window gone, one with changes is asked about, as it is by the key.
+    # With the other window gone, its tab comes to this one; and one with
+    # changes is asked about, as it is by the key.
     ui.eval("_f.delete_window(_f.windows()[1])")
+    assert tabs(ui, 0) == ["[b.txt]", "c.txt", "a.txt"]
     ui.type("x")
     ui.client.notify("ui.tab", first, "close", 0)
     ui.idle()
     assert (ui.prompt or "").startswith("b.txt has changes that are not saved.")
     ui.type("y")
-    assert tabs(ui, 0) == ["[c.txt]"]
+    assert tabs(ui, 0) == ["[c.txt]", "a.txt"]
     for params in (
         (first, "close", 5),
         (first, "move", 0, 9),
@@ -321,7 +346,7 @@ def test_a_click_on_a_tab(ui: HeadlessUI, files: list[Path]) -> None:
     ):
         with pytest.raises(RemoteError):
             ui.client.call("ui.tab", *params)
-    assert tabs(ui, 0) == ["[c.txt]"]
+    assert tabs(ui, 0) == ["[c.txt]", "a.txt"]
 
 
 def test_tabs_are_told_only_to_a_frontend_that_draws_them(tmp_path: Path) -> None:
@@ -379,7 +404,7 @@ def test_a_buffer_saved_into_another_project_is_a_tab_of_that_one(
     ui.open(tmp_path / "alpha" / "move.txt")
     ui.keys("C-x", "3")
     ui.open(tmp_path / "alpha" / "keep.txt")
-    assert tabs(ui, 0) == ["keep.txt", "[move.txt]"] and tabs(ui, 1) == ["[keep.txt]", "move.txt"]
+    assert tabs(ui, 0) == ["keep.txt", "[move.txt]"] and tabs(ui, 1) == ["move.txt", "[keep.txt]"]
     # Saved from a program, while one window shows it and the other does not.
     ui.eval(f"_b = ed.buffers.get('move.txt'); _b.save({str(tmp_path / 'beta' / 'moved.txt')!r})")
     assert value(ui, "ed.workspaces.of(_b).name") == "beta"

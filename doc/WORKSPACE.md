@@ -642,39 +642,62 @@ capability.
 ## 7. Editor tabs
 
 Changed by the user on 2026-11-28: tabs were each window's own history of
-what it had shown (W5); they are now the project's open buffers.
+what it had shown (W5); they were then the project's open buffers, the same
+in every window.
 
 Changed by the user on 2026-12-12, for a buffer that is a tab in more than
 one window: "closing the tab anywhere closes the tabs for that buffer in
 all windows. I don't want this. just close the tab view in the window that
-was clicked". A window keeps the tabs that were closed in it alone
-(`Window.closed_tabs`).
+was clicked".
 
-- A window's tabs are the open buffers of the project it is in: the same
-  buffers, in the same order, as the rows under that project in the
-  project sidebar, but for those whose tabs were closed in that window
-  alone. A window shows one of its tabs.
+Changed by the user on 2026-12-14 (ALG-218): "tabs are being duplicated in
+windows when they should only be present in one". A buffer is a tab of the
+windows that showed it, not of every window of the project. The user chose
+these answers to the ticket's questions:
+
+- A buffer that is opened is a tab of the window that has the keyboard.
+- A buffer that is a tab of one window and is then shown in another is a
+  tab of both.
+- A window that is split off another has one tab: the buffer it shows.
+- When the last window that has a buffer's tab closes it, the buffer is
+  closed, as before.
+
+The rules:
+
+- A window's tabs are the buffers of its project that were shown in it and
+  have not been closed in it since, in an order of its own. A window shows
+  one of its tabs. Showing a buffer in a window makes it a tab of that
+  window, the last, if it was not one already: whether it is opened, chosen
+  from a row in the project sidebar, or shown by a program.
+- Every open buffer of the project is a tab of at least one window. One
+  that no window has as a tab, such as one opened by a program and shown
+  nowhere, or a tab of a window that was closed, is given to the window
+  with the keyboard.
+- The project sidebar lists all of the project's open buffers, in the
+  order they were opened in, whichever windows have them as tabs.
 - The default project's list has the editor's own buffers too (scratch,
   messages, help), each while it holds something or is on show. A row and
   a tab say a buffer's `tab_title` where it has one (a conversation's
   session title), and its name is the tooltip. In another project's window, one of those is a tab only
   while that window shows it, and comes last.
-- The order is the order the buffers were opened in, until a tab is moved:
-  `tabs.move_left`, `tabs.move_right`, or dragging it. A move is of the
-  project's order, so its other windows and the sidebar follow.
+- A tab is moved with `tabs.move_left`, `tabs.move_right`, or by dragging
+  it. A move is of that window's order alone: the other windows and the
+  project sidebar keep theirs.
 - `tabs.close` (`s-w`, or the close button of a tab) closes the tab in the
   window where it was closed. When another window of the frame has the
   buffer as a tab, the buffer stays open, and is still that window's tab
   and a row in the sidebar. When no other window has it, the buffer is
   closed; one with changes that are not saved is asked about first.
-- Showing a buffer in a window makes it a tab of that window again, and a
-  window that is split off another has the same tabs.
+- A window that is split off another shows the same buffer, which is then
+  a tab of both, and has no other tab.
 - After a tab is closed, the window shows the tab to the left. When it was the
   window's last tab and there are other windows, the window is closed and
   the rest share the main area evenly (`Frame.balance`, `balance_windows`,
   `C-x +`). The only window is never closed: with nothing left to show, it
   shows the scratch buffer, as any other window that showed the tab does.
-- `tabs.close_others` closes the rest, keeping any with unsaved changes.
+- `tabs.close_others` closes the rest of the window's tabs. A buffer that
+  another window has as a tab stays open there; of the others, any with
+  unsaved changes is kept.
 - `tabs.next`, `tabs.previous` (`s-}`, `s-{`).
 - A buffer made for a moment's use (a side of a diff) is not listed: it is
   a tab of the window showing it and nowhere else.
@@ -1029,7 +1052,7 @@ Built as sections 5.1 to 5.3, 5.6 and 5.7 describe, with these differences.
 Built as section 7 describes, with these details.
 
 - **Where things are.** Engine: `Window.tabs`, `Window.move_tab` and
-  `Frame.close_tab` in `rig/window.py`; the commands in
+  `Window.close_tab` in `rig/window.py`; the commands in
   `rig/std/tabs.py`; `ui.tab` in `rig/rpc/ui.py`. Electron: the
   strip is drawn by `MainArea` in `frontend/src/renderer/layout.ts`.
 - **Commands and keys.** `tabs.next` (`s-}`, `C-x t n`), `tabs.previous`
@@ -1665,3 +1688,29 @@ Built as section 5.6 says, with these details.
   twist folding rows, the keyboard, and the outline going with the sidebar.
 - **Not done:** the outline's folded rows are not kept in the session; the
   kinds have letters and not icons; a row cannot be searched by typing.
+
+### Tabs of one window (ALG-218)
+
+Built as section 7 describes, with these details.
+
+- **Where things are.** Each `Window` keeps its own list of tabs
+  (`Window._tabs`); `Window.show` adds to it, and `Window.forget` and
+  `Window.close_tab` take from it. `Window.tabs` keeps only the buffers that
+  are still its project's. `Frame.place_tabs` gives an open buffer that no
+  window of the main area has to the window with the keyboard; it is done
+  each time a window's tabs are asked for, so a buffer opened by a program
+  is a tab before the next redraw. A window put away with its project is
+  left as it is until the project is shown again.
+- **Gone:** `Window.closed_tabs`, which hid a tab of the project's list in
+  one window. A window now has no tab it was not given.
+- **The project's order** (`Workspace.order`, `Workspaces.move_listed`) is
+  the order of the project sidebar alone. Nothing in the interface moves a
+  row yet.
+- **The session** already kept each window's tabs in order, and makes each
+  window again with the tabs it had. A window none of whose files are left
+  is not made.
+- **Verified:** the engine tests through the reference frontend in
+  `tests/test_tabs.py` (a tab of the windows that showed it, a split, a
+  buffer opened by a program, a closed window's tabs, moving in one window,
+  closing in one window, killing, a click, save-as), and the session tests,
+  which restore two windows with different tabs.
