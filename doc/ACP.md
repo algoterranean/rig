@@ -714,7 +714,14 @@ of the lines of a code block, a `line` face), `agent-quote`,
 selected or searched in place (M12). A link is not followed (M5).
 The code in a code block is coloured by the Markdown grammar's injections
 where the grammar is built, and not otherwise. The mode is still derived
-from `MarkdownMode`, so the grammar's colours are laid under these faces.
+from `MarkdownMode`, so the grammar's colours are laid under these faces,
+but only on the lines of an answer's code block (`code_colours` in
+`rig/std/agent.py`). Nothing else in the conversation has the colours of
+the grammar or of the scanner, which parse the whole conversation as one
+Markdown file: a fence in a prompt, a command or a tool's output that
+nothing closed made all that followed it a code block, in the face
+`string` (ALG-225). So code in a line, and a code block where the grammar
+is not built, are in `agent-code` and `agent-code-block` alone.
 
 ### 10.8 How a conversation looks in the Electron frontend
 

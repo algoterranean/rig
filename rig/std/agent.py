@@ -45,8 +45,16 @@ from rig.agent import (
 from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
+from rig.agent.markup import FACE_CODE_BLOCK
 from rig.agent.profiles import Profile
-from rig.agent.session import EFFORT, KEPT_OPTIONS, Asking, Session, agent_session_changed
+from rig.agent.session import (
+    EFFORT,
+    KEPT_OPTIONS,
+    LAYER,
+    Asking,
+    Session,
+    agent_session_changed,
+)
 from rig.agent.transcript import LINK, Entry, one_line, option_keys
 from rig.commands import Ask, command
 from rig.completion import Candidate, Part
@@ -65,6 +73,7 @@ from rig.std import files, links
 from rig.std import media as media_commands
 from rig.std import mouse as mouse_commands
 from rig.std import terminal as terminal_commands
+from rig.syntax import highlight
 from rig.text.buffer import Buffer, about_to_save, buffer_killed
 from rig.window import Frame, View, Window
 from rig.workspace import Workspace, workspace_changed, workspaces_changed
@@ -228,6 +237,25 @@ FACE_PROSE = "agent-prose"
 MARGIN = 1.2
 
 
+def code_colours(buffer: Buffer, start: int, end: int) -> list[highlight.Decoration]:
+    """The colours of the line [START, END) of a conversation: those of the
+    Markdown grammar, on a line of a code block of an answer, and none
+    elsewhere (doc/ACP.md 10.7).
+
+    The grammar and the scanner parse the whole conversation as one Markdown
+    file.  A fence that nothing closes, in a command, a tool's output or a
+    prompt, would make all that follows it a code block, in the face
+    `string`.  The session's spans draw the Markdown of each answer, and of
+    nothing else, so they mark which lines are code."""
+    if buffer.syntax.tree is None:
+        return []
+    for span in buffer.layer(LAYER).overlapping(start, start):
+        line: dict[str, Any] = span.get("line") or {}
+        if span.start == start and line.get("face") == FACE_CODE_BLOCK:
+            return highlight.from_tree(buffer, start, end) or []
+    return []
+
+
 class AgentMode(MarkdownMode):
     """The mode of a conversation with an agent.  The agent's words are
     Markdown.  Only the session writes here, so a plain key is a command."""
@@ -241,6 +269,7 @@ class AgentMode(MarkdownMode):
 
     def enable(self, buffer: Buffer) -> None:
         super().enable(buffer)
+        highlight.install(buffer, code_colours)
         # The conversation is prose, in a font of varying widths.  What is
         # literal, code and a tool's output, has faces of fixed width
         # (doc/ACP.md 10.8).
