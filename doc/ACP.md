@@ -993,7 +993,24 @@ does. It is off by default.
   worktree of its own it keeps the worktree's directory as `root`, and the
   project's root and the worktree's top directory beside it (29.8). It also
   keeps where the user put the session's line on the board, with the pin,
-  the note and the group (`doc/SUPERVISION.md`, section 6).
+  the note and the group (`doc/SUPERVISION.md`, section 6). It also keeps
+  the value of the session's options of the categories `model` and
+  `thought_level`, as `model` and `effort`.
+- A session that is continued is set back to the model and the effort that
+  it had, whether Rig started again or `agent.restart` started its agent
+  again. An agent may open it with others: Codex continues a session with
+  the model of its own settings, and says that the session was recorded
+  with another. Once the session is open, and before it takes a prompt,
+  Rig sets each option that differs with `session/set_config_option`, the
+  model first, because the efforts that an agent offers depend on its
+  model. A line in the conversation says what was set back: "Set the model
+  back to GPT-6.3 Astra, as this conversation had it". A value that the
+  agent no longer offers is left as the agent has it, and a value that the
+  agent refuses is said in a warning. The mode is not set back: a mode in
+  which the agent does not ask before it acts is asked about first, each
+  time that it is chosen (11.3). The
+  owner asked for this on 2026-12-14: "sessions restored should always
+  revert/default to the model they used prior to session restore".
 - When the engine starts again, such a window shows a conversation with one
   line: "This session stopped when Rig stopped. Press `<return>` to continue
   it." Once the windows are back, Rig continues it with no `<return>`, as

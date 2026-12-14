@@ -106,6 +106,10 @@ SEVERITIES = {"info": "info", "warning": "warning", "error": "error"}
 # The category of the option that says how much an agent thinks (ACP's
 # `thought_level`), which the input cell calls its effort.
 EFFORT = "thought_level"
+# The options that a conversation is given again when it is continued, by
+# their key in the session file and their category (doc/ACP.md 14).  The
+# model comes first: the efforts that an agent offers depend on its model.
+KEPT_OPTIONS = (("model", "model"), ("effort", EFFORT))
 
 
 @dataclass(eq=False)
@@ -224,6 +228,9 @@ class Session:
         self.has_tools = False
         # The session that the agent is sending again, while it does.
         self._loading: str | None = None
+        # The model and the effort, by category, that the session is to be
+        # given again once it is open (doc/ACP.md 14).
+        self.wanted: dict[str, str] = {}
         self.state = "starting"
         self.transcript = Transcript(profile.title)
         self.transcript.owner = self.label  # which the button that copies an answer names
@@ -454,6 +461,7 @@ class Session:
         # An update that came before the answer has said more than it.
         self.modes = self.modes or opened.modes
         self.options = self.options or opened.options
+        await self._set_back()
         self._write_header()
         if self.state in ("starting", "signed_out"):
             self._set_state("idle")
@@ -503,6 +511,37 @@ class Session:
             opened = await acp.new_session(peer, root, mcp_servers=servers)
         self.continues, self.pick = None, False
         return opened
+
+    async def _set_back(self) -> None:
+        """Give the session that was opened the model and the effort that
+        the conversation had before, where the agent opened it with others
+        and still offers them, and say so (doc/ACP.md 14).  An agent such
+        as Codex continues a session with the model of its own settings."""
+        wanted, self.wanted = self.wanted, {}
+        said: list[str] = []
+        for key, category in KEPT_OPTIONS:
+            value = wanted.get(category)
+            option = self.option(category)
+            if value is None or option is None or str(option.current) == value:
+                continue
+            if not any(choice.value == value for choice in option.choices):
+                continue  # no longer offered: the agent's own stays
+            try:
+                await self.set_option(option.id, value)
+            except (RemoteError, acp.Malformed) as exc:
+                message = exc.message if isinstance(exc, RemoteError) else str(exc)
+                self.note(
+                    f"{self.title} did not set the {key} back: {message}. agent.{key} chooses one",
+                    "warning",
+                )
+                continue
+            now = self.option(category)
+            if now is not None and str(now.current) == value:
+                said.append(f"the {key} back to {_chosen(now)[1]}")
+        if said:
+            # Above, the agent may have said that it continued with another.
+            them = "them" if len(said) > 1 else "it"
+            self.note(f"Set {' and '.join(said)}, as this conversation had {them}")
 
     async def _pick(self, peer: Peer, capabilities: acp.Capabilities) -> str | None:
         """Ask the agent for its sessions of the project, and the user for
@@ -616,8 +655,23 @@ class Session:
         if self.worktree is not None and self.workspace.root is not None:
             kept["project"] = str(self.workspace.root)
             kept["worktree"] = str(self.worktree)
+        chosen = self.chosen()
+        for key, category in KEPT_OPTIONS:
+            if category in chosen:
+                kept[key] = chosen[category]
         kept.update(self.board.kept())
         return kept
+
+    def chosen(self) -> dict[str, str]:
+        """The model and the effort of the conversation, by category: what
+        the agent says that they are, or, before it has said, what they are
+        to be set back to (doc/ACP.md 14)."""
+        found = dict(self.wanted)
+        for _, category in KEPT_OPTIONS:
+            option = self.option(category)
+            if option is not None:
+                found[category] = str(option.current)
+        return found
 
     # -- signing in and out (doc/ACP.md 8) ---------------------------------------------
 
@@ -719,6 +773,8 @@ class Session:
         if self.detached or self._closing is not None:
             return
         self.continues = continues if continues is not None else self.continues
+        # The new process is given the model and the effort that this one had.
+        self.wanted = self.chosen()
         task, peer = self.task, self._peer
         # What the old process still says, and its going, are not this session's.
         self._transport = self._peer = None

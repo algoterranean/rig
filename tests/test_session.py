@@ -485,13 +485,24 @@ def test_a_conversation_with_an_agent_is_kept_and_continues_when_rig_starts_agai
         ui.keys("<return>")
         wait_for(lambda: value(ui, f"{last}.named") is not None, "the title")
         wait_for(lambda: value(ui, f"{last}.state") == "idle", "the turn to end")
+        ui.eval(f"ed.loop.create_task({last}.set_option('model', 'small'))")
+        wait_for(lambda: value(ui, f"{last}.model") == ("small", "Small"), "the model")
         title = value(ui, f"{last}.named")
         pid = value(ui, f"{last}.pid")
         stop(ui)
-    # The file has what continues the session, and none of the conversation's text.
+    # The file has what continues the session, and none of the conversation's text:
+    # with the model and the effort that it is set back to (doc/ACP.md 14), and the
+    # place of its line on the board, which is the first.
     written = (data / "session.json").read_text()
-    # With it goes the place of its line on the board, which is the first.
-    kept = {"agent": "kit", "session": "session-1", "root": str(root), "title": title, "place": 0}
+    kept = {
+        "agent": "kit",
+        "session": "session-1",
+        "root": str(root),
+        "title": title,
+        "model": "small",
+        "effort": "medium",
+        "place": 0,
+    }
     index = str(saved(data)["frames"][0]["current"])
     windows = saved(data)["frames"][0]["arrangements"][index]["tree"]["children"]
     assert [tab[0] for tab in windows[1]["tabs"] if isinstance(tab[0], dict)] == [
@@ -556,6 +567,10 @@ def test_a_conversation_with_an_agent_is_kept_and_continues_when_rig_starts_agai
         assert [m["params"]["sessionId"] for m in sent(record, "session/load")] == ["session-1"] * 2
         ui.eval(f"{last}.flush()")
         assert "Rig stopped" not in value(ui, f"{last}.buffer.text")
+        # The agent opened it with its own model, and it is set back to the one that it had.
+        assert value(ui, f"{last}.model") == ("small", "Small")
+        chosen = [m["params"]["value"] for m in sent(record, "session/set_config_option")]
+        assert chosen == ["small"] * 3  # chosen, then set back after each of two restarts
 
 
 def test_the_users_order_of_the_board_is_kept_with_what_continues_a_session(

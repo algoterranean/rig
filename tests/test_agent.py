@@ -3106,6 +3106,52 @@ def test_restarting_after_the_process_stopped_continues_the_session(
     assert text(ui).endswith("\nsay on\n\non \n\n")
 
 
+def test_a_session_that_is_continued_is_set_back_to_its_model_and_effort(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    # (doc/ACP.md 14.)  The scripted agent, as Codex does, opens every
+    # session that it continues with its own model and effort.
+    record = tmp_path / "record"
+    start(ui, project, record=record)
+    ui.call("agent.set", "Model", "Small")
+    ui.call("agent.set", "Effort", "High")
+    assert value(ui, f"{S}.kept()['model'], {S}.kept()['effort']") == ("small", "high")
+    ui.eval(f"{S}._transport.kill()")
+    wait_for(ui, "failed")
+    ui.call("agent.restart")
+    wait_for(ui, "idle")
+    sent = [m["params"] for m in recorded(record) if m.get("method") == "session/set_config_option"]
+    # Set back once the session is open, and before it takes a prompt: the
+    # model first, since the efforts that an agent offers depend on it.
+    assert [(p["configId"], p["value"]) for p in sent[2:]] == [
+        ("model", "small"),
+        ("effort", "high"),
+    ]
+    assert methods_sent(record)[-3:] == ["session/load"] + ["session/set_config_option"] * 2
+    assert value(ui, f"[(o.id, o.current) for o in {S}.options][:2]") == [
+        ("model", "small"),
+        ("effort", "high"),
+    ]
+    said = "Set the model back to Small and the effort back to High, as this conversation had them"
+    assert f"\n{said}\n" in text(ui)
+    # A model that the agent no longer offers is left as the agent has it.
+    ui.eval(f"{S}._transport.kill()")
+    wait_for(ui, "failed")
+    ui.eval(
+        "import dataclasses as _dc; "
+        f"{S}.options = tuple(_dc.replace(o, current='gone') if o.id == 'model' else o"
+        f" for o in {S}.options)"
+    )
+    ui.call("agent.restart")
+    wait_for(ui, "idle")
+    assert value(ui, f"{S}.option('model').current, {S}.option('thought_level').current") == (
+        "large",
+        "high",
+    )
+    assert value(ui, f"{S}.wanted") == {}
+    assert "\nSet the effort back to High, as this conversation had it\n" in text(ui)
+
+
 def test_restarting_an_agent_that_cannot_continue(ui: HeadlessUI, project: Path) -> None:
     start(ui, project, "bare")
     ui.eval(f"{S}._transport.kill()")
