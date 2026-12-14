@@ -19,7 +19,7 @@ def _names(text: str) -> list[Candidate]:
         where = str(workspace.root) if workspace.root is not None else ""
         note = "current" if workspace is here else where
         found.append(Candidate(workspace.name, note))
-    # With nothing typed, the order of the list, which is the user's own.
+    # With nothing typed, the order of the list: `~/.rig`, then the others by name.
     return rank(found, text) if text else found
 
 
@@ -96,10 +96,3 @@ async def remove_project(project: int | str = "") -> None:
     workspace = await _ask("Remove project: ", project)
     ed.workspaces.remove(workspace)
     ed.message(f"Removed the project {workspace.name}")
-
-
-@command(name="project.move")
-async def move_project(project: int | str = "", index: int = 0) -> None:
-    """Put a project at another place in the list."""
-    workspace = await _ask("Move project: ", project)
-    ed.workspaces.move(workspace, int(index))

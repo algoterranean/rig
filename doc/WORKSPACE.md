@@ -240,7 +240,12 @@ Decided by the user, 2026-11-28.
 ### 5.3 Project sidebar
 
 - One row for each project: its name, and a dot when it has unsaved
-  buffers. The current one is marked. The default project, `~/.rig`, is first.
+  buffers. The current one is marked. The default project, `~/.rig`, is
+  first. The others follow in the order of their names, whatever their
+  case: `endures`, `pnp`, `Rig`. A project that is added or renamed takes
+  its place by its name. The owner asked for this on 2026-12-14: "projects
+  in the project side bar should always be listed alphabetically, except
+  for the ~/.rig project, which should always be at the top of the list".
 - At the right of a row is the number of the project's sessions with agents
   that wait for the user (`doc/SUPERVISION.md`, section 8). A session waits
   when it is blocked or finished, so the number is how many of the
@@ -250,7 +255,9 @@ Decided by the user, 2026-11-28.
 - Click switches. A "+" at the bottom opens the system's directory dialog
   and runs `project.add`. A row's context menu has Rename, Remove, and
   Reveal in the file manager.
-- Rows can be dragged to reorder.
+- Rows are not dragged to another place, and there is no `project.move`:
+  the order is the names'. Until 2026-12-14 a row could be dragged to
+  reorder the list.
 
 ### 5.4 Details sidebar: files
 
@@ -952,7 +959,7 @@ Built as sections 4.1 to 4.4 describe, with these details.
 - **A frame that goes** takes its arrangements with it.
 - **Names are kept distinct:** a second project whose directory has the
   same name is called `name (2)`.
-- **`project.switch` lists the projects in their own order** until
+- **`project.switch` lists the projects in the sidebar's order** until
   something is typed, and then by how well they match.
 - **Not in W-1:** nothing of a project is remembered across a restart
   (that is W-6), and the frame's title does not name the project (W-2).

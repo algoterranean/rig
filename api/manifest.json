@@ -3390,13 +3390,6 @@
    "since": "0.1"
   },
   {
-   "name": "rig.workspace.Workspaces.move",
-   "kind": "method",
-   "signature": "(self, workspace: 'Workspace', index: 'int') -> 'None'",
-   "tier": "provisional",
-   "since": "0.1"
-  },
-  {
    "name": "rig.workspace.Workspaces.move_listed",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace', buffer: 'Buffer', to: 'int') -> 'None'",

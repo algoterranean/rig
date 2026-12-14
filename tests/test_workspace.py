@@ -68,7 +68,7 @@ def test_a_fresh_editor_shows_no_project(ui: HeadlessUI) -> None:
     assert value(ui, "ed.workspaces.meta.root.is_dir()") is True
 
 
-def test_adding_renaming_reordering_and_removing(ui: HeadlessUI, tmp_path: Path) -> None:
+def test_adding_renaming_and_removing(ui: HeadlessUI, tmp_path: Path) -> None:
     alpha, beta = tree(tmp_path / "alpha", "a.txt"), tree(tmp_path / "beta", "b.txt")
     other = tree(tmp_path / "elsewhere" / "alpha", "c.txt")
     add(ui, alpha)
@@ -76,17 +76,17 @@ def test_adding_renaming_reordering_and_removing(ui: HeadlessUI, tmp_path: Path)
     add(ui, beta)
     add(ui, other)  # the same directory name: told apart
     add(ui, alpha)  # the same directory: the project it already is
-    assert names(ui) == ["meta", "alpha", "beta", "alpha (2)"]
+    # By name, after the default project (WORKSPACE 5.3), and again by name once renamed.
+    assert names(ui) == ["meta", "alpha", "alpha (2)", "beta"]
     assert state(ui)["project"] == "alpha"
     ui.eval("ed.workspaces.rename(ed.workspaces.get('alpha (2)'), 'gamma')")
-    ui.eval("ed.workspaces.move(ed.workspaces.get('gamma'), 0)")
-    assert names(ui) == ["meta", "gamma", "alpha", "beta"]
+    assert names(ui) == ["meta", "alpha", "beta", "gamma"]
     ui.keys("C-c", "p", "n")
     assert state(ui)["project"] == "beta"
     ui.keys("C-c", "p", "n", "C-c", "p", "n")
-    assert state(ui)["project"] == "gamma"  # round, by way of meta
+    assert state(ui)["project"] == "meta"  # round, by way of gamma
     ui.keys("C-c", "p", "b")
-    assert state(ui)["project"] == "meta"
+    assert state(ui)["project"] == "gamma"
     for bad, complaint in [
         ("ed.workspaces.add('/no/such/directory')", "is not a directory"),
         ("ed.workspaces.rename(ed.workspaces.none, 'x')", "cannot be renamed"),
@@ -375,7 +375,7 @@ def test_saving_a_buffer_into_another_project_takes_it_and_the_frame_there(
     assert value(ui, "ed.workspaces.of(ed.buffers.get('a.txt')).name") == "beta"
     assert state(ui)["project"] == "beta" and state(ui)["focus"] == "a.txt"
     # Alpha's windows show something of alpha's.
-    ui.keys("C-c", "p", "n")
+    ui.keys("C-c", "p", "b")
     assert state(ui)["windows"] == [("stays.txt", 0), ("stays.txt", 0)]
     # Removing beta kills the buffer, and nothing anywhere is left showing it.
     ui.eval("ed.workspaces.remove(ed.workspaces.get('beta'))")
@@ -412,7 +412,7 @@ def test_a_command_that_switches_projects_keeps_the_buffer_it_started_in(
     # Outside the command there is no pin: the frame's focused view is what is meant.
     assert value(ui, "ed.buffer.name") == "b.txt"
     # And the edit is one undo step in the buffer it was made in.
-    ui.keys("C-c", "p", "n")
+    ui.keys("C-c", "p", "b")
     ui.keys("C-/")
     assert value(ui, "ed.buffers.get('a.txt').text") == "a.txt\n"
 

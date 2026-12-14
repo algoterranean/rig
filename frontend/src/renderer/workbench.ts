@@ -455,10 +455,8 @@ export class Workbench {
     const key = JSON.stringify(workspaces);
     if (key === this.drawn.workspaces) return;
     this.drawn.workspaces = key;
-    // A project's place among those that can be moved: meta, at the top, is not one of them.
-    const movable = workspaces.filter((w) => !w.meta);
+    // In the engine's order: `~/.rig`, then the others by name (WORKSPACE 5.3).
     const rows = workspaces.map((workspace) => {
-      const index = movable.indexOf(workspace);
       const row = el("div", workspace.current ? "rig-project rig-current" : "rig-project");
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", workspace.current ? "true" : "false");
@@ -500,17 +498,6 @@ export class Workbench {
             else if (chosen === "remove") this.host.command("project.remove", [workspace.id]);
             else if (chosen === "reveal") this.host.reveal(root);
           });
-        });
-        // Rows drag to another place in the list.
-        row.draggable = true;
-        row.addEventListener("dragstart", (event) => event.dataTransfer?.setData("application/x-rig-project", String(workspace.id)));
-        row.addEventListener("dragover", (event) => {
-          if (event.dataTransfer?.types.includes("application/x-rig-project")) event.preventDefault();
-        });
-        row.addEventListener("drop", (event) => {
-          const moved = Number(event.dataTransfer?.getData("application/x-rig-project"));
-          if (moved && moved !== workspace.id) this.host.command("project.move", [moved, index]);
-          event.preventDefault();
         });
       }
       // Under it, a row for each of its open buffers: a click shows that buffer.

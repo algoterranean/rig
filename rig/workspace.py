@@ -28,9 +28,7 @@ _OWNER = "_workspace"  # in a buffer's locals: the project it was opened in
 workspace_changed = Hook(
     "workspace_changed", "Run when a frame shows another project, with (frame)."
 )
-workspaces_changed = Hook(
-    "workspaces_changed", "Run when a project is added, removed, renamed or reordered."
-)
+workspaces_changed = Hook("workspaces_changed", "Run when a project is added, removed or renamed.")
 
 
 @dataclass
@@ -99,6 +97,7 @@ class Workspaces:
         # the absence of a project, and is still its name here; `meta` is too.)
         root = paths.meta_dir()
         self.none = Workspace(paths.abbreviate(root), root, meta=True)
+        # The projects that the user added, by name (WORKSPACE 5.3).
         self._items: list[Workspace] = []
 
     @property
@@ -107,7 +106,8 @@ class Workspaces:
         return self.none
 
     def __iter__(self):  # noqa: ANN204
-        """`meta`, then the projects the user added, in their order."""
+        """`meta`, then the projects the user added, in the order of their
+        names, whatever their case (WORKSPACE 5.3)."""
         return iter([self.none, *self._items])
 
     def __len__(self) -> int:
@@ -228,6 +228,7 @@ class Workspaces:
                 return existing
         workspace = Workspace(self._name(name or root.name or str(root)), root)
         self._items.append(workspace)
+        self._sort()
         self._evict(workspace)
         workspaces_changed.run()
         self.editor.update_frames()
@@ -241,17 +242,15 @@ class Workspaces:
         if not workspace.removable:
             raise RigError(f"{workspace.name} cannot be renamed")
         workspace.name = self._name(name, workspace)
+        self._sort()
         workspaces_changed.run()
         self.editor.update_frames()
 
-    @provisional("0.1")
-    def move(self, workspace: Workspace, index: int) -> None:
-        """Put WORKSPACE at INDEX in the order of the list."""
-        if workspace in self._items:
-            self._items.remove(workspace)
-            self._items.insert(max(0, min(index, len(self._items))), workspace)
-            workspaces_changed.run()
-            self.editor.update_frames()
+    def _sort(self) -> None:
+        """Keep the projects that the user added in the order of their names:
+        `endures`, `pnp`, `Rig`.  Two names that differ only in case keep
+        the order of their case."""
+        self._items.sort(key=lambda workspace: (workspace.name.casefold(), workspace.name))
 
     @provisional("0.1")
     def remove(self, workspace: Workspace) -> None:
