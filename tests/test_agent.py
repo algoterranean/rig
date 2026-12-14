@@ -2264,9 +2264,7 @@ def test_a_command_and_a_reference_are_drawn_as_they_are_typed(
     assert drawn(f"{S}.cell") == []
 
 
-def test_the_prompt_area_draws_a_reference_as_the_cell_does(
-    ui: HeadlessUI, project: Path
-) -> None:
+def test_the_prompt_area_draws_a_reference_as_the_cell_does(ui: HeadlessUI, project: Path) -> None:
     ui.eval("ed.options.agent_input = 'prompt'")
     (project / "notes.txt").write_text("hello\n")
     start(ui, project)
