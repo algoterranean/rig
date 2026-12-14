@@ -1248,6 +1248,8 @@ def test_a_conversation_is_brought_back_into_its_worktree(tmp_path: Path, repo: 
         "title": "",
         "project": str(repo),
         "worktree": str(tree),
+        "model": "large",  # set back when it is continued (doc/ACP.md 14)
+        "effort": "medium",
         "place": 0,  # of its line on the board (doc/SUPERVISION.md 6)
     }
     assert json.dumps(state) in json.dumps(kept.saved(data))

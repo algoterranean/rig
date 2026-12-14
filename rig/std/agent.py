@@ -46,7 +46,7 @@ from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
 from rig.agent.profiles import Profile
-from rig.agent.session import EFFORT, Asking, Session, agent_session_changed
+from rig.agent.session import EFFORT, KEPT_OPTIONS, Asking, Session, agent_session_changed
 from rig.agent.transcript import LINK, Entry, one_line, option_keys
 from rig.commands import Ask, command
 from rig.completion import Candidate, Part
@@ -643,6 +643,11 @@ def _brought_back(frame: Frame, state: dict[str, Any]) -> Buffer | None:
     if profile is None or workspace is None or not root.is_dir():
         return None  # the agent is no longer defined, or the directory has gone
     session = make_session(frame, profile, root, continues=ident, workspace=workspace)
+    # It is set back to the model and the effort that it had (doc/ACP.md 14).
+    for key, category in KEPT_OPTIONS:
+        value = state.get(key)
+        if isinstance(value, str) and value:
+            session.wanted[category] = value
     if isinstance(home, str) and isinstance(tree, str):
         session.worktree = Path(tree)
     # Its line on the board is where the user put it (doc/SUPERVISION.md 6).
