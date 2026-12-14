@@ -327,6 +327,7 @@ decides how it looks on screen.
 | `["focus", view]` | Which view has keyboard focus. |
 | `["message", runs, kind]` | A transient message for the user. `kind` is `info`, `warning`, `error`, or `keys` for a pending key sequence or prefix argument. The UI chooses where to show it. |
 | `["title", text]`, `["bell"]`, `["busy", bool]` | Window title, alert, busy indicator. |
+| `["media_show", resource, name]` | Show the picture or the PDF `resource`, called `name`, as large as the window allows, in front of everything, until the user closes it (`media.enlarge`, `doc/ACP.md` 10.10 I6). Sent only to a frontend with the capability `show_media`, after the resource's definition. |
 | `["reset"]` | Discard everything held for this frame: faces, resources, layout, lines. First event of a full state sync (4.6). |
 | `["ui_faces", names]` | The face ids for what the frontend draws on its own account: `selection`, `cursor`, `gutter`, `placeholder`, `modeline`, and for what a graphical frontend draws around the text: the regions of the workbench, tabs, lists, fields and buttons, the states of a file in git, popups and notices. The names are `UI_FACES` in `rig/display/faces.py`, and what each is for is in `doc/THEMES.md` 5. Sent on attach and when the theme changes. A frontend uses the ones it has a use for. |
 | `["flush", seq]` | End of batch. `seq` increases by one per batch, per frame. |
@@ -368,7 +369,9 @@ marks (`gutter`, below). Each run is one of:
   "title": ..., "command": [name, ...args], "image": resource}`: a file
   that what is typed attaches, drawn as its picture where it has `image`
   and otherwise as its icon and name, with an x that runs `command`
-  (`doc/ACP.md` 31.5). A frame is sent each `image` resource as it is sent
+  (`doc/ACP.md` 31.5). A picture's preview may have `"show"`, the command
+  that a click on the picture runs: it shows it enlarged (`doc/ACP.md`
+  10.10 I6). A frame is sent each `image` resource as it is sent
   one in a line. An item's `"tone"` gives a meter another
   colour: `unknown` (grey, with no arc), `warning` or `error`. A field may
   also have `"below"`, a side of items as `info` has, which the frontend
@@ -379,7 +382,9 @@ marks (`gutter`, below). Each run is one of:
   "rows"}}`, a table whose first row is its header (`doc/ACP.md` M12 and
   M13). `{"pdf": resource_id, "name": ..., "covers": n}` is a PDF, which
   the Electron frontend shows in the browser's viewer (`doc/ACP.md` 10.10);
-  a frontend that cannot shows the name. A cell of a table is a list of pieces: `[text, face_id]`, with a
+  a frontend that cannot shows the name. Its `"show"`, if it has one, is the
+  command that a button over the viewer runs, to show it enlarged, since a
+  click inside the viewer is the viewer's. A cell of a table is a list of pieces: `[text, face_id]`, with a
   third item `{"command", "title"}` that a click runs, as in a block below
   a line, or `{"math": tex}`.
 

@@ -17,6 +17,7 @@ PROTOCOL = 1
 # What a frontend may say it can do when it attaches.  "panels": it draws
 # panels and window splits; without it everything is shown in one window.
 # "choose_files": it shows the system's dialog of files (`ui.choose_files`).
+# "show_media": it shows a picture or a PDF enlarged (`media_show`).
 CAPABILITIES: list[str] = [
     "panels",
     "workbench",
@@ -25,6 +26,7 @@ CAPABILITIES: list[str] = [
     "context_menu",
     "typeset",
     "choose_files",
+    "show_media",
 ]
 
 _methods: dict[str, Callable[..., Any]] = {}

@@ -906,7 +906,8 @@ class Session:
         """What the input cell shows above its border while it holds TEXT:
         a preview of each file that is attached, and then of each that a
         token of TEXT names, with the command that takes it out (doc/ACP.md
-        31.5, 31.6).  A picture's preview is the picture."""
+        31.5, 31.6).  A picture's preview is the picture, with the command
+        that shows it enlarged."""
         names = self.names
         shown = [(path, str(path)) for path in self.attachments]
         shown += [
@@ -926,6 +927,8 @@ class Session:
                 if number is None:
                     number = self._previews[path] = self.editor.resources.image(path)
                 item["image"] = number
+                # A click on the picture shows it enlarged (doc/ACP.md 10.10, I6).
+                item["show"] = ["media.enlarge", str(number), path.name]
             found.append(item)
         return found
 

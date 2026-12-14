@@ -1036,6 +1036,8 @@ class Frame:
         # (text, kind, buttons): a button is [its label, the command it runs].
         self._messages: list[tuple[str, str, list[list[str]]]] = []
         self._bell = False  # whether the frontend is to be told to ring
+        # (resource, name): a picture or a PDF to show enlarged (`show_media`).
+        self._media_shown: list[tuple[int, str]] = []
         self._keys_text: str | None = None
         self._sent_keys: str | None = None
         self._keys_timer: asyncio.TimerHandle | None = None
@@ -1381,6 +1383,17 @@ class Frame:
         self._bell = True
         self.schedule_update()
 
+    def show_media(self, resource_id: int, name: str) -> None:
+        """Have this frame's frontend show the picture or the PDF
+        RESOURCE_ID, called NAME, as large as its window allows, in front of
+        everything (doc/ACP.md 10.10, I6).  Only a frontend with the
+        capability `show_media` is told."""
+        if "show_media" not in self.capabilities:
+            return
+        self.use_resource(resource_id)
+        self._media_shown.append((resource_id, name))
+        self.schedule_update()
+
     def show_keys(self, text: str, *, delay: bool = False) -> None:
         """Show a pending key sequence or prefix argument."""
         if self._keys_timer is not None:
@@ -1516,6 +1529,9 @@ class Frame:
         if self._bell:
             self._bell = False
             body.append(["bell"])
+        for resource_id, name in self._media_shown:
+            body.append(["media_show", resource_id, name])
+        self._media_shown = []
         if self._keys_text != self._sent_keys:
             body.append(["message", [[None, self._keys_text or "", 0]], "keys"])
             self._sent_keys = self._keys_text

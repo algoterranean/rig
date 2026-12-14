@@ -2,7 +2,7 @@
 // exist as elements; the rest is a spacer of estimated height.
 
 import { type BelowAction, type BelowBlock, belowOf, hasBelow } from "./below.ts";
-import { fieldOf, type InfoItem, type Preview } from "./field.ts";
+import { commandOf, fieldOf, type InfoItem, type Preview } from "./field.ts";
 import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
 import { GLIDE_MS, type Point, glides, moved } from "./glide.ts";
@@ -144,6 +144,10 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
       frame.title = name;
       frame.src = url;
       span.append(frame);
+      // A click inside is the viewer's: a button over its corner shows it
+      // enlarged, as RET on its line does (doc/ACP.md 10.10, I6).
+      const show = commandOf(object["show"]);
+      if (show) span.append(enlargeButton(name, show, host));
     } else {
       span.textContent = `[${name}]`;
     }
@@ -195,6 +199,26 @@ function belowButton(content: string, face: number, does: BelowAction, host: Vie
   return button;
 }
 
+/** The button over a PDF's corner that shows it enlarged.  The press is
+ *  its own, and the keyboard stays where it was. */
+function enlargeButton(name: string, show: [string, ...string[]], host: ViewHost | null): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "rig-inline-enlarge";
+  button.title = `Enlarge ${name} (RET)`;
+  button.setAttribute("aria-label", `Enlarge ${name}`);
+  button.append(symbolElement("enlarge"));
+  button.addEventListener("mousedown", (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+  });
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    host?.command(show[0], show.slice(1));
+  });
+  return button;
+}
+
 /** The preview of a file that is attached: the picture, where it is one, and
  *  otherwise the file's icon and name; and the x that takes it out. */
 function previewTile(preview: Preview, host: ViewHost | null): HTMLDivElement {
@@ -211,6 +235,15 @@ function previewTile(preview: Preview, host: ViewHost | null): HTMLDivElement {
     img.draggable = false;
     img.src = url;
     tile.append(img);
+    // A click on the picture shows it enlarged (doc/ACP.md 10.10, I6).
+    const show = preview.show;
+    if (show) {
+      tile.classList.add("rig-attachment-enlarges");
+      img.addEventListener("click", (event) => {
+        event.stopPropagation();
+        host?.command(show[0], show.slice(1));
+      });
+    }
   } else {
     tile.append(iconElement(iconFor(preview.name, false)));
     const name = document.createElement("span");

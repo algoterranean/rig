@@ -225,6 +225,8 @@ export class FrameModel {
   filesChanged = 0;
   /** How many times the engine has rung the bell (ENGINE 4.3). */
   bells = 0;
+  /** The pictures and PDFs that the engine asked to be shown enlarged, not yet shown (doc/ACP.md 10.10, I6). */
+  pendingMediaShown: { resource: number; name: string }[] = [];
   /** What the settings view shows, while the engine has it open (doc/SETTINGS.md). */
   settings: SettingsDescription | null = null;
   /** The key menu that is open, as the engine describes it (doc/KEYMENUS.md 5.2). */
@@ -364,6 +366,9 @@ export class FrameModel {
           break;
         case "bell":
           this.bells += 1;
+          break;
+        case "media_show":
+          this.pendingMediaShown.push({ resource: a[0] as number, name: typeof a[1] === "string" ? a[1] : "" });
           break;
         case "focus":
           this.focus = a[0] as number;

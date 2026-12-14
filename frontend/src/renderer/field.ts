@@ -28,6 +28,8 @@ export interface Preview {
   command: [string, ...string[]] | null;
   /** The resource of the picture, where the file is one: the preview is the picture. */
   image: number | null;
+  /** The command that shows the picture enlarged: a click on it runs it. */
+  show: [string, ...string[]] | null;
 }
 
 export interface Field {
@@ -56,18 +58,24 @@ export function fieldOf(object: Record<string, unknown>): Field {
   return { lines, columns, info: info[0].length || info[1].length ? info : null, below: itemsOf(object["below"]), above: previewsOf(object["above"]) };
 }
 
+/** A command and its arguments, all strings, or null if GIVEN is not one. */
+export function commandOf(given: unknown): [string, ...string[]] | null {
+  const run = Array.isArray(given) && given.length > 0 && given.every((part) => typeof part === "string");
+  return run ? (given as [string, ...string[]]) : null;
+}
+
 /** The previews of the files that are attached; what is not one is left out. */
 function previewsOf(given: unknown): Preview[] {
   if (!Array.isArray(given)) return [];
   return given.flatMap((item): Preview[] => {
-    const { name, title, command, image } = (item ?? {}) as { name?: unknown; title?: unknown; command?: unknown; image?: unknown };
+    const { name, title, command, image, show } = (item ?? {}) as { name?: unknown; title?: unknown; command?: unknown; image?: unknown; show?: unknown };
     if (typeof name !== "string" || !name) return [];
-    const run = Array.isArray(command) && command.length > 0 && command.every((part) => typeof part === "string");
     return [{
       name,
       title: typeof title === "string" && title ? title : name,
-      command: run ? (command as [string, ...string[]]) : null,
+      command: commandOf(command),
       image: typeof image === "number" && Number.isInteger(image) ? image : null,
+      show: commandOf(show),
     }];
   });
 }

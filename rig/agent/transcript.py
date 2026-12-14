@@ -1300,13 +1300,19 @@ def _show(
 ) -> None:
     """A row for each picture or PDF: its name between brackets, in whose
     place a frontend draws it (ENGINE 4.3).  One that draws neither shows
-    the name."""
+    the name.  A click on it, or `RET` on its row, shows it enlarged
+    (doc/ACP.md 10.10, I6)."""
     for item in shown:
         label = f"[{item.name}]"
-        start = rows.row([(indent, None), (label, None)], line=line)
+        # The link is the whole row: a click on a picture's right half is a
+        # click after it, as on any character.
+        link = {LINK: ("picture", item.resource, item.name)}
+        start = rows.row([(indent, None), (label, None)], line=line, link=link)
         at = start + len(indent)
         if item.kind == "pdf":
-            display: dict[str, Any] = {"pdf": item.resource, "name": item.name}
+            # A click inside a PDF is its viewer's: a button runs SHOW.
+            show = ["media.enlarge", str(item.resource), item.name]
+            display: dict[str, Any] = {"pdf": item.resource, "name": item.name, "show": show}
         else:
             display = {"image": item.resource, "alt": item.name}
         rows.marks.append((at, at + len(label), {"display": display}))

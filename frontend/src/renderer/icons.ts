@@ -244,6 +244,8 @@ export const SYMBOLS: Record<string, string[]> = {
   "dock-bottom": ["M2.5 3h11v10h-11z", "M2.5 10h11"],
   // Two sheets, one over the other.
   copy: ["M5.5 5.5h7v8h-7z", "M3.5 10.5v-8h7"],
+  // Four corners pointing out: show it larger, in front of everything.
+  enlarge: ["M2.5 6.5v-4h4", "M9.5 2.5h4v4", "M13.5 9.5v4h-4", "M6.5 13.5h-4v-4"],
   // A magnifier.
   search: ["M11 6.8a4.2 4.2 0 1 1-8.4 0a4.2 4.2 0 1 1 8.4 0", "M10 10l3.8 3.8"],
   // The kinds of a conversation's tool calls, in its outline.

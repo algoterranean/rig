@@ -50,6 +50,33 @@ def play_pause() -> None:
     _act("play_pause", "audio", "video")
 
 
+def can_enlarge() -> bool:
+    """Whether the frontend of the focused frame can show a picture or a PDF
+    enlarged (`media.enlarge`)."""
+    frame = ed.frame
+    return frame is not None and "show_media" in frame.capabilities
+
+
+@command(name="media.enlarge")
+def enlarge(resource: int | str, name: str = "") -> None:
+    """Show the picture or the PDF RESOURCE, called NAME, as large as the
+    window allows, in front of everything: one in a conversation, or a
+    picture attached to a prompt (doc/ACP.md 10.10, I6).  `<escape>` closes
+    it.  A click on a picture in a conversation, or `RET` on its line, runs
+    this."""
+    try:
+        number = int(resource)
+    except ValueError:
+        raise RigError(f"There is no picture {resource!r}") from None
+    described = ed.resources.describe(number)
+    if described is None or described[0] not in ("image", "pdf"):
+        raise RigError("There is no picture or PDF to show")
+    frame = ed.frame
+    if frame is None or not can_enlarge():
+        raise RigError("This frontend cannot show pictures")
+    frame.show_media(number, name)
+
+
 def reopen(buffer: Buffer, *, as_text: bool) -> Buffer:
     """Show BUFFER's file the other way, in every view that shows it: the
     windows, and the tabs of panels.  The focus stays where it is.  Returns

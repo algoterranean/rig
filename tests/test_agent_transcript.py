@@ -1016,6 +1016,17 @@ def test_a_picture_that_a_tool_gave_is_shown_under_its_closed_group() -> None:
     assert entry.shown[0].resource == number and len(resources) == 1
 
 
+def test_a_click_on_a_picture_or_return_on_its_row_shows_it_enlarged() -> None:
+    # (doc/ACP.md 10.10, I6.)  The link is the picture's whole row, so that
+    # a click on its right half, which is a click after it, is on it too.
+    transcript, _ = with_resources()
+    transcript.apply(acp.ToolCall("t1", "Read a.png", content=(acp.Image(PNG, "image/png"),)))
+    drawn = transcript.draw(transcript.entries[0])
+    number = transcript.entries[0].shown[0].resource
+    links = [(drawn.text[a:b], p[LINK]) for a, b, p in drawn.links if LINK in p]
+    assert ("[image]\n", ("picture", number, "image")) in links
+
+
 def test_a_picture_is_in_the_box_of_an_open_group() -> None:
     transcript, _ = with_resources()
     transcript.apply(acp.ToolCall("t1", "Read a.png", content=(acp.Image(PNG, "image/png"),)))
@@ -1055,8 +1066,10 @@ def test_a_pdf_sent_as_bytes_is_kept_in_a_file_that_goes_with_the_conversation()
     assert kind == "pdf" and source["mime"] == "application/pdf"
     path = Path(source["path"])
     assert path.read_bytes() == b"%PDF-1.4\n"
+    number = shown[0].resource
+    show = ["media.enlarge", str(number), "paper.pdf"]
     assert shown_marks(transcript, 0) == [
-        ("[paper.pdf]", {"pdf": shown[0].resource, "name": "paper.pdf"})
+        ("[paper.pdf]", {"pdf": number, "name": "paper.pdf", "show": show})
     ]
     transcript.release()
     assert not path.exists() and len(resources) == 0

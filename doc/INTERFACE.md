@@ -393,7 +393,8 @@ view that has the keyboard, or the element that has the focus (WCAG
 
 **L6. Floating things have one order.** From the back to the front: the
 main area's windows, the docked panels, the settings view, a popup of the
-text, the prompt area, a key menu, toasts. A thing that is in front takes
+text, the prompt area, a key menu, an enlarged picture (doc/ACP.md 10.10
+I6), toasts. A thing that is in front takes
 the keys while it is open (K3).
 
 **L7. The layout is kept.** What is open, the widths of the regions, which

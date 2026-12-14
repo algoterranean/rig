@@ -96,6 +96,8 @@ class FrameModel:
         self.resources: dict[int, tuple[str, dict[str, Any]]] = {}
         # What the viewers of files that are looked at were told to do: (view, action).
         self.media_actions: list[tuple[int, str]] = []
+        # (resource, name): what the engine asked to be shown enlarged.
+        self.media_shown: list[tuple[int, str]] = []
         # What the engine asked be done to a view's preview: (view, [action, ...]).
         self.preview_actions: list[tuple[int, list[Any]]] = []
         self.ui_faces: dict[str, int] = {}
@@ -260,6 +262,8 @@ class FrameModel:
                 view.modeline_right = args[2] if len(args) > 2 else []
             elif name == "media_action":
                 self.media_actions.append((args[0], args[1]))
+            elif name == "media_show":
+                self.media_shown.append((args[0], args[1]))
             elif name == "preview":
                 self.view(args[0]).preview = args[1]
             elif name == "preview_action":

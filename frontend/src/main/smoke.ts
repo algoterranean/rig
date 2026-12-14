@@ -2334,6 +2334,56 @@ export async function runSmoke(
           inline.pdf !== null && inline.pdf.startsWith("rig-resource://") && inline.pdfHeight > 100 && inline.source.length === 0,
         inline,
       );
+      // A click on the picture shows it enlarged, in front of everything; its keys change its size,
+      // and <escape> closes it.  The PDF's button does the same for the PDF (doc/ACP.md 10.10, I6).
+      // The overlay's keys are its own, and the engine is not sent them: they are not counted.
+      const ownKey = async (keyCode: string) => {
+        contents.sendInputEvent({ type: "keyDown", keyCode });
+        contents.sendInputEvent({ type: "keyUp", keyCode });
+        await frames(6);
+      };
+      interface Enlarged { open: boolean; kind: string | null; name: string | null; width: number; height: number; cover: number[] }
+      const enlarged = () =>
+        js<Enlarged>(`(() => { const o = document.querySelector('.rig-media-overlay');
+          const shown = o && !o.hidden ? o.querySelector('.rig-media-image, .rig-media-pdf') : null;
+          const box = shown ? shown.getBoundingClientRect() : null; const r = o ? o.getBoundingClientRect() : null;
+          return { open: !!o && !o.hidden, kind: shown ? (shown.tagName === 'IMG' ? 'image' : 'pdf') : null,
+            name: o ? o.getAttribute('aria-label') : null, width: box ? Math.round(box.width) : 0, height: box ? Math.round(box.height) : 0,
+            cover: r ? [r.left, r.top, r.width, r.height].map(Math.round) : [] }; })()`);
+      const centreOf = (selector: string) =>
+        js<number[] | null>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
+          e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      // (The first measure scrolls it into view, and the second is where it is then.)
+      await centreOf(".rig-line .rig-image[alt='plot.png']");
+      await frames(10);
+      const pictureAt = await centreOf(".rig-line .rig-image[alt='plot.png']");
+      if (pictureAt) await mouseAt(pictureAt[0]!, pictureAt[1]!);
+      await frames(20);
+      const pictureShown = await enlarged();
+      await ownKey("=");
+      const larger = await enlarged();
+      await shot("6-agent-picture-enlarged");
+      await ownKey("Escape");
+      const pictureClosed = await enlarged();
+      await centreOf(".rig-inline-pdf .rig-inline-enlarge");
+      await frames(10);
+      const pdfAt = await centreOf(".rig-inline-pdf .rig-inline-enlarge");
+      if (pdfAt) await mouseAt(pdfAt[0]!, pdfAt[1]!);
+      await frames(30);
+      const pdfShown = await enlarged();
+      await shot("6-agent-pdf-enlarged");
+      const closeAt = await centreOf(".rig-media-overlay-close");
+      if (closeAt) await mouseAt(closeAt[0]!, closeAt[1]!);
+      const pdfClosed = await enlarged();
+      const page = await js<number[]>("[window.innerWidth, window.innerHeight]");
+      check(
+        "agent.a_click_shows_a_picture_or_a_pdf_enlarged",
+        pictureShown.open && pictureShown.kind === "image" && pictureShown.name === "plot.png" && pictureShown.width === 96 &&
+          larger.width > pictureShown.width && !pictureClosed.open &&
+          pdfShown.open && pdfShown.kind === "pdf" && pdfShown.height > inline.pdfHeight && pdfShown.height > page[1]! * 0.8 &&
+          pdfShown.cover.join() === [0, 0, ...page].join() && !pdfClosed.open,
+        { pictureShown, larger, pictureClosed, pdfShown, pdfClosed, page, inlinePdf: inline.pdfHeight },
+      );
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();
       await control.eval(

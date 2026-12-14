@@ -1938,6 +1938,88 @@ body {
   border-radius: 3px;
 }
 
+/* A click on a picture shows it enlarged (doc/ACP.md 10.10, I6); a click
+   inside a PDF is its viewer's, so a button over its corner does. */
+.rig-capped .rig-image,
+.rig-attachment-enlarges .rig-attachment-image {
+  cursor: zoom-in;
+}
+
+.rig-object.rig-inline-pdf {
+  position: relative;
+}
+
+.rig-inline-enlarge,
+.rig-media-overlay-close {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2em;
+  height: 2em;
+  padding: 0;
+  color: var(--rig-surface-fg);
+  background: var(--rig-surface);
+  border: 1px solid var(--rig-border);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+/* At the bottom right, where the viewer has no controls of its own (its
+   toolbar is along the top), and in from its scroll bar. */
+.rig-inline-enlarge {
+  bottom: var(--rig-space-3);
+  right: var(--rig-space-4);
+  font-size: 0.85em;
+}
+
+.rig-inline-enlarge:hover,
+.rig-media-overlay-close:hover {
+  background: var(--rig-hover);
+}
+
+.rig-inline-enlarge:focus-visible,
+.rig-media-overlay-close:focus-visible {
+  outline: 2px solid var(--rig-accent);
+  outline-offset: 2px;
+}
+
+/* The picture or the PDF shown enlarged: the viewer of doc/MEDIA.md in a
+   floating box, in front of everything, over a dimmed ground.  The ground
+   shows around the box, so that it is seen to float and a click there
+   closes it.  Its x is in the ground's top right corner. */
+.rig-media-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 28;
+  display: flex;
+  padding: var(--rig-space-4);
+  background: color-mix(in srgb, var(--rig-shadow) 55%, transparent);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Over the meta bar, which moves the window: here a press is a press. */
+  -webkit-app-region: no-drag;
+}
+
+.rig-media-overlay[hidden] {
+  display: none;
+}
+
+.rig-media-overlay-box {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  border: 1px solid var(--rig-border);
+  border-radius: 6px;
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--rig-shadow) 50%, transparent);
+  overflow: hidden;
+}
+
+.rig-media-overlay-close {
+  top: var(--rig-space-2);
+  right: var(--rig-space-2);
+  border-radius: 50%;
+}
+
 /* Maths and tables in an agent's answer, typeset (doc/ACP.md M12, M13).
    Maths in a line sits on the line's baseline; a block of maths and a table
    take the width of the line, so that the table's cells can wrap in it. */
@@ -3293,6 +3375,7 @@ body {
 .rig-meta-toggle::before,
 .rig-pane-tool::before,
 .rig-media-tool::before,
+.rig-inline-enlarge::before,
 .rig-settings-close::before {
   content: "";
   position: absolute;

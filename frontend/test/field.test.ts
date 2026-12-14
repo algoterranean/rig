@@ -84,19 +84,21 @@ test("an item may be an icon with no text, such as the button that attaches file
   assert.equal(fieldOf({ lines: [2, 12], info: [[{ ...attach, symbol: "" }], []] }).info, null);
 });
 
-test("over the field may be a preview of each file that is attached, with what removes it", () => {
+test("over the field may be a preview of each file that is attached, with what removes it and what enlarges it", () => {
   const above = [
     { name: "notes.md", title: "doc/notes.md", command: ["agent.detach", "@doc/notes.md"] },
-    { name: "pasted-1.png", title: "pasted-1.png", command: ["agent.detach", "@pasted-1.png"], image: 7 },
+    { name: "pasted-1.png", title: "pasted-1.png", command: ["agent.detach", "@pasted-1.png"], image: 7, show: ["media.enlarge", "7", "pasted-1.png"] },
     { title: "no name" },
     "odd",
   ];
   assert.deepEqual(fieldOf({ lines: [2, 12], above }).above, [
-    { name: "notes.md", title: "doc/notes.md", command: ["agent.detach", "@doc/notes.md"], image: null },
-    { name: "pasted-1.png", title: "pasted-1.png", command: ["agent.detach", "@pasted-1.png"], image: 7 },
+    { name: "notes.md", title: "doc/notes.md", command: ["agent.detach", "@doc/notes.md"], image: null, show: null },
+    { name: "pasted-1.png", title: "pasted-1.png", command: ["agent.detach", "@pasted-1.png"], image: 7, show: ["media.enlarge", "7", "pasted-1.png"] },
   ]);
-  // A title that is missing is the name; a resource that is not a whole number is none.
-  assert.deepEqual(fieldOf({ lines: [2, 12], above: [{ name: "a.pdf", image: 1.5 }] }).above, [{ name: "a.pdf", title: "a.pdf", command: null, image: null }]);
+  // A title that is missing is the name; a resource that is not a whole number is none; a command that is not strings is none.
+  assert.deepEqual(fieldOf({ lines: [2, 12], above: [{ name: "a.pdf", image: 1.5, show: ["media.enlarge", 7] }] }).above, [
+    { name: "a.pdf", title: "a.pdf", command: null, image: null, show: null },
+  ]);
   // A field of one line has no previews.
   assert.deepEqual(fieldOf({ above }).above, []);
 });

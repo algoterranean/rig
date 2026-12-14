@@ -2574,6 +2574,8 @@ def test_previews_over_the_cell_show_what_is_attached_and_an_x_removes_each(
     # A picture's preview is the picture, as a resource that the frame was sent.
     picture = shown[1].pop("image")
     assert isinstance(picture, int) and picture in ui.model.resources
+    # A click on it shows it enlarged (doc/ACP.md 10.10, I6).
+    assert shown[1].pop("show") == ["media.enlarge", str(picture), "pasted-1.png"]
     pasted = value(ui, f"str({S}.attachments[1])")
     assert shown == [
         {
@@ -2597,6 +2599,38 @@ def test_previews_over_the_cell_show_what_is_attached_and_an_x_removes_each(
     assert value(ui, f"{S}.cell.text") == "compare these with "
     ui.call("agent.detach", pasted)
     assert above(ui) == []
+
+
+def test_a_picture_in_a_conversation_is_shown_enlarged_where_the_frontend_can(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    # (doc/ACP.md 10.10, I6.)
+    start(ui, project)
+    picture = tmp_path / "plot.png"
+    picture.write_bytes(PNG)
+    ui.eval("from rig.agent import acp as _acp")
+    read = f"_acp.ToolCall('t1', 'Read plot.png', kind='read', status='completed', locations=(_acp.Location({str(picture)!r}),))"
+    ui.eval(f"{S}.transcript.apply({read}); {S}.flush()")
+    at = text(ui).index("[plot.png]")
+    number = value(ui, f"next(e for e in {S}.transcript.entries if e.shown).shown[0].resource")
+    # A frontend that cannot show it is not asked to: RET on the row opens
+    # the file that the tool read, as it did before.
+    assert value(ui, f"_agent._follow({S}, {at})") is False
+    ui.call("media.enlarge", str(number), "plot.png")
+    assert ui.message == "This frontend cannot show pictures"
+    assert ui.model.media_shown == []
+    # One that can is told which, with its name, and has been sent the
+    # resource.  A click after the picture, on its row, is on it too.
+    ui.eval("_f.capabilities.append('show_media')")
+    assert value(ui, f"_agent._follow({S}, {at + len('[plot.png]')})") is True
+    ui.idle()
+    assert ui.model.media_shown == [(number, "plot.png")] and number in ui.model.resources
+    # A resource that is not a picture or a PDF is refused.
+    ui.call("media.enlarge", "99999")
+    assert ui.message == "There is no picture or PDF to show"
+    ui.call("media.enlarge", "x")
+    assert ui.message == "There is no picture 'x'"
+    assert ui.model.media_shown == [(number, "plot.png")]
 
 
 def test_a_prompt_taken_back_brings_its_attachments(

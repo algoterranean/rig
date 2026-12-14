@@ -17,6 +17,7 @@ import { ViewElement } from "./view.ts";
 import { zoomFactor } from "../main/scale.ts";
 import { KeyMenuView } from "./keymenu.ts";
 import { SettingsView } from "./settings.ts";
+import { MediaOverlay } from "./mediaoverlay.ts";
 import { switchesOf, switchesPrefix } from "./searchbox.ts";
 
 const PROTOCOL = 1;
@@ -157,6 +158,9 @@ const keyMenuView = new KeyMenuView((keys) => {
   for (const key of keys) rpc.notify("input.key", key);
 });
 chrome.main.append(keyMenuView.root);
+// A picture or a PDF shown enlarged, in front of everything (doc/ACP.md 10.10, I6).
+const mediaOverlay = new MediaOverlay();
+document.body.append(mediaOverlay.root);
 
 ViewElement.onUserScroll = () => {
   perf.scrolled = true;
@@ -205,6 +209,16 @@ ViewElement.host = {
   },
   resized: () => queueRender(),
 };
+
+/** Show the picture or the PDF RESOURCE, called NAME, enlarged (`media.enlarge`). */
+function showEnlarged(resource: number, name: string): void {
+  const defined = frame.resources.get(resource);
+  const kind = defined?.kind === "pdf" ? "pdf" : "image";
+  const host = ViewElement.host;
+  const url = kind === "pdf" ? (host?.mediaUrl(resource, "0") ?? null) : (host?.resourceUrl(resource) ?? null);
+  const mime = typeof defined?.source["mime"] === "string" ? defined.source["mime"] : "";
+  mediaOverlay.show({ kind, resource, mime, name: name || (kind === "pdf" ? "PDF" : "Picture"), size: null, version: "0" }, url);
+}
 
 function viewOf(target: Element): ViewElement | null {
   let root = target.closest(".rig-view");
@@ -383,6 +397,7 @@ function render(): void {
     workbench.flash();
     host.bell();
   }
+  for (const asked of frame.pendingMediaShown.splice(0)) showEnlarged(asked.resource, asked.name);
   settingsView.update(frame.settings);
   keyMenuView.update(frame.keymenu);
   input.cursorMoved();
@@ -539,6 +554,7 @@ rpc.onNotification("ui.focus", (what) => {
 });
 // While the file tree or the git panel has the keyboard, bare keys are its own.
 input.intercept = (event) => {
+  if (mediaOverlay.key(event)) return true;
   const settingsKey = settingsView.key(event);
   if (settingsKey !== false) return settingsKey;
   return workbench.git.key(event) || workbench.files.key(event) || workbench.outline.key(event);
@@ -604,7 +620,7 @@ async function attach(state: ConnectState): Promise<void> {
   }
   // "panels": this frontend draws window splits and panels (ENGINE 8.5).
   // "places": the parts of the window a minibuffer can be shown in besides the prompt (ENGINE 7.5).
-  const options: { [key: string]: Json } = { protocol: PROTOCOL, capabilities: ["panels", "workbench", "scale", "preview", "context_menu", "typeset", "choose_files"], places: [SEARCH_PLACE, CHOOSER_PLACE] };
+  const options: { [key: string]: Json } = { protocol: PROTOCOL, capabilities: ["panels", "workbench", "scale", "preview", "context_menu", "typeset", "choose_files", "show_media"], places: [SEARCH_PLACE, CHOOSER_PLACE] };
   let reply: Json;
   try {
     if (state.frame !== null && state.token !== null) {

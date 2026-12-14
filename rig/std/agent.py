@@ -62,6 +62,7 @@ from rig.options import Option
 from rig.panels import Panel
 from rig.std import diff as diff_commands
 from rig.std import files, links
+from rig.std import media as media_commands
 from rig.std import mouse as mouse_commands
 from rig.std import terminal as terminal_commands
 from rig.text.buffer import Buffer, about_to_save, buffer_killed
@@ -1690,6 +1691,13 @@ def _follow(session: Session, pos: int) -> bool:
             return False
         links.browse(found[0])
         return True
+    if what[0] == "picture":
+        # Shown enlarged where the frontend can (doc/ACP.md 10.10, I6).  In
+        # one that cannot, `RET` opens the tool call's file, as before.
+        if not media_commands.can_enlarge():
+            return False
+        media_commands.enlarge(what[1], what[2])
+        return True
     entry = session.entry_at(pos)
     if entry is None:
         return False
@@ -1884,7 +1892,8 @@ def agent_diff() -> None:
 async def agent_open() -> None:
     """Open what is at the cursor of a conversation: the file of a tool
     call, at its line; an answer to a permission request; all of a tool's
-    output.  Anywhere else, move to the input cell."""
+    output; a picture or a PDF, enlarged.  Anywhere else, move to the input
+    cell."""
     session = _here()
     view = _conversation(session)
     if view is not None:
@@ -1902,7 +1911,7 @@ async def agent_open() -> None:
 def agent_click() -> None:
     """Put the cursor where the mouse was pressed in a conversation, and
     follow the link there, if there is one: an answer to a permission
-    request, a comparison, all of a tool's output."""
+    request, a comparison, all of a tool's output, a picture enlarged."""
     found = mouse_commands.target()
     mouse_commands.set_cursor()
     if found is None:
