@@ -150,6 +150,8 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
                 "waiting": waiting.get(workspace.id, 0),
                 "folders": sorted(workspace.folders),
                 "git_folded": sorted(workspace.git_folded),
+                "pulls_folded": workspace.pulls_folded,
+                "details_split": list(workspace.details_split),
                 "buffers": rows,
             }
         )
@@ -162,6 +164,7 @@ _QUIET = (
     "clipboard",
     "exit of ",
     "git status",
+    "git pull requests",
     "language server ",
     "kernel ",
     "debug adapter ",
@@ -347,6 +350,13 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "git" not in frame.sent_workbench or git != frame.sent_workbench["git"]:
         body.append(["git", git])
         frame.sent_workbench["git"] = git
+    # The open pull requests on GitHub, once a remote there is known (5.5.2).
+    from rig import pulls
+
+    listed = pulls.describe(frame.editor, frame.workspace)
+    if "pulls" not in frame.sent_workbench or listed != frame.sent_workbench["pulls"]:
+        body.append(["pulls", listed])
+        frame.sent_workbench["pulls"] = listed
     # The outline of the options sidebar, while that is shown (section 5.6).
     from rig import outline
 
@@ -391,3 +401,7 @@ def set_region(
     if width is not None and "width" in region:
         region["width"] = round(max(MIN_WIDTH, min(MAX_WIDTH, float(width))), 2)
     frame.schedule_update()
+    if name == "details" and shown:
+        from rig import pulls
+
+        pulls.schedule(frame.editor)  # nothing was read while it was hidden

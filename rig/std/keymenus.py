@@ -233,6 +233,7 @@ MENUS: dict[str, tuple[str, bool, dict[str, list[Any]]]] = {
                 ("f", "git.fetch", "fetch"),
                 ("F", "git.pull", "pull"),
                 ("P", "git.push", "push"),
+                ("r", "view.focus_pulls", "pull requests"),
             ],
         },
     ),

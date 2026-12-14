@@ -113,6 +113,7 @@ class FrameModel:
         self.workspaces: list[dict[str, Any]] = []
         self.status: tuple[list[dict[str, Any]], list[dict[str, Any]]] = ([], [])
         self.git: dict[str, Any] | None = None  # the project's repository, as last told
+        self.pulls: dict[str, Any] | None = None  # its open pull requests on GitHub
         self.files_changed = 0  # times told that file listings may be stale
         self.outline: dict[str, Any] | None = None  # the symbols of the focused buffer
         self.context: dict[str, Any] | None = None  # how full the conversation on show is
@@ -231,6 +232,8 @@ class FrameModel:
                 self.status = (args[0], args[1])
             elif name == "git":
                 self.git = args[0]
+            elif name == "pulls":
+                self.pulls = args[0]
             elif name == "files_changed":
                 self.files_changed += 1
             elif name == "outline":

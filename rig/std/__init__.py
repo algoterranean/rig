@@ -46,6 +46,7 @@ from rig.std import (
     project_search,
     projects,
     prompts,
+    pulls,
     recovery,
     registers,
     results,
@@ -107,6 +108,7 @@ __all__ = [
     "prefix",
     "preview",
     "prompts",
+    "pulls",
     "recovery",
     "registers",
     "results",
@@ -230,6 +232,7 @@ _BINDINGS = {
     "C-c g z": "git.stash",
     "C-c g l": "git.log", "C-c g L": "git.log_file",
     "C-c g B": "git.blame",
+    "C-c g r": "view.focus_pulls",
     # comparing (std/diff.py)
     "C-c = f": "diff.files", "C-c = b": "diff.buffers", "C-c = w": "diff.with_file",
     "C-c = n": "diff.next_change", "C-c = p": "diff.previous_change",

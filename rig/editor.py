@@ -185,6 +185,11 @@ class Editor:
         # git panel is told it (WORKSPACE 5.5); and the generation it was asked at.
         self.git_states: dict[int, dict[str, Any] | None] = {}
         self.git_asked: dict[int, int] = {}
+        # The open pull requests of each project's repository on GitHub, by
+        # project id, as the pane below the git panel is told them
+        # (WORKSPACE 5.5.2); and the number and time of the last read asked for.
+        self.pulls_states: dict[int, dict[str, Any] | None] = {}
+        self.pulls_asked: dict[int, tuple[int, float]] = {}
         # Git's last answer for each project root, for what is drawn without waiting.
         self.git_known: dict[Any, Any] = {}
         # Global option values that came from the application's settings file.

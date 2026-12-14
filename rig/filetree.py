@@ -33,6 +33,9 @@ def changed(editor: Editor, *, buffers: bool = True) -> None:
     editor.files_generation += 1
     editor.update_frames()
     schedule_git(editor)
+    from rig import pulls
+
+    pulls.schedule(editor)  # if the last read is a minute old
     disk = getattr(editor, "disk", None)
     if buffers and disk is not None:
         disk.look()
