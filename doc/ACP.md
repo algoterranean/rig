@@ -2094,17 +2094,21 @@ description. Now:
   When the frame of the prompt does not show the conversation, the prompt
   begins with the session's title, and the form's message stands for a
   question that has no text of its own.
-- `<prior>` and `<next>` (`M-<up>` and `M-<down>`) go to the question
-  before and after, and the prompt says so while there are several. What
+- `<left>` at the start of what is typed and `<right>` at its end go to
+  the question before and after, and the prompt says so while there are
+  several. Elsewhere the arrows move the cursor, as in any prompt; the
+  owner asked for the arrows on 2026-12-14. `<prior>` and `<next>`
+  (`M-<up>` and `M-<down>`) go there from anywhere in what is typed. What
   was typed for a question is kept, and is in the prompt when the question
   is asked again, so that an answer can be changed before the form is
   sent; the conversation shows the question that is asked now. A question
   that must be answered may be passed so. `<return>` on the last question
   sends the form, unless such a question still has no answer: that one is
   asked again, with a message. The owner asked for this on 2026-12-14.
-  The keys are the minibuffer's own (`minibuffer.step_back` and
-  `minibuffer.step_forward`), for any series of prompts that is read with
-  `steps` (`rig.minibuffer.Step`). In a prompt that is not one of a series
+  The keys are the minibuffer's own (`minibuffer.left`,
+  `minibuffer.right`, `minibuffer.step_back` and `minibuffer.step_forward`),
+  for any series of prompts that is read with `steps`
+  (`rig.minibuffer.Step`). In a prompt that is not one of a series
   they say so and do nothing.
 - The questions stay in the conversation when the form is answered, which
   the owner decided on 2026-12-14. Each answer is under its question, on

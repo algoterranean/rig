@@ -2302,7 +2302,7 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     send(ui, "form")
     until(ui, lambda: "Branch name" in ui.prompt_label())
     assert (
-        ui.prompt_label() == "Branch name (1 of 5, <prior> and <next> go between the questions): "
+        ui.prompt_label() == "Branch name (1 of 5, <left> and <right> go between the questions): "
     )
     # A field that must be filled in is asked again while it is empty.
     ui.keys("<return>")
@@ -2313,7 +2313,7 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     until(
         ui,
         lambda: (
-            ui.prompt_label() == "How many (2 of 5, <prior> and <next> go between the questions): "
+            ui.prompt_label() == "How many (2 of 5, <left> and <right> go between the questions): "
         ),
     )
     ui.keys("C-a", "C-k")
@@ -2327,7 +2327,7 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
         ui,
         lambda: (
             ui.prompt_label()
-            == "Push it (3 of 5, yes or no, <prior> and <next> go between the questions): "
+            == "Push it (3 of 5, yes or no, <left> and <right> go between the questions): "
         ),
     )
     ui.type("no")
@@ -2335,7 +2335,7 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
     # A value is chosen by what it is called.
     until(
         ui,
-        lambda: ui.prompt_label() == "Kind (4 of 5, <prior> and <next> go between the questions): ",
+        lambda: ui.prompt_label() == "Kind (4 of 5, <left> and <right> go between the questions): ",
     )
     ui.type("A feature")
     ui.keys("<return>")
@@ -2343,7 +2343,7 @@ def test_a_form_is_asked_field_by_field(ui: HeadlessUI, project: Path, tmp_path:
         ui,
         lambda: (
             ui.prompt_label()
-            == "Note (5 of 5, may be empty, <prior> and <next> go between the questions): "
+            == "Note (5 of 5, may be empty, <left> and <right> go between the questions): "
         ),
     )
     ui.keys("<return>")
@@ -2406,7 +2406,7 @@ def test_the_questions_of_a_form_are_shown_whole(
     send(ui, "questions")
     window = (
         "Which window should the ring of the input cell show?  "
-        "Window (1 of 2, may be empty, <prior> and <next> go between the questions): "
+        "Window (1 of 2, may be empty, <left> and <right> go between the questions): "
     )
     until(ui, lambda: ui.prompt_label() == window)
     # The conversation is on screen, and the prompt still says the question.
@@ -2437,7 +2437,7 @@ def test_the_questions_of_a_form_are_shown_whole(
     figures = (
         "Which figures should its tooltip give?  "
         "Figures (2 of 2, may be empty, several: <return> adds one, <return> again sends, "
-        "<prior> and <next> go between the questions): "
+        "<left> and <right> go between the questions): "
     )
     until(ui, lambda: ui.prompt_label() == figures)
     ui.eval(f"{S}.flush()")
@@ -2450,18 +2450,26 @@ def test_the_questions_of_a_form_are_shown_whole(
         return value(ui, "[[c.text, c.annotation] for c in _f.prompts[-1].candidates]")
 
     until(ui, lambda: offered() == [["Reset", "When it resets"], ["Percent", ""]])
-    # <prior> goes back to the question before, with its answer, which can be
-    # changed; <next> comes back with what was typed here kept.
+    # <left> at the start of the input goes back to the question before, with
+    # its answer, which can be changed; elsewhere it moves the cursor.
+    # <right> at the end comes back, and what was typed here is kept.
     ui.type("Perc")
-    ui.keys("<prior>")
+    ui.keys("<left>")
+    assert value(ui, "(_f.prompts[-1].text, _f.prompts[-1].view.cursor.pos)") == ("Perc", 3)
+    ui.keys("C-a", "<left>")
     until(ui, lambda: ui.prompt_label() == window)
     until(ui, lambda: value(ui, "_f.prompts[-1].text") == "The shortest window")
     ui.keys("C-a", "C-k")
     ui.type("Closest to running out")
-    ui.keys("M-<down>")
+    ui.keys("<right>")
     until(ui, lambda: ui.prompt_label() == figures)
     until(ui, lambda: value(ui, "_f.prompts[-1].text") == "Perc")
-    # There is no question after the last.
+    # There is no question after the last.  <prior> and <next> (and M-<up>
+    # and M-<down>) go between the questions from anywhere in the input.
+    ui.keys("<prior>")
+    until(ui, lambda: ui.prompt_label() == window)
+    ui.keys("M-<down>")
+    until(ui, lambda: ui.prompt_label() == figures)
     ui.keys("<next>")
     until(ui, lambda: "This is the last question" in ui.message)
     assert ui.prompt_label() == figures
