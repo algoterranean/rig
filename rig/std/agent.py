@@ -1091,12 +1091,38 @@ def _completer(field: acp.FormField) -> completion.Completer | None:
     agent says of it beside it."""
     if field.kind == "boolean":
         return completion.choices(["yes", "no"])
-    if not field.choices or field.kind == "array":
+    if not field.choices:
         return None
     offered = [
         Candidate(choice.name, one_line(choice.description or "")) for choice in field.choices
     ]
+    if field.kind == "array":
+        return _SeveralCompleter(offered)
     return completion.FunctionCompleter(lambda text: completion.rank(offered, text, "substring"))
+
+
+class _SeveralCompleter:
+    """What completes an answer of several choices, with commas between
+    them: the choices for the one that is being typed, which is what is
+    after the last comma before the cursor, but for those that were already
+    chosen.  A choice that is taken is put in that one's place with a comma
+    after it, so that `<tab>` takes it and the next one can be typed."""
+
+    def __init__(self, offered: list[Candidate]) -> None:
+        self.offered = offered
+
+    async def candidates(self, text: str, pos: int) -> list[Candidate]:
+        pos = max(0, min(pos, len(text)))
+        start = text.rfind(",", 0, pos) + 1
+        while start < pos and text[start].isspace():
+            start += 1
+        rest = text[:start] + text[pos:]
+        chosen = {word.strip().casefold() for word in rest.split(",") if word.strip()}
+        return [
+            Candidate(found.text, found.annotation, Part(start, pos, f"{found.text}, "))
+            for found in completion.rank(self.offered, text[start:pos], "substring")
+            if found.text.casefold() not in chosen
+        ]
 
 
 async def _fill(session: Session, form: acp.Elicitation) -> dict[str, Any]:
