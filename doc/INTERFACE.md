@@ -651,8 +651,10 @@ used.
 | the meta bar, the status bar | the title bar, the footer |
 
 **W3. Labels are in sentence case.** "Stage all", "Search everything",
-"No symbols". The application menu is the exception: it uses title case,
-as each platform's menus do ("Save As…", "Revert File").
+"No symbols". The application menu and the native context menus are the
+exception: they use title case, as each platform's menus do ("Save As…",
+"Revert File", "Close to the Right"). A context menu that the page draws
+itself is not native, and uses sentence case.
 
 **W4. A label is short, and says what the user gets.** A button is a verb
 (X7). A heading is a noun ("Changes", "Staged"). A label does not repeat

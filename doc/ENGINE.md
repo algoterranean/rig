@@ -631,7 +631,7 @@ hands it back, and never interprets it.
 |---|---|---|---|
 | `clipboard.set(which, content)` | engine to client | notification | Put this on the system clipboard. |
 | `clipboard.get(which, formats)` | engine to client | request | Return the current system clipboard in the first available of `formats`. |
-| `ui.context_menu(items)` | engine to client | request | Show a menu at the pointer of `items`, each `{id, label}`, and return the `id` of the one chosen, or null. Sent only to a frontend with the capability `context_menu`. |
+| `ui.context_menu(items)` | engine to client | request | Show a menu at the pointer of `items`, each `{id, label}`, with an optional `key` shown beside it and `enabled: false` for one that cannot be chosen, or `{separator: true}` for a line between groups, and return the `id` of the one chosen, or null. Sent only to a frontend with the capability `context_menu`. |
 | `ui.choose_files(options)` | engine to client | request | Show the system's dialog for choosing files, with `options.title`, and return the absolute paths of the files chosen, or null. Sent only to a frontend with the capability `choose_files` (`doc/ACP.md` 31). |
 | `input.paste(text, which)` | client to engine | notification | See 4.2. |
 

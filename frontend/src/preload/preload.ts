@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld("rigHost", {
   // context menus, and the file manager.
   chooseDirectory: () => ipcRenderer.invoke("rig:choose-directory") as Promise<string | null>,
   chooseFiles: (title: string) => ipcRenderer.invoke("rig:choose-files", title) as Promise<string[] | null>,
-  contextMenu: (items: { id: string; label: string }[]) => ipcRenderer.invoke("rig:context-menu", items) as Promise<string | null>,
+  contextMenu: (items: { id: string; label: string; key?: string; enabled?: boolean; separator?: boolean }[]) => ipcRenderer.invoke("rig:context-menu", items) as Promise<string | null>,
   reveal: (path: string) => ipcRenderer.send("rig:reveal", path),
   bell: () => ipcRenderer.send("rig:bell"),
   platform: process.platform,
