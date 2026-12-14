@@ -2360,11 +2360,15 @@ def test_the_questions_of_a_form_are_shown_whole(
 ) -> None:
     """ALG-228: each question of a form is in the conversation, whole and
     numbered, with what the agent says of each choice, and stays there with
-    its answer.  The prompt counts the questions."""
+    its answer.  The prompt says the question whole, where the user looks
+    while answering, and counts the questions."""
     record = tmp_path / "record"
     start(ui, project, record=record)
     send(ui, "questions")
-    until(ui, lambda: ui.prompt_label() == "Window (1 of 2, may be empty): ")
+    window = "Which window should the ring of the input cell show?  Window (1 of 2, may be empty): "
+    until(ui, lambda: ui.prompt_label() == window)
+    # The conversation is on screen, and the prompt still says the question.
+    assert value(ui, f"any(v.buffer is {S}.buffer for v in _f.views_in_order())") is True
     ui.eval(f"{S}.flush()")
     shown = text(ui)
     assert (
@@ -2388,7 +2392,8 @@ def test_the_questions_of_a_form_are_shown_whole(
     ]
     ui.type("Closest to running out")
     ui.keys("<return>")
-    until(ui, lambda: ui.prompt_label() == "Figures (2 of 2, several, with commas, may be empty): ")
+    figures = "Which figures should its tooltip give?  Figures (2 of 2, several, with commas, may be empty): "
+    until(ui, lambda: ui.prompt_label() == figures)
     ui.eval(f"{S}.flush()")
     shown = text(ui)
     assert "1 of 2  Window\n" in shown and "2 of 2  Figures  needs you\n" in shown

@@ -2072,11 +2072,16 @@ description. Now:
   offers "Your own words" after its choices, and an answer that names no
   choice goes into that field. For several answers, the ones that name no
   choice go into it, with commas between them.
-- The prompt has the question's title, which question of how many it is,
-  and what it takes: "Window (1 of 3, may be empty): ". Each choice has
-  what the agent says of it beside it in the completion. When the frame
-  of the prompt does not show the conversation, the prompt begins with the
-  session's title and the question, cut to one line, as before.
+- The prompt has the question's text, on one line that wraps, then the
+  question's title, which question of how many it is, and what it takes:
+  "Which window should the ring show?  Window (1 of 3, may be empty): ".
+  The prompt is where the user looks while answering, and it covers part
+  of the conversation, so it says the question even while the conversation
+  is on screen: the owner found the question missing there on 2026-12-14.
+  Each choice has what the agent says of it beside it in the completion.
+  When the frame of the prompt does not show the conversation, the prompt
+  begins with the session's title, and the form's message stands for a
+  question that has no text of its own.
 - The questions stay in the conversation when the form is answered, which
   the owner decided on 2026-12-14. Each answer is under its question, on
   the ground of the user's words. A form that is left or taken away says
