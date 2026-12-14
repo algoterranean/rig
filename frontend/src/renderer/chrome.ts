@@ -1,7 +1,7 @@
 // The frame around the views (FRONTEND 5.6): the prompt palette, the completion
 // popup, and the message strip.  Everything shown is text set with textContent.
 
-import { type Anchor, placeBeside, placePopup } from "./popupplace.ts";
+import { type Anchor, placeAbove, placeBeside, placePopup } from "./popupplace.ts";
 import { type Switch, failing } from "./searchbox.ts";
 
 /** The rows of a list of candidates, with one of them highlighted (none, for -1). */
@@ -30,6 +30,8 @@ export class Chrome {
   private promptSlot: HTMLDivElement;
   private popup: HTMLDivElement;
   private previewSlot: HTMLDivElement;
+  /** What the prompt is drawn just above, when that is on screen: the input cell of a conversation. */
+  private promptAnchor: HTMLElement | null = null;
   /** The latest message and the keys typed so far.  It sits in the status bar. */
   readonly strip: HTMLDivElement;
   private messageEl: HTMLSpanElement;
@@ -115,8 +117,9 @@ export class Chrome {
    * With `preview`, another view, it is a chooser: the list on one side and
    * that view, showing the whole of the highlighted item, on the other.
    */
-  setPrompt(label: string | null, view: HTMLElement | null, preview: HTMLElement | null = null): void {
+  setPrompt(label: string | null, view: HTMLElement | null, preview: HTMLElement | null = null, anchor: HTMLElement | null = null): void {
     const shown = label !== null && view !== null;
+    this.promptAnchor = shown ? anchor : null;
     this.palette.hidden = !shown;
     this.palette.classList.toggle("rig-chooser", shown && preview !== null);
     this.previewSlot.hidden = !shown || preview === null;
@@ -131,6 +134,40 @@ export class Chrome {
       this.palette.setAttribute("aria-label", label.replace(/[:\s]+$/, "") || "Prompt");
     }
     if (this.promptSlot.firstChild !== view) this.promptSlot.replaceChildren(view);
+  }
+
+  /**
+   * Put the prompt just above its anchor, as wide as it, where the anchor is
+   * on screen and there is room above it (doc/ACP.md 26.3); otherwise where
+   * a prompt goes.  Called after each render, once the page is laid out.
+   */
+  placePrompt(): void {
+    const style = this.palette.style;
+    const anchor = this.promptAnchor;
+    const reset = () => {
+      this.palette.classList.remove("rig-palette-above");
+      style.left = style.top = style.width = style.transform = style.boxSizing = "";
+    };
+    if (this.palette.hidden || anchor === null || !anchor.isConnected) {
+      reset();
+      return;
+    }
+    const area = this.main.getBoundingClientRect();
+    const at = anchor.getBoundingClientRect();
+    const box = { left: at.left - area.left, top: at.top - area.top, width: at.width, height: at.height };
+    // Its height is measured at its width there, which is the anchor's,
+    // border and all.
+    style.boxSizing = "border-box";
+    style.width = `${box.width}px`;
+    const placed = placeAbove(box, this.palette.offsetHeight, { width: area.width, height: area.height });
+    if (placed === null) {
+      reset();
+      return;
+    }
+    this.palette.classList.add("rig-palette-above");
+    style.left = `${placed.left}px`;
+    style.top = `${placed.top}px`;
+    style.transform = "none";
   }
 
   /** Show the search box with this label around the given minibuffer view, or hide it. */

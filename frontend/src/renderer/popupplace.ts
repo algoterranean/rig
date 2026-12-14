@@ -54,3 +54,17 @@ export function placeBeside(list: Box, size: Size, area: Size, gap = 2): { left:
   const top = Math.max(0, Math.min(list.top, area.height - size.height));
   return { left, top };
 }
+
+/**
+ * Where a prompt goes that is drawn just above a box of the page, such as the
+ * input cell of a conversation for the questions of its agent (doc/ACP.md
+ * 26.3): as wide as the box, and its bottom GAP above the box's top.  Null
+ * when the box's top is not in the area, or the prompt has no room above it:
+ * the prompt then goes where a prompt goes.
+ */
+export function placeAbove(box: Box, height: number, area: Size, gap = 6): Box | null {
+  if (box.width <= 0 || box.top < 0 || box.top > area.height) return null;
+  const top = box.top - gap - height;
+  if (top < 0) return null;
+  return { left: box.left, top, width: box.width, height };
+}
