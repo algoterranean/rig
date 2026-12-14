@@ -1086,7 +1086,7 @@ def _form_label(question: acp.Question, at: int, count: int) -> str:
         # Near the end, as it says how the answer is made and sent.
         notes.append("several: <return> adds one, <return> again sends")
     if count > 1:
-        notes.append("<prior> and <next> go between the questions")
+        notes.append("<left> and <right> go between the questions")
     title = field.title or field.name
     return f"{title} ({', '.join(notes)}): " if notes else f"{title}: "
 

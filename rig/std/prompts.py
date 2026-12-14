@@ -43,6 +43,28 @@ def step_forward() -> None:
         ed.message("This prompt is not one of several")
 
 
+@command(name="minibuffer.left")
+async def left() -> None:
+    """Move the cursor back a character.  At the start of the input of a
+    prompt that is one of a series, go to the prompt before it."""
+    minibuffer = _minibuffer()
+    if minibuffer.steps and minibuffer.view.cursor.pos == 0:
+        minibuffer.step(-1)
+    else:
+        await ed.call("backward_char")
+
+
+@command(name="minibuffer.right")
+async def right() -> None:
+    """Move the cursor on a character.  At the end of the input of a prompt
+    that is one of a series, go to the prompt after it."""
+    minibuffer = _minibuffer()
+    if minibuffer.steps and minibuffer.view.cursor.pos >= len(minibuffer.text):
+        minibuffer.step(1)
+    else:
+        await ed.call("forward_char")
+
+
 @command(name="minibuffer.history_previous")
 def history_previous() -> None:
     """Replace the input with the previous entry of this prompt's history."""

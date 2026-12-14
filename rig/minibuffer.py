@@ -75,7 +75,11 @@ for _key, _command in [
     ("C-p", "minibuffer.previous"),
     ("C-n", "minibuffer.next"),
     ("<tab>", "minibuffer.complete"),
-    # Between the prompts of a series, such as the questions of a form.
+    # Between the prompts of a series, such as the questions of a form.  The
+    # arrows go there from the ends of what is typed, and move the cursor
+    # elsewhere and in any other prompt.
+    ("<left>", "minibuffer.left"),
+    ("<right>", "minibuffer.right"),
     ("<prior>", "minibuffer.step_back"),
     ("<next>", "minibuffer.step_forward"),
     ("M-<up>", "minibuffer.step_back"),
@@ -550,9 +554,10 @@ class MinibufferAPI:
         them, in either case, answers the prompt with no Return.  Other text,
         such as `yes`, is still answered with Return.
 
-        With STEPS the prompt is one of a series: `<prior>` and `<next>`
-        (`M-<up>` and `M-<down>`) leave it, and raise `Step` with what was
-        typed.
+        With STEPS the prompt is one of a series: `<left>` at the start of
+        the input and `<right>` at its end leave it, as `<prior>` and
+        `<next>` (`M-<up>` and `M-<down>`) do anywhere, and raise `Step`
+        with what was typed.
 
         Gives up the command lane while waiting, so the keys that answer can
         run their own commands.  Raises Quit if the prompt is cancelled.

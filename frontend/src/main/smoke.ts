@@ -2525,6 +2525,26 @@ export async function runSmoke(
         burst !== null && burst.cell && burst.scroll <= 1,
         { burst, during, lines: await pyText("_as.buffer.line_count") },
       );
+      // An agent's questions are asked in the prompt: the question, its title and its
+      // choices are read as prose, in the system's font (INTERFACE T1, doc/ACP.md 26.3).
+      await control.eval("_as.send('questions')");
+      for (let i = 0; i < 100 && !(await js<boolean>("!!document.querySelector('.rig-palette:not([hidden]) .rig-popup-item')")); i++) await frames(3);
+      await settle();
+      const formFonts = await js<{ label: string; labelText: string; choice: string; note: string; typed: string } | null>(
+        `(() => { const palette = document.querySelector('.rig-palette:not([hidden])'); if (!palette) return null;
+          const f = (sel) => { const el = palette.querySelector(sel); return el ? getComputedStyle(el).fontFamily : ''; };
+          return { label: f('.rig-palette-label'), labelText: palette.querySelector('.rig-palette-label')?.textContent ?? '',
+            choice: f('.rig-popup-text'), note: f('.rig-popup-note'), typed: f('.rig-view .rig-line') }; })()`,
+      );
+      await shot("6-agent-form-question");
+      press("g", ["control"]);
+      await agentState("idle");
+      check(
+        "agent.a_question_of_a_form_is_in_the_system_font",
+        formFonts !== null && formFonts.labelText.startsWith("Which window") &&
+          [formFonts.label, formFonts.choice, formFonts.note].every((family) => family.includes("system-ui")),
+        formFonts,
+      );
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();
       await control.eval(
