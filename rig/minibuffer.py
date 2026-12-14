@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -97,6 +97,13 @@ class MinibufferView(View):
     """The view of a minibuffer's buffer.  It is not in the window tree."""
 
 
+# What gives a minibuffer's text its faces: for the whole text, where each
+# part starts and ends, and the name of its face.
+Faces = Callable[[str], Iterable[tuple[int, int, str]]]
+# The layer of a minibuffer's buffer that holds those faces.
+FACES = "minibuffer-faces"
+
+
 @provisional("0.1")
 @dataclass
 class Switch:
@@ -133,6 +140,7 @@ class Minibuffer:
         info: tuple[InfoSide, InfoSide] = ("", ""),
         below: InfoSide = "",
         above: list[dict[str, Any]] | None = None,
+        faces: Faces | None = None,
     ) -> None:
         self.frame = frame
         self.label = label
@@ -207,6 +215,11 @@ class Minibuffer:
         self._completed: tuple[str, int] | None = None
         self._previous_focus: View | None = None
         self.closed = False
+        # What parts of the text are drawn in a face of their own, worked
+        # out again from the whole text on each change: the commands and
+        # the references of a prompt for an agent (doc/ACP.md 10.4).
+        self.faces = faces
+        self.restyle()
         self.buffer.add_listener(self._changed)
 
     @staticmethod
@@ -443,9 +456,20 @@ class Minibuffer:
 
     # -- completion ---------------------------------------------------------------
 
+    def restyle(self) -> None:
+        """Draw the text again in the faces that `faces` gives it, after the
+        text or what `faces` reads has changed."""
+        if self.faces is None:
+            return
+        layer = self.buffer.layer(FACES)
+        layer.clear()
+        for start, end, face in self.faces(self.text):
+            layer.add(start, end, face=face)
+
     def _changed(self, change: Change) -> None:
         if not change.text_changed:
             return
+        self.restyle()
         self.on_change.run(self.text)
         self.refresh_candidates()
 
@@ -554,6 +578,7 @@ class MinibufferAPI:
         keys: Collection[str] = (),
         steps: bool = False,
         anchor: int | None = None,
+        faces: Faces | None = None,
     ) -> str:
         """Ask the user for text in the frame's prompt area.
 
@@ -568,6 +593,9 @@ class MinibufferAPI:
 
         ANCHOR is a view that the prompt is drawn just above, where the
         frontend can and the view is on screen.
+
+        FACES gives parts of what is typed faces of their own, from the
+        whole text, each time that it changes (`Minibuffer.faces`).
 
         Gives up the command lane while waiting, so the keys that answer can
         run their own commands.  Raises Quit if the prompt is cancelled.
@@ -586,6 +614,7 @@ class MinibufferAPI:
             submit_selects=submit_selects,
             steps=steps,
             anchor=anchor,
+            faces=faces,
         )
         if keys:
             letters = {key.lower() for key in keys}

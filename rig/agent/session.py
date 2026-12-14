@@ -25,12 +25,13 @@ from typing import TYPE_CHECKING, Any
 import rig
 from rig import paths
 from rig.agent import acp, attention, find, lines, login, quota, status, usage
-from rig.agent.context import PICTURES, Prompt, Selection, attached_files, name_of
+from rig.agent.context import PICTURES, Prompt, Selection, attached_files, marked, name_of
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.review import Review
 from rig.agent.transcript import (
     FACE_CLICKABLE,
+    FACE_REFERENCE,
     FINISHED,
     LINK,
     NO_APPROVALS,
@@ -989,6 +990,23 @@ class Session:
             found.append(item)
         return found
 
+    def marked(
+        self, text: str, selections: Mapping[str, Selection] | None = None
+    ) -> list[tuple[int, int]]:
+        """The parts of TEXT, a prompt, that stand for something: a command
+        that the agent offers, at the start, and each token that names a
+        file or one of SELECTIONS, which are the ones attached to the cell
+        unless they are given (doc/ACP.md 10.4)."""
+        names = {command.name for command in self.commands}
+        found = self.attached if selections is None else selections
+        return marked(text, self.root, found, names)
+
+    def faces(self, text: str) -> list[tuple[int, int, str]]:
+        """The faces of TEXT as it is typed, in the input cell or the
+        prompt area: what stands for something is drawn as such, so that
+        the user sees what will be sent (`Minibuffer.faces`)."""
+        return [(start, end, FACE_REFERENCE) for start, end in self.marked(text)]
+
     def cell_changed(self, text: str) -> None:
         """The text of the input cell changed: its previews follow it."""
         if self.cell is not None:
@@ -1076,7 +1094,11 @@ class Session:
             if kept is not None and kept[1] == "image":
                 pictured[path] = Shown(kept[0], path.name, kept[1])
         said = prompt.shown(self.root, pictured=pictured)
-        entry = self.transcript.user(said, shown=tuple(pictured.values()))
+        entry = self.transcript.user(
+            said,
+            shown=tuple(pictured.values()),
+            marked=self.marked(prompt.text, prompt.selections),
+        )
         # A prompt that is sent while a turn runs steers that turn, and
         # starts none.
         starts = self._turns == 0
@@ -1207,6 +1229,8 @@ class Session:
         loading = self._loading is not None
         if isinstance(update, acp.AvailableCommands):
             self.commands = update.commands
+            if self.cell is not None and not self.cell.closed:
+                self.cell.restyle()  # a command typed already may be one now
         elif isinstance(update, acp.CurrentMode):
             self.modes = replace(self.modes or acp.Modes(update.mode_id), current=update.mode_id)
             self._write_header()

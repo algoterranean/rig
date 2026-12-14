@@ -43,6 +43,9 @@ NO_APPROVALS = "no approvals"
 # The ground of the user's messages: the theme's colours turned round, so
 # that what the user said stands apart from what the agent said.
 FACE_USER_MESSAGE = "agent-user-message"
+# A command of the agent's and a reference to a file or a selection, in what
+# the user typed and in the message it became (doc/ACP.md 10.4).
+FACE_REFERENCE = "agent-reference"
 FACE_AGENT = "agent-agent"
 FACE_THOUGHT = "agent-thought"
 FACE_TOOL = "agent-tool"
@@ -264,6 +267,10 @@ class Entry:
     # When a prompt of the user's was sent, as `time.time()`; 0 for one that
     # was not sent from here, such as one replayed from the agent's history.
     sent: float = 0.0
+    # The parts of a prompt of the user's that stand for something: a
+    # command of the agent's and a token that names a file or a selection,
+    # each by where it starts and ends in the text (doc/ACP.md 10.4).
+    marked: tuple[tuple[int, int], ...] = ()
     # An agent's message whose end may not have arrived yet: it is the last
     # entry, and its turn has not ended.  Its Markdown is drawn as if what is
     # open at its end were closed (doc/ACP.md 10.7).
@@ -440,11 +447,18 @@ class Transcript:
         self.touch(entry)
         return entry
 
-    def user(self, text: str, sent: float | None = None, shown: Sequence[Shown] = ()) -> Entry:
+    def user(
+        self,
+        text: str,
+        sent: float | None = None,
+        shown: Sequence[Shown] = (),
+        marked: Sequence[tuple[int, int]] = (),
+    ) -> Entry:
         """A prompt that was sent, at SENT, or now.  SHOWN are the pictures
         that were attached to it, drawn in miniature under its words
-        (doc/ACP.md AT16)."""
-        entry = self._add(Entry("user", shown=tuple(shown)))
+        (doc/ACP.md AT16).  MARKED are the parts of TEXT that are drawn as
+        a command or a reference, as they were in the input cell."""
+        entry = self._add(Entry("user", shown=tuple(shown), marked=tuple(marked)))
         entry.parts.append(text)
         entry.sent = time.time() if sent is None else sent
         return entry
@@ -1600,8 +1614,24 @@ def _user(entry: Entry, body: str, gap: str) -> Drawn:
             # A click on a picture's right half is a click after it, on the
             # space or the line's end, which the link takes in too.
             links.append((at, at + len(label) + 1, {LINK: ("picture", item.resource, item.name)}))
-    marks = [*_said(text, len(gap)), *pictures]
+    marks = [*_said(text, len(gap)), *pictures, *_references(entry, body, len(gap))]
     return Drawn(f"{gap}{text}\n", links=tuple(links), marks=tuple(marks))
+
+
+def _references(entry: Entry, body: str, at: int) -> list[tuple[int, int, Mapping[str, Any]]]:
+    """The marks of the commands and the references of ENTRY, a prompt of
+    the user's, whose BODY starts at AT.  They are drawn after the message's
+    ground, so that their own is on top of it (doc/ACP.md 10.4)."""
+    raw = entry.text
+    if "\r" in raw:
+        return []  # not typed in the cell, whose lines all end the same
+    lead = len(raw) - len(raw.lstrip("\n"))  # the lines that BODY does not have
+    marks: list[tuple[int, int, Mapping[str, Any]]] = []
+    for start, end in entry.marked:
+        start, end = max(start - lead, 0), min(end - lead, len(body))
+        if start < end:
+            marks.append((at + start, at + end, {"face": FACE_REFERENCE}))
+    return marks
 
 
 def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, Mapping[str, Any]]]:

@@ -723,6 +723,7 @@ def _add_cell(
         history=HISTORY,
         mode=AgentInputMode,
         initial=initial,
+        faces=session.faces,
     )
     cell.buffer.locals["agent_session"] = session
     cell.on_change.add(session.cell_changed)
@@ -1502,6 +1503,7 @@ async def _prompt(session: Session) -> None:
         history=HISTORY,
         completer=_Completer(session),
         initial=session.draft,
+        faces=session.faces,
     )
     # What was typed is kept until it has been sent or queued: the question
     # about unsaved buffers may be left, and a save may fail.

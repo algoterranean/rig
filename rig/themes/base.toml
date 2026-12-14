@@ -73,6 +73,7 @@ text = [
     "metabar", "sidebar", "statusbar", "tabbar", "tab", "tab-active",
     "popup", "popup-note", "toast", "input", "hue-grey",
     "agent-tool", "agent-thought", "agent-quote", "agent-mark", "agent-user-message",
+    "agent-reference",
     "notebook-note", "notebook-marker", "notebook-count",
 ]
 
@@ -236,6 +237,11 @@ scrollbar = { fg = "border" }
 # A light tint, not the theme's colours turned round: a message of the user's
 # weighs as much as an answer (doc/CONSISTENCY.md stage 4, Q4).
 "agent-user-message" = { fg = "fg", bg = "bg-raised" }
+# A command of the agent's and a reference to a file or a selection, in the
+# input cell and in the user's message (ACP 10.4): bold, on a tint above
+# the ground of either, as a code span is.  Not the accent, which means
+# "here" (doc/INTERFACE.md C3), and not only a colour (C2).
+"agent-reference" = { weight = "bold", bg = "blend(fg, bg-raised, 0.12)" }
 "agent-agent" = "heading"
 "agent-thought" = "comment"
 "agent-tool" = "dim"

@@ -1355,7 +1355,7 @@
   {
    "name": "rig.minibuffer.Minibuffer",
    "kind": "class",
-   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, steps: 'bool' = False, anchor: 'int | None' = None, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[InfoSide, InfoSide]' = ('', ''), below: 'InfoSide' = '', above: 'list[dict[str, Any]] | None' = None) -> 'None'",
+   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, steps: 'bool' = False, anchor: 'int | None' = None, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[InfoSide, InfoSide]' = ('', ''), below: 'InfoSide' = '', above: 'list[dict[str, Any]] | None' = None, faces: 'Faces | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1418,7 +1418,7 @@
   {
    "name": "rig.minibuffer.MinibufferAPI.read",
    "kind": "method",
-   "signature": "(self, label: 'str', *, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', multiline: 'bool' = False, masked: 'bool' = False, submit_selects: 'bool' = False, keys: 'Collection[str]' = (), steps: 'bool' = False, anchor: 'int | None' = None) -> 'str'",
+   "signature": "(self, label: 'str', *, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', multiline: 'bool' = False, masked: 'bool' = False, submit_selects: 'bool' = False, keys: 'Collection[str]' = (), steps: 'bool' = False, anchor: 'int | None' = None, faces: 'Faces | None' = None) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },

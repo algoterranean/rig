@@ -608,6 +608,19 @@ being typed.
   so the same holds there.
 - The completer offers the agent's commands after a `/` at the start, and
   the project's files after an `@`.
+- A command and a reference are drawn in the face `agent-reference`, bold
+  on a tint above the cell's ground, as they are typed (ALG-224). The
+  command is a `/` at the very start and the rest of its word, and only a
+  command that the agent offers (`available_commands_update`) is drawn so.
+  The references are the tokens that name a file or a kept selection,
+  read by `Prompt.references`, which is what the content blocks are made
+  from: what is drawn is what is sent (section 26.5). A `/` or an `@` that
+  names nothing is sent as words, and is drawn as words. The faces are
+  worked out again from the whole text on each change (`Minibuffer.faces`),
+  and again when the agent's commands change. The prompt area, where there
+  is no cell, draws them in the same way, and the user's message in the
+  conversation keeps them where they were (`Entry.marked`). The owner chose
+  each of these on 2026-12-14.
 - `C-c C-c` cancels the turn, and the keys of section 11 answer a permission
   request, so that neither needs the cursor to leave the cell.
 - In a frontend that cannot draw an embedded minibuffer, and whenever
@@ -2359,6 +2372,9 @@ the text, the selections that were kept, and which files exist.
 - A name with white space in it is written between double quotes, as in
   `@"my notes.txt"`. Both commands and the completer of the input cell write
   it so.
+- `Prompt.references` reads the tokens, and the content blocks, the
+  previews over the input cell (section 31.5) and the face of a reference in
+  the cell (section 10.4) are all made from what it finds.
 - `agent.add_selection` puts a token such as `@rig/git.py:10-20` in the
   input cell, and the session keeps the text under that token. The text is
   sent if the token is still in the prompt. A token of that form that was
