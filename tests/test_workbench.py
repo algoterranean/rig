@@ -137,15 +137,34 @@ def test_the_project_list_follows_what_happens(ui: HeadlessUI, tmp_path: Path) -
     ui.call("project.switch", "alpha")
     ui.keys("C-x", "C-s")
     assert ui.model.workspaces[1]["unsaved"] == 0
-    # Renamed, moved and removed from the sidebar's menu, by id.
+    # Renamed and removed from the sidebar's menu, by id.  A project that is
+    # renamed takes its place among the others by its new name.
     ident = ui.model.workspaces[2]["id"]
-    ui.call("project.rename", ident, "second")
-    ui.call("project.move", ident, 0)
-    assert [pn(w) for w in ui.model.workspaces] == ["meta", "second", "alpha"]
+    ui.call("project.rename", ident, "aardvark")
+    assert [pn(w) for w in ui.model.workspaces] == ["meta", "aardvark", "alpha"]
     ui.call("project.remove", ident)
     assert [pn(w) for w in ui.model.workspaces] == ["meta", "alpha"]
     ui.call("project.next")
     assert ui.model.title == "Rig"
+
+
+def test_the_projects_are_listed_by_name_after_the_default_one(
+    ui: HeadlessUI, tmp_path: Path
+) -> None:
+    # (WORKSPACE 5.3.)  Whatever the order in which they were added, and
+    # whatever the case of their names.
+    for name in ("rig", "pnp", "Endures", "aardvark"):
+        (tmp_path / name).mkdir()
+        ui.call("project.add", str(tmp_path / name))
+    assert [pn(w) for w in ui.model.workspaces] == ["meta", "aardvark", "Endures", "pnp", "rig"]
+    # The default project stays first, though its name, `~/.rig`, comes after
+    # a letter's; `project.next` and `project.switch` go by the same order.
+    assert value(ui, "[w.name for w in ed.workspaces][1:]") == ["aardvark", "Endures", "pnp", "rig"]
+    ui.call("project.switch", "pnp")
+    ui.call("project.next")
+    assert texts(ui.model.status[0])[0] == "rig"
+    # There is no order of one's own to put a project in.
+    assert value(ui, "__import__('rig.commands').commands.lookup('project.move')") is None
 
 
 def test_the_status_bar_describes_the_frame_and_the_focused_window(
