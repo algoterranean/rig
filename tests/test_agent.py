@@ -1878,7 +1878,7 @@ def test_a_conversation_that_continued_in_a_tab_not_on_show_has_its_cell_when_sh
     """As one that Rig continued at startup in a tab behind another
     (doc/ACP.md 14): it has no input cell until its tab is shown."""
     start(ui, project)
-    ui.eval(f"{S}.cell.close(); {S}.cell = None; _agent._hidden()[id({S})] = {S}")
+    ui.eval(f"{S}.cell.close(); {S}.cell = None")
     ui.eval("_f.window.show(ed.buffers.new('other.txt', 'x'))")
     ui.idle()
     assert value(ui, f"{S}.cell") is None
@@ -1898,7 +1898,7 @@ def test_a_conversation_that_continued_in_a_project_not_on_show_has_its_cell_whe
     then.  A switch of project brings windows back without any view gaining
     the keyboard."""
     start(ui, project)
-    ui.eval(f"{S}.cell.close(); {S}.cell = None; _agent._hidden()[id({S})] = {S}")
+    ui.eval(f"{S}.cell.close(); {S}.cell = None")
     other = tmp_path / "other"
     other.mkdir()
     ui.eval(
@@ -1909,7 +1909,43 @@ def test_a_conversation_that_continued_in_a_project_not_on_show_has_its_cell_whe
     ui.eval("_f.switch(_home)")
     ui.idle()
     assert value(ui, f"{S}.cell is not None and not {S}.cell.closed") is True
-    assert value(ui, "_agent._hidden()") == {}
+
+
+def test_a_conversation_of_another_project_is_shown_in_its_own_with_its_cell(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    """`agent.show NAME`, as the board and the status bar run it, takes the
+    frame to the conversation's project: a window of another would show it
+    with no input cell, whose view is with its own project's windows."""
+    start(ui, project)
+    other = make_project(tmp_path, "beta")
+    ui.call("project.add", str(other))
+    start(ui, other)
+    first, second = value(ui, "[s.label for s in _agent.sessions()]")
+    for label, home in ((first, "alpha"), (second, "beta"), (first, "alpha")):
+        ui.call("agent.show", label)
+        ui.idle()
+        found = f"next(s for s in _agent.sessions() if s.label == {label!r})"
+        assert value(ui, "_f.workspace.name") == home
+        assert value(ui, f"{found}.cell.view.id in _f.views") is True
+        assert value(ui, f"_f.focus is {found}.cell.view") is True
+        # Only its own project's windows show it.
+        assert value(ui, f"sum(w.buffer is {found}.buffer for w in _f.windows())") == 1
+
+
+def test_an_input_cell_whose_conversation_is_shown_in_another_project_is_drawn(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    """The view of a cell stays with the frame when it switches projects, so
+    that a window of any project that shows the conversation draws it."""
+    start(ui, project)
+    other = make_project(tmp_path, "beta")
+    ui.call("project.add", str(other))
+    ui.eval(f"_s0 = {S}; _f.switch(ed.workspaces.add(__import__('pathlib').Path({str(other)!r})))")
+    ui.eval("_f.window.show(_s0.buffer)")
+    ui.idle()
+    assert value(ui, "_s0.cell.view.id in _f.views") is True
+    assert value(ui, "_s0.cell.view.id") in ui.model.views
 
 
 def test_the_options_sidebar_says_how_full_the_conversations_context_is(

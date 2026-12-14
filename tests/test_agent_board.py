@@ -423,6 +423,8 @@ def test_a_turn_that_no_agent_ended_is_not_part_of_the_next(ui: HeadlessUI) -> N
     # user saw of the conversation that they replace.
     ui.call("agent.restart")
     wait_for(ui, "idle", A)
+    # It is shown in its own project, which the frame goes to (WORKSPACE 4.1).
+    assert value(ui, "_f.workspace.name") == "alpha"
     first = value(ui, f"min(e.serial for e in {A}.transcript.entries if e.serial)")
     assert first > seen
     assert doing() == "make"  # the tool call that the conversation was sent with
@@ -432,6 +434,7 @@ def test_a_turn_that_no_agent_ended_is_not_part_of_the_next(ui: HeadlessUI) -> N
     assert doing() is None
     # The restart showed the conversation, so its line has nothing new.
     # Counted from what the user had seen before, all of it is.
+    ui.call("agent.list")
     until(ui, lambda: lines(ui)[2] == "kit alpha idle")
     counted = value(ui, f"tuple(_pure.since({A}.transcript.entries, {seen})[:4])")
     assert counted == (2, 2, 1, 0)

@@ -426,13 +426,6 @@ def _used() -> dict[int, int]:
     return keep("agent last windows", dict[int, int])
 
 
-def _hidden() -> dict[int, Session]:
-    """The conversations that Rig continued at startup in a tab that was
-    not on show, by the id of their session: their input cells are made
-    when their tabs are shown (doc/ACP.md 14)."""
-    return keep("agent woken out of sight", dict[int, Session])
-
-
 def _window_changed(frame: Frame) -> None:
     window = frame.window
     if session_of(window.buffer) is None:
@@ -441,21 +434,22 @@ def _window_changed(frame: Frame) -> None:
 
 
 def _shown_now(frame: Frame) -> None:
-    """Make the input cells of the conversations that were continued out of
-    sight and that a window of FRAME shows now: a tab was clicked, or the
-    frame switched to their project, which brings its windows back without
-    any view gaining the keyboard."""
-    hidden = _hidden()
-    if not hidden:
-        return
+    """Give an input cell to each conversation that a window of FRAME shows
+    and that has none: one that Rig continued at startup while its tab or
+    its project was not on show (doc/ACP.md 14), or whose cell went for any
+    other reason.  A tab was clicked, or the frame switched to another
+    project, which brings its windows back without any view gaining the
+    keyboard.  The keyboard stays where it is."""
     for window in frame.windows():
         session = session_of(window.buffer)
         if session is None or session.buffer is not window.buffer:
             continue
-        if hidden.pop(id(session), None) is None:
+        if not session.alive or session.detached or not session.tail:
             continue
-        if session.alive and not session.detached and session.cell is None:
-            _cell(session, frame, window, focus=False)
+        cell = session.cell
+        if isinstance(cell, Minibuffer) and not cell.closed:
+            continue
+        _cell(session, frame, window, focus=False)
 
 
 window_changed.add(_window_changed)
@@ -568,8 +562,10 @@ def open_session(
     session.worktree = worktree
     view = ed.show(session.buffer, ROLE, focus=True)
     view.selections.set([(len(session.buffer), len(session.buffer))])
-    if session.tail:
-        _add_cell(session, frame, view)
+    # Its cell, which showing it may have made already (`_shown_now`).
+    cell = _cell(session, frame, view)
+    if cell is not None:
+        frame.focus_view(cell.view)
     if start:
         session.start()
     return session
@@ -693,8 +689,7 @@ def _wake(session: Session) -> None:
         return
     view = next((v for v in frame.windows() if v.buffer is session.buffer), None)
     if view is None:
-        _hidden()[id(session)] = session  # its cell is made when its tab is shown
-        return
+        return  # its cell is made when its tab is shown (`_shown_now`)
     _cell(session, frame, view, focus=frame.focus.buffer is session.buffer)
 
 
@@ -750,8 +745,23 @@ def _cell(session: Session, frame: Frame, view: View, *, focus: bool = True) -> 
 
 def _show(session: Session) -> View:
     """Show the conversation of SESSION, and give its input cell the
-    keyboard.  This gives the view that shows the conversation."""
+    keyboard.  This gives the view that shows the conversation.  A
+    conversation is shown in its own project, as a file is (WORKSPACE 4.1):
+    a window of another would show it with no cell (doc/ACP.md 14)."""
     frame = _frame()
+    workspace = session.workspace
+    if workspace is not frame.workspace:
+        if workspace not in list(ed.workspaces):
+            raise RigError(f"The project of {session.title} is no longer there")
+        held = form_in(frame)
+        if held is not None:
+            # A switch of projects closes what is asked in the prompt area,
+            # and the agent would be told that its form was left.
+            raise RigError(
+                f"{held.title} asks for a form in the prompt area, which going to "
+                f"{workspace.name} would close: fill it in, or leave it with C-g"
+            )
+        frame.switch(workspace)
     view = ed.show(session.buffer, ROLE, focus=True)
     cell = _cell(session, frame, view)
     if cell is not None:

@@ -1151,13 +1151,17 @@ class Frame:
         if self.diff is not None:
             self.diff.end(close=True)
         # A prompt is a question asked in the project being left.  A
-        # minibuffer that is embedded in a buffer's text is part of what a
-        # window shows, and is put away and brought back with its window.
+        # minibuffer that is embedded in a buffer's text is drawn by every
+        # window that shows that text, in whichever project: its view stays
+        # with the frame, and is not put away with the project's windows.
+        embedded: dict[int, View] = {}
         for minibuffer in list(self.minibuffers.values()):
             if minibuffer.host[:1] != ("inline",):
                 minibuffer.close()
+            elif minibuffer.view.id in self.views:
+                embedded[minibuffer.view.id] = minibuffer.view
         old = self.workspace
-        kept = dict(self.views)
+        kept = {key: view for key, view in self.views.items() if key not in embedded}
         old.arrangements[self.id] = Arrangement(
             self.root, self.window, self.focus, self.panels, kept
         )
@@ -1175,6 +1179,7 @@ class Frame:
             self.views.update(found.views)
             self.root, self.window, self.focus = found.root, found.window, found.focus
             self.panels = found.panels
+        self.views.update(embedded)
         self.workspace = workspace
         self.prefix = None
         self.clear_keys()

@@ -1075,7 +1075,7 @@ def test_a_pdf_sent_as_bytes_is_kept_in_a_file_that_goes_with_the_conversation()
     assert not path.exists() and len(resources) == 0
 
 
-def test_a_picture_or_a_pdf_that_a_tool_read_is_shown_from_its_file(tmp_path: Path) -> None:
+def test_a_picture_or_a_pdf_that_a_tool_read_is_shown_from_a_copy(tmp_path: Path) -> None:
     transcript, resources = with_resources()
     picture = tmp_path / "plot.png"
     picture.write_bytes(b"\x89PNG")
@@ -1095,7 +1095,26 @@ def test_a_picture_or_a_pdf_that_a_tool_read_is_shown_from_its_file(tmp_path: Pa
         [("paper.pdf", "pdf")],
         [],
     ]
-    assert resources.describe(shown[0][0].resource) == ("image", {"path": str(picture.resolve())})
+    # A copy of the file as it was read, which the agent's removing the file
+    # does not take away: a window that shows the picture afresh loads it again.
+    described = resources.describe(shown[0][0].resource)
+    assert described is not None and described[0] == "image"
+    copy = Path(described[1]["path"])
+    assert copy != picture.resolve() and copy.read_bytes() == b"\x89PNG"
+    picture.unlink()
+    assert copy.read_bytes() == b"\x89PNG"
+    # The same file read again, unchanged, is the same picture; written again, another.
+    picture.write_bytes(b"\x89PNG again")
+    transcript.apply(
+        acp.ToolCall("t5", "Read plot.png", kind="read", locations=(acp.Location(str(picture)),))
+    )
+    again = transcript.entries[-1].shown[0].resource
+    assert again != shown[0][0].resource
+    described = resources.describe(again)
+    assert described is not None and Path(described[1]["path"]).read_bytes() == b"\x89PNG again"
+    # The copies go with the conversation's pictures.
+    transcript.release()
+    assert not copy.exists() and len(resources) == 0
     # A tool that is not a read shows nothing of the files that it names.
     transcript.apply(
         acp.ToolCall("t4", "Edit", kind="edit", locations=(acp.Location(str(picture)),))

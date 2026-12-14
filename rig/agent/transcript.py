@@ -136,6 +136,9 @@ SHOWN_ENDINGS = {
     ".webp": "image/webp",
     ".pdf": PDF,
 }
+# The largest file that a tool read whose copy the conversation keeps
+# (doc/ACP.md 10.10); a larger one is shown from where it is.
+KEPT_COPY_LIMIT = 64 * 1024 * 1024
 
 
 class Shown(NamedTuple):
@@ -341,7 +344,8 @@ class Transcript:
         # (ENGINE 4.3), and the ones that this conversation has put there,
         # by a digest of their bytes or by their file, so that one that is
         # sent again is kept once.  A PDF that is sent as bytes is written
-        # to a file in a folder of the conversation's own, which goes with it.
+        # to a file in a folder of the conversation's own, which goes with it,
+        # and so is a copy of each file that a tool read.
         self.resources: Resources | None = None
         self._kept: dict[str, int] = {}
         self._folder: str | None = None
@@ -591,22 +595,41 @@ class Transcript:
 
     def keep_file(self, path: str) -> tuple[int, str] | None:
         """The resource of the picture or the PDF at PATH, a file that a
-        tool read, and its kind; None if it is neither, or is not there."""
+        tool read, and its kind; None if it is neither, or is not there.
+        What is shown is a copy of the file as it was when it was read, in
+        the conversation's own folder: the agent may change or remove the
+        file afterwards, and a frontend loads the picture again each time
+        that a window shows it afresh, as after a switch of projects."""
         mime = SHOWN_ENDINGS.get(PurePath(path).suffix.lower())
-        if mime is None or self.resources is None or not Path(path).is_file():
+        source = Path(path)
+        if mime is None or self.resources is None or not source.is_file():
             return None
-        key = f"file:{path}"
+        status = source.stat()
+        # The file as it is now: one that was written again is kept again.
+        key = f"file:{path}:{status.st_size}:{status.st_mtime_ns}"
+        kind = "pdf" if mime == PDF else "image"
         found = self._kept.get(key)
-        if mime == PDF:
-            kind = "pdf"
-            if found is None:
-                found = self.resources.file(path, "pdf", PDF)
-        else:
-            kind = "image"
-            if found is None:
-                found = self.resources.image(path)
-        self._kept[key] = found
+        if found is None:
+            shown = self._copy(source, key) if status.st_size <= KEPT_COPY_LIMIT else source
+            if kind == "pdf":
+                found = self.resources.file(shown, "pdf", PDF)
+            else:
+                found = self.resources.image(shown)
+            self._kept[key] = found
         return found, kind
+
+    def _copy(self, source: Path, key: str) -> Path:
+        """A copy of SOURCE in the conversation's folder, or SOURCE itself
+        if it cannot be copied."""
+        if self._folder is None:
+            self._folder = tempfile.mkdtemp(prefix="rig-agent-")
+        name = hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()[:16]
+        copy = Path(self._folder) / f"{name}{source.suffix.lower()}"
+        try:
+            shutil.copyfile(source, copy)
+        except OSError:
+            return source
+        return copy
 
     def release(self) -> None:
         """Let go of the pictures and PDFs that this conversation keeps: its
