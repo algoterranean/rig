@@ -1071,8 +1071,9 @@ def _as_text(field: acp.FormField) -> str:
 
 def _form_label(question: acp.Question, at: int, count: int) -> str:
     """The prompt for the question AT of COUNT: its title, which question of
-    how many it is, and what it takes.  The question itself is in the
-    conversation, with its choices (doc/ACP.md 26.3)."""
+    how many it is, and what it takes.  `_fill_in` puts the question's text
+    before it, and the conversation has the question with its choices
+    (doc/ACP.md 26.3)."""
     field = question.field
     notes = [f"{at + 1} of {count}"] if count > 1 else []
     if field.kind == "boolean":
@@ -1112,12 +1113,18 @@ async def _fill_in(session: Session, form: acp.Elicitation) -> dict[str, Any]:
     for at, question in enumerate(asked):
         session.form_asks(form, at, replies)
         field = question.field
-        label = _form_label(question, at, len(asked))
+        # The prompt is where the user looks while answering, so it says the
+        # question whole, wherever the conversation is.  Where the frame does
+        # not show the conversation, it also says whose form it is, and the
+        # form's message stands for a question that has no text of its own.
         frame = form_frame(session)
-        if frame is None or not _on_screen(session, frame):
-            # The conversation is not in sight, so the prompt says what is asked.
-            said = one_line(question.text or form.message)
-            label = f"{session.title}: {said}  {label}" if said else f"{session.title}: {label}"
+        away = frame is None or not _on_screen(session, frame)
+        said = one_line(question.text or (form.message if away else ""))
+        label = _form_label(question, at, len(asked))
+        if said:
+            label = f"{said}  {label}"
+        if away:
+            label = f"{session.title}: {label}"
         completer = _completer(field)
         name = field.title or field.name
         while True:
