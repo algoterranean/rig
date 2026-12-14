@@ -1509,7 +1509,7 @@
   {
    "name": "rig.options.Option",
    "kind": "class",
-   "signature": "(name: 'str', type: 'type | tuple[type, ...]', default: 'Any', doc: 'str' = '', *, validate: 'Callable[[Any], bool] | None' = None, project: 'bool' = False, choices: 'Sequence[Any] | Callable[[], Sequence[Any]] | None' = None, minimum: 'float | None' = None, maximum: 'float | None' = None, group: 'str' = '', strict: 'bool' = True, choice_info: 'Callable[[Any], tuple[str, str]] | None' = None) -> 'None'",
+   "signature": "(name: 'str', type: 'type | tuple[type, ...]', default: 'Any', doc: 'str' = '', *, validate: 'Callable[[Any], bool] | None' = None, project: 'bool' = False, choices: 'Sequence[Any] | Callable[[], Sequence[Any]] | None' = None, minimum: 'float | None' = None, maximum: 'float | None' = None, group: 'str' = '', strict: 'bool' = True, choice_info: 'Callable[[Any], tuple[str, str]] | None' = None, secret: 'bool' = False) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
