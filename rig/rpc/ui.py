@@ -100,14 +100,23 @@ def detach(conn: Connection) -> None:
 
 
 @method("view.viewport")
-def viewport(conn: Connection, view: int, first: int, last: int, page_lines: int) -> None:
-    """The lines now visible in a view."""
+def viewport(
+    conn: Connection,
+    view: int,
+    first: int,
+    last: int,
+    page_lines: int,
+    at_end: bool | None = None,
+) -> None:
+    """The lines now visible in a view, and whether the last line of the
+    text is among them.  A frontend may leave AT_END out."""
     frame = _frame(conn)
     target = frame.views.get(view)
     if target is None:
         return
     before = target.viewport
     target.viewport = (max(1, int(first)), max(1, int(last)), max(1, int(page_lines)))
+    target.at_end = None if at_end is None else bool(at_end)
     if frame.diff is not None and (before is None or before[0] != target.viewport[0]):
         frame.diff.scrolled(target)  # the other side of a diff keeps up (WORKSPACE 8)
     frame.schedule_update()

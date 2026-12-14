@@ -98,6 +98,12 @@ class View:
         self.shape = "block"
         # (first visible line, last visible line, lines per page), as last reported.
         self.viewport: tuple[int, int, int] | None = None
+        # Whether the last line of the text was in view, as the frontend
+        # said with that viewport; None if it did not say.  It is true of
+        # the text that the frontend had then, which may be some writes
+        # behind the buffer: a view that follows the end of a conversation
+        # is known by it, however far its frontend lags (doc/ACP.md 26.2).
+        self.at_end: bool | None = None
         self.goal_x: float | None = None
         # The columns and rows of the default face that the view has room
         # for, as a frontend last said of a view that is a grid (`view.grid`).
@@ -160,6 +166,7 @@ class View:
         if self.viewport is not None:
             page = self.viewport[2]
             self.viewport = (1, page, page)
+        self.at_end = None
         self.goal_x = None
         self._dirty = []
         self._pieces.clear()
@@ -1225,6 +1232,7 @@ class Frame:
         new.closed_tabs = list(window.closed_tabs)  # the same tabs as the window it came from
         new.selections.set(window.selections.ranges(), window.selections.primary_index)
         new.viewport = window.viewport
+        new.at_end = window.at_end
         parent = self._parent_of(window)
         if parent is not None and parent.direction == direction:
             # Another window in the same row or column: all of them share evenly.

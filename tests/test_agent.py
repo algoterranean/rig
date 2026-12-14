@@ -1067,6 +1067,36 @@ def test_a_view_follows_two_writes_that_the_frontend_has_not_answered_between(
     assert more > last + 4 and value(ui, f"{view}.viewport[1]") >= more
 
 
+def test_a_view_follows_when_its_frontend_answers_an_older_write(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    send(ui, "stream 0.3")
+    wait_for(ui, "idle")
+    view = f"next(v for v in _f.windows() if v.buffer is {S}.buffer)"
+    assert value(ui, f"{view}.viewport[1]") >= value(ui, f"{S}.buffer.line_count")
+    # Writes come faster than the frontend draws them.  Its answer to the
+    # first of two writes comes after the second: it is at the end of the
+    # text that it had then, which is not the end of the buffer by now.
+    ui.eval(
+        f"_v = {view}\n{S}.note('one\\ntwo\\nthree'); {S}.flush(); _seen = {S}.buffer.line_count\n"
+        f"{S}.note('four\\nfive'); {S}.flush()\n"
+        f"_v.viewport = (_seen - 10, _seen, 15); _v.at_end = True\n"
+        f"{S}.note('six\\nseven'); {S}.flush()"
+    )
+    ui.idle()
+    more = value(ui, f"{S}.buffer.line_count")
+    assert more > value(ui, "_seen") + 4 and value(ui, f"{view}.viewport[1]") >= more
+    # One that says that it is not at its end has been scrolled back: it stays.
+    ui.eval("_v.reveal(0, 'top')")
+    ui.idle()
+    top = value(ui, "_v.viewport")
+    assert value(ui, "_v.at_end") is False and top[0] == 1
+    ui.eval(f"{S}.note('eight\\nnine'); {S}.flush()")
+    ui.idle()
+    assert value(ui, "_v.viewport") == top
+
+
 def test_a_long_conversation_loses_its_oldest_entries(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
     ui.eval("ed.options.process_output_limit = 1000")

@@ -2453,6 +2453,44 @@ export async function runSmoke(
         tail !== null && tail.picture > 40 && tail.cell && tail.scroll <= 1,
         { tail, before, beforeLines, after: await pyText("(_as.buffer.line_count, _as.state)") },
       );
+      // A turn that streams in: thoughts, tool calls and a long answer arrive faster than
+      // the frontend draws them. The conversation, which was at its end, follows them, and
+      // its cell stays in view at the bottom of the window throughout.
+      const cellPlace = () =>
+        js<{ cell: boolean; scroll: number } | null>(
+          `(() => { const cell = document.querySelector('.rig-inline-minibuffer'); const window = cell && cell.closest('.rig-scroller'); if (!window) return null;
+            const box = window.getBoundingClientRect(); const c = cell.getBoundingClientRect();
+            return { cell: c.top >= box.top - 1 && c.bottom <= box.bottom + 1, scroll: Math.round(window.scrollHeight - window.clientHeight - window.scrollTop) }; })()`,
+        );
+      await control.eval(
+        "def _burst():\n" +
+          "    u = lambda kind, **f: _as._update({'sessionId': _as.session_id, 'update': {'sessionUpdate': kind, **f}})\n" +
+          "    steps = []\n" +
+          "    for n in range(40):\n" +
+          "        steps.append(lambda n=n: u('agent_thought_chunk', content={'type': 'text', 'text': f'Weighing route {n}. ' * 6}))\n" +
+          "        steps.append(lambda n=n: u('tool_call', toolCallId=f'burst{n}', title=f'Ran rg -n pattern{n} src/', kind='execute', status='completed'))\n" +
+          "        steps.append(lambda n=n: u('agent_message_chunk', content={'type': 'text', 'text': f'\\n\\n**Point {n}.** ' + 'The argument extends to this case as well. ' * 8 + '\\n\\n- first\\n- second\\n'}))\n" +
+          "    for i, step in enumerate(steps):\n" +
+          "        ed.loop.call_later(0.004 * i, step)\n" +
+          "    ed.loop.call_later(0.004 * len(steps) + 0.05, _as.flush)\n" +
+          "_burst()",
+      );
+      const during: ({ cell: boolean; scroll: number } | null)[] = [];
+      for (let i = 0; i < 12; i++) {
+        await frames(4);
+        during.push(await cellPlace());
+      }
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await settle();
+      await frames(10);
+      await settle();
+      const burst = await cellPlace();
+      await shot("6-agent-tail-burst");
+      check(
+        "agent.a_turn_that_streams_in_keeps_the_cell_at_the_bottom",
+        burst !== null && burst.cell && burst.scroll <= 1,
+        { burst, during, lines: await pyText("_as.buffer.line_count") },
+      );
       await control.call("engine.call", "view.toggle_workbench", []);
       await settle();
       await control.eval(

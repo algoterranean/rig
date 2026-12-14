@@ -195,7 +195,8 @@ class Session:
             viewport = self.layout(view).viewport()
             if self._reported.get(view.id) != viewport:
                 self._reported[view.id] = viewport
-                self.client.notify("view.viewport", view.id, *viewport)
+                at_end = viewport[1] >= view.line_count
+                self.client.notify("view.viewport", view.id, *viewport, at_end)
 
     def ack(self) -> None:
         """Acknowledge every batch received so far (when not acknowledging automatically)."""
@@ -493,7 +494,9 @@ class Session:
                 first, last = min(mono.missing), max(mono.missing)
                 mono.missing.clear()
                 self._reported.pop(view_id, None)  # the real viewport is reported again after
-                self.client.notify("view.viewport", view_id, first, last, mono.height)
+                # The view has not moved: whether its end is in view is as it was.
+                at_end = mono.viewport()[1] >= model.line_count
+                self.client.notify("view.viewport", view_id, first, last, mono.height, at_end)
                 raise NotReady(f"lines {first} to {last}")
             self._report_viewports()
             return result

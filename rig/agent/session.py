@@ -1608,9 +1608,11 @@ class Session:
     def flush(self) -> None:
         """Write the entries that changed to the buffer, and nothing else.
         A view whose last line was in sight stays at the end, and a view
-        that was scrolled back stays where it is.  Two writes may come
-        before the frontend has said where the first one left a view: such
-        a view stays at the end too."""
+        that was scrolled back stays where it is.  Writes may come faster
+        than the frontend draws them: a view whose frontend last said that
+        it was at the end of its text, though that text was some writes
+        ago, stays at the end too, as does one that has not answered since
+        the last write took it there."""
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -1636,7 +1638,7 @@ class Session:
             if seen is None:
                 follows = at_end
             else:
-                follows = seen[1] >= last or unanswered
+                follows = seen[1] >= last or view.at_end is True or unanswered
             if follows:
                 following.append((view, at_end))
                 awaited[view.id] = seen
