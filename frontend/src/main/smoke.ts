@@ -1842,6 +1842,26 @@ export async function runSmoke(
           afterX.join("|") === "icon.png" && left === 1 && none === 0,
         { previews, afterX, left, none },
       );
+      // A command that the agent offers and a reference to a file are bold, on a tint of
+      // their own, as they are typed; an @ that names nothing is drawn as words (doc/ACP.md 10.4).
+      await control.eval("_as.cell.text = '/review read @notes.md, not @nothing'");
+      await frames(4);
+      await settle();
+      const tokens = await js<Record<string, [string, string]> | null>(
+        `(() => { const view = document.querySelector('.rig-inline-centred .rig-view'); if (!view) return null;
+          const found = {}; for (const el of view.querySelectorAll('.rig-line span')) {
+            const style = getComputedStyle(el); found[el.textContent.trim()] = [style.fontWeight, style.backgroundColor]; }
+          return found; })()`,
+      );
+      await shot("agent-references");
+      await control.eval("_as.cell.text = ''");
+      await settle();
+      const marked = (name: string) => tokens?.[name]?.[0] === "700" && tokens?.[name]?.[1] !== tokens?.["read"]?.[1];
+      check(
+        "agent.a_command_and_a_reference_are_drawn_bold_on_a_tint",
+        tokens !== null && marked("/review") && marked("@notes.md") && tokens["read"]?.[0] !== "700" && !marked(", not @nothing"),
+        tokens,
+      );
       // Once the agent says how full the context is, a ring beside the effort fills that far.
       // The update is given to the session as the agent's would be, with no turn: a turn
       // would add lines to the conversation, which the checks below click among.

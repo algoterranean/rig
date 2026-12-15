@@ -2354,6 +2354,53 @@ def test_the_completer_of_the_input_cell(ui: HeadlessUI, project: Path) -> None:
     assert value(ui, f"{S}.cell.view.cursor.line") == 2
 
 
+def test_a_command_and_a_reference_are_drawn_as_they_are_typed(
+    ui: HeadlessUI, project: Path
+) -> None:
+    # What stands for something is in a face of its own while it is typed,
+    # and in the message that it becomes; what names nothing is words
+    # (doc/ACP.md 10.4).
+    (project / "src").mkdir()
+    (project / "src" / "marker.py").write_text("x = 1\n")
+    start(ui, project)
+    until(ui, lambda: value(ui, f"len({S}.commands)") == 2)
+
+    def drawn(where: str) -> list[str]:
+        return value(
+            ui,
+            f"sorted(({where}).buffer[s.start:s.end] for b in [({where}).buffer] "
+            f"for layer in b.layers for s in layer if s.get('face') == 'agent-reference')",
+        )
+
+    ui.type("/review @src/mark")
+    assert drawn(f"{S}.cell") == ["/review"]
+    ui.type("er.py, not @nothing")
+    assert drawn(f"{S}.cell") == ["/review", "@src/marker.py"]
+    # A command that the agent does not offer is words.
+    ui.eval(f"{S}.cell.text = '/nothing @src/marker.py'")
+    assert drawn(f"{S}.cell") == ["@src/marker.py"]
+    ui.eval(f"{S}.cell.text = '/review @src/marker.py, not @nothing'")
+    ui.keys("<return>")
+    wait_for(ui, "idle")
+    assert drawn(S) == ["/review", "@src/marker.py"]
+    assert drawn(f"{S}.cell") == []
+
+
+def test_the_prompt_area_draws_a_reference_as_the_cell_does(ui: HeadlessUI, project: Path) -> None:
+    ui.eval("ed.options.agent_input = 'prompt'")
+    (project / "notes.txt").write_text("hello\n")
+    start(ui, project)
+    ui.keys("i")
+    ui.type("read @notes.txt and @nothing")
+    found = value(
+        ui,
+        "[(s.start, s.end) for s in _f.prompts[-1].buffer.layer('minibuffer-faces') "
+        "if s.get('face') == 'agent-reference']",
+    )
+    assert found == [(5, 15)]
+    ui.keys("C-g")
+
+
 def test_the_cost_is_at_the_right_of_the_status_bar(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
 

@@ -1378,3 +1378,29 @@ def test_a_picture_in_an_agents_message_is_an_entry_of_its_own() -> None:
     transcript.apply(acp.AgentMessageChunk(acp.Image(PNG, "image/png"), "m1"))
     assert [entry.kind for entry in transcript.entries] == ["agent", "shown"]
     assert whole(transcript) == "Here it is:\n\n[image]\n"
+
+
+def test_a_prompt_draws_its_command_and_references_as_the_cell_did() -> None:
+    # The parts are where they are in the text that was sent, and the
+    # message's first lines, which are left out, do not move them (ACP 10.4).
+    transcript = Transcript("A")
+    transcript.header(["A · /work"])
+    text = "\n/review @rig/git.py.\nthen @notes.txt"
+    transcript.user(text, marked=[(1, 8), (9, 20), (27, 37)])
+    drawn = transcript.draw(transcript.entries[1])
+    shown = [
+        drawn.text[start:end]
+        for start, end, props in drawn.marks
+        if props.get("face") == "agent-reference"
+    ]
+    assert shown == ["/review", "@rig/git.py", "@notes.txt"]
+    # Each is after the ground, so that its face is drawn over it.
+    faces = [props.get("face") or props["line"]["face"] for _, _, props in drawn.marks]
+    assert faces.index("agent-reference") > faces.index("agent-user-message")
+
+
+def test_a_prompt_with_nothing_marked_has_no_reference_marks() -> None:
+    transcript = Transcript("A")
+    transcript.user("@nothing here")
+    drawn = transcript.draw(transcript.entries[0])
+    assert all(props.get("face") != "agent-reference" for _, _, props in drawn.marks)

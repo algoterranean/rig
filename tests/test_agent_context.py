@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from rig.agent.context import Prompt, Selection, selection_block, token
+from rig.agent.context import Prompt, Selection, marked, selection_block, token
 
 
 @pytest.fixture
@@ -253,3 +253,53 @@ def test_the_files_that_words_name_are_listed_once_with_their_tokens(root: Path)
         ('@"my notes.txt"', root / "my notes.txt"),
     ]
     assert attached_files("no tokens", root) == []
+
+
+# -- what is drawn as a command or a reference (doc/ACP.md 10.4) --------------------------
+
+
+def drawn(text: str, root: Path, **given: object) -> list[str]:
+    """The parts of TEXT that `marked` draws in a face of their own."""
+    selections: dict[str, Selection] = given.get("selections", {})  # type: ignore[assignment]
+    commands: set[str] = given.get("commands", set())  # type: ignore[assignment]
+    return [text[start:end] for start, end in marked(text, root, selections, commands)]
+
+
+def test_a_command_that_the_agent_offers_is_drawn_at_the_start(root: Path) -> None:
+    assert drawn("/linear alg-224", root, commands={"linear"}) == ["/linear"]
+
+
+def test_a_command_that_the_agent_does_not_offer_is_words(root: Path) -> None:
+    assert drawn("/nothing here", root, commands={"linear"}) == []
+
+
+def test_a_command_is_drawn_only_at_the_start(root: Path) -> None:
+    assert drawn("run /linear", root, commands={"linear"}) == []
+    assert drawn(" /linear", root, commands={"linear"}) == []
+
+
+def test_a_token_that_names_a_file_is_drawn_without_the_sentence_end(root: Path) -> None:
+    assert drawn("Read @rig/git.py.", root) == ["@rig/git.py"]
+
+
+def test_a_quoted_token_is_drawn_with_its_quotes(root: Path) -> None:
+    (root / "my notes.txt").write_text("x\n")
+    assert drawn('See @"my notes.txt", then', root) == ['@"my notes.txt"']
+
+
+def test_a_token_of_a_kept_selection_is_drawn(root: Path) -> None:
+    kept = Selection("rig/git.py", (root / "rig/git.py").as_uri(), 10, 20, "text")
+    text = f"Why {kept.token}?"
+    assert drawn(text, root, selections={kept.token: kept}) == ["@rig/git.py:10-20"]
+
+
+def test_a_token_that_names_nothing_is_not_drawn(root: Path) -> None:
+    assert drawn("Mail me @home or @rig/none.py", root) == []
+
+
+def test_what_is_drawn_is_what_is_sent_as_a_link(root: Path) -> None:
+    text = "/linear compare @rig/git.py with @notes.txt, @nothing"
+    parts = drawn(text, root, commands={"linear"})
+    assert parts == ["/linear", "@rig/git.py", "@notes.txt"]
+    linked = [block["name"] for block in Prompt(text).blocks(root) if block["type"] != "text"]
+    assert ["@" + name for name in linked] == parts[1:]
