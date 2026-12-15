@@ -339,7 +339,11 @@ the ground of a row's face, `rule`, which is `top` and draws a rule
 across the top of the row, and `fit`, which is `true` where the ground of
 the row's face is as wide as its text and not the row: the rows of one
 block, from the row with `corners` at its top to the one with them at its
-bottom, are then as wide as the widest of them) and the line's gutter
+bottom, are then as wide as the widest of them, and `button`, which is
+`{"command": [name, args...], "title": ..., "icon": ...}` and is a button
+at the right of the row, inside its ground and after its text, that a
+click runs the command on: the button of a queued prompt, doc/ACP.md 9.3;
+a frontend that draws no buttons leaves it out) and the line's gutter
 marks (`gutter`, below). Each run is one of:
 
 - `[offset, text, face_id]`: text. `offset` is where the run's text starts
@@ -836,7 +840,9 @@ Two mechanisms, deliberately separate:
   `before_text`/`after_text` for virtual text, `display` to show an inline
   object such as an image in place of the text, `gutter` to put a mark in a
   gutter column on the span's first line (4.3), and `line` for
-  paragraph-level attributes and for blocks drawn below the line (4.3). Used for
+  paragraph-level attributes and for blocks drawn below the line (4.3), and
+  `plain` for text that the decoration providers below do not colour, such as
+  a command that a conversation shows in a buffer of Markdown. Used for
   search matches, diagnostics, clickable text. Stored in a sorted list per
   layer at first; an interval tree if profiling asks for it.
 - **Decoration providers** compute faces on demand for a range of lines and

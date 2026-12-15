@@ -649,6 +649,7 @@ used.
 | key | shortcut, hotkey, keybinding (in the interface) |
 | command | action (in a label) |
 | the meta bar, the status bar | the title bar, the footer |
+| ticket (of Linear, WORKSPACE 5.8) | issue, task |
 
 **W3. Labels are in sentence case.** "Stage all", "Search everything",
 "No symbols". The application menu and the native context menus are the

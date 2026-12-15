@@ -479,7 +479,13 @@ runs and while none does.
 
 A prompt that is submitted while a turn runs depends on the profile's `busy`
 field. With `queue`, the prompt is kept and shown as "queued", and is sent
-when the turn ends. `agent.unqueue` takes it back into the input cell. With
+when the turn ends. `agent.unqueue` takes it back into the input cell: the
+queued prompt that the cursor is on, or else the one that was queued last.
+In the Electron frontend each queued prompt has a button with the sign of
+stop at the lower right corner of its ground, on the row that says
+"· queued", which runs `agent.unqueue` on that prompt (ALG-219, asked for
+by the owner). A prompt that has been sent has no button. The terminal
+frontend draws no button, and the key does the same there. With
 `send`, the prompt is sent at once, which the Antigravity CLI treats as
 steering of the running turn.
 
@@ -601,7 +607,16 @@ being typed.
   as `yank` does (section 31).
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
-  It is kept in memory only. `rig/history.py` writes every named history to
+  So do the arrows, as at a shell's prompt (ALG-232): `<up>` on the cell's
+  first row goes back a prompt, and `<down>` on its last row comes forward
+  one. Elsewhere in the cell they move by a row. A prompt that is brought
+  back has the cursor at the end of its first line, so that the next `<up>`
+  goes on to the one before. Past the newest prompt is what was being typed
+  when `<up>` or `M-p` was first pressed, so that a draft is not lost. While
+  the cell holds a prompt as it was brought back, the arrows go on through
+  the prompts even where it has candidates, as `/compact` does; once it is
+  changed, they choose among the candidates again.
+  The list is kept in memory only. `rig/history.py` writes every named history to
   `history.json` while `history_persist` is on, which is the default, and a
   prompt is part of a conversation (A10). Section 17 describes the change
   that keeps this list out of the file. The prompt area uses the same list,
@@ -629,7 +644,7 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.send` | `<return>` in the input cell | Sends the prompt. |
 | `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
 | `agent.cancel` | `C-c C-c` | Cancels the turn. |
-| `agent.unqueue` | `C-c C-u` | Takes the queued prompt back into the input cell. |
+| `agent.unqueue` | `C-c C-u` | Takes a queued prompt back into the input cell: the one that the cursor is on, or else the last. The button of a queued prompt runs it on that prompt. |
 | `agent.allow`, `agent.allow_always` | `a`, `A`; `C-c C-a` in the cell | Answers the oldest permission request. |
 | `agent.reject`, `agent.reject_always` | `r`, `R`; `C-c C-r` in the cell | Answers the oldest permission request. |
 | `agent.answer` | `C-c i y` outside a conversation too | Asks about the oldest permission request in the prompt area, from any buffer. |
@@ -695,7 +710,7 @@ are drawn as they are.
 | M2 | The parser is that of the preview, `rig/markdown.py`. A piece of text that it gives has its line and its offset, so everything on a line of a paragraph or a heading that is not in such a piece is markup, and is hidden. | No second parser to keep. CommonMark's rules for emphasis are not simple, and a parser of its own here would differ from the preview's. |
 | M3 | Bold, italic, struck-out text, code, headings, links, lists, task lists, quotes, rules and code blocks are drawn. A table and maths in TeX are typeset by a frontend that can (M12, M13). HTML is left as it was written. | A table whose pipes were hidden would lose its columns, so a table is drawn whole or as written, and never in between. |
 | M4 | A list keeps its indent and its numbers. A bullet `-`, `*` or `+` is drawn as `•`, a task's box as `☐` or `☑`, a quote's `>` as `▎`, and a rule as a line of `─`. A heading's `#`s and the fences of a code block are hidden, but for the name of the block's language. | What is hidden takes no room, and what stands for a mark takes one column, so the text stays where it was written in the line. |
-| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it is a hand (the face `clickable`, which every theme has, sets `pointer`) and shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`; any other address is refused with a message. A right click shows a menu: open the link, copy its address, copy its text. | The user asked for both (section 24, question 10). The agent chooses the address, so only a web address is opened: a `file:` address, a `javascript:` one or an application's own scheme is not. |
+| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it is a hand (the face `clickable`, which every theme has, sets `pointer`) and shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`. A right click shows a menu: open the link in the browser, copy its address, copy its text. A name of a file is a link to the file when the file exists, and is otherwise left as it was written (`rig/agent/filelinks.py`). The names are those in code (`` `doc/ACP.md` ``) and the addresses of Markdown links that are not web addresses (`[the doc](doc/ACP.md)`). A relative name is looked up in the session's directory, the project's root or the session's worktree. An absolute name, or one that begins with `~`, is looked up where it says. A directory is not a link. A name may end in a line, and a column: `rig/window.py:160`, `rig/window.py:160:5`, or `#L160` in an address. Such a link is drawn as a web address is, with the file's path in `help`. A click, or `<return>`, opens the file in Rig at that line, and a right click shows the menu for a file: open the file, copy its path, copy the text. Each item of the two menus is also a command, which acts on the link at the cursor: `agent.open`, `agent.copy_link_address` (the address, or the file's path) and `agent.copy_link_text` (doc/INTERFACE.md X16). A name is looked up once, when its line has ended, away from the loop. The answer is kept with the message, and the message is drawn again when a file is found. Any other address, such as `file:`, `javascript:` or an application's own scheme, is refused with a message. | The user asked for both kinds of link (section 24, question 10). The agent chooses the address, so the system runs nothing that it names: a web address goes to the browser, and a file is only read, into a buffer of the editor. A `file:` address is still refused, because it could name a program. A name is looked up once, because a message is drawn again as each piece of it arrives (M10). A file that the agent makes after it names the file is not linked: the user chose that (section 24, question 10). |
 | M6 | A picture is not drawn. Its description is shown between brackets in the face `link`. | As M5: no address is fetched. |
 | M7 | A message is cut into **chunks** at blank lines, and each chunk is parsed on its own and remembered, by its text. A blank line in a fenced code block does not cut, nor does one before an indented line, which may go on with the list above it. | A message arrives in pieces and is drawn again for each (10.3). A piece changes the last chunk alone, so the cost of drawing is that of the last chunk, and not of the whole message. |
 | M8 | Where a message was cut is kept with its entry (`Entry.chunks`), and only the lines that arrived since are looked at. | A message of megabytes is not looked at whole for each piece (F15). |
@@ -732,6 +747,15 @@ for by the user, after the Markdown of 10.7.
   in a tool's line the command that is run or the words in quotes. A
   face's `family` may name a generic family, such as `system-ui` or
   `monospace`, which is then not quoted.
+- **A command is coloured as a shell script.** The command of a tool call
+  that runs one is in the faces that the mode `shell` gives it, over
+  `agent-literal`: its strings, comments, variables and builtins in the
+  theme's faces of syntax, from the parse tree of `bash` where the grammar
+  can be loaded and from the mode's table otherwise. The user asked for it
+  in ALG-231. A command longer than 10,000 characters is not coloured
+  (`COMMAND_COLOURS`). A tool call's line is not Markdown: its span is
+  `plain` (ENGINE 5.4), so the colours of the mode's Markdown are not laid
+  under it, and the backticks and stars of a command are not code or bold.
 - **No headings and no dots.** A message has no line that names who said
   it, and nothing is drawn before it. The user's messages are on a ground
   of their own, which sets them apart. Each message once began with a
@@ -799,6 +823,14 @@ manner, in a section below the parent".
   a row of the box: "▸ Edited demo.txt +2", its verb dim and the rest in
   the text's colour. A command is in the font of
   fixed widths, as are the words in quotes of another title.
+- **A long title is cut.** The user asked for this: "I don't need to see
+  the full command in the main chat unless I click on it to expand and view
+  the entire command; trim the initial displayed command to 1 or 2 lines"
+  (ALG-230). A tool call's line, the line of a group of one or a row of a
+  box, shows at most 160 characters of its title, about two lines, and
+  ends in "…" where it is cut (doc/INTERFACE.md T6). Opened, it shows the
+  whole title. A tool call that a request waits on is open, so the whole
+  command is read before it is allowed.
 - **A tool call's row opens** its details, under it in the box: the
   options of a request that waits on it, the file it worked on (a click
   opens the file at the line), the files it changed under unsaved text,
@@ -1514,7 +1546,16 @@ Each has the default that this document was written with.
     user: "clicking on a link provided by the model should open a browser
     to that URL", and "right clicking on a URL should open a context menu
     with some options (like copy URL)". Only `http` and `https` addresses
-    are opened.
+    are opened. On 2026-12-14 (ALG-223) the user asked that a file named in
+    an agent's message be a link: "literal references in model responses
+    that refer to a file should be hyperlinked so that the user can click
+    on the files and view them. verify the file exists to determine that
+    there should be a hyperlink." The user chose the names in code and in
+    the addresses of Markdown links, and not bare names in the text. A name
+    is looked up in the session's directory, and an absolute name wherever it
+    is. It is looked up once, when the message is drawn. A line is part of a
+    name. A right click shows a menu for the file. A directory is not a
+    link.
 
 ## 25. Sources
 
@@ -2428,8 +2469,17 @@ and the marks in the gutter up to date.
 plan. An entry is only ever added at the end of a conversation, and what a
 turn still says must go above a prompt that waits.
 
-- Several prompts can be queued. `agent.unqueue` takes back the one that was
-  queued last, and puts it in front of what is typed in the input cell.
+- Several prompts can be queued. `agent.unqueue` takes back the one that the
+  cursor is on in the conversation, or else the one that was queued last,
+  and puts it in front of what is typed in the input cell. Each queued
+  prompt has a key, which `Session.queued_keys` holds in the order of
+  `Session.queued`. The button of a prompt names the conversation and the
+  key, not the place in the queue, so a click that arrives after an earlier
+  prompt was sent still takes the prompt that it was on; a click on a
+  prompt that has been sent says so and takes nothing (ALG-219).
+- The prompt is put back into the input cell and is not thrown away, so
+  that a click by mistake loses neither the words nor the attachments
+  (AT14). P7 asks for this: undo is better than a question.
 - The oldest queued prompt is sent when the turn ends, whatever the stop
   reason was, and the others wait for its turn. A turn that the user
   cancelled also ends, so `agent.unqueue` comes before `agent.cancel` for a

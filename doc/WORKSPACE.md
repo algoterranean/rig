@@ -41,7 +41,7 @@ All by the user, 2026-11-27, unless a reason says otherwise.
 |---|---|---|
 | W1 | The sidebars are native Electron widgets, not buffers shown in regions. | Closest to how VS Code feels: rows that hover, buttons on a row, context menus. |
 | W2 | The engine owns what the sidebars show and do: the project list, directory listings, git state and every action. The frontend draws and asks. | One source of truth; commands, keys and Python reach the same actions as the mouse (ENGINE D5 and D17 are the same split). |
-| W3 | The details sidebar is split at half its height: the file tree above, git status below. The project sidebar lists projects. | |
+| W3 | The details sidebar is split at half its height: the file tree above, git status below. The project sidebar lists projects. When the project is connected to Linear, a third pane, the Linear panel, is below the git panel, and the three panes share the height in thirds (W20). | ALG-222 added the third pane. |
 | W4 | Modelines stay. The status bar is one strip for the frame and shows frame-wide things. | `CLAUDE.md`: the status bar is not the modeline. |
 | W5 | Editor tabs are per window, as in VS Code. | |
 | W6 | In scope: tabs, git actions with side-by-side diffs, session restore. Out: section 1's non-goals. | |
@@ -58,6 +58,12 @@ All by the user, 2026-11-27, unless a reason says otherwise.
 | W17 | A conflict is resolved in the one buffer that has git's markers, with a minor mode. There is no merge view of three panes. | Proposed in ALG-40. It needs no new layout, and the file on the disk is what the buffer shows. |
 | W18 | `diff.take` works in `git.diff`, where it reverts one block to git's version. `diff.give` is refused there. | Proposed in ALG-40. It is an ordinary edit that `undo` reverses. Staging by block is ALG-37. |
 | W19 | The option `diff_ignore_whitespace` makes lines that differ only in blanks the same. It is off by default. | Proposed in ALG-40. A file that was indented again is otherwise one block from top to bottom. |
+| W20 | A project is connected to Linear when its `.rig/settings.toml` names a Linear team in `linear_team`. The panel of its tickets is then the third pane of the details sidebar. Without a team, the panel is not shown. | By the owner, 2026-12-14 (ALG-222). A project that does not use Linear gives no space to it. |
+| W21 | The API key is in the user's own settings (`linear_api_key`) or in the variable `LINEAR_API_KEY`, and never in a project's file. A project's file may not set it. | By the owner, 2026-12-14. A project's file is checked into its repository. |
+| W22 | The panel lists the open tickets of the team, or of one Linear project of the team (`linear_project`), whoever they are assigned to. A ticket is open when its state is not of the type completed or canceled. | By the owner, 2026-12-14. |
+| W23 | The tickets are grouped by their state, in sections that fold, as the git panel's are. A ticket's line is its identifier, its title and its priority. | By the owner, 2026-12-14. |
+| W24 | A click on a ticket, or `RET`, opens the ticket's page in the browser. | By the owner, 2026-12-14. Starting work on a ticket from the panel is left for later. |
+| W25 | The tickets are read again every `linear_refresh_minutes` (5), when the project changes, and by a refresh button or `g`. The engine reads them in the background and never waits for the network. | Proposed in ALG-222. Linear's limit on requests is far above one every few minutes. |
 
 ## 3. Words
 
@@ -208,8 +214,8 @@ Decided by the user, 2026-11-28.
 | project  |          |                                      | options  |
 | sidebar  +----------+             main area                | sidebar  |
 |          | git      |                                      |          |
-|          |          +--------------------------------------+          |
-|          |          |  bottom panel                        |          |
+|          +----------+--------------------------------------+          |
+|          | Linear   |  bottom panel                        |          |
 +----------+----------+--------------------------------------+----------+
 | status bar                                                            |
 +-----------------------------------------------------------------------+
@@ -594,6 +600,102 @@ One strip across the bottom of the frame.
   tooltip says why a tree is off. Where the mode names no grammar there is
   nothing to turn on: it is greyed and is not a button.
 
+### 5.8 Details sidebar: Linear (ALG-222)
+
+The Linear panel lists the open tickets of the project's Linear team, each
+with its state, below the git panel. It is shown only for a project that
+names a team (W20).
+
+- **The connection** is made by two settings in the project's
+  `.rig/settings.toml`, and by the key in the user's own settings:
+
+  ```toml
+  [options]
+  linear_team = "ALG"     # the team's key or its name
+  linear_project = "rig"  # optional: one Linear project of the team
+  ```
+
+  `linear_team` and `linear_project` are options that a project may set.
+  Set in the user's own file, they apply to every project that does not
+  set them. `linear_api_key` is the user's personal API key. A project's
+  file may not set it (W21). When it is empty, the engine uses the
+  variable `LINEAR_API_KEY` of its own environment. The settings view
+  draws the key's field as a field of a password, and the help of an
+  option does not show its value.
+- **What is listed** is every ticket of the team (or of the Linear
+  project, when `linear_project` is set) whose state is not of the type
+  completed or canceled, whoever it is assigned to (W22). At most 250
+  tickets are read. When there are more, the panel says that the first
+  250 are listed.
+- **The sections** are the states, one section for each state that has a
+  ticket in it. They are in the order of the work: the states of the type
+  started (In Progress, In Review), then unstarted (Todo), then backlog,
+  then triage. States of one type are in Linear's own order. A heading is
+  the state's name and the number of its tickets, as the git panel's
+  headings are (W23).
+- **A ticket's line** is its identifier, its title, and its priority at
+  the right. The identifier is in `dim`, because it is secondary to the
+  title (C5). The priority is the word that Linear uses ("Urgent",
+  "High", "Medium", "Low"), and a ticket without a priority has none.
+  "Urgent" is in the face `warning`, because such a ticket needs
+  attention soon (C4); the word itself tells it apart without the colour
+  (C2). The other priorities are in `dim`. Within a section, the tickets
+  are in the order of their priority, urgent first and those without one
+  last, and then by their number, newest first. The tooltip of a line
+  gives the whole title, the state, the priority and the assignee.
+- **A line is never wrapped.** A title that does not fit is cut at its
+  end, and the priority stays at the right.
+- **Folding.** A click on a heading, or `TAB` on any line of its section,
+  folds it, as in the git panel. Which sections are folded is kept by the
+  frontend for each project for the session.
+- **The keyboard.** `view.focus_linear` gives the panel the keyboard, as
+  does a click in it. It has no key by default. `Escape` gives the keyboard
+  back to the text. While the panel has it, these keys are the panel's:
+
+  | Key | Does |
+  |---|---|
+  | `n`, `p`, `<up>`, `<down>` | move to the next or previous line |
+  | `<home>`, `<end>` | move to the first or last line |
+  | `<right>`, `<left>` | on a heading, unfold or fold its section; `<left>` on a ticket goes to its heading (X3) |
+  | `TAB` | fold or unfold the section |
+  | `RET` | open the ticket in the browser; on a heading, fold or unfold it |
+  | `g` | read the tickets again |
+
+- **Opening a ticket.** `linear.open` takes a ticket's identifier and
+  opens the ticket's page in the browser, as `browse_url` opens a link
+  (W24). A click on a line runs it.
+- **Reading.** The engine asks Linear's GraphQL API
+  (`https://api.linear.app/graphql`) for the tickets, in a thread, so that
+  nothing waits for the network (W25). It asks again every
+  `linear_refresh_minutes` (5) while a frame shows the project, when a
+  frame changes to the project and its list is older than that, when the
+  team, the Linear project or the key changes, and when `linear.refresh`
+  runs: the refresh button beside the pane's heading, or `g`. While a read
+  is under way, the list that is there stays, and the refresh button is
+  disabled with the tooltip "Reading the tickets".
+- **What the panel says instead of tickets.** Each says what to do, with a
+  button where there is one (F3):
+
+  | When | The panel says | Button |
+  |---|---|---|
+  | No key is set | "No Linear API key. Set one in your user settings." | Open settings, which opens the settings view at `linear_api_key` |
+  | The first read is under way | "Reading the tickets…" | |
+  | Linear refused the key | "Linear refused the API key. Set another in your user settings." | Open settings |
+  | Linear could not be reached, or gave an error | "Linear could not be reached: *what was said*." The old list stays under it, if there is one. | Try again (`linear.refresh`) |
+  | The team is not found | "Linear has no team called *ALG*." | Open settings, at `linear_team` |
+  | No ticket is open | "No open tickets." | |
+
+- **The key is kept to the engine.** It is sent to Linear in the header
+  `Authorization` and nowhere else. It is not written to the log or in a
+  message, and an error from Linear is shown without the request.
+- **The terminal frontend** has no panel (PL2). `linear.open` and
+  `linear.refresh` work in it as commands.
+
+Left for later: starting work on a ticket from the panel, as `/linear`
+does (a worktree and a session with an agent); a ticket's branch, pull
+request (ALG-221) or session on its line; folding the whole pane under its
+heading; keeping the folds for the next time that the editor starts.
+
 ## 6. Protocol
 
 A frontend that draws the workbench claims the capability `workbench` when
@@ -608,13 +710,15 @@ Engine to frontend, in `redraw`:
 | `["workspaces", [{"id", "name", "root", "current", "unsaved", "waiting", "folders", "git_folded"}]]` | The project list, in order. `waiting` is how many of the project's sessions with agents wait for the user (5.3). It was added without a new protocol version (STABILITY 5.2), so a frontend takes a project that has no `waiting` as one with none. `folders` is the directories open in the project's file tree, as a frontend last reported them: a frontend that has not shown the project yet opens those. `git_folded` is the sections folded in its git panel, kept in the same way. `buffers` is the project's rows of buffers, each `{"name", "modified", "active", "path", "git", "kind"}`, where `kind` is `agent` for the conversation of a session with an agent, which the sidebar shows in the accent's colour. |
 | `["status", left, right]` | The status bar's items at each end: `{"text", "command", "title"}`, the last two optional. Clicking an item with a `command` runs it. An item may also have `icon`, the name of a picture to draw in place of the text (`tree-sitter` is the only one), and with it `on`: in colour if true, greyed if not. A frontend that draws no pictures shows the text. An item may have `face`, the name of a face for its text where that is not the status bar's own (`agent-unguarded`, doc/ACP.md 11.3). The engine may keep `args` in an item, which it passes to the item's command. The middle of the bar is the `message` events there have always been. |
 | `["git", {"top", "branch", "head", "upstream", "ahead", "behind", "staged", "changes", "untracked", "conflicted", "head_subject", "upstream_subject", "recent", "stashes", "unpulled", "unpushed"} or null]` | The repository the current project is in; `null` when it is in none, or git has not answered yet. Each of the first four lists is of `{"path", "state"}`, the path from the repository's `top`; a state is `modified`, `added`, `deleted`, `renamed`, `copied`, `untracked` or `conflicted`. `recent`, `unpulled` and `unpushed` are lists of commits, newest first: `{"hash", "subject", "refs"}`, where `hash` is abbreviated and each of `refs` is `{"name", "kind"}` with a kind of `current`, `local`, `remote`, `remote-head` or `tag`. `stashes` is a list of `{"ref", "subject"}`. |
+| `["linear", {"team", "reading", "hint", "action", "groups", "more"} or null]` | The Linear panel of the current project (5.8); `null` when the project names no Linear team, and the panel is not shown. `reading` is true while the tickets are read. `hint` is what the panel says, or null: in place of the tickets when `groups` is empty, and above them when a read failed and the old list stays. `action` is the button under the hint, `{"label", "command", "args"}`, or null. `groups` is a list of `{"name", "type", "tickets"}`, one for each state, in order; each ticket is `{"id", "title", "priority", "priority_label", "state", "assignee"}`, where `id` is the identifier (`ALG-222`), `priority` is 0 (none) to 4 (low), `priority_label` is Linear's word for it and `assignee` may be null. A ticket has no address: `linear.open` takes its `id`. `more` is true when there were more open tickets than the 250 listed. |
 | `["files_changed", workspace]` | Listings the frontend holds for this project may be out of date: ask again. |
 | `["outline", {"view", "name", "symbols"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, first, last]` in the order of the text, where `depth` is 0 for a symbol with no parent, and `first` and `last` are the lines of the whole symbol. `null` while the options sidebar is hidden or the outline is folded under its heading. Sent again when the window, the buffer or the symbols change. The frontend marks the row that holds the cursor itself: it has the cursor's line from `selections`, so that moving the cursor sends nothing more. |
 | `["context", {"title", "used", "size", "parts", "cost"} or null]` | The context panel at the top of the options sidebar (`doc/ACP.md` 30.5): how full the context of the conversation in the described window is. `null` while the options sidebar is hidden, and for a buffer that is not a conversation. Sent again when the figures change. |
 
 Two notifications outside `redraw`. `ui.focus("files")` asks the frontend
 to give the keyboard to its file tree, `ui.focus("git")` to its git panel,
-and `ui.focus("outline")` to its outline. `ui.fold_outline_rows()` asks it
+`ui.focus("outline")` to its outline, and `ui.focus("linear")` to its
+Linear panel (5.8). `ui.fold_outline_rows()` asks it
 to fold the rows at the top of its outline, or to unfold them if they are
 all folded (5.6).
 
@@ -1688,3 +1792,63 @@ Built as section 5.6 says, with these details.
   twist folding rows, the keyboard, and the outline going with the sidebar.
 - **Not done:** the outline's folded rows are not kept in the session; the
   kinds have letters and not icons; a row cannot be searched by typing.
+
+### The Linear panel (ALG-222)
+
+Built as section 5.8 describes, with these details.
+
+- **Where things are.** Engine: `rig/linear.py` reads the tickets, groups
+  them and describes the panel; `rig/std/linear.py` declares the four
+  options and the commands `linear.refresh`, `linear.open` and
+  `view.focus_linear`. Electron: `frontend/src/renderer/linearlines.ts`
+  has the lines and what a key does, as functions of the tickets alone, and
+  `linearpanel.ts` draws them.
+- **No new dependency.** The request is sent with `urllib`, in a thread
+  (`asyncio.to_thread`). One GraphQL query asks for the team, the Linear
+  project when one is named, and 100 tickets at a time. Asking for the
+  team and the project in the same query is how the panel can say that
+  one is missing, which an empty list of tickets cannot tell apart from a
+  team with no open tickets.
+- **The settings are read for the project, not for a buffer.**
+  `Projects.general(root)` gives what a project's file says, read once and
+  again when the file is saved. A value there comes before the global
+  value, so `linear_team` in the user's file connects every project that
+  does not name a team of its own.
+- **When the tickets are read.** `workbench.sync` describes the panel at
+  each update, and a read starts there when the list is due: never read,
+  read with another team, Linear project or key, or older than
+  `linear_refresh_minutes`. A timer looks every minute. The read is the
+  engine's own housekeeping, as the disk's is, so it is not listed among
+  the tasks of the status bar. An answer that comes after the settings
+  changed is dropped.
+- **What a failure keeps.** A refused key and a missing team empty the
+  list, because the list is not that project's any more. A network
+  failure keeps the old list under the message, with Try again.
+- **The key.** It is read from `linear_api_key`, then from
+  `LINEAR_API_KEY`. It is in the header `Authorization` of the request to
+  `https://api.linear.app/graphql` and nowhere else. An error is made from
+  what Linear or the network said, never from the request, and is raised
+  without its cause, so that a traceback in the log does not hold the
+  request either. An option can now be `secret` (SETTINGS S13): the
+  settings view draws a field of a password for it, and the help of an
+  option says "(set, not shown)".
+- **`settings.open` takes a setting's name**, and then shows that setting,
+  as the search of everything does. The panel's buttons use it.
+- **Folds are the frontend's**, for each project for the session, and are
+  not sent to the engine.
+- **Verification.** `tests/test_linear.py` has 24 tests. The unit tests
+  cover the grouping and its order, the query's variables, reading page
+  after page up to 250, what each failure says, and that the key is in no
+  failure and is sent in the one header. The integration tests drive an
+  engine through `HeadlessUI` with Linear's answers made up in the engine:
+  no panel without a team, the hint without a key, the tickets told by
+  state, a refused key, a missing team, a failure that keeps the list, a
+  change of team, a project's file that tries to set the key, `linear.open`,
+  and the key hidden in the settings and the help. `frontend/test/linearlines.test.ts`
+  has six tests of the lines and the keys. The smoke test has three checks:
+  the third pane with its lines, its colours and its height; a real click
+  and the keys; and the hint without a key.
+- **Not verified:** a real read from Linear inside the running editor (the
+  query was tried against Linear's API from Python while it was written);
+  a team with more than 250 open tickets; the look in a visible window by a
+  person; Linux and Windows.

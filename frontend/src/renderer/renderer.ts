@@ -562,6 +562,7 @@ rpc.onNotification("ui.focus", (what) => {
   if (what === "files") workbench.focusFiles();
   if (what === "git") workbench.focusGit();
   if (what === "outline") workbench.focusOutline();
+  if (what === "linear") workbench.focusLinear();
 });
 // `view.fold_outline_rows`: the rows at the top of the outline fold, or unfold.
 rpc.onNotification("ui.fold_outline_rows", () => workbench.outline.foldTopRows());
@@ -570,7 +571,7 @@ input.intercept = (event) => {
   if (mediaOverlay.key(event)) return true;
   const settingsKey = settingsView.key(event);
   if (settingsKey !== false) return settingsKey;
-  return workbench.git.key(event) || workbench.files.key(event) || workbench.outline.key(event);
+  return workbench.git.key(event) || workbench.linear.key(event) || workbench.files.key(event) || workbench.outline.key(event);
 };
 // A press of the mouse anywhere is the end of both.  (A click in either
 // gives it the keyboard again: that comes after the press.)
@@ -579,6 +580,7 @@ window.addEventListener(
   () => {
     workbench.files.setActive(false);
     workbench.git.setActive(false);
+    workbench.linear.setActive(false);
     workbench.outline.setActive(false);
   },
   true,
