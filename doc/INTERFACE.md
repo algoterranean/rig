@@ -236,7 +236,9 @@ has several sizes between these steps (section 13). When you touch one of
 them, move it to the nearest step.
 
 **T3. Two weights.** Regular is for everything. Bold is for headings, the
-active tab, and a count that needs attention (WORKSPACE 5.3). Weight is not
+active tab, a count that needs attention (WORKSPACE 5.3), and the tool of
+a conversation's line of a tool call, and the verbs of a group's line
+(ACP 10.9): what a reader scans a run of tool calls for. Weight is not
 used for emphasis in the chrome otherwise, and italic is used only for the
 theme's own faces, such as `comment`.
 

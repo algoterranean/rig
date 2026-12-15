@@ -27,6 +27,7 @@ from rig.agent.transcript import (
     option_keys,
     stop_reason,
     summary,
+    summary_pieces,
     tool_line,
     turn_took,
 )
@@ -132,9 +133,14 @@ def test_a_tool_call_is_one_line_that_is_drawn_again_when_it_changes() -> None:
     # that says what they did, and what of them wants the user's eye.
     assert whole(transcript) == "I will look.\n\nRead git.py:12, ran a command  failed\n"
     drawn = transcript.draw(call)
-    # The words that a click opens are in the text's colour; the status is
-    # only said, and is dim (doc/CONSISTENCY.md stage 2).
-    assert [(drawn.text[a:b], face) for a, b, face in drawn.spans] == [("failed", "agent-tool")]
+    # The words that a click opens are in the text's colour, with each verb
+    # bold (ALG-234); the status is only said, and is dim (doc/CONSISTENCY.md
+    # stage 2).
+    assert [(drawn.text[a:b], face) for a, b, face in drawn.spans] == [
+        ("Read", "agent-tool-name"),
+        ("ran", "agent-tool-name"),
+        ("failed", "agent-tool"),
+    ]
     assert [entry.ident for entry in transcript.take_changed()] == ["t1", "t2"]
 
 
@@ -346,7 +352,7 @@ def test_the_options_of_a_request_are_under_its_tool_call() -> None:
         ("r Reject", ("answer", "reject")),
         ("Allow for this file", ("answer", "file")),
     ]
-    assert faces(transcript, 0) == [("Edit", "agent-tool"), ("needs you", "agent-asking")]
+    assert faces(transcript, 0) == [("Edit", "agent-tool-name"), ("needs you", "agent-asking")]
     assert {key: option.id for key, option in option_keys(OPTIONS).items()} == {
         "a": "allow",
         "A": "always",
@@ -491,8 +497,10 @@ def test_what_is_literal_in_a_tool_call_is_in_a_face_of_fixed_widths() -> None:
     transcript.toggle_details(first)
     # The command that is run, and the output.
     assert faces(transcript, 0) == [
+        ("Ran", "agent-tool-name"),
+        ("fetched", "agent-tool-name"),
         ("waiting", "agent-tool"),
-        ("Ran", "agent-tool"),
+        ("Ran", "agent-tool-name"),
         ("ls -l", "agent-literal"),
         ("a", "agent-tool"),
         ("a", "agent-literal"),
@@ -579,8 +587,12 @@ def test_a_tool_calls_line_is_not_coloured_as_markdown() -> None:
             if faces.attrs(run[2]).get("fg") == string
             or {"weight", "slant"} & set(faces.attrs(run[2]))
         ]
-        # The agent's message is Markdown, and a tool call's line is not.
-        assert marked == (["c"] if text.startswith("Then") else []), text
+        # The agent's message is Markdown, and a tool call's line is not: on
+        # it, only the tool's name is bold, in a face of its own (ALG-234).
+        tool = text.split(" ", 1)[0] if text.startswith(("Run", "Read")) else None
+        assert [run for run in marked if run != tool] == (
+            ["c"] if text.startswith("Then") else []
+        ), text
 
 
 def test_a_folded_output_is_short_and_an_open_one_is_whole() -> None:
@@ -1066,6 +1078,49 @@ def test_what_a_group_of_tool_calls_says_that_it_did() -> None:
         "Searched 2 times, fetched a page, used a tool"
     )
     assert summary([tool("think")]) == "Thought"
+    # Each verb is bold, and nothing else is (ALG-234).
+    three = [
+        tool("edit", path="/a/x.py", new=True),
+        tool("read", path="/a/x.py"),
+        tool("edit", path="/a/x.py"),
+        tool("execute"),
+        tool("execute"),
+    ]
+    assert summary(three) == "Created, read, and edited x.py, ran 2 commands"
+    assert [text for text, face in summary_pieces(three) if face == "agent-tool-name"] == [
+        "Created",
+        "read",
+        "edited",
+        "ran",
+    ]
+    assert {face for _, face in summary_pieces(three)} == {"agent-tool-name", None}
+
+
+def test_the_tool_of_a_tool_calls_line_is_bold() -> None:
+    def spans(title: str, kind: str) -> list[tuple[str, Any]]:
+        transcript = Transcript("A")
+        transcript.apply(acp.ToolCall("t", title, kind=kind, status="completed"))
+        return faces(transcript, 0)
+
+    # A verb that says what the tool did is the tool.
+    assert spans("rg -n pattern", "execute") == [
+        ("Ran", "agent-tool-name"),
+        ("rg -n pattern", "agent-literal"),
+    ]
+    assert spans("notes.txt", "read") == [("Read", "agent-tool-name")]
+    # "Used" says nothing, so the tool's own name is bold, and "Used" is dim.
+    assert spans("ToolSearch", "other") == [
+        ("Used", "agent-tool"),
+        ("ToolSearch", "agent-tool-name"),
+    ]
+    assert spans('Skill "review"', "other") == [
+        ("Used", "agent-tool"),
+        ("Skill ", "agent-tool-name"),
+        ('"review"', "agent-tool-name"),
+        ('"review"', "agent-literal"),
+    ]
+    # With no name, the verb is the tool.
+    assert spans("", "other") == [("Used", "agent-tool-name")]
 
 
 def test_a_group_whose_leader_was_dropped_is_led_by_the_next() -> None:

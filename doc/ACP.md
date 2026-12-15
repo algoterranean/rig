@@ -810,7 +810,8 @@ manner, in a section below the parent".
   drawn before the text and is not in the buffer; a click on it is a click
   on the line. The line is in the text's colour, as what a click opens is;
   a status after it is dim, as what is only said is (doc/CONSISTENCY.md
-  stage 2).
+  stage 2). Each verb of the line is bold, in the face `agent-tool-name`,
+  so that what the tools did is found at a glance: "▸ **Ran** 2 commands".
   The verbs are those of the tool calls that have finished. Where a group
   worked on one file, the line names it; where on several, it counts them.
   Commands, searches, pages fetched and other tools are counted. A status
@@ -820,8 +821,11 @@ manner, in a section below the parent".
 - **Open**, with a click on its line or `<return>` there, it is the line
   and under it a box, on the ground of the face `agent-tool-box`, rounded
   at its top and its bottom, with a rule between its rows. Each tool call is
-  a row of the box: "▸ Edited demo.txt +2", its verb dim and the rest in
-  the text's colour. A command is in the font of
+  a row of the box: "▸ Edited demo.txt +2", its verb bold, in the face
+  `agent-tool-name`, and the rest in the text's colour. The bold word is
+  the tool: its verb, or, for a tool of the kind `other`, whose verb is
+  only "Used", the tool's own name, which is its title, and "Used" is dim:
+  "Used **ToolSearch**". A command is in the font of
   fixed widths, as are the words in quotes of another title.
 - **A long title is cut.** The user asked for this: "I don't need to see
   the full command in the main chat unless I click on it to expand and view
