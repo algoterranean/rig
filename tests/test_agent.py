@@ -3289,6 +3289,57 @@ def test_following_the_agent(ui: HeadlessUI, project: Path) -> None:
     wait_for(ui, "idle")
 
 
+# -- a prompt that clears the context (doc/ACP.md 9.3) --------------------------------------------
+
+
+def test_a_prompt_that_clears_the_context_clears_the_conversation(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project, clears=["clear"])
+    send(ui, "say one two")
+    wait_for(ui, "idle")
+    send(ui, "plan")
+    wait_for(ui, "idle")
+    assert "one two" in text(ui)
+    header = text(ui).split("\n\n", 1)[0]
+    send(ui, "/clear")
+    wait_for(ui, "idle")
+    ui.eval(f"{S}.flush()")
+    # The agent remembers none of it, so none of it is shown: the header
+    # stays, and the prompt that cleared it is what follows.
+    assert text(ui) == f"{header}\n\n/clear\n\n"
+    assert value(ui, f"[e.kind for e in {S}.transcript.entries]") == ["header", "user"]
+    assert value(ui, f"{S}.transcript.plan") == ()
+    # The outline has the one turn that is left.
+    assert value(ui, f"[s.name for s in {S}.symbols()]") == ["/clear"]
+    # A turn after it is shown as ever.
+    send(ui, "say three")
+    wait_for(ui, "idle")
+    assert "three" in text(ui) and "one two" not in text(ui)
+
+
+def test_only_the_command_alone_clears_the_conversation(ui: HeadlessUI, project: Path) -> None:
+    start(ui, project, clears=["clear"])
+    send(ui, "say one two")
+    wait_for(ui, "idle")
+    # With words after it, or as a word in a prompt, it is a prompt like another.
+    for prompt in ("/clear now", "say /clear"):
+        send(ui, prompt)
+        wait_for(ui, "idle")
+        assert "one two" in text(ui)
+
+
+def test_an_agent_whose_profile_names_no_such_command_keeps_the_conversation(
+    ui: HeadlessUI, project: Path
+) -> None:
+    start(ui, project)
+    send(ui, "say one two")
+    wait_for(ui, "idle")
+    send(ui, "/clear")
+    wait_for(ui, "idle")
+    assert "one two" in text(ui)
+
+
 # -- a prompt while a turn runs (doc/ACP.md 9.3) -----------------------------------------------
 
 

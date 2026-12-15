@@ -291,6 +291,7 @@ A profile is a frozen data class. Three are built in.
 | `providers` | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` | none | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_GENAI_USE_ENTERPRISE` |
 | `unguarded` | `bypassPermissions` | `agent-full-access` | none: no mode of it asks no permission (26.1) |
 | `busy` | `queue` | `queue` | `send` |
+| `clears` | `clear` | none | none |
 
 - `command` is the program and its arguments. `needs` names the vendor's own
   program that the adapter runs, and `env` points the adapter at the copy
@@ -312,6 +313,11 @@ A profile is a frozen data class. Three are built in.
 - `unguarded` lists the modes in which the agent asks no permission. Rig
   never selects such a mode, and marks a session that is in one (section 13).
 - `busy` says what a prompt does while a turn is running (section 9.3).
+- `clears` names the agent's commands that clear its context, without the
+  slash. A prompt that is one of them clears the conversation too (section
+  9.3). Claude's adapter does not offer `/clear` among its commands, and runs
+  it all the same; it says nothing when the context is cleared, so Rig knows
+  it by the prompt.
 - The title is plain text. Anthropic does not allow "Claude Code" in the name
   of another product's feature, so no command, option or heading in Rig uses
   it.
@@ -488,6 +494,13 @@ by the owner). A prompt that has been sent has no button. The terminal
 frontend draws no button, and the key does the same there. With
 `send`, the prompt is sent at once, which the Antigravity CLI treats as
 steering of the running turn.
+
+A prompt that is a command named by the profile's `clears`, alone and with
+nothing attached, such as `/clear` to Claude, clears the agent's context. Rig
+clears the conversation when it sends that prompt, if no turn runs: the
+header stays, the prompt is the first entry under it, and the outline of the
+options sidebar has that one turn. What the agent no longer remembers is not
+shown (ALG-233). With words after it, the prompt is sent like any other.
 
 `agent.cancel` sends `session/cancel`. Rig then answers every waiting
 permission request of that session with the outcome `cancelled`, which the

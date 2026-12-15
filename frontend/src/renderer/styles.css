@@ -2248,6 +2248,13 @@ body {
   flex-basis: 1px;
 }
 
+/* A row whose ground fits its text, such as a line of the user's message,
+   does not grow, so 1px would be its width: a letter to a line.  It starts as
+   wide as its text, and the block, at 100%, still wraps under it. */
+.rig-line.rig-has-below > .rig-content.rig-fit {
+  flex-basis: auto;
+}
+
 .rig-below {
   flex: 0 0 100%;
   box-sizing: border-box;

@@ -2099,6 +2099,22 @@ export async function runSmoke(
           stop.title.startsWith("Take this prompt out of the queue") && stop.icon && unqueued === "([], 'wait for me')",
         { stop, unqueued },
       );
+      // A turn that the agent answers with nothing, as Claude does `/clear`, ends at the user's
+      // message: the line that says how long it took is under the message, and the message
+      // keeps its width, on one row, not a letter to a row (ALG-233).
+      await control.eval("_as.send('/clear')");
+      const silentTurn = await agentState("idle");
+      const silent = await js<{ text: string; rows: number; below: boolean } | null>(
+        `(() => { const rows = [...document.querySelectorAll('.rig-content.rig-fit')]; const row = rows[rows.length - 1]; if (!row) return null;
+          const range = document.createRange(); range.selectNodeContents(row);
+          const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+          return { text: row.textContent, rows: tops.size, below: row.parentElement.classList.contains('rig-has-below') }; })()`,
+      );
+      check(
+        "agent.a_turn_that_ends_at_the_users_message_keeps_the_message_on_one_row",
+        silentTurn === "'idle'" && silent !== null && silent.text === "/clear" && silent.below && silent.rows === 1,
+        silent,
+      );
       // The agent's Markdown is drawn: its markup is hidden, and a list has bullets (doc/ACP.md 10.7).
       await control.eval(
         `from rig.agent import acp as _a\n_as.transcript.apply(_a.AgentMessageChunk(_a.Text(` +
