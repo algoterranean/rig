@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from rig import modes
 from rig.agent import acp, markup
+from rig.agent.attention import cut
 from rig.syntax.highlight import highlight_text
 
 if TYPE_CHECKING:
@@ -137,6 +138,10 @@ COMMAND_COLOURS = 10_000
 # is folded, and at the second number when it is open.
 PREVIEW_WIDTH = 100
 OUTPUT_WIDTH = 1000
+# A tool call's line is cut at this many characters of its title, about two
+# lines of a conversation, until it is opened (INTERFACE T6): a long command
+# is read whole in the opened line.
+TITLE_WIDTH = 160
 # What a conversation shows of a file in its place (doc/ACP.md 10.10): a
 # picture, by its type, and a PDF.  SVG is not a picture here: it is a
 # document, which may hold scripts.
@@ -1256,10 +1261,13 @@ def _counts(found: tuple[int, int] | None) -> list[tuple[str, str | Sequence[str
     return pieces
 
 
-def _words(entry: Entry) -> list[tuple[str, str | Sequence[str] | None]]:
+def _words(entry: Entry, *, whole: bool) -> list[tuple[str, str | Sequence[str] | None]]:
     """The line of a tool call as pieces: its verb, what it worked on, which
-    is literal for a command, the counts of its change and its status."""
+    is literal for a command, the counts of its change and its status.
+    What it worked on is cut at `TITLE_WIDTH` unless the line is WHOLE."""
     target = _target(entry)
+    if not whole:
+        target = cut(target, TITLE_WIDTH)
     pieces: list[tuple[str, str | Sequence[str] | None]] = [(_verb(entry), FACE_TOOL)]
     if target:
         pieces.append((" ", None))
@@ -1317,7 +1325,7 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
         if entry.after not in (None, "tool"):
             rows.add("\n")
         if len(members) == 1:
-            pieces = _words(entry)
+            pieces = _words(entry, whole=opened)
         else:
             totals = [member.counts for member in members if member.counts is not None]
             found = (sum(a for a, _ in totals), sum(b for _, b in totals)) if totals else None
@@ -1340,7 +1348,13 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
         if not leads:
             line["rule"] = "top"
         sign = OPENED if details_open(entry) else CLOSED
-        rows.row(_words(entry), line=line, link={LINK: ("tool",)}, sign=sign, plain=True)
+        rows.row(
+            _words(entry, whole=details_open(entry)),
+            line=line,
+            link={LINK: ("tool",)},
+            sign=sign,
+            plain=True,
+        )
     if len(members) == 1 or details_open(entry):
         _details(entry, rows, output_lines)
     _show(rows, entry.shown, indent="    ", line=BOX)

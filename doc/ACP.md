@@ -823,6 +823,14 @@ manner, in a section below the parent".
   a row of the box: "▸ Edited demo.txt +2", its verb dim and the rest in
   the text's colour. A command is in the font of
   fixed widths, as are the words in quotes of another title.
+- **A long title is cut.** The user asked for this: "I don't need to see
+  the full command in the main chat unless I click on it to expand and view
+  the entire command; trim the initial displayed command to 1 or 2 lines"
+  (ALG-230). A tool call's line, the line of a group of one or a row of a
+  box, shows at most 160 characters of its title, about two lines, and
+  ends in "…" where it is cut (doc/INTERFACE.md T6). Opened, it shows the
+  whole title. A tool call that a request waits on is open, so the whole
+  command is read before it is allowed.
 - **A tool call's row opens** its details, under it in the box: the
   options of a request that waits on it, the file it worked on (a click
   opens the file at the line), the files it changed under unsaved text,
