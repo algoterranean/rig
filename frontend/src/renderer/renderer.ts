@@ -49,7 +49,7 @@ interface Host {
   pathsOf(files: File[]): string[];
   chooseDirectory(): Promise<string | null>;
   chooseFiles(title: string): Promise<string[] | null>;
-  contextMenu(items: { id: string; label: string }[]): Promise<string | null>;
+  contextMenu(items: { id: string; label: string; key?: string; enabled?: boolean; separator?: boolean }[]): Promise<string | null>;
   reveal(path: string): void;
   bell(): void;
   platform: string;
@@ -512,16 +512,20 @@ rpc.onRequest("layout.viewport", (view) => withView(view, (v) => Promise.resolve
 // -- what only the main process can do (FRONTEND 8.4, 10) --------------------------
 
 // A menu at the pointer that the engine asks for, such as a link's in a
-// conversation: its items are an id and a label, and the answer is the id of
-// the one chosen, or null.
+// conversation or a tab's: its items are an id and a label, with the key that
+// runs the same command and whether it can be chosen now, or a line between
+// groups.  The answer is the id of the one chosen, or null.
 rpc.onRequest("ui.context_menu", (items) => {
-  const offered = Array.isArray(items)
-    ? (items as unknown[]).flatMap((item) => {
-        const { id, label } = (item ?? {}) as { id?: unknown; label?: unknown };
-        return typeof id === "string" && typeof label === "string" ? [{ id, label }] : [];
+  type Item = { id: string; label: string; key?: string; enabled?: boolean; separator?: boolean };
+  const offered: Item[] = Array.isArray(items)
+    ? (items as unknown[]).flatMap((item): Item[] => {
+        const { id, label, key, enabled, separator } = (item ?? {}) as Record<string, unknown>;
+        if (separator === true) return [{ id: "", label: "", separator: true }];
+        if (typeof id !== "string" || typeof label !== "string") return [];
+        return [{ id, label, ...(typeof key === "string" ? { key } : {}), ...(enabled === false ? { enabled: false } : {}) }];
       })
     : [];
-  return offered.length > 0 ? host.contextMenu(offered) : Promise.resolve(null);
+  return offered.some((item) => !item.separator) ? host.contextMenu(offered) : Promise.resolve(null);
 });
 
 rpc.onNotification("clipboard.set", (which, content) => {

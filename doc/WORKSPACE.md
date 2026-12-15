@@ -778,14 +778,37 @@ was clicked". A window keeps the tabs that were closed in it alone
   the rest share the main area evenly (`Frame.balance`, `balance_windows`,
   `C-x +`). The only window is never closed: with nothing left to show, it
   shows the scratch buffer, as any other window that showed the tab does.
-- `tabs.close_others` closes the rest, keeping any with unsaved changes.
+- `tabs.close_others` closes the rest, `tabs.close_left` and
+  `tabs.close_right` those to one side of a tab, `tabs.close_saved` those
+  with nothing to save, and `tabs.close_all` every one (ALG-229). Each
+  closes a tab as `tabs.close` does, from this window alone when another
+  has it, but asks nothing: a tab with unsaved changes is kept, and the
+  message says how many were. Pinned tabs and the editor's own buffers are
+  kept too. A window that `tabs.close_all` leaves with none of the user's
+  tabs is closed, as one is when its last tab closes.
+- `tabs.toggle_pin` pins a tab, or unpins it (ALG-229). Pinned tabs come
+  first, in the order they were pinned; one that is unpinned goes first
+  among the rest. A pin is the project's, as the order is: its other
+  windows and the project sidebar follow. A pinned tab moves only among the
+  pinned, and the others only after them. `tabs.close` still closes a
+  pinned tab. Pins are not kept from one session to the next, and neither
+  is the order.
 - `tabs.next`, `tabs.previous` (`s-}`, `s-{`).
 - A buffer made for a moment's use (a side of a diff) is not listed: it is
   a tab of the window showing it and nowhere else.
 - Panels keep their own tab strips (ENGINE 8.5), unchanged.
 - In Electron: a strip above each window. A tab has its name, a dot when
   modified, and a close button; a middle click closes; tabs drag to reorder
-  within their strip.
+  within their strip. A pinned tab has a pin in place of the close button,
+  and a click on the pin unpins it.
+- A right click on a tab shows its context menu (ALG-229), which has the
+  items of VS Code's: Close, Close Others, Close to the Left, Close to the
+  Right, Close Saved and Close All; Copy Path and Copy Relative Path for a
+  file; and Pin or Unpin. The engine makes it (`tabs.menu`, sent with
+  `ui.context_menu`): each item is one of the commands above, with its key
+  beside it, and one that has nothing to act on, such as Close to the Left
+  on the first tab, is greyed. Reveal in File Manager and VS Code's
+  splitting items are not in it.
 
 ## 8. Diffs and conflicts
 

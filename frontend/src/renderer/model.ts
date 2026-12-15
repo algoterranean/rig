@@ -53,6 +53,8 @@ export interface TabInfo {
   name?: string;
   modified: boolean;
   active: boolean;
+  /** Pinned (WORKSPACE 7): it comes first, and the commands that close many tabs leave it. */
+  pinned?: boolean;
   path?: string;
   /** What git says of its file, when it has changed: as its row in the project sidebar has it. */
   git?: string;

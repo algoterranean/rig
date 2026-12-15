@@ -102,7 +102,7 @@ export async function runSmoke(
   // The controls that a click hits, of those named, that are shown: each must take a click
   // 11.5 pixels from its middle, each way, so that its target is 24 by 24 (WCAG 2.2, 2.5.8;
   // doc/CONSISTENCY.md stage 6).  Each says which of the classes it has, and where it missed.
-  const TARGETS = [".rig-below-button", ".rig-inline-info-button", ".rig-tab-close", ".rig-tab-tool", ".rig-meta-toggle", ".rig-pane-tool", ".rig-media-tool", ".rig-settings-close"];
+  const TARGETS = [".rig-below-button", ".rig-inline-info-button", ".rig-tab-close", ".rig-tab-pin", ".rig-tab-tool", ".rig-meta-toggle", ".rig-pane-tool", ".rig-media-tool", ".rig-settings-close"];
   const targetsShown = () =>
     js<{ kind: string; width: number; height: number; missed: string[] }[]>(
       `(() => { const kinds = ${JSON.stringify(TARGETS)};
@@ -944,7 +944,7 @@ export async function runSmoke(
 
     // ---------------------------------------------------------------------------
     // Step 10 (F3, F4): the whole interface.
-    interface TabShown { title: string; active: boolean; modified: boolean; rect: number[]; close: number[] }
+    interface TabShown { title: string; active: boolean; modified: boolean; pinned: boolean; rect: number[]; close: number[] }
     interface Shown { id: number; name: string; rect: number[]; focused: boolean; modeline: string; tabs: TabShown[] | null; inPanel: string | null; inline: boolean; text: string }
     interface PanelShown { id: number; name: string; floating: boolean; rect: number[]; tabs: string[]; active: string | null }
     interface Arrangement { views: Shown[]; panels: PanelShown[]; dividers: number[][]; workspace: number[] }
@@ -5242,6 +5242,38 @@ export async function runSmoke(
           JSON.stringify(pulled.sidebar) === JSON.stringify(pulled.drawn), // the sidebar follows the order
         pulled,
       );
+
+      // A right click on a tab shows its menu, which the engine makes; Pin puts the tab
+      // first with a pin in place of its ×, and a click on the pin unpins it (WORKSPACE 7).
+      // The menu is native, so the test answers it in place of the user.
+      const offeredTab: string[][] = [];
+      shell.answerContextMenu = (items) => {
+        offeredTab.push(items.map((item) => item.label));
+        return items.find((item) => item.label === "Pin")?.id ?? null;
+      };
+      const three = mid((await tabAt("three.txt")).rect);
+      contents.sendInputEvent({ type: "mouseDown", x: Math.round(three[0]), y: Math.round(three[1]), button: "right", clickCount: 1 });
+      contents.sendInputEvent({ type: "mouseUp", x: Math.round(three[0]), y: Math.round(three[1]), button: "right", clickCount: 1 });
+      await frames(6);
+      await settle();
+      shell.answerContextMenu = null;
+      const pinned = { drawn: await drawn(), pinned: (await tabAt("three.txt")).pinned, sidebar: await listedUnder() };
+      await targetsCheck("a11y.a_tabs_pin_button_is_24_by_24", [".rig-tab-pin"]);
+      const pinAt = await js<number[]>(
+        "(() => { const r = document.querySelector('.rig-window-tabs .rig-tab-pinned .rig-tab-pin').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()",
+      );
+      await mouseAt(...mid(pinAt));
+      const unpinned = { drawn: await drawn(), pinned: (await tabAt("three.txt")).pinned };
+      check(
+        "tabs.a_right_click_shows_the_tabs_menu_and_pin_puts_it_first",
+        JSON.stringify(offeredTab[0]) === JSON.stringify(["Close", "Close Others", "Close to the Left", "Close to the Right", "Close Saved", "Close All", "Copy Path", "Copy Relative Path", "Pin"]) &&
+          JSON.stringify(pinned.drawn) === '["three.txt","two.txt","[one.txt]"]' && pinned.pinned && JSON.stringify(pinned.sidebar) === JSON.stringify(pinned.drawn) &&
+          JSON.stringify(unpinned.drawn) === '["three.txt","two.txt","[one.txt]"]' && !unpinned.pinned,
+        { offeredTab, pinned, unpinned },
+      );
+      // Back to the order that the checks below expect.
+      await control.eval("ed.workspaces.move_listed(_tp, ed.buffers.get('three.txt'), 1)");
+      await settle();
 
       // The close button, a middle click, and the key each close a tab, and with it the buffer.
       await mouseAt(...mid((await tabAt("one.txt")).close));

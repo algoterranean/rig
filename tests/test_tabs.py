@@ -386,3 +386,126 @@ def test_a_buffer_saved_into_another_project_is_a_tab_of_that_one(
     ui.call("project.switch", "alpha")
     assert tabs(ui, 0) == ["[keep.txt]"] and tabs(ui, 1) == ["[keep.txt]"]
     assert sidebar(ui, "alpha") == ["[keep.txt]"] and sidebar(ui, "beta") == ["move.txt"]
+
+
+def test_closing_to_either_side_saved_and_all(ui: HeadlessUI, files: list[Path]) -> None:
+    for file in files:
+        ui.open(file)
+    ui.call("tabs.close_right", "b.txt")
+    # The window showed d.txt, which went: it shows the tab that was asked about.
+    assert tabs(ui) == ["a.txt", "[b.txt]"]
+    ui.call("tabs.close_right")
+    assert ui.message == "The window has no tab to the right"
+    for file in files[2:]:
+        ui.open(file)
+    ui.call("tabs.close_left", "c.txt")
+    assert tabs(ui) == ["c.txt", "[d.txt]"]  # what the window showed stays
+    ui.open(files[0])
+    ui.type("z")
+    ui.call("tabs.close_saved")
+    assert tabs(ui) == ["[a.txt]"] and value(ui, "ed.buffers.get('c.txt') is None") is True
+    ui.open(files[1])
+    ui.call("tabs.close_all")
+    # One with unsaved changes is kept, and says so; the window shows it.
+    assert tabs(ui) == ["[a.txt]"] and "1 with unsaved changes was kept" in ui.message
+
+
+def test_closing_many_in_one_window_leaves_the_others_tabs(
+    ui: HeadlessUI, files: list[Path]
+) -> None:
+    for file in files[:3]:
+        ui.open(file)
+    ui.keys("C-x", "3")
+    ui.call("tabs.close_others")
+    # The other window still has them: they go from this window alone.
+    assert tabs(ui, 1) == ["[c.txt]"] and tabs(ui, 0) == ["a.txt", "b.txt", "[c.txt]"]
+    # Closing all of a window's tabs closes the window, as closing its last does.
+    ui.call("tabs.close_all")
+    assert value(ui, "len(_f.windows())") == 1 and tabs(ui, 0) == ["a.txt", "b.txt", "[c.txt]"]
+
+
+def test_a_pinned_tab_comes_first_and_stays_open(ui: HeadlessUI, files: list[Path]) -> None:
+    for file in files:
+        ui.open(file)
+    ui.call("tabs.toggle_pin", "c.txt")
+    assert tabs(ui) == ["c.txt", "a.txt", "b.txt", "[d.txt]"] and sidebar(ui) == tabs(ui)
+    assert [tab.get("pinned", False) for tab in sent(ui)] == [True, False, False, False]
+    ui.call("tabs.toggle_pin")
+    assert tabs(ui) == ["c.txt", "[d.txt]", "a.txt", "b.txt"]  # after those pinned before it
+    # A tab moves among its own kind: a pinned one stays before the rest, and
+    # the rest after the pinned.
+    window = value(ui, "_f.window.id")
+    ui.client.notify("ui.tab", window, "move", 0, 3)
+    ui.idle()
+    assert tabs(ui) == ["[d.txt]", "c.txt", "a.txt", "b.txt"]
+    ui.client.notify("ui.tab", window, "move", 3, 0)
+    ui.idle()
+    assert tabs(ui) == ["[d.txt]", "c.txt", "b.txt", "a.txt"]
+    # The commands that close many tabs leave a pinned one open.
+    ui.call("tabs.close_all")
+    assert tabs(ui) == ["[d.txt]", "c.txt"]
+    # The pin button of a tab unpins it; it goes first among the rest.
+    ui.client.notify("ui.tab", window, "pin", 0)
+    ui.idle()
+    assert tabs(ui) == ["c.txt", "[d.txt]"] and "pinned" not in sent(ui)[1]
+    ui.call("tabs.close_others", "c.txt")
+    assert tabs(ui) == ["[c.txt]"]
+    # The editor's own buffers are no project's tabs to pin.
+    ui.call("tabs.toggle_pin", "*scratch*")
+    assert ui.message == "*scratch* is not one of the project's tabs"
+
+
+def test_the_context_menu_of_a_tab(tmp_path: Path) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (root / name).write_text(f"{name}\n")
+    drawing = {"capabilities": [*WORKBENCH["capabilities"], "context_menu"]}
+    with running_engine() as path, HeadlessUI(path, rows=14, cols=70, attach=drawing) as ui:
+        ui.eval(f"_f = ed.frames[{ui.frame_id}]")
+        ui.call("project.add", str(root))
+        for name in ("a.txt", "b.txt", "c.txt"):
+            ui.open(root / name)
+        asked: list[Any] = []
+        answers = iter(["Close to the Left", "Pin", "Copy Relative Path", None])
+
+        def answer(items: Any) -> Any:
+            asked.append(items)
+            wanted = next(answers)
+            return next((i["id"] for i in items if i.get("label") == wanted), None)
+
+        ui.client.request_handlers["ui.context_menu"] = answer
+        window = value(ui, "_f.window.id")
+        ui.client.notify("ui.tab", window, "menu", 1)
+        ui.idle()
+        # The items are VS Code's, each a command with its key beside it.
+        labels = [i.get("label", "-") for i in asked[0]]
+        assert labels == [
+            "Close",
+            "Close Others",
+            "Close to the Left",
+            "Close to the Right",
+            "Close Saved",
+            "Close All",
+            "-",
+            "Copy Path",
+            "Copy Relative Path",
+            "-",
+            "Pin",
+        ]
+        assert asked[0][0]["key"] == "s-w" and asked[0][6] == {"separator": True}
+        assert tabs(ui) == ["b.txt", "[c.txt]"]
+        ui.client.notify("ui.tab", window, "menu", 0)
+        ui.idle()
+        # Nothing is to the left of the first tab.
+        assert (
+            next(i for i in asked[1] if i.get("label") == "Close to the Left")["enabled"] is False
+        )
+        assert tabs(ui) == ["b.txt", "[c.txt]"] and sent(ui)[0]["pinned"] is True
+        ui.client.notify("ui.tab", window, "menu", 0)
+        ui.idle()
+        assert [i.get("label") for i in asked[2]][-1] == "Unpin"
+        assert value(ui, "ed.kill_ring.entries[-1].text") == "b.txt"
+        ui.client.notify("ui.tab", window, "menu", 1)
+        ui.idle()
+        assert tabs(ui) == ["b.txt", "[c.txt]"]  # nothing chosen, nothing done

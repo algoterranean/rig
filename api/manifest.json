@@ -3425,6 +3425,13 @@
    "since": "0.1"
   },
   {
+   "name": "rig.workspace.Workspaces.pin",
+   "kind": "method",
+   "signature": "(self, workspace: 'Workspace', buffer: 'Buffer', pinned: 'bool' = True) -> 'None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
    "name": "rig.workspace.Workspaces.remove",
    "kind": "method",
    "signature": "(self, workspace: 'Workspace') -> 'None'",

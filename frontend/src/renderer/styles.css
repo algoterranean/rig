@@ -1901,6 +1901,7 @@ body {
 }
 
 .rig-tab-close,
+.rig-tab-pin,
 .rig-tab-tool {
   opacity: 0.6;
   padding: 0 0.3ch;
@@ -1908,6 +1909,7 @@ body {
 }
 
 .rig-tab-close:hover,
+.rig-tab-pin:hover,
 .rig-tab-tool:hover {
   opacity: 1;
   background: var(--rig-border);
@@ -1975,7 +1977,8 @@ body {
   display: inline;
 }
 
-.rig-window-tabs .rig-tab-modified:not(:hover) .rig-tab-close {
+.rig-window-tabs .rig-tab-modified:not(:hover) .rig-tab-close,
+.rig-window-tabs .rig-tab-modified:not(:hover) .rig-tab-pin {
   display: none;
 }
 
@@ -3529,6 +3532,7 @@ body {
 .rig-inline-info-button,
 .rig-attachment-remove,
 .rig-tab-close,
+.rig-tab-pin,
 .rig-tab-tool,
 .rig-meta-toggle,
 .rig-pane-tool,
@@ -3541,6 +3545,7 @@ body {
 .rig-inline-info-button::before,
 .rig-attachment-remove::before,
 .rig-tab-close::before,
+.rig-tab-pin::before,
 .rig-tab-tool::before,
 .rig-meta-toggle::before,
 .rig-pane-tool::before,
@@ -3569,6 +3574,7 @@ body {
    grip that resizes a panel at the bottom lies over the top 3 pixels of its
    strip: they are padding, so that the grip does not cover the controls. */
 .rig-tab-close,
+.rig-tab-pin,
 .rig-tab-tool {
   display: inline-flex;
   align-items: center;

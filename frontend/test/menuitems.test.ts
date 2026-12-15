@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MenuItemConstructorOptions } from "electron";
-import { aboutMenu, type EngineMenuItem, template } from "../src/main/menuitems.ts";
+import { aboutMenu, contextMenuTemplate, type EngineMenuItem, template } from "../src/main/menuitems.ts";
 
 const items: EngineMenuItem[] = [
   { label: "File", children: [{ label: "Open…", command: "files.find", key: "C-x C-f" }, { label: "Nothing" }] },
@@ -77,4 +77,34 @@ test("the About window's menu acts on that window alone: nothing in it runs a co
   assert.deepEqual(submenu(menus[1]).map((i) => i.role), ["copy", "selectAll"]);
   assert.deepEqual(submenu(menus[2]).map((i) => i.role), ["close"]);
   assert.ok(!all.some((item) => item.role === "cut" || item.role === "paste" || item.role === "about"));
+});
+
+test("a menu at the pointer shows each item's key, its lines between groups, and what cannot be chosen", () => {
+  const chosen: string[] = [];
+  const menu = contextMenuTemplate(
+    [
+      { separator: true },
+      { id: "0", label: "Close", key: "s-w" },
+      { id: "1", label: "Close to the Left", enabled: false },
+      { separator: true },
+      { separator: true },
+      { id: "2", label: "Pin", key: "C-x C-p" },
+      { label: "No id" },
+      { separator: true },
+    ],
+    true,
+    (id) => chosen.push(id),
+  );
+  // No line at either end, and one where two were asked for.
+  assert.deepEqual(
+    menu.map((item) => item.type ?? item.label),
+    ["Close", "Close to the Left", "separator", "Pin"],
+  );
+  assert.equal(menu[0]?.accelerator, "Cmd+W");
+  assert.equal(menu[0]?.registerAccelerator, false);
+  assert.equal(menu[1]?.enabled, false);
+  // A key of two chords cannot be shown beside an item.
+  assert.equal(menu[3]?.accelerator, undefined);
+  click(menu[3]);
+  assert.deepEqual(chosen, ["2"]);
 });
