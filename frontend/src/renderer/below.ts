@@ -75,6 +75,12 @@ export function belowOf(attrs: Record<string, unknown>): BelowBlock[] {
   return blocks;
 }
 
+/** The button at the right of a line with these `attrs`, inside its ground (ENGINE 4.3), such as
+ *  the one that takes a queued prompt out of the queue.  Null if it has none that names a command. */
+export function lineButtonOf(attrs: Record<string, unknown>): BelowAction | null {
+  return action(attrs["button"]);
+}
+
 /** Whether a line with these `attrs` has anything drawn below it. */
 export function hasBelow(attrs: Record<string, unknown>): boolean {
   return Array.isArray(attrs["below"]) && attrs["below"].length > 0;

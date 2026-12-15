@@ -879,6 +879,8 @@ class Window(View):
                     "modified": bool(buffer.modified),
                     "active": buffer is self.buffer,
                 }
+                if frame.editor.workspaces.pinned(buffer):
+                    tab["pinned"] = True
                 if buffer.file is not None:
                     tab["path"] = str(buffer.file)
                     state = filetree.state_of(frame.editor, buffer)

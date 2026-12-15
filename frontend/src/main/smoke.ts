@@ -102,7 +102,7 @@ export async function runSmoke(
   // The controls that a click hits, of those named, that are shown: each must take a click
   // 11.5 pixels from its middle, each way, so that its target is 24 by 24 (WCAG 2.2, 2.5.8;
   // doc/CONSISTENCY.md stage 6).  Each says which of the classes it has, and where it missed.
-  const TARGETS = [".rig-below-button", ".rig-inline-info-button", ".rig-tab-close", ".rig-tab-tool", ".rig-meta-toggle", ".rig-pane-tool", ".rig-media-tool", ".rig-settings-close"];
+  const TARGETS = [".rig-below-button", ".rig-inline-info-button", ".rig-tab-close", ".rig-tab-pin", ".rig-tab-tool", ".rig-meta-toggle", ".rig-pane-tool", ".rig-media-tool", ".rig-settings-close"];
   const targetsShown = () =>
     js<{ kind: string; width: number; height: number; missed: string[] }[]>(
       `(() => { const kinds = ${JSON.stringify(TARGETS)};
@@ -944,7 +944,7 @@ export async function runSmoke(
 
     // ---------------------------------------------------------------------------
     // Step 10 (F3, F4): the whole interface.
-    interface TabShown { title: string; active: boolean; modified: boolean; rect: number[]; close: number[] }
+    interface TabShown { title: string; active: boolean; modified: boolean; pinned: boolean; rect: number[]; close: number[] }
     interface Shown { id: number; name: string; rect: number[]; focused: boolean; modeline: string; tabs: TabShown[] | null; inPanel: string | null; inline: boolean; text: string }
     interface PanelShown { id: number; name: string; floating: boolean; rect: number[]; tabs: string[]; active: string | null }
     interface Arrangement { views: Shown[]; panels: PanelShown[]; dividers: number[][]; workspace: number[] }
@@ -1960,6 +1960,30 @@ export async function runSmoke(
           after !== undefined && after.focused && after.text === "" && (await pyText("_as.cell.text")) === "''",
         { started, empty, filled, typed, ended, after, said },
       );
+      // The arrows go through the prompts sent before from the cell's first and last
+      // rows, as this frontend lays them out, and move by a row inside (ALG-232).
+      await control.eval("_hist = list(ed.histories.get('agent', []))\ned.histories['agent'] = ['first', 'say one\\ntwo\\nthree']");
+      const cellAt = () => pyJson<[string, number]>("[_as.cell.text, _as.cell.view.cursor.pos]");
+      const stepped: [string, number][] = [];
+      type("draft");
+      for (const key of ["Up", "Up", "Down", "Down"]) {
+        press(key);
+        await settle();
+        stepped.push(await cellAt());
+      }
+      await control.eval("_as.cell.text = 'word ' * 60");
+      await settle();
+      press("Up");
+      await settle();
+      const wrappedUp = await cellAt();
+      await control.eval("_as.cell.text = ''\ned.histories['agent'] = _hist");
+      check(
+        "agent.the_arrows_go_through_the_earlier_prompts",
+        JSON.stringify(stepped) ===
+          JSON.stringify([["say one\ntwo\nthree", 7], ["first", 5], ["say one\ntwo\nthree", 17], ["draft", 5]]) &&
+          wrappedUp[0] === "word ".repeat(60) && wrappedUp[1] < 300,
+        { stepped, wrappedUp },
+      );
       // One long line that wraps: the cell grows for its rows as for lines, up to
       // its most, and then scrolls so that the cursor's row is in view.
       const cellRows = () =>
@@ -2046,6 +2070,35 @@ export async function runSmoke(
       );
       // The copy button and the rings take a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
       await targetsCheck("a11y.the_cells_controls_are_24_by_24", [".rig-below-button", ".rig-inline-info-button"]);
+      // A queued prompt has a button at the lower right corner of its ground, on the row that
+      // says that it waits, and a click on it takes the prompt back into the cell (doc/ACP.md 9.3).
+      await control.eval(
+        "from rig.agent.context import Prompt as _QP\n_as.queued.append(_QP('wait for me'))\n" +
+          "_as.queued_keys.append(99)\n_as._show_queue()\n_as.flush()",
+      );
+      await settle();
+      const stop = await js<{ right: number; after: boolean; middle: number; title: string; icon: boolean } | null>(
+        `(() => { const button = document.querySelector('.rig-line-button'); const ground = button?.closest('.rig-content.rig-fit');
+          if (!button || !ground) return null;
+          const said = [...ground.querySelectorAll('span')].find((s) => s.textContent.includes('queued'));
+          if (!said) return null;
+          const b = button.getBoundingClientRect(); const g = ground.getBoundingClientRect(); const s = said.getBoundingClientRect();
+          return { right: Math.round(g.right - b.right), after: b.left >= s.right,
+            middle: Math.round(Math.abs((b.top + b.bottom) / 2 - (s.top + s.bottom) / 2)), title: button.title,
+            icon: button.querySelector('svg') !== null }; })()`,
+      );
+      await shot("6-agent-queued-prompt");
+      await js(`document.querySelector('.rig-line-button')?.click()`);
+      await settle();
+      const unqueued = await pyText("(_as.queued, _as.cell.text)");
+      await control.eval("_as.cell.text = ''");
+      await settle();
+      check(
+        "agent.a_button_at_the_lower_right_of_a_queued_prompt_takes_it_out_of_the_queue",
+        stop !== null && stop.right >= 0 && stop.right <= 16 && stop.after && stop.middle <= 3 &&
+          stop.title.startsWith("Take this prompt out of the queue") && stop.icon && unqueued === "([], 'wait for me')",
+        { stop, unqueued },
+      );
       // The agent's Markdown is drawn: its markup is hidden, and a list has bullets (doc/ACP.md 10.7).
       await control.eval(
         `from rig.agent import acp as _a\n_as.transcript.apply(_a.AgentMessageChunk(_a.Text(` +
@@ -3552,6 +3605,85 @@ export async function runSmoke(
         await settle();
       }
 
+      // -- the Linear panel, below the git panel when the project names a Linear team (WORKSPACE 5.8) --
+      {
+        interface LinearRow { id: string; text: string; rect: number[]; cut: boolean; point: boolean; priority: string | null; priorityColor: string | null }
+        interface LinearSnap { hint: string | null; action: string | null; refreshEnabled: boolean; active: boolean; point: string | null; folded: string[]; rect: number[]; lines: LinearRow[] }
+        interface Panes { files: number[]; git: number[]; linear: number[]; linearPanel: LinearSnap }
+        const panes = async () => (await js<{ workbench: Panes }>("window.rigDebug.snapshot()")).workbench;
+        const waitFor = async (ok: (p: Panes) => boolean) => {
+          for (let i = 0; i < 100 && !ok(await panes()); i++) await frames(3);
+          return panes();
+        };
+        const height = (r: number[]) => r[3] ?? 0;
+        const unconnected = await panes();
+        // Linear is answered here, not over the network: two states, one ticket urgent and one with a long title.
+        await control.eval(
+          "import rig.linear as _ln, rig.std.links as _lk\n_ln_opened = []\n_ln_was = (_ln.transport, _lk.opener)\n_lk.opener = _ln_opened.append\n" +
+            "_ln_node = lambda i, s, k, p, l, t: {'identifier': i, 'title': t, 'url': 'https://linear.example/' + i, 'priority': p, 'priorityLabel': l, 'state': {'name': s, 'type': k, 'position': 0}, 'assignee': None}\n" +
+            "_ln_nodes = [_ln_node('ALG-2', 'In Progress', 'started', 1, 'Urgent', 'Fix the thing'), _ln_node('ALG-1', 'Backlog', 'backlog', 0, 'No priority', 'A title long enough that it cannot fit in the narrow details sidebar at all')]\n" +
+            "_ln.transport = lambda body, key: {'data': {'teams': {'nodes': [{'key': 'ALG'}]}, 'issues': {'nodes': _ln_nodes, 'pageInfo': {'hasNextPage': False}}}}\n" +
+            "ed.options.linear_api_key = 'smoke-key'\ned.options.linear_team = 'ALG'",
+        );
+        const shown = await waitFor((p) => p.linearPanel.lines.length === 4);
+        await shot("17a-linear-panel");
+        const lp = shown.linearPanel;
+        const [heading, urgent, , long] = lp.lines as [LinearRow, LinearRow, LinearRow, LinearRow];
+        const warning = await js<string>("getComputedStyle(document.documentElement).getPropertyValue('--rig-warning').trim()");
+        const urgentColour = await js<string>(`(() => { const s = document.createElement('span'); s.style.color = ${JSON.stringify(warning)}; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; })()`);
+        const thirds = [height(shown.files), height(shown.git), height(shown.linear)];
+        check(
+          "linear.the_panel_is_a_third_pane_below_git",
+          height(unconnected.linear) === 0 && (unconnected.linearPanel.lines.length === 0) &&
+            Math.max(...thirds) - Math.min(...thirds) < 30 && (shown.linear[1] ?? 0) >= (shown.git[1] ?? 0) + height(shown.git) - 1 &&
+            heading.text === "▾In Progress 1" && urgent.text === "ALG-2Fix the thingUrgent" && urgent.priorityColor === urgentColour &&
+            long.cut && long.priority === null && height(urgent.rect) >= 24 && (urgent.rect[0] ?? 0) + (urgent.rect[2] ?? 0) <= (shown.linear[0] ?? 0) + (shown.linear[2] ?? 0) + 1 &&
+            lp.hint === null && lp.refreshEnabled,
+          { thirds, unconnected: unconnected.linear, lines: lp.lines.map((l) => [l.text, l.rect, l.cut, l.priorityColor]), urgentColour, hint: lp.hint },
+        );
+        // A real click on a ticket opens its page; the keys move, fold and open.
+        await mouseAt((urgent.rect[0] ?? 0) + 30, (urgent.rect[1] ?? 0) + height(urgent.rect) / 2);
+        const clicked = await pyText("list(_ln_opened)");
+        const panelKey = async (keyCode: string) => {
+          contents.sendInputEvent({ type: "keyDown", keyCode });
+          contents.sendInputEvent({ type: "keyUp", keyCode });
+          await frames(4);
+        };
+        await control.call("engine.call", "view.focus_linear", []);
+        await frames(4);
+        await panelKey("Home");
+        await panelKey("Down");
+        await panelKey("Down");
+        const onHeading = (await panes()).linearPanel.point;
+        await panelKey("Tab");
+        const folded = (await panes()).linearPanel;
+        await panelKey("Right");
+        await panelKey("Down");
+        await panelKey("Return");
+        await settle();
+        const opened = await pyText("list(_ln_opened)");
+        await panelKey("Escape");
+        const after = (await panes()).linearPanel;
+        check(
+          "linear.a_click_or_return_opens_the_ticket_and_the_keys_fold",
+          clicked === "['https://linear.example/ALG-2']" && onHeading === "state:Backlog" &&
+            JSON.stringify(folded.folded) === '["state:Backlog"]' && folded.lines.length === 3 &&
+            opened === "['https://linear.example/ALG-2', 'https://linear.example/ALG-1']" && !after.active && after.folded.length === 0,
+          { clicked, onHeading, folded: folded.folded, opened, after: after.active },
+        );
+        // Without a key the panel says how to set one, and its button opens the settings at it.
+        await control.eval("ed.options.linear_api_key = ''\nimport os\nos.environ.pop('LINEAR_API_KEY', None)");
+        const keyless = (await waitFor((p) => p.linearPanel.hint !== null)).linearPanel;
+        check(
+          "linear.without_a_key_the_panel_says_what_to_set",
+          keyless.hint === "No Linear API key. Set one in your user settings." && keyless.action === "Open settings" && keyless.lines.length === 0,
+          { keyless },
+        );
+        await control.eval("ed.options.linear_team = ''\n_ln.transport, _lk.opener = _ln_was");
+        await waitFor((p) => height(p.linear) === 0);
+        await settle();
+      }
+
       // -- the git panel, in the lower half of the details sidebar, and the diff (WORKSPACE 5.5, 8) --
       {
         interface RefLook { color: string; weight: number; italic: boolean; boxed: boolean; family: string }
@@ -4199,7 +4331,7 @@ export async function runSmoke(
         // the agent that it is worked on with, what is done about its unsaved buffers
         // when an agent is sent a prompt (ACP.md 19), and whether a session gets a worktree
         // of its own and what prepares one (ACP.md 29).
-        s.on === "Project (sproj)" && s.rows.length === 22 && s.rows.some((r) => r.name === "agent_worktree") && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "agent_default") && s.rows.some((r) => r.name === "agent_unsaved") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
+        s.on === "Project (sproj)" && s.rows.length === 24 && s.rows.some((r) => r.name === "linear_team") && s.rows.some((r) => r.name === "agent_worktree") && s.rows.some((r) => r.name === "build_commands") && s.rows.some((r) => r.name === "agent_default") && s.rows.some((r) => r.name === "agent_unsaved") && s.rows.some((r) => r.name === "debug_configurations") && s.rows.some((r) => r.name === "lsp_format_on_save") && s.rows.every((r) => !["theme", "tabs"].includes(r.name)) &&
           inherited.value === "3" && !inherited.modified && projectFile === "'[options]\\ntab_width = 2\\n'" && widths === "(3, 2)" &&
           tab.value === "2" && tab.modified && tab.notes.some((n) => n.includes("Also set for User: 3")),
         { on: s.on, rows: s.rows.map((r) => r.name), inherited, projectFile, widths, tab },
@@ -5113,6 +5245,38 @@ export async function runSmoke(
           JSON.stringify(pulled.sidebar) === JSON.stringify(pulled.drawn), // the sidebar follows the order
         pulled,
       );
+
+      // A right click on a tab shows its menu, which the engine makes; Pin puts the tab
+      // first with a pin in place of its ×, and a click on the pin unpins it (WORKSPACE 7).
+      // The menu is native, so the test answers it in place of the user.
+      const offeredTab: string[][] = [];
+      shell.answerContextMenu = (items) => {
+        offeredTab.push(items.map((item) => item.label));
+        return items.find((item) => item.label === "Pin")?.id ?? null;
+      };
+      const three = mid((await tabAt("three.txt")).rect);
+      contents.sendInputEvent({ type: "mouseDown", x: Math.round(three[0]), y: Math.round(three[1]), button: "right", clickCount: 1 });
+      contents.sendInputEvent({ type: "mouseUp", x: Math.round(three[0]), y: Math.round(three[1]), button: "right", clickCount: 1 });
+      await frames(6);
+      await settle();
+      shell.answerContextMenu = null;
+      const pinned = { drawn: await drawn(), pinned: (await tabAt("three.txt")).pinned, sidebar: await listedUnder() };
+      await targetsCheck("a11y.a_tabs_pin_button_is_24_by_24", [".rig-tab-pin"]);
+      const pinAt = await js<number[]>(
+        "(() => { const r = document.querySelector('.rig-window-tabs .rig-tab-pinned .rig-tab-pin').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()",
+      );
+      await mouseAt(...mid(pinAt));
+      const unpinned = { drawn: await drawn(), pinned: (await tabAt("three.txt")).pinned };
+      check(
+        "tabs.a_right_click_shows_the_tabs_menu_and_pin_puts_it_first",
+        JSON.stringify(offeredTab[0]) === JSON.stringify(["Close", "Close Others", "Close to the Left", "Close to the Right", "Close Saved", "Close All", "Copy Path", "Copy Relative Path", "Pin"]) &&
+          JSON.stringify(pinned.drawn) === '["three.txt","two.txt","[one.txt]"]' && pinned.pinned && JSON.stringify(pinned.sidebar) === JSON.stringify(pinned.drawn) &&
+          JSON.stringify(unpinned.drawn) === '["three.txt","two.txt","[one.txt]"]' && !unpinned.pinned,
+        { offeredTab, pinned, unpinned },
+      );
+      // Back to the order that the checks below expect.
+      await control.eval("ed.workspaces.move_listed(_tp, ed.buffers.get('three.txt'), 1)");
+      await settle();
 
       // The close button, a middle click, and the key each close a tab, and with it the buffer.
       await mouseAt(...mid((await tabAt("one.txt")).close));

@@ -99,6 +99,28 @@ def test_providers_invisible_virtual_text_and_gutter() -> None:
     assert build_line(b, 2, faces, [provider]) == [{}, [[0, "next", 0]]]
 
 
+def test_a_plain_span_keeps_the_faces_of_highlighting_off_its_text() -> None:
+    b = Buffer("t", "abc`def`ghi")
+    faces = FaceTable()
+
+    def provider(buf: Buffer, start: int, end: int) -> list[tuple[int, int, str, int]]:
+        return [(0, 11, "string", -10), (4, 5, "bold", -10)]
+
+    layer = b.layer("x")
+    layer.add(3, 8, plain=True)
+    layer.add(6, 7, face="comment")
+    _, runs = build_line(b, 1, faces, [provider])
+    string, comment = faces.id_for(("string",)), faces.id_for(("comment",))
+    assert [(r[1], r[2]) for r in runs] == [
+        ("abc", string),
+        ("`de", 0),
+        # A span's own face is shown in it.
+        ("f", comment),
+        ("`", 0),
+        ("ghi", string),
+    ]
+
+
 def test_face_table() -> None:
     faces = FaceTable()
     assert faces.id_for(()) == 0 and faces.id_for("default") == 0

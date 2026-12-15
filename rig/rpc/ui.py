@@ -473,8 +473,9 @@ def panel(conn: Connection, panel: int, action: str, arg: Any = None) -> None:
 @method("ui.tab")
 async def tab(conn: Connection, view: int, action: str, index: Any, to: Any = None) -> None:
     """The user acted on a tab of a window (WORKSPACE 7): `activate` it,
-    `close` it, or `move` it to the place TO.  INDEX is the tab's place in
-    the strip the frontend was last sent."""
+    `close` it, `move` it to the place TO, `pin` or unpin it, or asked for
+    its context `menu`.  INDEX is the tab's place in the strip the frontend
+    was last sent."""
     frame = _frame(conn)
     window = frame.views.get(view)
     if not isinstance(window, Window) or window not in frame.windows():
@@ -504,6 +505,10 @@ async def tab(conn: Connection, view: int, action: str, index: Any, to: Any = No
         if not isinstance(to, int) or not 0 <= to < len(tabs):
             raise RpcError(f"window {view} has no place {to}")
         window.move_tab(index, to)
+    elif action in ("pin", "menu"):
+        # Each is a command (INTERFACE P2), run as its key would run it.
+        name = "tabs.toggle_pin" if action == "pin" else "tabs.menu"
+        await conn.editor.dispatcher.call(frame, name, [tabs[index].name, window.id])
     else:
         raise RpcError(f"unknown tab action: {action}")
 

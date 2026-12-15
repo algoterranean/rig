@@ -183,7 +183,7 @@ export class MainArea {
 
   private windowTab(view: number, strip: HTMLDivElement, tab: TabInfo, index: number): HTMLElement {
     // Its name is styled by its state, as its row in the project sidebar is.
-    const button = div("rig-tab" + (tab.active ? " rig-tab-active" : "") + (tab.modified ? " rig-tab-modified rig-unsaved" : "") + (tab.git ? ` rig-git-${tab.git}` : ""));
+    const button = div("rig-tab" + (tab.active ? " rig-tab-active" : "") + (tab.pinned ? " rig-tab-pinned" : "") + (tab.modified ? " rig-tab-modified rig-unsaved" : "") + (tab.git ? ` rig-git-${tab.git}` : ""));
     button.dataset["index"] = String(index);
     button.setAttribute("role", "tab");
     button.setAttribute("aria-selected", tab.active ? "true" : "false");
@@ -207,7 +207,30 @@ export class MainArea {
       e.stopPropagation();
       this.host.tabAction(view, "close", index);
     });
-    button.append(title, dot, close);
+    button.append(title, dot);
+    if (tab.pinned) {
+      // A pinned tab has a pin where the close button is, and a click on it
+      // unpins the tab; it closes from its menu, its key, or a middle click.
+      const pin = document.createElement("span");
+      pin.className = "rig-tab-pin";
+      pin.append(symbolElement("pin"));
+      pin.title = "Unpin";
+      pin.setAttribute("role", "button");
+      pin.setAttribute("aria-label", `Unpin ${tab.title}`);
+      pin.addEventListener("pointerdown", (e) => e.stopPropagation());
+      pin.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.host.tabAction(view, "pin", index);
+      });
+      button.append(pin);
+    } else {
+      button.append(close);
+    }
+    // A right click shows the tab's menu, which the engine makes (WORKSPACE 7).
+    button.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      this.host.tabAction(view, "menu", index);
+    });
     // A middle click closes the tab.
     button.addEventListener("auxclick", (e) => {
       if (e.button !== 1) return;
@@ -255,7 +278,7 @@ export class MainArea {
   }
 
   /** The tabs drawn over a window, for tests: what each says and where it is. */
-  tabsDrawn(view: number): { title: string; active: boolean; modified: boolean; rect: number[]; close: number[]; look: Record<string, unknown> }[] | null {
+  tabsDrawn(view: number): { title: string; active: boolean; modified: boolean; pinned: boolean; rect: number[]; close: number[]; look: Record<string, unknown> }[] | null {
     const strip = this.strips.get(view);
     if (!strip || strip.el.hidden) return null;
     const rect = (el: Element | null) => {
@@ -266,6 +289,7 @@ export class MainArea {
       title: tab.querySelector(".rig-tab-title")?.textContent ?? "",
       active: tab.classList.contains("rig-tab-active"),
       modified: tab.classList.contains("rig-tab-modified"),
+      pinned: tab.classList.contains("rig-tab-pinned"),
       look: ((style) => ({ color: style.color, italic: style.fontStyle === "italic", family: style.fontFamily, size: style.fontSize }))(getComputedStyle(tab.querySelector(".rig-buffer-name") as Element)),
       rect: rect(tab),
       close: rect(tab.querySelector(".rig-tab-close")),

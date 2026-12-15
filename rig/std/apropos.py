@@ -90,7 +90,7 @@ async def choose(item: Item, view: Any = None) -> None:
     elif kind in ("command", "key"):
         await ed.call(str(data))
     elif kind == "setting":
-        _open_setting(str(data))
+        open_setting(str(data))
     elif kind in ("mode", "local", "help"):
         what, name = data
         if what == "command":
@@ -102,14 +102,14 @@ async def choose(item: Item, view: Any = None) -> None:
             if kind == "help":
                 help_commands.describe_option_named(name)
             else:
-                _open_setting(name)  # where it can be changed
+                open_setting(name)  # where it can be changed
         else:
             _show_variable(name, about.buffer)
     else:
         raise RigError(f"Nothing is known to do with a {kind}")
 
 
-def _open_setting(name: str) -> None:
+def open_setting(name: str) -> None:
     """Show the setting NAME where it can be changed: in the settings view,
     in a frontend that draws one; in the help buffer, in one that does not."""
     frame = ed.frame
