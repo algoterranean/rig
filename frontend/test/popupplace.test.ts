@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placeBeside, placePopup } from "../src/renderer/popupplace.ts";
+import { placeAbove, placeBeside, placePopup } from "../src/renderer/popupplace.ts";
 
 const area = { width: 800, height: 600 };
 const list = { width: 200, height: 120 };
@@ -47,4 +47,22 @@ test("text that is taller than the room under its top is moved up", () => {
   const box = { left: 100, top: 500, width: 200, height: 60 };
   assert.deepEqual(placeBeside(box, { width: 300, height: 250 }, area), { left: 302, top: 350 });
   assert.equal(placeBeside(box, { width: 300, height: 900 }, area).top, 0);
+});
+
+// -- a prompt above a box: the input cell of a conversation (doc/ACP.md 26.3) --
+
+test("a prompt goes just above its box, as wide as it", () => {
+  const cell = { left: 120, top: 480, width: 560, height: 90 };
+  assert.deepEqual(placeAbove(cell, 150, area), { left: 120, top: 324, width: 560, height: 150 });
+  assert.deepEqual(placeAbove(cell, 150, area, 0), { left: 120, top: 330, width: 560, height: 150 });
+});
+
+test("a prompt with no room above its box goes where a prompt goes", () => {
+  assert.equal(placeAbove({ left: 0, top: 100, width: 560, height: 90 }, 150, area), null);
+});
+
+test("a box whose top is out of sight has no prompt above it", () => {
+  assert.equal(placeAbove({ left: 0, top: 640, width: 560, height: 90 }, 150, area), null);
+  assert.equal(placeAbove({ left: 0, top: -20, width: 560, height: 90 }, 150, area), null);
+  assert.equal(placeAbove({ left: 0, top: 480, width: 0, height: 0 }, 150, area), null);
 });

@@ -322,7 +322,7 @@ decides how it looks on screen.
 | `["reveal", win, line, offset, align]` | Scroll so the position, normally the primary cursor, is visible. `align` is `nearest`, `center`, `top` or `bottom`, or `end` for the end of the text whatever line that is by then (`doc/TERMINAL.md` 6). |
 | `["modeline", win, runs, right]` | The window's status line. `right`, which may be left out, is runs drawn at its right-hand end; where the two do not both fit, `runs` is cut short. |
 | `["popup_show", items, selected, win, line, offset, more?]`, `["popup_hide"]` | A completion or menu popup anchored to a buffer position. The UI draws and places it. It is sent for the candidates of a prompt, with the prompt's view, and for a list that a command shows at a place in a view's text (`Frame.show_popup`, TYPING.md 4.3). `selected` is -1 when no item is highlighted. `more`, when it is sent, is a dict. Its `doc` is text to draw beside the list, such as the documentation of the highlighted item. With no items, `doc` is drawn alone at the place (LSP.md 7). |
-| `["minibuffer_show", view, host, options]`, `["minibuffer_hide", view]` | Display or remove a minibuffer that is not inline. `host` is `{"kind": "prompt"}` for the frame's prompt area, or `{"kind": "place", "name": ...}` for a named part of the UI. `options` has `label` (runs), `multiline`, `min_lines`, `max_lines`, `placeholder`, `masked`, and optionally `preview`: the id of a view to draw beside the minibuffer's candidates, showing the whole of the highlighted one (the place `chooser`; KILLRING.md 7.2). Its text arrives through `lines` like any view's. Optionally also `switches`: a list of what is on or off in this minibuffer, each with `name`, `text` (a few characters to show it by), `title`, `command` (the command that changes it) and `on`. A frontend draws them as it likes (SEARCH.md 10.3). |
+| `["minibuffer_show", view, host, options]`, `["minibuffer_hide", view]` | Display or remove a minibuffer that is not inline. `host` is `{"kind": "prompt"}` for the frame's prompt area, or `{"kind": "place", "name": ...}` for a named part of the UI. `options` has `label` (runs), `multiline`, `min_lines`, `max_lines`, `placeholder`, `masked`, and optionally `preview`: the id of a view to draw beside the minibuffer's candidates, showing the whole of the highlighted one (the place `chooser`; KILLRING.md 7.2). Its text arrives through `lines` like any view's. Optionally also `switches`: a list of what is on or off in this minibuffer, each with `name`, `text` (a few characters to show it by), `title`, `command` (the command that changes it) and `on`. A frontend draws them as it likes (SEARCH.md 10.3). Optionally also `anchor`: the id of a view that the prompt is drawn just above, as wide as it, where the frontend can and that view is on screen; elsewhere the prompt is where a prompt goes. The questions of an agent's form name the input cell of its conversation (`doc/ACP.md` 26.3). The key was added without a new protocol version (STABILITY 5.2), and a frontend that does not read it draws the prompt where it always does. |
 | `["menu", items]` | The application menu (8.6): a tree of `{"label", "command", "key", "enabled", "children"}`. Choosing an item sends `engine.call` with its command. Sent on attach and whenever it changes. |
 | `["focus", view]` | Which view has keyboard focus. |
 | `["message", runs, kind]` | A transient message for the user. `kind` is `info`, `warning`, `error`, or `keys` for a pending key sequence or prefix argument. The UI chooses where to show it. |
@@ -339,7 +339,11 @@ the ground of a row's face, `rule`, which is `top` and draws a rule
 across the top of the row, and `fit`, which is `true` where the ground of
 the row's face is as wide as its text and not the row: the rows of one
 block, from the row with `corners` at its top to the one with them at its
-bottom, are then as wide as the widest of them) and the line's gutter
+bottom, are then as wide as the widest of them, and `button`, which is
+`{"command": [name, args...], "title": ..., "icon": ...}` and is a button
+at the right of the row, inside its ground and after its text, that a
+click runs the command on: the button of a queued prompt, doc/ACP.md 9.3;
+a frontend that draws no buttons leaves it out) and the line's gutter
 marks (`gutter`, below). Each run is one of:
 
 - `[offset, text, face_id]`: text. `offset` is where the run's text starts
@@ -836,7 +840,9 @@ Two mechanisms, deliberately separate:
   `before_text`/`after_text` for virtual text, `display` to show an inline
   object such as an image in place of the text, `gutter` to put a mark in a
   gutter column on the span's first line (4.3), and `line` for
-  paragraph-level attributes and for blocks drawn below the line (4.3). Used for
+  paragraph-level attributes and for blocks drawn below the line (4.3), and
+  `plain` for text that the decoration providers below do not colour, such as
+  a command that a conversation shows in a buffer of Markdown. Used for
   search matches, diagnostics, clickable text. Stored in a sorted list per
   layer at first; an interval tree if profiling asks for it.
 - **Decoration providers** compute faces on demand for a range of lines and

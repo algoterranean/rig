@@ -127,6 +127,7 @@ class Minibuffer:
         initial: str = "",
         submit_selects: bool = False,
         steps: bool = False,
+        anchor: int | None = None,
         mode: type[Mode] | None = None,
         width: int | None = None,
         info: tuple[InfoSide, InfoSide] = ("", ""),
@@ -158,6 +159,10 @@ class Minibuffer:
         self.submit_selects = submit_selects
         # One of a series of prompts: `step` leaves it for another (`Step`).
         self.steps = steps
+        # The view that a prompt is drawn just above, where a frontend can
+        # and the view is on screen: the input cell of a conversation, for
+        # the questions of its agent (doc/ACP.md 26.3).
+        self.anchor = anchor
         self.host: tuple[Any, ...] = ()
         self.candidates: list[Candidate] = []
         # How many candidates are kept of those the completer finds.
@@ -197,6 +202,9 @@ class Minibuffer:
         self.view.selections.primary.move_to(len(self.buffer))
         self._waiters: list[asyncio.Future[str]] = []
         self._history_index: int | None = None
+        # What was typed before the history was stepped into, given back when
+        # it is stepped out of at its end.
+        self._draft = ""
         self._completion: asyncio.Task[None] | None = None
         # The input and the place of the cursor that the candidates were found for.
         self._completed: tuple[str, int] | None = None
@@ -300,6 +308,7 @@ class Minibuffer:
             "placeholder": self.placeholder,
             "masked": self.masked,
             **({"preview": self.preview.id} if self.preview is not None else {}),
+            **({"anchor": self.anchor} if self.anchor is not None else {}),
             **({"switches": [self._switch(s) for s in self.switches]} if self.switches else {}),
         }
 
@@ -426,14 +435,32 @@ class Minibuffer:
 
     # -- history ------------------------------------------------------------------
 
-    def history_step(self, delta: int) -> None:
+    def history_step(self, delta: int) -> bool:
+        """Replace the input with the entry DELTA steps on in this prompt's
+        history, back when DELTA is negative.  Past the newest entry is what
+        was typed before the history was stepped into.  False if there is no
+        entry there to go to."""
         entries = self.frame.editor.histories.get(self.history or "", [])
         if not entries:
-            return
-        index = len(entries) if self._history_index is None else self._history_index
-        index = max(0, min(len(entries), index + delta))
+            return False
+        at = len(entries) if self._history_index is None else min(self._history_index, len(entries))
+        index = max(0, min(len(entries), at + delta))
+        if index == at:
+            return False
+        if at == len(entries):
+            self._draft = self.text
         self._history_index = index
-        self.text = entries[index] if index < len(entries) else ""
+        self.text = entries[index] if index < len(entries) else self._draft
+        return True
+
+    @property
+    @provisional("0.1")
+    def recalled(self) -> bool:
+        """Whether the input is an entry of the history that was stepped to,
+        as it was brought back."""
+        entries = self.frame.editor.histories.get(self.history or "", [])
+        index = self._history_index
+        return index is not None and index < len(entries) and self.text == entries[index]
 
     # -- completion ---------------------------------------------------------------
 
@@ -547,6 +574,7 @@ class MinibufferAPI:
         submit_selects: bool = False,
         keys: Collection[str] = (),
         steps: bool = False,
+        anchor: int | None = None,
     ) -> str:
         """Ask the user for text in the frame's prompt area.
 
@@ -558,6 +586,9 @@ class MinibufferAPI:
         the input and `<right>` at its end leave it, as `<prior>` and
         `<next>` (`M-<up>` and `M-<down>`) do anywhere, and raise `Step`
         with what was typed.
+
+        ANCHOR is a view that the prompt is drawn just above, where the
+        frontend can and the view is on screen.
 
         Gives up the command lane while waiting, so the keys that answer can
         run their own commands.  Raises Quit if the prompt is cancelled.
@@ -575,6 +606,7 @@ class MinibufferAPI:
             initial=initial,
             submit_selects=submit_selects,
             steps=steps,
+            anchor=anchor,
         )
         if keys:
             letters = {key.lower() for key in keys}

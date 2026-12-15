@@ -1598,9 +1598,9 @@ def test_a_link_in_an_agents_message_opens_in_the_browser(engine: Any, project: 
         top = "ed.kill_ring.top.text"
         right_click("docs")
         assert [item["label"] for item in asked[0]] == [
-            "Open Link in Browser",
-            "Copy Link Address",
-            "Copy Link Text",
+            "Open link in browser",
+            "Copy link address",
+            "Copy link text",
         ]
         assert value(ui, top) == "https://example.com/d"
         right_click("the **docs**")  # the text as it is shown, without its markup
@@ -1612,6 +1612,75 @@ def test_a_link_in_an_agents_message_opens_in_the_browser(engine: Any, project: 
         # Elsewhere there is no menu.
         right_click("See")
         assert len(asked) == 4
+
+
+def test_a_file_named_in_an_agents_message_opens_in_rig(engine: Any, project: Path) -> None:
+    (project / "doc").mkdir()
+    (project / "doc" / "a.md").write_text("one\ntwo\nthree\n")
+    drawing = {"capabilities": [*WORKBENCH["capabilities"], "context_menu"]}
+    with HeadlessUI(engine, rows=24, cols=90, attach=drawing) as ui:
+        prepare(ui)
+        ui.call("project.add", str(project))
+        start(ui, project)
+        ui.eval(
+            f"_t = {S}.transcript\n"
+            "_t.apply(_acp.AgentMessageChunk(_acp.Text("
+            "'Read `doc/a.md:2`, not `doc/none.md`, or [the doc](doc/a.md).\\nAnd'), 'm1'))\n"
+            f"{S}.flush()"
+        )
+        in_conversation(ui)
+
+        def opens(words: str) -> Any:
+            at = text(ui).index(words)
+            spans = f"{S}.buffer.layer('agent').at({at})"
+            return value(
+                ui, f"next((s.get('agent_link') for s in {spans} if s.get('agent_link')), None)"
+            )
+
+        # The files are looked for away from the loop once the names' line
+        # has ended, and the message is drawn again when the answer comes: a
+        # name of a file that exists is a link, and one that names no file is
+        # not (doc/ACP.md 10.7, M5).
+        until(ui, lambda: opens("doc/a.md:2") is not None)
+        file = str(project / "doc" / "a.md")
+        assert opens("doc/a.md:2") == ("file", file, 2, 0)
+        assert opens("the doc") == ("file", file, 0, 0)
+        assert opens("doc/none.md") is None
+        # A click opens the file, at its line.
+        click(ui, "doc/a.md:2")
+        assert value(ui, "(_f.focus.buffer.file.name, _f.focus.cursor.pos)") == ("a.md", 4)
+
+        # A right click shows the menu of a file, and does what is chosen.
+        ui.call("agent.show")
+        asked: list[Any] = []
+        answers = iter(["copy", "copy_text"])
+
+        def answer(items: Any) -> Any:
+            asked.append(items)
+            return next(answers)
+
+        ui.client.request_handlers["ui.context_menu"] = answer
+        shown = text(ui)
+        at = shown.index("the doc")
+        line, offset = shown.count("\n", 0, at) + 1, at - shown.rfind("\n", 0, at) - 1
+        view = value(ui, f"next(w.id for w in _f.windows() if w.buffer is {S}.buffer)")
+        right_click = ("input.mouse", 3, "press", 1, "", view, "text", line, offset + 1)
+        ui.client.notify(*right_click)
+        ui.idle()
+        assert [item["label"] for item in asked[0]] == ["Open file", "Copy path", "Copy link text"]
+        assert value(ui, "ed.kill_ring.top.text") == file
+        ui.client.notify(*right_click)
+        ui.idle()
+        assert value(ui, "ed.kill_ring.top.text") == "the doc"
+        # What the menu does, a command does at the cursor (doc/INTERFACE.md X16).
+        ui.eval(
+            f"_w = next(w for w in _f.windows() if w.buffer is {S}.buffer)\n"
+            f"_f.focus_view(_w); _w.selections.set([({at}, {at})])"
+        )
+        ui.call("agent.copy_link_address")
+        assert value(ui, "ed.kill_ring.top.text") == file
+        ui.call("agent.copy_link_text")
+        assert value(ui, "ed.kill_ring.top.text") == "the doc"
 
 
 def test_below_a_turn_is_how_long_it_took_and_when_it_ended(ui: HeadlessUI, project: Path) -> None:
@@ -2182,6 +2251,59 @@ def test_a_mode_that_does_not_ask(ui: HeadlessUI, project: Path, tmp_path: Path)
     )
 
 
+def test_the_arrows_go_through_the_earlier_prompts(ui: HeadlessUI, project: Path) -> None:
+    # ALG-232: <up> on the first row of the cell goes back through the
+    # prompts sent before, and <down> on its last row comes forward again.
+    start(ui, project)
+    ui.eval("ed.histories['agent'] = ['/compact', 'one\\ntwo', 'three']")
+
+    def cell() -> tuple[str, int]:
+        return value(ui, f"({S}.cell.text, {S}.cell.view.cursor.pos)")
+
+    ui.type("draft")
+    ui.keys("<up>")
+    assert cell() == ("three", 5)
+    # An entry of several lines is gone into at the end of its first line,
+    # so that the next <up> goes on to the entry before it.
+    ui.keys("<up>")
+    assert cell() == ("one\ntwo", 3)
+    ui.keys("<up>")
+    assert cell() == ("/compact", 8)
+    # It has candidates, as the command is offered after the slash, but the
+    # arrows go on through the prompts while it is as it was brought back.
+    until(ui, lambda: ui.model.popup is not None)
+    ui.keys("<up>")  # there is no prompt before the first
+    assert cell() == ("/compact", 8)
+    ui.keys("<down>")
+    assert cell() == ("one\ntwo", 7)
+    # Inside an entry of several lines, the arrows move by a line.
+    ui.keys("<up>")
+    assert cell() == ("one\ntwo", 3)
+    ui.keys("<down>")
+    assert cell() == ("one\ntwo", 7)
+    ui.keys("<down>")
+    assert cell() == ("three", 5)
+    # Past the last prompt is what was being typed, which is kept.
+    ui.keys("<down>")
+    assert cell() == ("draft", 5)
+    ui.keys("<down>")
+    assert cell() == ("draft", 5)
+    ui.keys("C-j")
+    ui.type("more")
+    ui.keys("<up>")
+    assert cell() == ("draft\nmore", 4)
+    # A recalled prompt that is changed is the user's: its candidates take
+    # the arrows again.
+    ui.keys("<up>", "<up>", "<up>", "<up>")
+    assert cell()[0] == "/compact"
+    ui.type("x")
+    ui.keys("C-a", "C-k")
+    ui.type("/")
+    until(ui, lambda: ui.model.popup is not None and len(ui.model.popup["items"]) == 2)
+    ui.keys("<down>")
+    assert ui.model.popup["selected"] == 0 and cell()[0] == "/"
+
+
 def test_the_completer_of_the_input_cell(ui: HeadlessUI, project: Path) -> None:
     (project / "src").mkdir()
     (project / "src" / "marker.py").write_text("x = 1\n")
@@ -2411,6 +2533,8 @@ def test_the_questions_of_a_form_are_shown_whole(
     until(ui, lambda: ui.prompt_label() == window)
     # The conversation is on screen, and the prompt still says the question.
     assert value(ui, f"any(v.buffer is {S}.buffer for v in _f.views_in_order())") is True
+    # The prompt is drawn just above the conversation's input cell.
+    assert value(ui, f"_f.prompts[-1].options().get('anchor') == {S}.cell.view.id") is True
     ui.eval(f"{S}.flush()")
     shown = text(ui)
     assert (
@@ -2904,6 +3028,51 @@ def test_a_prompt_taken_back_brings_its_attachments(
     ui.call("agent.unqueue")
     assert value(ui, f"{S}.cell.text") == "second"
     assert [item["name"] for item in above(ui)] == ["notes.txt"]
+
+
+def test_the_button_of_a_queued_prompt_takes_that_prompt_out_of_the_queue(
+    ui: HeadlessUI, project: Path
+) -> None:
+    # (doc/ACP.md 9.3, ALG-219.)
+    start(ui, project)
+    send(ui, "wait")
+    until(ui, lambda: "sleep 600  running" in text(ui))
+    send(ui, "second")
+    send(ui, "third")
+    send(ui, "fourth")
+    ui.eval(f"{S}.flush()")
+    ui.idle()
+    view = ui.view_showing("*agent: kit*")
+    assert view is not None
+    buttons = [line[0]["button"] for line in view.lines if line[0].get("button")]
+    assert [b["icon"] for b in buttons] == ["stop"] * 3
+    commands = [b["command"] for b in buttons]
+    assert [c[:2] for c in commands] == [["agent.unqueue", "kit"]] * 3
+    # A click takes out the prompt that it is on, which need not be the last.
+    ui.call(*commands[0])
+    assert value(ui, f"{S}.cell.text") == "second"
+    assert value(ui, f"[p.text for p in {S}.queued]") == ["third", "fourth"]
+    ui.eval(f"{S}.flush()")
+    ui.idle()
+    assert "\nsecond\n" not in text(ui)
+    view = ui.view_showing("*agent: kit*")
+    assert view is not None
+    assert [line[0]["button"]["command"] for line in view.lines if line[0].get("button")] == (
+        commands[1:]
+    )
+    # A button that is clicked after its prompt has gone says so.
+    ui.call(*commands[0])
+    assert ui.message == "That prompt is no longer queued: it has been sent"
+    assert value(ui, f"[p.text for p in {S}.queued]") == ["third", "fourth"]
+    # The key takes the prompt that the cursor is on in the conversation.
+    go_to(ui, "third")
+    ui.call("agent.unqueue")
+    assert value(ui, f"[p.text for p in {S}.queued]") == ["fourth"]
+    assert value(ui, f"{S}.cell.text") == "third\nsecond"
+    # And the last, where the cursor is on none.
+    ui.call("agent.unqueue")
+    assert value(ui, f"{S}.queued") == [] and value(ui, f"{S}.queued_keys") == []
+    assert value(ui, f"{S}.cell.text") == "fourth\nthird\nsecond"
 
 
 # -- unsaved buffers, and the files that an agent changes (doc/ACP.md 12.2 and 12.3) -----------

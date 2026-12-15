@@ -242,11 +242,18 @@ def reload_project_settings() -> None:
 
 
 @command(name="settings.open")
-def open_settings() -> None:
+def open_settings(name: str = "") -> None:
     """Show the settings: every option, to browse, search and set, for
     everything or for this project (doc/SETTINGS.md).  A frontend that
-    draws no such view visits the application's settings file instead."""
+    draws no such view visits the application's settings file instead.
+    With NAME, the setting of that name is shown, as the search of
+    everything shows one (doc/SEARCH.md 7)."""
     frame = ed.frame
+    if name:
+        from rig.std import apropos
+
+        apropos.open_setting(name)
+        return
     if not frame.draws_workbench:
         open_settings_file()
         return
