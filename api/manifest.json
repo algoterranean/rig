@@ -4,7 +4,7 @@
   {
    "name": "rig.agent.profiles.Profile",
    "kind": "class",
-   "signature": "(name: 'str', title: 'str', command: 'tuple[str, ...]', needs: 'str' = '', needs_version: 'str' = '', install: 'str' = '', needs_install: 'str' = '', env: 'Mapping[str, str]' = <factory>, remove: 'tuple[str, ...]' = (), keep: 'tuple[str, ...]' = (), sign_in: 'tuple[str, ...]' = (), sign_out: 'tuple[str, ...]' = (), per_token: 'tuple[str, ...]' = (), providers: 'Mapping[str, str]' = <factory>, unguarded: 'tuple[str, ...]' = (), busy: 'str' = 'queue', hooks: 'str' = '') -> None",
+   "signature": "(name: 'str', title: 'str', command: 'tuple[str, ...]', needs: 'str' = '', needs_version: 'str' = '', install: 'str' = '', needs_install: 'str' = '', env: 'Mapping[str, str]' = <factory>, remove: 'tuple[str, ...]' = (), keep: 'tuple[str, ...]' = (), sign_in: 'tuple[str, ...]' = (), sign_out: 'tuple[str, ...]' = (), per_token: 'tuple[str, ...]' = (), providers: 'Mapping[str, str]' = <factory>, unguarded: 'tuple[str, ...]' = (), busy: 'str' = 'queue', clears: 'tuple[str, ...]' = (), hooks: 'str' = '') -> None",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1355,7 +1355,7 @@
   {
    "name": "rig.minibuffer.Minibuffer",
    "kind": "class",
-   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, steps: 'bool' = False, anchor: 'int | None' = None, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[InfoSide, InfoSide]' = ('', ''), below: 'InfoSide' = '', above: 'list[dict[str, Any]] | None' = None) -> 'None'",
+   "signature": "(frame: 'Frame', label: 'str' = '', *, multiline: 'bool' = False, min_lines: 'int' = 1, max_lines: 'int' = 10, placeholder: 'str' = '', masked: 'bool' = False, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', submit_selects: 'bool' = False, steps: 'bool' = False, anchor: 'int | None' = None, mode: 'type[Mode] | None' = None, width: 'int | None' = None, info: 'tuple[InfoSide, InfoSide]' = ('', ''), below: 'InfoSide' = '', above: 'list[dict[str, Any]] | None' = None, faces: 'Faces | None' = None) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1377,6 +1377,13 @@
    "name": "rig.minibuffer.Minibuffer.info",
    "kind": "property",
    "signature": "(self) -> 'tuple[InfoSide, InfoSide]'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.minibuffer.Minibuffer.recalled",
+   "kind": "property",
+   "signature": "(self) -> 'bool'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1418,7 +1425,7 @@
   {
    "name": "rig.minibuffer.MinibufferAPI.read",
    "kind": "method",
-   "signature": "(self, label: 'str', *, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', multiline: 'bool' = False, masked: 'bool' = False, submit_selects: 'bool' = False, keys: 'Collection[str]' = (), steps: 'bool' = False, anchor: 'int | None' = None) -> 'str'",
+   "signature": "(self, label: 'str', *, completer: 'Completer | None' = None, history: 'str | None' = None, initial: 'str' = '', multiline: 'bool' = False, masked: 'bool' = False, submit_selects: 'bool' = False, keys: 'Collection[str]' = (), steps: 'bool' = False, anchor: 'int | None' = None, faces: 'Faces | None' = None) -> 'str'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -1509,7 +1516,7 @@
   {
    "name": "rig.options.Option",
    "kind": "class",
-   "signature": "(name: 'str', type: 'type | tuple[type, ...]', default: 'Any', doc: 'str' = '', *, validate: 'Callable[[Any], bool] | None' = None, project: 'bool' = False, choices: 'Sequence[Any] | Callable[[], Sequence[Any]] | None' = None, minimum: 'float | None' = None, maximum: 'float | None' = None, group: 'str' = '', strict: 'bool' = True, choice_info: 'Callable[[Any], tuple[str, str]] | None' = None) -> 'None'",
+   "signature": "(name: 'str', type: 'type | tuple[type, ...]', default: 'Any', doc: 'str' = '', *, validate: 'Callable[[Any], bool] | None' = None, project: 'bool' = False, choices: 'Sequence[Any] | Callable[[], Sequence[Any]] | None' = None, minimum: 'float | None' = None, maximum: 'float | None' = None, group: 'str' = '', strict: 'bool' = True, choice_info: 'Callable[[Any], tuple[str, str]] | None' = None, secret: 'bool' = False) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },
@@ -3414,6 +3421,13 @@
    "name": "rig.workspace.Workspaces.of",
    "kind": "method",
    "signature": "(self, buffer: 'Buffer') -> 'Workspace | None'",
+   "tier": "provisional",
+   "since": "0.1"
+  },
+  {
+   "name": "rig.workspace.Workspaces.pin",
+   "kind": "method",
+   "signature": "(self, workspace: 'Workspace', buffer: 'Buffer', pinned: 'bool' = True) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

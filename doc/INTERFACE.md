@@ -236,7 +236,9 @@ has several sizes between these steps (section 13). When you touch one of
 them, move it to the nearest step.
 
 **T3. Two weights.** Regular is for everything. Bold is for headings, the
-active tab, and a count that needs attention (WORKSPACE 5.3). Weight is not
+active tab, a count that needs attention (WORKSPACE 5.3), and the tool of
+a conversation's line of a tool call, and the verbs of a group's line
+(ACP 10.9): what a reader scans a run of tool calls for. Weight is not
 used for emphasis in the chrome otherwise, and italic is used only for the
 theme's own faces, such as `comment`.
 
@@ -649,10 +651,13 @@ used.
 | key | shortcut, hotkey, keybinding (in the interface) |
 | command | action (in a label) |
 | the meta bar, the status bar | the title bar, the footer |
+| ticket (of Linear, WORKSPACE 5.8) | issue, task |
 
 **W3. Labels are in sentence case.** "Stage all", "Search everything",
-"No symbols". The application menu is the exception: it uses title case,
-as each platform's menus do ("Save As…", "Revert File").
+"No symbols". The application menu and the native context menus are the
+exception: they use title case, as each platform's menus do ("Save As…",
+"Revert File", "Close to the Right"). A context menu that the page draws
+itself is not native, and uses sentence case.
 
 **W4. A label is short, and says what the user gets.** A button is a verb
 (X7). A heading is a noun ("Changes", "Staged"). A label does not repeat

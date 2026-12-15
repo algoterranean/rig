@@ -80,27 +80,40 @@ def history_next() -> None:
 @command(name="minibuffer.previous")
 async def previous() -> None:
     """Highlight the previous candidate.  If there are none, go back in
-    history, or up a line where the input has several lines."""
-    minibuffer = _minibuffer()
-    if minibuffer.candidates:
-        minibuffer.select(-1)
-    elif minibuffer.multiline:
-        await minibuffer.view.move_visual(-1)
-    else:
-        minibuffer.history_step(-1)
+    history, or up a line where the input has several lines and the cursor
+    is not on its first."""
+    await _vertical(-1)
 
 
 @command(name="minibuffer.next")
 async def next_() -> None:
     """Highlight the next candidate.  If there are none, go forward in
-    history, or down a line where the input has several lines."""
+    history, or down a line where the input has several lines and the cursor
+    is not on its last."""
+    await _vertical(1)
+
+
+async def _vertical(delta: int) -> None:
     minibuffer = _minibuffer()
-    if minibuffer.candidates:
-        minibuffer.select(1)
-    elif minibuffer.multiline:
-        await minibuffer.view.move_visual(1)
-    else:
-        minibuffer.history_step(1)
+    # An entry brought back from the history may itself have candidates, as
+    # an agent's `/compact` does: the keys go on through the history.
+    if minibuffer.candidates and not minibuffer.recalled:
+        minibuffer.select(delta)
+        return
+    if minibuffer.multiline:
+        view = minibuffer.view
+        before = [s.head.pos for s in view.selections]
+        await view.move_visual(delta)
+        if len(before) > 1 or [s.head.pos for s in view.selections] != before:
+            return
+        # On the first row or the last: the history, as a shell's prompt has.
+    if minibuffer.history_step(delta) and minibuffer.multiline and delta < 0:
+        # Back in the history, the cursor goes to the end of the entry's
+        # first line, so that the next <up> goes on to the entry before.
+        text = minibuffer.text
+        end = text.find("\n")
+        end = len(text) if end < 0 else end
+        minibuffer.view.selections.set([(end, end)])
 
 
 @command(name="minibuffer.complete")

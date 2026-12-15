@@ -37,6 +37,7 @@ class Option:
         group: str = "",
         strict: bool = True,
         choice_info: Callable[[Any], tuple[str, str]] | None = None,
+        secret: bool = False,
     ) -> None:
         self.name = name
         self.type = type
@@ -54,6 +55,8 @@ class Option:
         # For a choice: (what it is called where it is offered, the heading
         # it is offered under), where that is more than the value itself.
         self.choice_info = choice_info
+        # A password or a key: shown hidden, and never in a help (doc/SETTINGS.md S13).
+        self.secret = secret
         self.minimum = minimum
         self.maximum = maximum
         self.owner = caller_module()

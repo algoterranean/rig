@@ -24,13 +24,15 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, attention, find, lines, login, quota, status, usage
-from rig.agent.context import PICTURES, Prompt, Selection, attached_files, name_of
+from rig.agent import acp, attention, filelinks, find, lines, login, quota, status, usage
+from rig.agent.context import PICTURES, Prompt, Selection, attached_files, marked, name_of
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.review import Review
 from rig.agent.transcript import (
     FACE_CLICKABLE,
+    FACE_LINK,
+    FACE_REFERENCE,
     FINISHED,
     LINK,
     NO_APPROVALS,
@@ -290,6 +292,10 @@ class Session:
         # The prompts that were submitted while a turn ran and wait for it
         # to end, oldest first (doc/ACP.md 9.3).
         self.queued: list[Prompt] = []
+        # The key of each queued prompt, in the same order.  A button names
+        # its prompt by its key, which stays when an earlier one is sent.
+        self.queued_keys: list[int] = []
+        self._next_key = 0
         self._turns = 0  # the prompts that the agent has not answered yet
         self._steering = 0  # the prompts sent to steer a turn, with no answer yet
         self._turn_began: float | None = None  # when the turn that runs began (time.monotonic)
@@ -311,6 +317,9 @@ class Session:
         # in the entry's text, in the same order.
         self._marks: dict[int, list[tuple[int, int, Any]]] = {}
         self._timer: asyncio.TimerHandle | None = None
+        # The names of files that are being looked for, by the serial number
+        # of the message that has them (doc/ACP.md 10.7, M5).
+        self._checking: set[tuple[int, str]] = set()
         self._written = 0.0  # when the buffer was last written, on the loop's clock
         # The views that the last write took to the end, each with the
         # viewport that it had before that write, by the view's identifier.
@@ -990,6 +999,23 @@ class Session:
             found.append(item)
         return found
 
+    def marked(
+        self, text: str, selections: Mapping[str, Selection] | None = None
+    ) -> list[tuple[int, int]]:
+        """The parts of TEXT, a prompt, that stand for something: a command
+        that the agent offers, at the start, and each token that names a
+        file or one of SELECTIONS, which are the ones attached to the cell
+        unless they are given (doc/ACP.md 10.4)."""
+        names = {command.name for command in self.commands}
+        found = self.attached if selections is None else selections
+        return marked(text, self.root, found, names)
+
+    def faces(self, text: str) -> list[tuple[int, int, str]]:
+        """The faces of TEXT as it is typed, in the input cell or the
+        prompt area: what stands for something is drawn as such, so that
+        the user sees what will be sent (`Minibuffer.faces`)."""
+        return [(start, end, FACE_REFERENCE) for start, end in self.marked(text)]
+
     def cell_changed(self, text: str) -> None:
         """The text of the input cell changed: its previews follow it."""
         if self.cell is not None:
@@ -1058,8 +1084,7 @@ class Session:
             if queue or self._recording or (way == "steer" and not self.steers):
                 way = "queue"
             if way == "queue":
-                self.queued.append(prompt)
-                self._show_queue()
+                self._enqueue(prompt)
                 return False
             if way == "steer":
                 self._steering += 1
@@ -1099,23 +1124,40 @@ class Session:
         if outcome == acp.PROMPT_REQUIRED:
             # It is queued in the order in which the prompts were submitted:
             # after those that were queued before it, and before the others.
-            self.queued.insert(min(ahead, len(self.queued)), prompt)
-            self._show_queue()
+            self._enqueue(prompt, ahead)
             self._send_queued()
             return
         self._entry(prompt, steered=True)
         self.flush()
 
-    def unqueue(self) -> Prompt | None:
-        """Take back the prompt that was queued last.  None if none is queued."""
-        if not self.queued:
+    def _enqueue(self, prompt: Prompt, at: int | None = None) -> None:
+        """Queue PROMPT, with a key of its own: last, or at place AT."""
+        at = len(self.queued) if at is None else min(at, len(self.queued))
+        self._next_key += 1
+        self.queued.insert(at, prompt)
+        self.queued_keys.insert(at, self._next_key)
+        self._show_queue()
+
+    def unqueue(self, key: int | None = None) -> Prompt | None:
+        """Take back the queued prompt whose key is KEY, or the one that was
+        queued last.  None if that prompt is not queued: it may have been
+        sent."""
+        if key is None:
+            index = len(self.queued) - 1
+        elif key in self.queued_keys:
+            index = self.queued_keys.index(key)
+        else:
+            index = -1
+        if index < 0:
             return None
-        prompt = self.queued.pop()
+        del self.queued_keys[index]
+        prompt = self.queued.pop(index)
         self._show_queue()
         return prompt
 
     def _show_queue(self) -> None:
-        self.transcript.queue([prompt.shown(self.root) for prompt in self.queued])
+        shown = [prompt.shown(self.root) for prompt in self.queued]
+        self.transcript.queue(shown, self.queued_keys)
         self._dirty()
 
     def _send_queued(self) -> None:
@@ -1125,6 +1167,7 @@ class Session:
         then comes first."""
         if self.state == "idle" and self.queued and not self._steering:
             prompt = self.queued.pop(0)
+            del self.queued_keys[0]
             self._show_queue()
             self._send(prompt)
 
@@ -1139,17 +1182,26 @@ class Session:
             if kept is not None and kept[1] == "image":
                 pictured[path] = Shown(kept[0], path.name, kept[1])
         said = prompt.shown(self.root, pictured=pictured)
-        return self.transcript.user(said, shown=tuple(pictured.values()), steered=steered)
+        return self.transcript.user(
+            said,
+            shown=tuple(pictured.values()),
+            marked=self.marked(prompt.text, prompt.selections),
+            steered=steered,
+        )
 
     def _send(self, prompt: Prompt) -> None:
         restored = self.review.take_restored()
         if restored:
             # The agent still remembers what it wrote in them (doc/ACP.md 27.5).
             prompt = replace(prompt, restored=(*prompt.restored, *restored))
-        entry = self._entry(prompt)
         # A prompt that is sent while a turn runs steers that turn, and
         # starts none.
         starts = self._turns == 0
+        if starts and self.clears(prompt):
+            # The agent forgets the conversation, so it is not shown either:
+            # the prompt that cleared it is the first thing that is left.
+            self._reset()
+        entry = self._entry(prompt)
         if starts:
             self._turn_began = time.monotonic()
         self._turns += 1
@@ -1162,6 +1214,14 @@ class Session:
             frame=self.frame,
             owner="rig.agent",
         )
+
+    def clears(self, prompt: Prompt) -> bool:
+        """Whether PROMPT is a command that clears the agent's context: one
+        that the profile's `clears` names, alone, with nothing attached."""
+        words = prompt.text.split()
+        if len(words) != 1 or not words[0].startswith("/") or prompt.attached:
+            return False
+        return words[0][1:] in self.profile.clears
 
     def blocks(self, prompt: Prompt) -> list[dict[str, Any]]:
         """The content blocks that PROMPT is sent as (doc/ACP.md 12.1)."""
@@ -1273,6 +1333,8 @@ class Session:
         loading = self._loading is not None
         if isinstance(update, acp.AvailableCommands):
             self.commands = update.commands
+            if self.cell is not None and not self.cell.closed:
+                self.cell.restyle()  # a command typed already may be one now
         elif isinstance(update, acp.CurrentMode):
             self.modes = replace(self.modes or acp.Modes(update.mode_id), current=update.mode_id)
             self._write_header()
@@ -1809,6 +1871,8 @@ class Session:
         budget = MAX_WRITE
         for index, entry in enumerate(changed):
             drawn = self.transcript.draw(entry)
+            if drawn.marks:
+                drawn = replace(drawn, marks=self._file_links(entry, drawn.marks))
             length = self._length.get(entry.serial)
             # The plan is the last entry, and a new entry goes above it.
             plan = self._plan()
@@ -1853,6 +1917,46 @@ class Session:
                 self._later(changed[index:])
                 break
         self._trim()
+
+    def _file_links(
+        self, entry: Entry, marks: tuple[tuple[int, int, Mapping[str, Any]], ...]
+    ) -> tuple[tuple[int, int, Mapping[str, Any]], ...]:
+        """MARKS, of the agent's message ENTRY, with the names of files that
+        exist made links (doc/ACP.md 10.7, M5).  A name that has not been
+        looked for is looked for once, away from the loop, and the message is
+        drawn again when the answer comes."""
+        if not any(filelinks.FILE in props for _a, _b, props in marks):
+            return marks
+        wanted = filelinks.wanted(marks, entry.files)
+        if wanted:
+            loop = self.editor.loop
+            if loop is None:
+                entry.files.update(filelinks.check(self.root, wanted))
+            else:
+                self._check_files(loop, entry, wanted)
+        return tuple(filelinks.resolve(marks, entry.files, LINK, FACE_LINK, FACE_CLICKABLE))
+
+    def _check_files(self, loop: asyncio.AbstractEventLoop, entry: Entry, names: list[str]) -> None:
+        """Look for the files of NAMES, from the message ENTRY, in a thread."""
+        names = [name for name in names if (entry.serial, name) not in self._checking]
+        if not names:
+            return
+        self._checking.update((entry.serial, name) for name in names)
+
+        def done(future: asyncio.Future[dict[str, str | None]]) -> None:
+            self._checking.difference_update((entry.serial, name) for name in names)
+            found = (
+                future.result()
+                if not future.cancelled() and future.exception() is None
+                else dict.fromkeys(names)
+            )
+            entry.files.update(found)
+            if any(found.values()) and self._length.get(entry.serial) is not None:
+                self.transcript.touch(entry)
+                self._dirty()
+
+        future = loop.run_in_executor(None, filelinks.check, self.root, names)
+        future.add_done_callback(done)
 
     def _mark(
         self,

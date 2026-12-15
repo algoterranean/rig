@@ -386,6 +386,12 @@ def test_the_builtin_profiles() -> None:
     assert claude.env == {"CLAUDE_CODE_EXECUTABLE": "{needs}", "CLAUDE_AGENT_ACP_PROTOCOL": "v1"}
     assert claude.sign_in == ("claude", "auth", "login")
     assert (claude.unguarded, claude.busy) == (("bypassPermissions",), "steer")
+    # Only Claude's adapter is known to clear the context with a command.
+    assert (claude.clears, BUILTIN["codex"].clears, BUILTIN["antigravity"].clears) == (
+        ("clear",),
+        (),
+        (),
+    )
     codex = BUILTIN["codex"]
     assert (codex.command, codex.env) == (("codex-acp",), {"CODEX_PATH": "{needs}"})
     assert (codex.unguarded, codex.busy) == (("agent-full-access",), "steer")
@@ -441,7 +447,7 @@ def test_the_option_changes_a_builtin_profile_and_leaves_the_rest() -> None:
     found, problems = profiles.table(
         {
             "claude": {"keep": ["ANTHROPIC_API_KEY"], "busy": "send"},
-            "gemini": {"command": ["gemini"]},
+            "gemini": {"command": ["gemini"], "clears": ["clear", "reset"]},
         }
     )
     assert problems == [] and list(found) == ["claude", "codex", "antigravity", "gemini"]
@@ -449,6 +455,7 @@ def test_the_option_changes_a_builtin_profile_and_leaves_the_rest() -> None:
     assert claude.keep == ("ANTHROPIC_API_KEY",) and claude.busy == "send"
     assert claude.command == BUILTIN["claude"].command and claude.env == BUILTIN["claude"].env
     assert found["codex"] is BUILTIN["codex"]
+    assert found["gemini"].clears == ("clear", "reset")
     assert BUILTIN["claude"].keep == ()  # the built-in one is not changed
 
 

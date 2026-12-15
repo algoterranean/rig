@@ -765,6 +765,11 @@ def _turn_usage_command(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+def _turn_clear_command(agent: Agent, rest: str) -> str:
+    """Claude's command `/clear`: the context is cleared, and nothing is said."""
+    return "end_turn"
+
+
 def _quota_initialize(agent: Agent, message: dict[str, Any]) -> None:
     """An agent that says what is left of its plan."""
     agent.client = message.get("params") or {}
@@ -1007,6 +1012,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "quota": _turn_quota,
     "ratelimit": _turn_ratelimit,
     "/usage": _turn_usage_command,
+    "/clear": _turn_clear_command,
     "title": _turn_title,
     "form": _turn_form,
     "questions": _turn_questions,
