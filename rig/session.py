@@ -38,6 +38,7 @@ from rig.git import SECTIONS as GIT_SECTIONS
 from rig.options import Option
 from rig.stability import provisional
 from rig.text.buffer import Buffer
+from rig.workspace import details_split
 
 if TYPE_CHECKING:
     from rig.editor import Editor
@@ -250,6 +251,8 @@ class Session:
                 "files": files[-MAX_FILES:],
                 "folders": sorted(workspace.folders),
                 "git_folded": sorted(workspace.git_folded),
+                "pulls_folded": workspace.pulls_folded,
+                "details_split": list(workspace.details_split),
             }
             if workspace.build_line:
                 project["build"] = workspace.build_line
@@ -378,6 +381,8 @@ class Session:
         workspace.git_folded = {str(name) for name in project.get("git_folded", [])} & set(
             GIT_SECTIONS
         )
+        workspace.pulls_folded = bool(project.get("pulls_folded", False))
+        workspace.details_split = details_split(project.get("details_split"))
         for file in project.get("files", []):
             self._buffer(str(file), workspace)
         saved: Any = project.get("folds")

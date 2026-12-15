@@ -435,7 +435,9 @@ body {
    for that text and may be a strong colour. */
 .rig-list-selected-has-fg .rig-project-buffer.rig-active > .rig-buffer-name,
 .rig-list-selected-has-fg .rig-file-tree.rig-keyboard .rig-file.rig-selected .rig-file-name,
-.rig-list-selected-has-fg .rig-git-panel.rig-keyboard .rig-git-line.rig-point span {
+.rig-list-selected-has-fg .rig-git-panel.rig-keyboard .rig-git-line.rig-point span,
+.rig-list-selected-has-fg .rig-pulls-line.rig-current span,
+.rig-list-selected-has-fg .rig-pulls-list.rig-keyboard .rig-pulls-line.rig-point span {
   color: var(--rig-list-selected-fg);
 }
 
@@ -524,7 +526,8 @@ body {
   align-self: center;
 }
 
-/* The details sidebar: two panes, each half its height. */
+/* The details sidebar: three panes, one above the other, in shares of its
+   height that the workbench sets on each (WORKSPACE 5.5.2). */
 .rig-details-pane {
   flex: 1 1 0;
   min-height: 0;
@@ -842,7 +845,8 @@ body {
   padding-left: var(--rig-space-1);
 }
 
-.rig-outline-toggle {
+.rig-outline-toggle,
+.rig-pulls-toggle {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
@@ -859,7 +863,8 @@ body {
   text-align: left;
 }
 
-.rig-outline-twist {
+.rig-outline-twist,
+.rig-pulls-twist {
   flex: none;
   width: 1.4em;
   text-align: center;
@@ -1359,10 +1364,104 @@ body {
   background: var(--rig-hover);
 }
 
+/* The line between two panes of the details sidebar: one pixel to see, and
+   a little more to take hold of, as the edge of a sidebar has. */
 .rig-pane-divider {
   flex: none;
-  height: 1px;
-  background: var(--rig-divider);
+  position: relative;
+  z-index: 5;
+  height: 4px;
+  margin: -2px 0 -1px;
+  border-top: 1px solid var(--rig-divider);
+  box-sizing: border-box;
+  background: transparent;
+  cursor: row-resize;
+}
+
+.rig-pane-divider:hover {
+  background: var(--rig-accent);
+}
+
+/* Above a folded pane the line cannot be dragged. */
+.rig-pane-divider.rig-fixed {
+  cursor: default;
+}
+
+.rig-pane-divider.rig-fixed:hover {
+  background: transparent;
+}
+
+.rig-pane-divider[hidden] {
+  display: none;
+}
+
+/* The pane of pull requests (WORKSPACE 5.5.2).  Its heading folds it, as
+   the outline's does; folded, it is its heading alone. */
+.rig-pulls-pane[hidden] {
+  display: none;
+}
+
+.rig-pulls-pane.rig-folded {
+  flex: none;
+}
+
+.rig-pulls-heading {
+  padding-left: var(--rig-space-1);
+}
+
+/* The heading's parts are laid out in a row, which drops a space between
+   them: the count's space is a margin. */
+.rig-pulls-count {
+  margin-left: var(--rig-space-1);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+}
+
+/* A line: the number, `draft` for a draft, and the title, which is cut at
+   its end (INTERFACE T6).  The number and `draft` are secondary (C5). */
+.rig-pulls-line {
+  display: flex;
+  align-items: center;
+  gap: var(--rig-space-2);
+  min-height: 24px;
+  padding: 0 0.9em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rig-pulls-line:hover {
+  background: var(--rig-hover);
+}
+
+.rig-pulls-number,
+.rig-pulls-draft {
+  flex: none;
+  color: var(--rig-dim);
+}
+
+.rig-pulls-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.rig-pulls-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The pull request of the branch that is checked out is the list's current
+   row (C3), as the current project is in the project sidebar. */
+.rig-pulls-line.rig-current {
+  background: var(--rig-list-selected);
+}
+
+/* The pane has the keyboard: the line the keys are about has the ring. */
+.rig-pulls-list.rig-keyboard .rig-pulls-line.rig-point {
+  color: var(--rig-list-selected-fg, inherit);
+  background: var(--rig-list-selected);
+  outline: 1px solid var(--rig-accent);
+  outline-offset: -1px;
 }
 
 .rig-status-bar {
@@ -3455,14 +3554,17 @@ body {
 .rig-project:hover,
 .rig-project-buffer:hover,
 .rig-file:hover,
-.rig-git-line:hover {
+.rig-git-line:hover,
+.rig-pulls-line:hover {
   box-shadow: inset 0 0 0 1px var(--rig-hover-box);
 }
 
 .rig-project.rig-current,
 .rig-project-buffer.rig-active,
 .rig-file-tree.rig-keyboard .rig-file.rig-selected,
-.rig-git-panel.rig-keyboard .rig-git-line.rig-point {
+.rig-git-panel.rig-keyboard .rig-git-line.rig-point,
+.rig-pulls-line.rig-current,
+.rig-pulls-list.rig-keyboard .rig-pulls-line.rig-point {
   box-shadow: inset 0 0 0 1px var(--rig-list-selected-box);
 }
 

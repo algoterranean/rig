@@ -25,6 +25,27 @@ if TYPE_CHECKING:
 _ids = itertools.count(1)
 _OWNER = "_workspace"  # in a buffer's locals: the project it was opened in
 
+# The shares of the details sidebar's height that the file tree, the git panel
+# and the pane of pull requests have at first: a third each (WORKSPACE 5.5.2).
+# The shares of the details sidebar's height at first: the file tree, the
+# git panel, the pane of pull requests and the Linear panel (WORKSPACE 5.5.2).
+DETAILS_SPLIT = (1.0, 1.0, 1.0, 1.0)
+
+
+def details_split(value: Any) -> list[float]:
+    """VALUE as the shares of the details sidebar's height, one for each of
+    its panes, files first; the shares of DETAILS_SPLIT if it is not that
+    many numbers above nothing."""
+    try:
+        shares = [float(share) for share in value]
+    except TypeError, ValueError:
+        return list(DETAILS_SPLIT)
+    if len(shares) != len(DETAILS_SPLIT) or not all(0.0 < share < 1e6 for share in shares):
+        return list(DETAILS_SPLIT)
+    total = sum(shares)
+    return [round(share * len(shares) / total, 4) for share in shares]
+
+
 workspace_changed = Hook(
     "workspace_changed", "Run when a frame shows another project, with (frame)."
 )
@@ -64,6 +85,11 @@ class Workspace:
         # The files unfolded to their hunks there: a section and a path each.
         self.git_unfolded: set[tuple[str, str]] = set()
         self.git_unfolds = 0  # how many times that was said
+        # Whether its pane of pull requests is folded to its heading, and the
+        # shares of the details sidebar's height that the file tree, the git
+        # panel and that pane have (WORKSPACE 5.5.2).
+        self.pulls_folded = False
+        self.details_split: list[float] = list(DETAILS_SPLIT)
         # Its buffers in the order they are listed under it in the project
         # sidebar.  (A window's tabs have an order of their own, WORKSPACE 7.)
         # A buffer not in this yet comes after those that are, in the order

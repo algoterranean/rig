@@ -11,6 +11,8 @@
 
 import { type FileEntry, FileTree } from "./filetree.ts";
 import { GitPanel } from "./gitpanel.ts";
+import { PullsPanel } from "./pullspanel.ts";
+import { dragShares, sharesOf } from "./pulllines.ts";
 import { LinearPanel } from "./linearpanel.ts";
 import { symbolElement } from "./icons.ts";
 import { BackgroundPanel } from "./backgroundpanel.ts";
@@ -47,6 +49,10 @@ export interface WorkbenchHost {
   /** Which sections of a project's git panel are folded, for the engine to keep. */
   gitFolded(workspace: number, sections: string[]): void;
   gitUnfolded(workspace: number, files: [string, string][]): void;
+  /** Whether a project's pane of pull requests is folded, for the engine to keep. */
+  pullsFolded(workspace: number, folded: boolean): void;
+  /** The shares of the details sidebar's height that a project's panes have, files first, for the engine to keep. */
+  detailsSplit(workspace: number, shares: number[]): void;
   /** Whether the engine is asking something in a prompt. */
   prompting(): boolean;
   /** A row of the outline was chosen: the engine goes to that symbol. */
@@ -79,7 +85,7 @@ const TOGGLES: [
     "Project sidebar",
     "view.toggle_project_sidebar",
   ],
-  // The column beside it, which is split at half its height.
+  // The column beside it, with its panes one above the other.
   [
     "details",
     {
@@ -244,14 +250,22 @@ export class Workbench {
   private statusLeft: HTMLDivElement;
   private statusRight: HTMLDivElement;
   private drawn = { regions: "", workspaces: "", status: "", files: "" };
-  /** The file tree, in the upper half of the details sidebar. */
+  /** The file tree, at the top of the details sidebar. */
   readonly files: FileTree;
-  /** The git panel, in the lower half. */
+  /** The git panel, below it. */
   readonly git: GitPanel;
-  /** The Linear panel, below the git panel while the project is connected to Linear (WORKSPACE 5.8). */
+  /** The open pull requests on GitHub, below git (WORKSPACE 5.5.2). */
+  readonly pulls: PullsPanel;
+  /** The panes of the details sidebar, files first, and the lines between them. */
+  private readonly detailsPanes: HTMLDivElement[];
+  private readonly detailsDividers: HTMLDivElement[];
+  /** The project whose shares of the height are drawn, and whether a line between panes is being dragged. */
+  private splitProject: WorkspaceInfo | null = null;
+  private splitting = false;
+  private drawnSplit = "";
+  /** The Linear panel, at the bottom while the project is connected to Linear (WORKSPACE 5.8). */
   readonly linear: LinearPanel;
   private readonly linearPane: HTMLDivElement;
-  private readonly linearDivider: HTMLDivElement;
   /** The outline, in the options sidebar. */
   readonly outline: Outline;
   /** How full the context of the conversation on show is, above the outline. */
@@ -346,13 +360,10 @@ export class Workbench {
     projectHeading.append(projectTools);
     project.append(projectHeading, this.projectList);
 
-    // The details sidebar is split at half its height: files above, git below.
-    // With the project connected to Linear, it is split in thirds, the Linear panel last (W3).
-    const details = el(
-      "div",
-      "rig-sidebar rig-details-sidebar",
-      "Details sidebar",
-    );
+    // The details sidebar: files, git below, the open pull requests below
+    // that, and the Linear panel at the bottom, in shares of its height that
+    // a drag of the lines between them changes (WORKSPACE 5.5.2).
+    const details = el("div", "rig-sidebar rig-details-sidebar", "Details sidebar");
     details.setAttribute("role", "complementary");
     this.files = new FileTree({
       list: (workspace, directory) => host.listFiles(workspace, directory),
@@ -382,6 +393,15 @@ export class Workbench {
     const gitBody = el("div", "rig-pane-body");
     gitBody.append(this.git.element);
     git.append(gitHeading, gitBody);
+    this.pulls = new PullsPanel({
+      command: (name, args) => host.command(name, args),
+      refocus: () => host.refocus(),
+      prompting: () => host.prompting(),
+      folded: (workspace, folded) => {
+        host.pullsFolded(workspace, folded);
+        this.drawSplit(this.splitProject); // folded, its room goes to the others at once
+      },
+    });
     this.linear = new LinearPanel({
       command: (name, args) => host.command(name, args),
       refocus: () => host.refocus(),
@@ -394,16 +414,10 @@ export class Workbench {
     const linearBody = el("div", "rig-pane-body");
     linearBody.append(this.linear.element);
     this.linearPane.append(linearHeading, linearBody);
-    this.linearDivider = el("div", "rig-pane-divider");
-    this.linearPane.hidden = true;
-    this.linearDivider.hidden = true;
-    details.append(
-      files,
-      el("div", "rig-pane-divider"),
-      git,
-      this.linearDivider,
-      this.linearPane,
-    );
+    this.detailsPanes = [files, git, this.pulls.element, this.linearPane];
+    this.detailsDividers = [this.paneDivider(0), this.paneDivider(1), this.paneDivider(2)];
+    const [belowFiles, belowGit, belowPulls] = this.detailsDividers as [HTMLDivElement, HTMLDivElement, HTMLDivElement];
+    details.append(files, belowFiles, git, belowGit, this.pulls.element, belowPulls, this.linearPane);
 
     const options = el(
       "div",
@@ -567,15 +581,13 @@ export class Workbench {
     this.updateWorkspaces(frame.workspaces);
     this.updateStatus(frame.statusLeft, frame.statusRight);
     this.updateFiles(frame);
-    this.git.update(frame.git, frame.workspaces.find((w) => w.current) ?? null);
+    const current = frame.workspaces.find((w) => w.current) ?? null;
+    this.git.update(frame.git, current);
+    this.pulls.update(frame.pulls, current);
     // Shown only while the project names a Linear team: the engine says null otherwise.
-    const connected = frame.linear !== null;
-    this.linearPane.hidden = !connected;
-    this.linearDivider.hidden = !connected;
-    this.linear.update(
-      frame.linear,
-      frame.workspaces.find((w) => w.current)?.root ?? null,
-    );
+    this.linearPane.hidden = frame.linear === null;
+    this.linear.update(frame.linear, current?.root ?? null);
+    this.drawSplit(current);
     // The row that holds the cursor is marked from the cursor's line in the outlined window.
     const outlined =
       frame.outline === null ? undefined : frame.views.get(frame.outline.view);
@@ -602,6 +614,7 @@ export class Workbench {
   /** Give the keyboard to the file tree (`view.focus_files`). */
   focusFiles(): void {
     this.git.setActive(false);
+    this.pulls.setActive(false);
     this.linear.setActive(false);
     this.files.setActive(true);
   }
@@ -609,6 +622,7 @@ export class Workbench {
   /** Give the keyboard to the git panel (`view.focus_git`). */
   focusGit(): void {
     this.files.setActive(false);
+    this.pulls.setActive(false);
     this.linear.setActive(false);
     this.git.setActive(true);
   }
@@ -617,6 +631,7 @@ export class Workbench {
   focusLinear(): void {
     this.files.setActive(false);
     this.git.setActive(false);
+    this.pulls.setActive(false);
     this.outline.setActive(false);
     this.linear.setActive(true);
   }
@@ -625,8 +640,96 @@ export class Workbench {
   focusOutline(): void {
     this.files.setActive(false);
     this.git.setActive(false);
+    this.pulls.setActive(false);
     this.linear.setActive(false);
     this.outline.setActive(true);
+  }
+
+  /** Give the keyboard to the pane of pull requests (`view.focus_pulls`). */
+  focusPulls(): void {
+    this.files.setActive(false);
+    this.git.setActive(false);
+    this.linear.setActive(false);
+    this.outline.setActive(false);
+    this.pulls.setActive(true);
+  }
+
+  /** The panes of the details sidebar in their shares of its height, as the engine keeps them for the project. */
+  private drawSplit(project: WorkspaceInfo | null): void {
+    this.splitProject = project;
+    if (this.splitting) return;
+    this.applyShares(sharesOf(project?.details_split));
+  }
+
+  private applyShares(shares: number[]): void {
+    // Drawn on every redraw: the styles are set only when something changed.
+    const linearShown = !this.linearPane.hidden;
+    const key = JSON.stringify([shares, this.pulls.shown, this.pulls.folded, linearShown]);
+    if (key === this.drawnSplit) return;
+    this.drawnSplit = key;
+    const [files, git, pulls, linear] = this.detailsPanes as [HTMLDivElement, HTMLDivElement, HTMLDivElement, HTMLDivElement];
+    files.style.flexGrow = String(shares[0]);
+    git.style.flexGrow = String(shares[1]);
+    // Folded, the pane is its heading alone, and the others share the rest.
+    pulls.style.flexGrow = this.pulls.folded ? "0" : String(shares[2]);
+    linear.style.flexGrow = String(shares[3]);
+    const [, belowGit, belowPulls] = this.detailsDividers as [HTMLDivElement, HTMLDivElement, HTMLDivElement];
+    belowGit.hidden = !this.pulls.shown;
+    belowGit.classList.toggle("rig-fixed", this.pulls.folded);
+    belowPulls.hidden = !linearShown;
+  }
+
+  /** Whether the details sidebar's pane at INDEX takes a share of the height: it is shown and not folded. */
+  private takesHeight(index: number): boolean {
+    if (index === 2) return this.pulls.shown && !this.pulls.folded;
+    return !(this.detailsPanes[index]?.hidden ?? true);
+  }
+
+  /**
+   * The line below the pane at index LINE: drag it to move height between
+   * the nearest panes above and below it that take height.
+   */
+  private paneDivider(line: number): HTMLDivElement {
+    const bar = el("div", "rig-pane-divider");
+    bar.setAttribute("role", "separator");
+    bar.setAttribute("aria-orientation", "horizontal");
+    bar.addEventListener("pointerdown", (event) => {
+      const project = this.splitProject;
+      if (project === null || bar.classList.contains("rig-fixed")) return;
+      let above = line;
+      while (above > 0 && !this.takesHeight(above)) above -= 1;
+      let below = line + 1;
+      while (below < this.detailsPanes.length - 1 && !this.takesHeight(below)) below += 1;
+      const heights = this.detailsPanes.map((pane) => pane.getBoundingClientRect().height);
+      const start = sharesOf(project.details_split);
+      const em = parseFloat(getComputedStyle(bar).fontSize) || 14;
+      const least = 4.5 * em; // a pane keeps its heading and two lines
+      const startY = event.clientY;
+      let shares = start;
+      let moved = false;
+      this.splitting = true;
+      bar.setPointerCapture(event.pointerId);
+      const move = (e: PointerEvent) => {
+        moved = true;
+        shares = dragShares(start, heights, above, below, e.clientY - startY, least);
+        this.applyShares(shares);
+      };
+      const finish = (e: PointerEvent) => {
+        bar.removeEventListener("pointermove", move);
+        bar.removeEventListener("pointerup", finish);
+        bar.removeEventListener("pointercancel", finish);
+        this.splitting = false;
+        // The engine keeps the shares; they come back in `workspaces`.
+        if (e.type !== "pointercancel" && moved) this.host.detailsSplit(project.id, shares);
+        else this.drawSplit(this.splitProject);
+        this.host.refocus();
+      };
+      bar.addEventListener("pointermove", move);
+      bar.addEventListener("pointerup", finish);
+      bar.addEventListener("pointercancel", finish);
+      event.preventDefault();
+    });
+    return bar;
   }
 
   private updateRegions(regions: Record<string, RegionState>): void {
@@ -839,6 +942,8 @@ export class Workbench {
       statusPlain: this.statusBar.classList.contains("rig-status-plain"),
       files: rect(this.body.querySelector(".rig-files-pane") as Element),
       git: rect(this.body.querySelector(".rig-git-pane") as Element),
+      pulls: rect(this.pulls.element),
+      pullsPanel: this.pulls.snapshot(),
       linear: rect(this.linearPane),
       linearPanel: this.linear.snapshot(),
       tree: this.files.snapshot(),

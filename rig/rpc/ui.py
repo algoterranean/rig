@@ -349,6 +349,37 @@ def git_folded(conn: Connection, workspace: int, sections: list[str]) -> None:
         conn.editor.update_frames()
 
 
+@method("ui.pulls_folded")
+def pulls_folded(conn: Connection, workspace: int, folded: bool) -> None:
+    """Whether a project's pane of pull requests is now folded (WORKSPACE 6).
+    Kept for the session.  Unfolded, it is read if it is out of date."""
+    from rig import pulls
+
+    found = conn.editor.workspaces.get(int(workspace))
+    if found is None or bool(folded) == found.pulls_folded:
+        return
+    found.pulls_folded = bool(folded)
+    conn.editor.update_frames()
+    if not found.pulls_folded:
+        pulls.schedule(conn.editor)
+
+
+@method("ui.details_split")
+def details_split(conn: Connection, workspace: int, shares: list[float]) -> None:
+    """The shares of the details sidebar's height that a project's file tree,
+    git panel and pane of pull requests now have (WORKSPACE 6).  Kept for
+    the session; nothing is done with them."""
+    from rig.workspace import details_split as kept_split
+
+    found = conn.editor.workspaces.get(int(workspace))
+    if found is None:
+        return
+    kept = kept_split(shares)
+    if kept != found.details_split:
+        found.details_split = kept
+        conn.editor.update_frames()
+
+
 @method("ui.git_unfolded")
 def git_unfolded(conn: Connection, workspace: int, files: list[list[str]]) -> None:
     """The files now unfolded to their hunks in the git panel of a project,

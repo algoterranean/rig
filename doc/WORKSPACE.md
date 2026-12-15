@@ -41,7 +41,7 @@ All by the user, 2026-11-27, unless a reason says otherwise.
 |---|---|---|
 | W1 | The sidebars are native Electron widgets, not buffers shown in regions. | Closest to how VS Code feels: rows that hover, buttons on a row, context menus. |
 | W2 | The engine owns what the sidebars show and do: the project list, directory listings, git state and every action. The frontend draws and asks. | One source of truth; commands, keys and Python reach the same actions as the mouse (ENGINE D5 and D17 are the same split). |
-| W3 | The details sidebar is split at half its height: the file tree above, git status below. The project sidebar lists projects. When the project is connected to Linear, a third pane, the Linear panel, is below the git panel, and the three panes share the height in thirds (W20). | ALG-222 added the third pane. |
+| W3 | The details sidebar holds the file tree above and git status below it. The project sidebar lists projects. Below git are the pane of open pull requests, when the project has a remote on GitHub (W26), and then the Linear panel, when the project is connected to Linear (W20). The panes that are shown share the height (5.5.2). | It was split at half its height until ALG-221 and ALG-222 added the two panes below git. |
 | W4 | Modelines stay. The status bar is one strip for the frame and shows frame-wide things. | `CLAUDE.md`: the status bar is not the modeline. |
 | W5 | Editor tabs are per window, as in VS Code. | |
 | W6 | In scope: tabs, git actions with side-by-side diffs, session restore. Out: section 1's non-goals. | |
@@ -58,12 +58,13 @@ All by the user, 2026-11-27, unless a reason says otherwise.
 | W17 | A conflict is resolved in the one buffer that has git's markers, with a minor mode. There is no merge view of three panes. | Proposed in ALG-40. It needs no new layout, and the file on the disk is what the buffer shows. |
 | W18 | `diff.take` works in `git.diff`, where it reverts one block to git's version. `diff.give` is refused there. | Proposed in ALG-40. It is an ordinary edit that `undo` reverses. Staging by block is ALG-37. |
 | W19 | The option `diff_ignore_whitespace` makes lines that differ only in blanks the same. It is off by default. | Proposed in ALG-40. A file that was indented again is otherwise one block from top to bottom. |
-| W20 | A project is connected to Linear when its `.rig/settings.toml` names a Linear team in `linear_team`. The panel of its tickets is then the third pane of the details sidebar. Without a team, the panel is not shown. | By the owner, 2026-12-14 (ALG-222). A project that does not use Linear gives no space to it. |
+| W20 | A project is connected to Linear when its `.rig/settings.toml` names a Linear team in `linear_team`. The panel of its tickets is then the last pane of the details sidebar. Without a team, the panel is not shown. | By the owner, 2026-12-14 (ALG-222). A project that does not use Linear gives no space to it. |
 | W21 | The API key is in the user's own settings (`linear_api_key`) or in the variable `LINEAR_API_KEY`, and never in a project's file. A project's file may not set it. | By the owner, 2026-12-14. A project's file is checked into its repository. |
 | W22 | The panel lists the open tickets of the team, or of one Linear project of the team (`linear_project`), whoever they are assigned to. A ticket is open when its state is not of the type completed or canceled. | By the owner, 2026-12-14. |
 | W23 | The tickets are grouped by their state, in sections that fold, as the git panel's are. A ticket's line is its identifier, its title and its priority. | By the owner, 2026-12-14. |
 | W24 | A click on a ticket, or `RET`, opens the ticket's page in the browser. | By the owner, 2026-12-14. Starting work on a ticket from the panel is left for later. |
 | W25 | The tickets are read again every `linear_refresh_minutes` (5), when the project changes, and by a refresh button or `g`. The engine reads them in the background and never waits for the network. | Proposed in ALG-222. Linear's limit on requests is far above one every few minutes. |
+| W26 | The details sidebar has a pane below git that lists the open pull requests of the project's repository on GitHub (5.5.2). | The owner asked for it in ALG-221, 2026-12-14. |
 
 ## 3. Words
 
@@ -211,11 +212,14 @@ Decided by the user, 2026-11-28.
 | meta bar                                                              |
 +----------+----------+--------------------------------------+----------+
 |          | files    |  tab  tab  tab                       |          |
-| project  |          |                                      | options  |
-| sidebar  +----------+             main area                | sidebar  |
-|          | git      |                                      |          |
-|          +----------+--------------------------------------+          |
-|          | Linear   |  bottom panel                        |          |
+|          | files    |  tab  tab  tab                       |          |
+| project  +----------+                                      | options  |
+| sidebar  | git      |             main area                | sidebar  |
+|          +----------+                                      |          |
+|          | pull     |                                      |          |
+|          | requests +--------------------------------------+          |
+|          +----------+  bottom panel                        |          |
+|          | Linear   |                                      |          |
 +----------+----------+--------------------------------------+----------+
 | status bar                                                            |
 +-----------------------------------------------------------------------+
@@ -513,6 +517,87 @@ alone.
 | `a`, `A` | on a stash: apply it; pop it |
 | `k` | on a stash: drop it, after asking |
 
+#### 5.5.2 Pull requests (ALG-221)
+
+A pane of the details sidebar, below the git panel and above the Linear
+panel (5.8), lists the open pull requests of the project's repository on GitHub. It is the first part
+of Rig that uses the network and an account.
+
+**Decisions taken by the owner, 2026-12-14**
+
+| # | Decision |
+|---|---|
+| PR1 | A line shows the pull request's number, its title, and whether it is a draft. The checks, the reviews and the rig review's score are not shown. |
+| PR2 | A click on a line, or `RET`, opens the pull request's page on GitHub in the browser. |
+| PR3 | Rig reads GitHub with the `gh` program and the user's own sign-in. Rig keeps no token. |
+| PR4 | The three panes of the details sidebar share its height, and the lines between them can be dragged. The pane of pull requests folds to its heading. The heights and the fold are kept for each project. |
+| PR5 | GitHub is the only host. A remote on another host is treated as no remote. |
+| PR6 | Every open pull request of the repository is listed, and not only the user's own. The pull request of the branch that is checked out is marked. |
+| PR7 | The list is read in the background, at the moments in "When it is read" below, and by a refresh button. |
+
+PR5 to PR7 were proposed in the ticket and taken as proposed.
+
+- **When it is shown.** The pane is shown when the project is in a git
+  repository with a remote on `github.com`. That remote is `origin` if
+  `origin` is on GitHub, and otherwise the first remote by name that is.
+  Without such a remote the pane is not drawn at all, and the file tree
+  and the git panel share the height. A pane that only said "this remote is
+  not on GitHub" would take room for good to say what Rig cannot do.
+- **A line** is the number, then the word `draft` for a draft, then the
+  title. The number and `draft` are in `dim`, because they are secondary to
+  the title (C5), and a draft is told by a word, not by a colour (C2). The
+  title is cut at its end, and the tooltip gives the whole of it (T6). The
+  lines are in GitHub's order, newest first, and at most 100 are listed.
+- **The current pull request** is the one whose head is the branch that is
+  checked out, in the same repository, so not a fork's branch of the same
+  name. Its line is the list's current row (`list-selected`, C3), as the
+  current project is in the project sidebar, and has `aria-current`.
+- **The heading** is "Pull requests", with the twist of X2 at its left and
+  the count after it. A refresh button at its right runs `pulls.refresh`.
+  A click on the heading or its twist folds and unfolds the pane.
+- **A message takes the place of the list** when there is no list to show.
+  The engine makes each message (W1):
+
+  | When | The message |
+  |---|---|
+  | GitHub has not answered yet | Asking GitHub |
+  | There are none | No open pull requests |
+  | `gh` is not found | Install gh, GitHub's command line tool, to list pull requests |
+  | `gh` is not signed in | Sign in with gh auth login in a terminal, then refresh |
+  | Anything else went wrong | GitHub did not answer: and the last line that `gh` wrote |
+
+  The refresh button is the way to try again (F3).
+- **The keyboard.** `view.focus_pulls` (`C-c g r`) gives the pane the
+  keyboard, as does a click in it, and `Escape` gives it back. While the
+  pane has it, the arrows, `n` and `p` move between the lines, `Home` and
+  `End` go to the first and the last, `RET` opens the pull request, `g`
+  reads the list again and `TAB` folds the pane. Moving and folding are the
+  pane's own, as they are in the git panel.
+- **The commands.** `pulls.open` opens a pull request's page in the
+  browser: the one with the number that it is given, or else the one of
+  the branch that is checked out. `pulls.refresh` reads the list again.
+- **When it is read.** The list is read with `gh pr list` in a task, and the
+  engine never waits for it. It is read when the pane is first shown for a
+  project, by the refresh button and `g`, and after a push that succeeds.
+  It is also read again at the moments when the file tree is (5.4), if the
+  last read is a minute old or more: after a save, after a file or git
+  command, and when the window gets the focus back. Nothing is read while
+  the details sidebar is hidden or the pane is folded (L3). `gh` is given 30
+  seconds.
+- **Finding `gh`.** The engine looks for `gh` on its `PATH`, and then in
+  `/opt/homebrew/bin` and `/usr/local/bin`, because an app that is started
+  from the Finder does not get the `PATH` of the user's shell.
+- **The heights.** The panes have shares of the height, the same for each
+  at first: thirds, or quarters when the Linear panel is shown too. Dragging
+  the line between two panes moves height from one to the other, and no
+  pane is made lower than three lines. A folded pane, and one that is not
+  shown, is its heading alone or nothing, and the others share the rest by
+  their shares. The
+  shares are kept for each project, as the git panel's folds are, and for
+  the next time the editor starts (section 9).
+- **The terminal frontend** has no sidebars and shows nothing of this
+  (PL2). `pulls.open` works there too, by name.
+
 ### 5.6 Options sidebar
 
 The options sidebar holds the outline (ALG-38): the symbols of the buffer in
@@ -794,9 +879,10 @@ Engine to frontend, in `redraw`:
 | Event | Meaning |
 |---|---|
 | `["regions", {name: {"shown": bool, "width": ems}}]` | Which regions are shown: `meta`, `project`, `details`, `options`, `status`, and `bottom` for the bottom panel. The sidebars have a width. `options` also has `outline_folded`, whether the outline is folded under its heading (5.6). |
-| `["workspaces", [{"id", "name", "root", "current", "unsaved", "waiting", "folders", "git_folded"}]]` | The project list, in order. `waiting` is how many of the project's sessions with agents wait for the user (5.3). It was added without a new protocol version (STABILITY 5.2), so a frontend takes a project that has no `waiting` as one with none. `folders` is the directories open in the project's file tree, as a frontend last reported them: a frontend that has not shown the project yet opens those. `git_folded` is the sections folded in its git panel, kept in the same way. `buffers` is the project's rows of buffers, each `{"name", "modified", "active", "path", "git", "kind"}`, where `kind` is `agent` for the conversation of a session with an agent, which the sidebar shows in the accent's colour. |
+| `["workspaces", [{"id", "name", "root", "current", "unsaved", "waiting", "folders", "git_folded", "pulls_folded", "details_split"}]]` | The project list, in order. `waiting` is how many of the project's sessions with agents wait for the user (5.3). It was added without a new protocol version (STABILITY 5.2), so a frontend takes a project that has no `waiting` as one with none. `folders` is the directories open in the project's file tree, as a frontend last reported them: a frontend that has not shown the project yet opens those. `git_folded` is the sections folded in its git panel, kept in the same way. `pulls_folded` is whether its pane of pull requests is folded, and `details_split` is the shares of the details sidebar's height that its four panes have, files first, then git, the pull requests and Linear (5.5.2). Both were added without a new protocol version: a frontend takes a project without them as unfolded, with equal shares. `buffers` is the project's rows of buffers, each `{"name", "modified", "active", "path", "git", "kind"}`, where `kind` is `agent` for the conversation of a session with an agent, which the sidebar shows in the accent's colour. |
 | `["status", left, right]` | The status bar's items at each end: `{"text", "command", "title"}`, the last two optional. Clicking an item with a `command` runs it. An item may also have `icon`, the name of a picture to draw in place of the text (`tree-sitter` is the only one), and with it `on`: in colour if true, greyed if not. A frontend that draws no pictures shows the text. An item may have `face`, the name of a face for its text where that is not the status bar's own (`agent-unguarded`, doc/ACP.md 11.3). The engine may keep `args` in an item, which it passes to the item's command. The middle of the bar is the `message` events there have always been. |
 | `["git", {"top", "branch", "head", "upstream", "ahead", "behind", "staged", "changes", "untracked", "conflicted", "head_subject", "upstream_subject", "recent", "stashes", "unpulled", "unpushed"} or null]` | The repository the current project is in; `null` when it is in none, or git has not answered yet. Each of the first four lists is of `{"path", "state"}`, the path from the repository's `top`; a state is `modified`, `added`, `deleted`, `renamed`, `copied`, `untracked` or `conflicted`. `recent`, `unpulled` and `unpushed` are lists of commits, newest first: `{"hash", "subject", "refs"}`, where `hash` is abbreviated and each of `refs` is `{"name", "kind"}` with a kind of `current`, `local`, `remote`, `remote-head` or `tag`. `stashes` is a list of `{"ref", "subject"}`. |
+| `["pulls", {"repository", "pulls", "message"} or null]` | The pane of pull requests of the current project (5.5.2); `null` when the pane is not shown, because the project has no remote on GitHub. `repository` is `owner/name`. `pulls` is a list of `{"number", "title", "draft", "url", "current"}`, newest first, where `current` marks the pull request of the branch that is checked out. `message` is what the pane shows in place of the list, or `null`. |
 | `["linear", {"team", "reading", "hint", "action", "groups", "more"} or null]` | The Linear panel of the current project (5.8); `null` when the project names no Linear team, and the panel is not shown. `reading` is true while the tickets are read. `hint` is what the panel says, or null: in place of the tickets when `groups` is empty, and above them when a read failed and the old list stays. `action` is the button under the hint, `{"label", "command", "args"}`, or null. `groups` is a list of `{"name", "type", "tickets"}`, one for each state, in order; each ticket is `{"id", "title", "priority", "priority_label", "state", "assignee"}`, where `id` is the identifier (`ALG-222`), `priority` is 0 (none) to 4 (low), `priority_label` is Linear's word for it and `assignee` may be null. A ticket has no address: `linear.open` takes its `id`. `more` is true when there were more open tickets than the 250 listed. |
 | `["files_changed", workspace]` | Listings the frontend holds for this project may be out of date: ask again. |
 | `["outline", {"view", "name", "symbols"} or null]` | The outline of the options sidebar (5.6). `view` is the window that is outlined and `name` its buffer's name. `symbols` is a list of `[name, kind, depth, first, last]` in the order of the text, where `depth` is 0 for a symbol with no parent, and `first` and `last` are the lines of the whole symbol. `null` while the options sidebar is hidden or the outline is folded under its heading. Sent again when the window, the buffer or the symbols change. The frontend marks the row that holds the cursor itself: it has the cursor's line from `selections`, so that moving the cursor sends nothing more. |
@@ -806,8 +892,9 @@ Engine to frontend, in `redraw`:
 
 Two notifications outside `redraw`. `ui.focus("files")` asks the frontend
 to give the keyboard to its file tree, `ui.focus("git")` to its git panel,
-`ui.focus("outline")` to its outline, and `ui.focus("linear")` to its
-Linear panel (5.8). `ui.fold_outline_rows()` asks it
+`ui.focus("pulls")` to its pane of pull requests, `ui.focus("outline")` to
+its outline, and `ui.focus("linear")` to its Linear panel (5.8).
+`ui.fold_outline_rows()` asks it
 to fold the rows at the top of its outline, or to unfold them if they are
 all folded (5.6).
 
@@ -825,6 +912,8 @@ Frontend to engine:
 | `ui.folders(workspace, open)` | notification | The directories now open in a project's file tree, each from its root. The engine keeps them for the session and does nothing else with them. |
 | `ui.git_folded(workspace, sections)` | notification | The sections now folded in a project's git panel, by name. The engine keeps them for the session, as it keeps the folders. |
 | `ui.git_unfolded(workspace, files)` | notification | The files now unfolded to their hunks in a project's git panel, each `[section, path]` with a section of `changes` or `staged`. The engine sends `git` again, and the row of each such file has `hunks`: a list of `{"ranges", "context", "lines", "more"}`. `ranges` is the hunk's heading up to the second `@@` and is the hunk's name. `context` is what git wrote after it. `lines` is the hunk's lines, each with the character that git put first, and `more` is how many lines were left out of a hunk of more than 400. |
+| `ui.pulls_folded(workspace, folded)` | notification | The user folded or unfolded a project's pane of pull requests. The engine keeps it for the session. |
+| `ui.details_split(workspace, shares)` | notification | The user dragged a line between the panes of a project's details sidebar. `shares` is four numbers, files first, then git, the pull requests and Linear. The engine keeps them for the session. |
 | `ui.outline(index, name)` | notification | The user chose a row of the outline. The engine goes to the symbol at `index` of the outline that it last sent; the frontend names no position. `name` is what the row reads. If the text has changed since the outline was sent, the engine reads the symbols again and goes to the nearest one of that name. |
 | `ui.tab(view, action, index, to)` | notification | `activate`, `close`, or `move` (to the place `to`) the tab at `index` of the window `view`. |
 | `engine.call(command, args)` | request | Everything else: `project.switch`, `git.stage`, `files.rename` and the rest are commands. |
@@ -1098,6 +1187,9 @@ and off by hand.
 - The `session_restore` option, on by default, turns reading it off.
   `--safe` does not: a session is data, not code.
 - Editor buffers and buffers with no file are not restored.
+- For each project it also holds the folders open in its file tree, the
+  sections folded in its git panel, and whether its pane of pull requests
+  is folded and the shares of the details sidebar's height (5.5.2).
 
 ## 10. Implementation stages
 

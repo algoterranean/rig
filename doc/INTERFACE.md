@@ -362,7 +362,7 @@ is.**
 |---|---|---|
 | meta bar | The search of everything; the toggles of the regions. | Status; messages; the tools of one view. |
 | project sidebar | The projects, each with its own marks (unsaved buffers, sessions that wait). | Files; anything of one buffer. |
-| details sidebar | What belongs to the project: the file tree and git. | What belongs to the focused buffer. |
+| details sidebar | What belongs to the project: the file tree, git, the open pull requests and the Linear tickets. | What belongs to the focused buffer. |
 | options sidebar | What belongs to the focused buffer: the outline. | What belongs to the project, except two panels that the owner put there on 2026-12-14: the background tasks of the agents (ACP 32.4), which are of every project, and the connections panel (WORKSPACE 5.6). |
 | status bar | At the left, what belongs to the frame and the project. In the middle, the latest message. At the right, what belongs to the focused window. | A long message; a control that is used often. |
 | modeline | What belongs to one window, so that two windows can be told apart. | What belongs to the frame. |
@@ -371,8 +371,10 @@ is.**
 The left and right halves of the status bar follow VS Code's rule: the left
 is the whole workspace and the right is the active file.
 
-**L2. A sidebar holds few views.** The details sidebar has its two views,
-and no third view is added there without a decision of the owner. VS Code's
+**L2. A sidebar holds few views.** The details sidebar has its four views:
+the file tree, git, the open pull requests (ALG-221, WORKSPACE 5.5.2) and
+the Linear panel (ALG-222, WORKSPACE 5.8), the last two added by the owner.
+No fifth view is added there without a decision of the owner. VS Code's
 guidelines advise three to five views at most, and Rig has less room
 because it has three sidebars. A new view of the project goes in a panel
 or a buffer.

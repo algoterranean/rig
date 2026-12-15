@@ -318,6 +318,26 @@ def test_the_sections_folded_in_the_git_panel_are_kept(tmp_path: Path, tree: Pat
         assert ui.model.workspaces[1]["git_folded"] == ["recent", "untracked"]
 
 
+def test_the_fold_and_the_heights_of_the_details_sidebar_are_kept(
+    tmp_path: Path, tree: Path
+) -> None:
+    data = tmp_path / "data"
+    with engine(data) as ui:
+        ui.call("project.add", str(tree / "alpha"))
+        workspace = value(ui, "_f.workspace.id")
+        assert ui.model.workspaces[1]["pulls_folded"] is False
+        assert ui.model.workspaces[1]["details_split"] == [1.0, 1.0, 1.0, 1.0]
+        ui.client.notify("ui.pulls_folded", workspace, True)
+        ui.client.notify("ui.details_split", workspace, [2.5, 0.5, 0.5, 0.5])
+        ui.idle()
+        assert ui.model.workspaces[1]["pulls_folded"] is True
+        assert ui.model.workspaces[1]["details_split"] == [2.5, 0.5, 0.5, 0.5]
+        stop(ui)
+    with engine(data) as ui:
+        assert ui.model.workspaces[1]["pulls_folded"] is True
+        assert ui.model.workspaces[1]["details_split"] == [2.5, 0.5, 0.5, 0.5]
+
+
 def test_a_damaged_file_is_passed_over(tmp_path: Path, tree: Path) -> None:
     data = tmp_path / "data"
     data.mkdir()

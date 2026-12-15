@@ -56,7 +56,7 @@ What each region holds is in `doc/WORKSPACE.md` (section 5). In short:
 |-----------------|--------------------------------------------------------------|
 | meta bar        | A field that searches everything; toggles for the sidebars.  |
 | project sidebar | The list of projects; click to switch.                       |
-| details sidebar | Split at half height: the file tree above, git status below. With Linear connected, thirds: the Linear panel's tickets at the bottom. |
+| details sidebar | The file tree, git status below it, then the open pull requests (with a GitHub remote) and the Linear panel's tickets (with Linear connected). |
 | options sidebar | The outline: the symbols of the focused buffer, as a tree.   |
 | status bar      | Project, branch and tasks; messages; position, mode, encoding. |
 

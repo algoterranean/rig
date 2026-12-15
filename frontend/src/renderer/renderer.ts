@@ -137,6 +137,8 @@ const workbench = new Workbench(root, chrome.main, chrome.strip, {
   gitFolded: (workspace, sections) => rpc.notify("ui.git_folded", workspace, sections),
   outline: (index, name) => rpc.notify("ui.outline", index, name),
   gitUnfolded: (workspace, files) => rpc.notify("ui.git_unfolded", workspace, files),
+  pullsFolded: (workspace, folded) => rpc.notify("ui.pulls_folded", workspace, folded),
+  detailsSplit: (workspace, shares) => rpc.notify("ui.details_split", workspace, shares),
   prompting: () => chrome.promptShown,
   listFiles: (workspace, directory) => rpc.call("files.list", workspace, directory) as unknown as Promise<FileEntry[]>,
   ownTitleBar: host.platform === "darwin",
@@ -561,6 +563,7 @@ rpc.onNotification("ui.scale", (percent) => {
 rpc.onNotification("ui.focus", (what) => {
   if (what === "files") workbench.focusFiles();
   if (what === "git") workbench.focusGit();
+  if (what === "pulls") workbench.focusPulls();
   if (what === "outline") workbench.focusOutline();
   if (what === "linear") workbench.focusLinear();
 });
@@ -571,7 +574,7 @@ input.intercept = (event) => {
   if (mediaOverlay.key(event)) return true;
   const settingsKey = settingsView.key(event);
   if (settingsKey !== false) return settingsKey;
-  return workbench.git.key(event) || workbench.linear.key(event) || workbench.files.key(event) || workbench.outline.key(event);
+  return workbench.git.key(event) || workbench.pulls.key(event) || workbench.linear.key(event) || workbench.files.key(event) || workbench.outline.key(event);
 };
 // A press of the mouse anywhere is the end of both.  (A click in either
 // gives it the keyboard again: that comes after the press.)
@@ -580,6 +583,7 @@ window.addEventListener(
   () => {
     workbench.files.setActive(false);
     workbench.git.setActive(false);
+    workbench.pulls.setActive(false);
     workbench.linear.setActive(false);
     workbench.outline.setActive(false);
   },

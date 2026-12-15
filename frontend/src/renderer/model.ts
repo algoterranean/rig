@@ -3,6 +3,7 @@
 
 // A text run, or an inline object standing for buffer text (an image, a minibuffer).
 import type { GitInfo } from "./gitpanel.ts";
+import type { PullInfo } from "./pulllines.ts";
 import type { BackgroundInfo } from "./backgroundpanel.ts";
 import type { ConnectionsInfo } from "./connectionspanel.ts";
 import type { LinearInfo } from "./linearpanel.ts";
@@ -229,6 +230,9 @@ export interface WorkspaceInfo {
   folders?: string[];
   /** The sections folded in its git panel, as the engine has them kept. */
   git_folded?: string[];
+  /** Whether its pane of pull requests is folded, and the shares of the details sidebar's height, files first. */
+  pulls_folded?: boolean;
+  details_split?: number[];
   /** Its open buffers, by name: `active` is the one the focused window shows. */
   /** Its open buffers.  `kind` is `agent` for the conversation of a session with an agent. */
   buffers?: {
@@ -273,6 +277,8 @@ export class FrameModel {
   keymenu: KeyMenuDescription | null = null;
   /** The current project's repository as git describes it; null when it is in none. */
   git: GitInfo | null = null;
+  /** The current project's open pull requests on GitHub; null when it has no remote there (WORKSPACE 5.5.2). */
+  pulls: PullInfo | null = null;
   /** The project's open Linear tickets; null when it names no Linear team (WORKSPACE 5.8). */
   linear: LinearInfo | null = null;
   /** The symbols of the buffer in the focused window, while the options sidebar is shown (WORKSPACE 5.6). */
@@ -388,6 +394,9 @@ export class FrameModel {
           break;
         case "git":
           this.git = a[0] as GitInfo | null;
+          break;
+        case "pulls":
+          this.pulls = a[0] as PullInfo | null;
           break;
         case "linear":
           this.linear = a[0] as LinearInfo | null;

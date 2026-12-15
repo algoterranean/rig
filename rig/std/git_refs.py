@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from rig import git
+from rig import git, pulls
 from rig.commands import command
 from rig.completion import Candidate, FunctionCompleter, rank
 from rig.editor import ed
@@ -199,6 +199,8 @@ def _start(repository: git.Repository, what: str, args: list[str]) -> None:
             ed.message(f"git could not be run: {process.error}", kind="error")
         elif status == 0:
             ed.message(f"git {what}: done")
+            if what == "push":
+                pulls.schedule(ed, now=True)  # a pull request may have changed
         else:
             ed.message(f"git {what} failed: see {OUTPUT}", kind="error")
             ed.show(buffer, "output")
