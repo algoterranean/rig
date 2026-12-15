@@ -2908,6 +2908,51 @@ def test_a_prompt_taken_back_brings_its_attachments(
     assert [item["name"] for item in above(ui)] == ["notes.txt"]
 
 
+def test_the_button_of_a_queued_prompt_takes_that_prompt_out_of_the_queue(
+    ui: HeadlessUI, project: Path
+) -> None:
+    # (doc/ACP.md 9.3, ALG-219.)
+    start(ui, project)
+    send(ui, "wait")
+    until(ui, lambda: "sleep 600  running" in text(ui))
+    send(ui, "second")
+    send(ui, "third")
+    send(ui, "fourth")
+    ui.eval(f"{S}.flush()")
+    ui.idle()
+    view = ui.view_showing("*agent: kit*")
+    assert view is not None
+    buttons = [line[0]["button"] for line in view.lines if line[0].get("button")]
+    assert [b["icon"] for b in buttons] == ["stop"] * 3
+    commands = [b["command"] for b in buttons]
+    assert [c[:2] for c in commands] == [["agent.unqueue", "kit"]] * 3
+    # A click takes out the prompt that it is on, which need not be the last.
+    ui.call(*commands[0])
+    assert value(ui, f"{S}.cell.text") == "second"
+    assert value(ui, f"[p.text for p in {S}.queued]") == ["third", "fourth"]
+    ui.eval(f"{S}.flush()")
+    ui.idle()
+    assert "\nsecond\n" not in text(ui)
+    view = ui.view_showing("*agent: kit*")
+    assert view is not None
+    assert [line[0]["button"]["command"] for line in view.lines if line[0].get("button")] == (
+        commands[1:]
+    )
+    # A button that is clicked after its prompt has gone says so.
+    ui.call(*commands[0])
+    assert ui.message == "That prompt is no longer queued: it has been sent"
+    assert value(ui, f"[p.text for p in {S}.queued]") == ["third", "fourth"]
+    # The key takes the prompt that the cursor is on in the conversation.
+    go_to(ui, "third")
+    ui.call("agent.unqueue")
+    assert value(ui, f"[p.text for p in {S}.queued]") == ["fourth"]
+    assert value(ui, f"{S}.cell.text") == "third\nsecond"
+    # And the last, where the cursor is on none.
+    ui.call("agent.unqueue")
+    assert value(ui, f"{S}.queued") == [] and value(ui, f"{S}.queued_keys") == []
+    assert value(ui, f"{S}.cell.text") == "fourth\nthird\nsecond"
+
+
 # -- unsaved buffers, and the files that an agent changes (doc/ACP.md 12.2 and 12.3) -----------
 
 NOTES = "ed.buffers.find_file(_notes)"

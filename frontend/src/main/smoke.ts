@@ -2046,6 +2046,35 @@ export async function runSmoke(
       );
       // The copy button and the rings take a click over 24 by 24 pixels (doc/CONSISTENCY.md stage 6).
       await targetsCheck("a11y.the_cells_controls_are_24_by_24", [".rig-below-button", ".rig-inline-info-button"]);
+      // A queued prompt has a button at the lower right corner of its ground, on the row that
+      // says that it waits, and a click on it takes the prompt back into the cell (doc/ACP.md 9.3).
+      await control.eval(
+        "from rig.agent.context import Prompt as _QP\n_as.queued.append(_QP('wait for me'))\n" +
+          "_as.queued_keys.append(99)\n_as._show_queue()\n_as.flush()",
+      );
+      await settle();
+      const stop = await js<{ right: number; after: boolean; middle: number; title: string; icon: boolean } | null>(
+        `(() => { const button = document.querySelector('.rig-line-button'); const ground = button?.closest('.rig-content.rig-fit');
+          if (!button || !ground) return null;
+          const said = [...ground.querySelectorAll('span')].find((s) => s.textContent.includes('queued'));
+          if (!said) return null;
+          const b = button.getBoundingClientRect(); const g = ground.getBoundingClientRect(); const s = said.getBoundingClientRect();
+          return { right: Math.round(g.right - b.right), after: b.left >= s.right,
+            middle: Math.round(Math.abs((b.top + b.bottom) / 2 - (s.top + s.bottom) / 2)), title: button.title,
+            icon: button.querySelector('svg') !== null }; })()`,
+      );
+      await shot("6-agent-queued-prompt");
+      await js(`document.querySelector('.rig-line-button')?.click()`);
+      await settle();
+      const unqueued = await pyText("(_as.queued, _as.cell.text)");
+      await control.eval("_as.cell.text = ''");
+      await settle();
+      check(
+        "agent.a_button_at_the_lower_right_of_a_queued_prompt_takes_it_out_of_the_queue",
+        stop !== null && stop.right >= 0 && stop.right <= 16 && stop.after && stop.middle <= 3 &&
+          stop.title.startsWith("Take this prompt out of the queue") && stop.icon && unqueued === "([], 'wait for me')",
+        { stop, unqueued },
+      );
       // The agent's Markdown is drawn: its markup is hidden, and a list has bullets (doc/ACP.md 10.7).
       await control.eval(
         `from rig.agent import acp as _a\n_as.transcript.apply(_a.AgentMessageChunk(_a.Text(` +

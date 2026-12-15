@@ -290,6 +290,10 @@ class Session:
         # The prompts that were submitted while a turn ran and wait for it
         # to end, oldest first (doc/ACP.md 9.3).
         self.queued: list[Prompt] = []
+        # The key of each queued prompt, in the same order.  A button names
+        # its prompt by its key, which stays when an earlier one is sent.
+        self.queued_keys: list[int] = []
+        self._next_key = 0
         self._turns = 0  # the prompts that the agent has not answered yet
         self._turn_began: float | None = None  # when the turn that runs began (time.monotonic)
         # The snapshots of the turns, the files that were restored and the
@@ -1045,21 +1049,33 @@ class Session:
         # prompt has not been sent, so that the two arrive in their order.
         if self.busy and (self.profile.busy == "queue" or self._recording):
             self.queued.append(prompt)
+            self._next_key += 1
+            self.queued_keys.append(self._next_key)
             self._show_queue()
             return False
         self._send(prompt)
         return True
 
-    def unqueue(self) -> Prompt | None:
-        """Take back the prompt that was queued last.  None if none is queued."""
-        if not self.queued:
+    def unqueue(self, key: int | None = None) -> Prompt | None:
+        """Take back the queued prompt whose key is KEY, or the one that was
+        queued last.  None if that prompt is not queued: it may have been
+        sent."""
+        if key is None:
+            index = len(self.queued) - 1
+        elif key in self.queued_keys:
+            index = self.queued_keys.index(key)
+        else:
+            index = -1
+        if index < 0:
             return None
-        prompt = self.queued.pop()
+        del self.queued_keys[index]
+        prompt = self.queued.pop(index)
         self._show_queue()
         return prompt
 
     def _show_queue(self) -> None:
-        self.transcript.queue([prompt.shown(self.root) for prompt in self.queued])
+        shown = [prompt.shown(self.root) for prompt in self.queued]
+        self.transcript.queue(shown, self.queued_keys)
         self._dirty()
 
     def _send(self, prompt: Prompt) -> None:
@@ -1173,6 +1189,7 @@ class Session:
         if self.state == "idle" and self.queued:
             # The oldest prompt that waited is sent, and the others wait for its turn.
             prompt = self.queued.pop(0)
+            del self.queued_keys[0]
             self._show_queue()
             self._send(prompt)
 
