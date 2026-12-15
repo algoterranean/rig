@@ -91,16 +91,11 @@ class ScannerHighlighter:
 
     def __call__(self, buffer: Buffer, start: int, end: int) -> Iterable[Decoration]:
         """The provider interface: decorations for the line that is [START, END)."""
-        tree = buffer.syntax.tree
-        if (
-            tree is not None
-            and tree_module.query(tree.grammar, "highlights") is not None
-            and tree.ensure() is not None
-        ):
-            # A parse tree knows more than the table does; a later pattern of
-            # the query wins where two apply.
+        found = from_tree(buffer, start, end)
+        if found is not None:
+            # A parse tree knows more than the table does.
             self.from_tree += 1
-            return _from_tree(tree.captures("highlights", start, end), start, end)
+            return found
         line = buffer.line_of(start)
         text = buffer.store.slice(start, end)
         scanner = buffer.syntax.scanner
@@ -215,6 +210,20 @@ class ScannerHighlighter:
         return found
 
 
+def from_tree(buffer: Buffer, start: int, end: int) -> list[Decoration] | None:
+    """The decorations that BUFFER's parse tree gives [START, END), or None
+    if it has no tree, or none whose grammar has a highlights query.  A later
+    pattern of the query wins where two apply."""
+    tree = buffer.syntax.tree
+    if (
+        tree is None
+        or tree_module.query(tree.grammar, "highlights") is None
+        or tree.ensure() is None
+    ):
+        return None
+    return _from_tree(tree.captures("highlights", start, end), start, end)
+
+
 def _from_tree(captures: list[tuple[int, int, str, int]], start: int, end: int) -> list[Decoration]:
     """Decorations for the captures of a highlights query within [START, END).
 
@@ -315,10 +324,12 @@ def highlight_text(text: str, mode: type[Any]) -> tuple[tuple[int, int, str], ..
     return tuple(runs)
 
 
-def install(buffer: Buffer) -> None:
-    """Give BUFFER the scanner's highlighting."""
+def install(buffer: Buffer, provider: Any = None) -> None:
+    """Give BUFFER the scanner's highlighting, or PROVIDER's in its place.
+    `uninstall` takes either away."""
     uninstall(buffer)
-    provider = ScannerHighlighter(buffer)
+    if provider is None:
+        provider = ScannerHighlighter(buffer)
     buffer.providers.append(provider)
     buffer.locals["_highlighter"] = provider
     buffer.invalidate(0, len(buffer))

@@ -1454,6 +1454,26 @@ def test_thoughts_notices_and_compaction(ui: HeadlessUI, project: Path) -> None:
     assert ("Scripted agent: Nearly out of quota", "warning") in ui.model.messages
 
 
+def test_a_fence_that_nothing_closes_leaves_the_rest_in_its_faces(
+    ui: HeadlessUI, project: Path
+) -> None:
+    """A fence in a prompt, a command or a tool's output, with no fence after
+    it, is not a code block that runs to the end of the conversation
+    (ALG-225): its text and all that follows are in their own faces."""
+    start(ui, project)
+    send(ui, "think about ```sh")
+    wait_for(ui, "idle")
+    ui.idle()
+    view = ui.view_showing("*agent: kit*")
+    assert view is not None
+    faces: dict[str, set[int]] = {}
+    for line in view.lines:
+        runs = [run for run in line[1] if isinstance(run[1], str)]
+        faces["".join(run[1] for run in runs)] = {run[2] for run in runs}
+    assert faces["think about ```sh"] == {0}
+    assert faces["Here it is."] == {0}
+
+
 def test_the_agents_markdown_is_drawn_as_it_arrives(ui: HeadlessUI, project: Path) -> None:
     start(ui, project)
     send(ui, "say **one** two `three`")
