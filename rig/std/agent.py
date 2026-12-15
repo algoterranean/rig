@@ -309,7 +309,8 @@ for _key, _name in {
     "C-j": "newline",
     # Files and pictures on the clipboard are attached (doc/ACP.md AT4).
     "C-y": "agent.yank",
-    # The keys of a list of candidates, which move by a line when there is none.
+    # The keys of a list of candidates.  With none, they move by a line, and
+    # from the first and the last go through the earlier prompts (ALG-232).
     "<up>": "minibuffer.previous",
     "<down>": "minibuffer.next",
     "C-p": "minibuffer.previous",

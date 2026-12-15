@@ -1960,6 +1960,30 @@ export async function runSmoke(
           after !== undefined && after.focused && after.text === "" && (await pyText("_as.cell.text")) === "''",
         { started, empty, filled, typed, ended, after, said },
       );
+      // The arrows go through the prompts sent before from the cell's first and last
+      // rows, as this frontend lays them out, and move by a row inside (ALG-232).
+      await control.eval("_hist = list(ed.histories.get('agent', []))\ned.histories['agent'] = ['first', 'say one\\ntwo\\nthree']");
+      const cellAt = () => pyJson<[string, number]>("[_as.cell.text, _as.cell.view.cursor.pos]");
+      const stepped: [string, number][] = [];
+      type("draft");
+      for (const key of ["Up", "Up", "Down", "Down"]) {
+        press(key);
+        await settle();
+        stepped.push(await cellAt());
+      }
+      await control.eval("_as.cell.text = 'word ' * 60");
+      await settle();
+      press("Up");
+      await settle();
+      const wrappedUp = await cellAt();
+      await control.eval("_as.cell.text = ''\ned.histories['agent'] = _hist");
+      check(
+        "agent.the_arrows_go_through_the_earlier_prompts",
+        JSON.stringify(stepped) ===
+          JSON.stringify([["say one\ntwo\nthree", 7], ["first", 5], ["say one\ntwo\nthree", 17], ["draft", 5]]) &&
+          wrappedUp[0] === "word ".repeat(60) && wrappedUp[1] < 300,
+        { stepped, wrappedUp },
+      );
       // One long line that wraps: the cell grows for its rows as for lines, up to
       // its most, and then scrolls so that the cursor's row is in view.
       const cellRows = () =>
