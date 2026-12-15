@@ -108,6 +108,8 @@ TOOK_SPACE = ROOM
 # The button at the right of that line, which copies the turn's answer.
 COPY = "Copy"
 COPY_TITLE = "Copy this answer"
+# What begins the line below a tool call whose command still runs (doc/ACP.md 32.6).
+RUNNING = "Running"
 # What begins the line below a turn that ended, which says how long it took.
 TOOK_SIGN = "✻"
 
@@ -312,6 +314,10 @@ class Entry:
     # seconds, and when it ended, as `time.time` gives it.  A line below
     # the entry says so; it is drawn, and is not in the text.
     took: tuple[float, float] | None = None
+    # A tool call whose command still runs in the background (doc/ACP.md
+    # 32.6): the command, as one line, and its figures.  A line below the
+    # entry says so while it runs; it is drawn, and is not in the text.
+    running: tuple[str, str] | None = None
     # A tool call's group (doc/ACP.md 10.9): the tool call that leads it,
     # which is the first of the tool calls that follow one another, and the
     # leader's list of them all.  Whether the leader's group is open, and
@@ -553,6 +559,10 @@ class Transcript:
     def tool(self, ident: str) -> Entry | None:
         """The entry of the tool call IDENT."""
         return self._tools.get(ident)
+
+    def tools(self) -> list[Entry]:
+        """The entries of the tool calls, in the order that they came."""
+        return list(self._tools.values())
 
     def turns(self) -> bool:
         """Whether the conversation shows anything that either side said or did."""
@@ -1808,23 +1818,45 @@ def draw(
     button at the right of that line.  OWNER is the label of the
     conversation, which the buttons of its queued prompts name."""
     drawn = _draw(entry, title, show_thoughts=show_thoughts, output_lines=output_lines, owner=owner)
+    if not drawn.text:
+        return drawn
     took = entry.took
-    if entry.kind == "tool" and took is None and entry.group in (None, entry):
-        if not group_open(entry):
-            # A closed group: a turn that ended at one of its tool calls is
-            # said below the group's line.
-            took = next((m.took for m in reversed(group_of(entry)) if m.took), None)
-    if took is None or not drawn.text:
+    closed = entry.kind == "tool" and entry.group in (None, entry) and not group_open(entry)
+    if closed and took is None:
+        # A closed group: a turn that ended at one of its tool calls is
+        # said below the group's line.
+        took = next((m.took for m in reversed(group_of(entry)) if m.took), None)
+    rows = running_rows(entry, closed)
+    if took is not None:
+        row: list[list[Any]] = [[turn_took(*took), FACE_HEADER]]
+        if copy:
+            action = {"command": list(copy), "title": COPY_TITLE, "icon": "copy"}
+            row.append([COPY, FACE_HEADER, action])
+        rows.append(row)
+    if not rows:
         return drawn
     last = drawn.text.rfind("\n", 0, len(drawn.text) - 1) + 1
-    said = turn_took(*took)
-    row: list[list[Any]] = [[said, FACE_HEADER]]
-    if copy:
-        action = {"command": list(copy), "title": COPY_TITLE, "icon": "copy"}
-        row.append([COPY, FACE_HEADER, action])
-    # A little room between the answer and the line that says how long it took.
-    below = {"line": {"below": [{"t": "text", "rows": [row], "space": TOOK_SPACE}]}}
+    # A little room between the answer and the lines below it.
+    below = {"line": {"below": [{"t": "text", "rows": rows, "space": TOOK_SPACE}]}}
     return replace(drawn, marks=(*drawn.marks, (last, last, below)))
+
+
+def running_rows(entry: Entry, closed: bool) -> list[list[list[Any]]]:
+    """The lines below a tool call whose command still runs in the
+    background (doc/ACP.md 32.6): "Running · CPU 140% · …".  Below the line
+    of a CLOSED group, one for each of its tool calls, which names its
+    command: "Running npm test · CPU 140% · …"."""
+    if entry.kind != "tool":
+        return []
+    if closed and len(group_of(entry)) > 1:
+        return [
+            [[f"{RUNNING} {m.running[0]} · {m.running[1]}", FACE_HEADER]]
+            for m in group_of(entry)
+            if m.running is not None
+        ]
+    if entry.running is None:
+        return []
+    return [[[f"{RUNNING} · {entry.running[1]}", FACE_HEADER]]]
 
 
 def clock(when: float) -> str:

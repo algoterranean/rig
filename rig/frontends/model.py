@@ -117,6 +117,7 @@ class FrameModel:
         self.outline: dict[str, Any] | None = None  # the symbols of the focused buffer
         self.linear: dict[str, Any] | None = None  # the project's Linear tickets (WORKSPACE 5.8)
         self.context: dict[str, Any] | None = None  # how full the conversation on show is
+        self.background: dict[str, Any] | None = None  # the agents' background tasks
         self.connections: dict[str, Any] | None = None  # the agents' sign-ins and servers
         self.settings: dict[str, Any] | None = (
             None  # the settings view's contents, while it is open
@@ -241,6 +242,8 @@ class FrameModel:
                 self.outline = args[0]
             elif name == "context":
                 self.context = args[0]
+            elif name == "background":
+                self.background = args[0]
             elif name == "connections":
                 self.connections = args[0]
             elif name == "settings":

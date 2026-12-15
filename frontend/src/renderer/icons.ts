@@ -247,7 +247,8 @@ export const SYMBOLS: Record<string, string[]> = {
   // A pushpin, its point down: a pinned tab.
   pin: ["M5.5 2.5h5", "M6.5 2.5v4L4.5 9h7l-2-2.5v-4", "M8 9v4.5"],
   // A square in a circle: stop what was sent from going on, such as a
-  // queued prompt from being sent.
+  // queued prompt from being sent, or what runs, such as a background task
+  // (doc/ACP.md 32.4).
   stop: ["M14 8a6 6 0 1 1-12 0a6 6 0 1 1 12 0", "M6 6h4v4H6z"],
   // Two sheets, one over the other.
   copy: ["M5.5 5.5h7v8h-7z", "M3.5 10.5v-8h7"],

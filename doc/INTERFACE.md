@@ -363,7 +363,7 @@ is.**
 | meta bar | The search of everything; the toggles of the regions. | Status; messages; the tools of one view. |
 | project sidebar | The projects, each with its own marks (unsaved buffers, sessions that wait). | Files; anything of one buffer. |
 | details sidebar | What belongs to the project: the file tree and git. | What belongs to the focused buffer. |
-| options sidebar | What belongs to the focused buffer: the outline. | What belongs to the project, except the connections panel (WORKSPACE 5.6): the owner put it there on 2026-12-14. |
+| options sidebar | What belongs to the focused buffer: the outline. | What belongs to the project, except two panels that the owner put there on 2026-12-14: the background tasks of the agents (ACP 32.4), which are of every project, and the connections panel (WORKSPACE 5.6). |
 | status bar | At the left, what belongs to the frame and the project. In the middle, the latest message. At the right, what belongs to the focused window. | A long message; a control that is used often. |
 | modeline | What belongs to one window, so that two windows can be told apart. | What belongs to the frame. |
 | main area | The windows and the panels. | Chrome that is always on. |

@@ -702,6 +702,112 @@ body {
 }
 
 /* A pane's heading with its buttons at the right. */
+/* The panel of background tasks under the outline (ACP 32.4): as tall as
+   its rows, up to a third of the sidebar, and it scrolls beyond that.  Its
+   figures are secondary (C5) and change, so they are dim, small and in
+   tabular figures (T2, T4).  The bar's fill is `info`: how far a task has
+   come is neither good nor bad (C4). */
+.rig-background-pane {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 33%;
+  border-top: 1px solid var(--rig-divider);
+}
+
+.rig-background-count {
+  color: var(--rig-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.rig-background-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--rig-space-2) var(--rig-space-2);
+  font-size: 0.9em;
+}
+
+.rig-background-gpu,
+.rig-background-session,
+.rig-background-detail,
+.rig-background-empty {
+  color: var(--rig-dim);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Their text is in line with the command's, which is inside its button. */
+.rig-background-gpu,
+.rig-background-session,
+.rig-background-empty {
+  padding-inline: var(--rig-space-1);
+}
+
+.rig-background-gpu {
+  text-align: right;
+}
+
+.rig-background-session {
+  margin-top: var(--rig-space-2);
+}
+
+.rig-background-empty {
+  padding-block: var(--rig-space-1);
+}
+
+.rig-background-task {
+  padding: var(--rig-space-1) 0;
+}
+
+.rig-background-line {
+  display: flex;
+  align-items: center;
+  gap: var(--rig-space-1);
+}
+
+.rig-background-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 var(--rig-space-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.rig-background-name:hover {
+  background: var(--rig-hover);
+}
+
+.rig-background-stop {
+  flex: none;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.rig-background-detail {
+  padding: 0 var(--rig-space-1);
+}
+
+.rig-background-bar {
+  height: 3px;
+  margin: var(--rig-space-1) var(--rig-space-1) 0;
+  background: var(--rig-divider);
+}
+
+.rig-background-fill {
+  display: block;
+  height: 100%;
+  background: var(--rig-info);
+}
+
 .rig-pane-heading {
   display: flex;
   align-items: center;

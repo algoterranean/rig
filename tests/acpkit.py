@@ -29,6 +29,10 @@ not start, `output` uses a tool that gives twelve lines,
 `form` has a form filled in, and `questions` asks two questions as
 `claude-agent-acp` asks them (doc/ACP.md, fact F17).
 
+The background tasks (doc/ACP.md 32): `background SECONDS` runs `sleep
+SECONDS` in a shell, as Claude Code runs a command, and ends its turn while
+the shell runs.
+
 The turn of stage 5: `edit NAME` writes the file NAME in its working
 directory, as an agent's own tool does, says so with a tool call, and then
 works until it is cancelled.
@@ -702,6 +706,25 @@ def _turn_output(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+def _turn_background(agent: Agent, rest: str) -> str:
+    """Run `sleep SECONDS` in the background, in a shell as Claude Code
+    runs a command, and end the turn while it runs (doc/ACP.md 32)."""
+    import subprocess
+
+    command = f"sleep {rest.strip() or '30'}"
+    script = f"eval '{command}' < /dev/null && pwd -P > /dev/null"
+    tool(agent, "bg-1", title=f"`{command}`", kind="execute", status="in_progress")
+    process = subprocess.Popen(["/bin/sh", "-c", script], stdin=subprocess.DEVNULL)
+    text = f"Command running in background with ID: bg{process.pid}."
+    tool(
+        agent,
+        "bg-1",
+        status="completed",
+        content=[{"type": "content", "content": {"type": "text", "text": text}}],
+    )
+    return "end_turn"
+
+
 def _turn_usage(agent: Agent, rest: str) -> str:
     update: dict[str, Any] = {"sessionUpdate": "usage_update", "used": 53_000, "size": 200_000}
     if rest != "free":
@@ -1023,6 +1046,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "notice": _turn_notice,
     "mcpfail": _turn_mcpfail,
     "output": _turn_output,
+    "background": _turn_background,
     "usage": _turn_usage,
     "quota": _turn_quota,
     "ratelimit": _turn_ratelimit,

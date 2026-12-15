@@ -1806,6 +1806,12 @@ class Session:
         self._dirty()
         self.editor.update_frames()  # the status bar says what the mode is
 
+    def redraw(self, entry: Entry) -> None:
+        """Draw ENTRY again, soon: what is said below it has changed, such as
+        the figures of a background task that it started (doc/ACP.md 32.6)."""
+        self.transcript.touch(entry)
+        self._dirty()
+
     def _dirty(self) -> None:
         """Have the buffer written soon: at once if it has not been for a
         while, and otherwise when 30 ms have gone since the last write."""
