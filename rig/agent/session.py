@@ -24,7 +24,18 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, attention, filelinks, find, lines, login, quota, status, usage
+from rig.agent import (
+    acp,
+    attention,
+    connections,
+    filelinks,
+    find,
+    lines,
+    login,
+    quota,
+    status,
+    usage,
+)
 from rig.agent.context import PICTURES, Prompt, Selection, attached_files, marked, name_of
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
@@ -229,6 +240,11 @@ class Session:
         # Whether the agent has started Rig's MCP server and asked for its
         # tools, so that it can read text that is not saved (doc/ACP.md 28.6).
         self.has_tools = False
+        # The MCP servers that Rig passed to the agent, by name, and those
+        # that the agent said did not start: name -> (state, what it said),
+        # for the connections panel (doc/WORKSPACE.md 5.6).
+        self.mcp_names: list[str] = []
+        self.mcp_failures: dict[str, tuple[str, str]] = {}
         # The session that the agent is sending again, while it does.
         self._loading: str | None = None
         # The model and the effort, by category, that the session is to be
@@ -497,6 +513,8 @@ class Session:
         # process that was started again has not started them yet.
         self.has_tools = False
         servers = await self.servers(self) if self.servers is not None else []
+        self.mcp_names = [str(server.get("name")) for server in servers]
+        self.mcp_failures = {}
         if ident is None:
             return await acp.new_session(peer, root, mcp_servers=servers)
         if capabilities.load_session:
@@ -1367,6 +1385,9 @@ class Session:
             if isinstance(update, acp.Notice) and not loading:
                 kind = SEVERITIES.get(update.severity, "info")
                 self.editor.message(f"{self.title}: {update.title}", kind, frame=self.frame)
+                failed = connections.failure_of(update.title)
+                if failed is not None:
+                    self.mcp_failures[failed[0]] = (failed[1], update.description or "")
 
     def _tool_changed(self, entry: Entry, status: str, place: tuple[acp.Location, ...]) -> None:
         """A tool call was announced or changed.  STATUS and PLACE are what

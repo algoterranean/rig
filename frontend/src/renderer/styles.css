@@ -615,6 +615,92 @@ body {
 .rig-context-colour-4 { background: #6aa3e0; }
 .rig-context-colour-5 { background: #a3b85c; }
 
+/* The connections panel at the bottom of the options sidebar (WORKSPACE 5.6):
+   as tall as its rows up to a third of the sidebar, and at the bottom while
+   the outline is folded. */
+.rig-connections-pane {
+  flex: none;
+  margin-top: auto;
+  max-height: 33%;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rig-divider);
+}
+
+.rig-connections-body {
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: var(--rig-space-2);
+  font-size: 0.9em;
+}
+
+.rig-connections-agent,
+.rig-connections-empty {
+  padding: var(--rig-space-1) var(--rig-space-3) 0;
+  color: var(--rig-dim);
+}
+
+/* Every row is as tall as a target for a click (INTERFACE S3, K7). */
+.rig-connections-row {
+  display: flex;
+  align-items: center;
+  gap: var(--rig-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 24px;
+  padding: 0 var(--rig-space-3);
+  white-space: nowrap;
+}
+
+.rig-connections-action {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.rig-connections-action:hover {
+  background: var(--rig-hover);
+}
+
+.rig-connections-action:focus-visible {
+  outline: 1px solid var(--rig-accent);
+  outline-offset: -1px;
+}
+
+.rig-connections-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+}
+
+.rig-connections-added { background: var(--rig-added); }
+.rig-connections-error { background: var(--rig-error); }
+.rig-connections-warning { background: var(--rig-warning); }
+.rig-connections-ring { border: 1px solid var(--rig-dim); }
+
+.rig-connections-name,
+.rig-connections-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rig-connections-name {
+  flex: 1 1 auto;
+}
+
+.rig-connections-detail {
+  flex: 0 1 auto;
+  color: var(--rig-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 /* A pane's heading with its buttons at the right. */
 .rig-pane-heading {
   display: flex;

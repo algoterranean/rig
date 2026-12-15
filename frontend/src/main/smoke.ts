@@ -1939,6 +1939,22 @@ export async function runSmoke(
           panel.segment === 27 && panel.aboveOutline,
         panel,
       );
+      // At the bottom of the sidebar, under the outline, the agent's sign-in and its MCP servers
+      // (WORKSPACE 5.6), each row as tall as a target for a click (INTERFACE K7).
+      const connections = await js<{ text: string; atBottom: boolean; belowOutline: boolean; rowHeight: number; dots: number } | null>(
+        `(() => { const pane = document.querySelector('.rig-connections-pane'); if (!pane || pane.hidden) return null;
+          const side = document.querySelector('.rig-options-sidebar').getBoundingClientRect(); const box = pane.getBoundingClientRect();
+          const outline = document.querySelector('.rig-outline-body').getBoundingClientRect();
+          const rows = [...pane.querySelectorAll('.rig-connections-row')];
+          return { text: pane.innerText, atBottom: Math.abs(box.bottom - side.bottom) <= 1, belowOutline: box.top >= outline.bottom - 1,
+            rowHeight: Math.min(...rows.map((r) => r.getBoundingClientRect().height)), dots: pane.querySelectorAll('.rig-connections-dot').length }; })()`,
+      );
+      check(
+        "agent.the_options_sidebar_lists_the_agents_connections_at_its_bottom",
+        connections !== null && /connections/i.test(connections.text) && /\brig\b/.test(connections.text) && connections.text.includes("Rig ·") &&
+          connections.atBottom && connections.belowOutline && connections.rowHeight >= 24 && connections.dots >= 2,
+        connections,
+      );
       await control.call("engine.call", "view.toggle_options_sidebar", []);
       await settle();
       // The conversation's row in the project sidebar has the accent's colour.
