@@ -290,7 +290,7 @@ A profile is a frozen data class. Three are built in.
 | `per_token` | `console-login` | `api-key` | `gemini-api-key` |
 | `providers` | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` | none | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_GENAI_USE_ENTERPRISE` |
 | `unguarded` | `bypassPermissions` | `agent-full-access` | none: no mode of it asks no permission (26.1) |
-| `busy` | `queue` | `queue` | `send` |
+| `busy` | `steer` | `steer` | `send` |
 | `clears` | `clear` | none | none |
 
 - `command` is the program and its arguments. `needs` names the vendor's own
@@ -312,7 +312,8 @@ A profile is a frozen data class. Three are built in.
   cloud provider to the provider's name. Section 8 uses both.
 - `unguarded` lists the modes in which the agent asks no permission. Rig
   never selects such a mode, and marks a session that is in one (section 13).
-- `busy` says what a prompt does while a turn is running (section 9.3).
+- `busy` says what a prompt does while a turn is running (section 9.3):
+  `queue`, `steer` or `send`. A profile that does not say has `queue`.
 - `clears` names the agent's commands that clear its context, without the
   slash. A prompt that is one of them clears the conversation too (section
   9.3). Claude's adapter does not offer `/clear` among its commands, and runs
@@ -493,7 +494,29 @@ stop at the lower right corner of its ground, on the row that says
 by the owner). A prompt that has been sent has no button. The terminal
 frontend draws no button, and the key does the same there. With
 `send`, the prompt is sent at once, which the Antigravity CLI treats as
-steering of the running turn.
+steering of the running turn. With `steer`, which Claude and Codex have, the
+prompt steers the running turn (ALG-220):
+
+- The agent must offer the extension `_session/steering`, with
+  `_meta.steering.supported` in its answer to `initialize`. `claude-agent-acp`
+  0.114.0 and `codex-acp` 2.14.1 do. Where an agent does not, the prompt is
+  queued.
+- The request `_session/steering` carries `sessionId` and `prompt`, with the
+  same content blocks as `session/prompt`, attachments included. It asks for
+  `_meta.steering.idleBehavior = "promptRequired"`.
+- When the answer is `injected`, the turn has taken the prompt in. It is
+  shown then, as a message of the user's, in its place among what the turn
+  says, with "· steered" after its words, where a queued prompt has
+  "· queued". No turn is started for it, and it has no snapshot (27.1).
+- When the answer is `promptRequired`, the turn ended before it could take
+  the prompt in. The prompt is queued, in the order in which the prompts were
+  submitted, and is sent as the next turn's prompt. So Rig starts every turn,
+  and each turn has its snapshot. An error queues it too, with a note that
+  says so.
+- Claude Code takes in a steered prompt only after an open permission request
+  is answered.
+- `M-<return>` (`agent.queue`) in the input cell queues the prompt whatever
+  the profile says. With no turn running, it sends it at once.
 
 A prompt that is a command named by the profile's `clears`, alone and with
 nothing attached, such as `/clear` to Claude, clears the agent's context. Rig
@@ -667,7 +690,8 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.new` | `C-c i n` outside a conversation too | Asks which agent, and starts a session in this project. |
 | `agent.show` | `C-c i s` outside a conversation too | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
 | `agent.next_waiting` | `C-c i a` outside a conversation too | Goes to the session that has waited longest, in whatever project it is (`doc/SUPERVISION.md`, section 5). |
-| `agent.send` | `<return>` in the input cell | Sends the prompt. |
+| `agent.send` | `<return>` in the input cell | Sends the prompt. While a turn runs, it steers the turn, is queued or is sent at once, as the profile's `busy` says (9.3). |
+| `agent.queue` | `M-<return>` in the input cell | Sends the prompt when the turn that runs has ended. |
 | `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
 | `agent.cancel` | `C-c C-c` | Cancels the turn. |
 | `agent.unqueue` | `C-c C-u` | Takes a queued prompt back into the input cell: the one that the cursor is on, or else the last. The button of a queued prompt runs it on that prompt. |
@@ -1529,8 +1553,6 @@ date.
   token first, and an agent is not given the token (ENGINE.md section 4.1).
   That section also lists what the token does not protect against.
 - **Checks after a turn**, with the failures offered to the agent.
-- **Steering** a running turn of Claude or Codex. Their adapters have an
-  extension for it, `_session/steering`, whose parameters were not read.
 - **Subagents** shown as sessions of their own, and plans with identifiers.
 - **Several agents at work in one project at once**, each in a git worktree,
   were not in this plan. Section 29 is their design (ALG-58).
@@ -1698,7 +1720,8 @@ removed in these runs.
   category `collaboration_mode`, which the schema does not list. Both are
   read without an error.
 - Claude advertises `_meta.claudeCode.promptQueueing`, which agrees with
-  `busy: queue` in its profile. Antigravity sends its capabilities under
+  `busy: queue` in its profile, which was its value until ALG-220 made it
+  `steer` (9.3). Antigravity sends its capabilities under
   both `sessionCapabilities` and `session_capabilities`.
 - `agy acp` has the flag `--dangerously-skip-permissions`. Rig never passes
   it (section 7.3).
@@ -2851,8 +2874,8 @@ Rig's own repository and about 0.4 seconds in a repository of a hundred
 thousand files, because nothing is read that did not change. `agent.cancel`
 during the wait ends the turn before the prompt is sent.
 
-A prompt that is sent while a turn runs (`busy = send`) steers that turn,
-and no snapshot is made for it. The option `agent_snapshot`, which is on by
+A prompt that is sent while a turn runs (`busy = send`, or `steer` where the
+turn took it in) steers that turn, and no snapshot is made for it. The option `agent_snapshot`, which is on by
 default, turns the snapshots off. A project's settings file cannot set it:
 a repository must not be able to turn off what lets its changes be taken
 back.
@@ -3061,7 +3084,7 @@ decided while building.
   snapshot. The list says which file git could not read.
 - **A repository inside the project that is not a submodule** is left out
   of a snapshot. It has its own history.
-- **A prompt that would steer a turn** (`busy = send`) is queued while that
+- **A prompt that would steer a turn** (`busy = send` or `steer`) is queued while that
   turn still waits for its snapshot, so that the two prompts arrive in
   their order.
 - **The list is shown with the role `output`**, as `agent.list` was until

@@ -772,6 +772,21 @@ def test_turns_that_begin_alike_say_when_each_was_sent() -> None:
     ]
 
 
+def test_a_prompt_that_steered_a_turn_says_so_after_its_words() -> None:
+    transcript = Transcript("Scripted agent")
+    sent = transcript.user("first")
+    transcript.apply(chunk("Working"))
+    steered = transcript.user("use the other file", steered=True)
+    # It is in its place among what the turn says, drawn as the user's words are.
+    assert transcript.entries[-1] is steered and steered.kind == "user"
+    assert transcript.draw(steered).text == "\nuse the other file\n"
+    tags = [(a, m) for a, _, m in transcript.draw(steered).marks if "after_text" in m]
+    assert tags == [(19, {"after_text": "  · steered", "face": "dim"})]
+    assert any(m.get("line", {}).get("face") for _, _, m in transcript.draw(steered).marks)
+    # A prompt that started its turn says nothing of the kind.
+    assert not any("after_text" in m for _, _, m in transcript.draw(sent).marks)
+
+
 def test_queued_prompts_are_after_the_plan_and_after_what_arrives_later() -> None:
     transcript = Transcript("Scripted agent")
     assert transcript.queue([]) is None  # nothing is queued, and nothing is made for it

@@ -3466,6 +3466,99 @@ def test_a_prompt_is_sent_at_once_to_an_agent_that_takes_one(
     assert "\nhello\n\nYou said: hello\n" in text(ui)
 
 
+def steered(ui: HeadlessUI) -> list[tuple[str, bool]]:
+    """The user's messages, each with whether it steered a turn."""
+    return value(ui, f"[(e.text, e.steered) for e in {S}.transcript.entries if e.kind == 'user']")
+
+
+def steers(record: Path) -> list[Any]:
+    """The parameters of each `_session/steering` that the agent was sent."""
+    return [m["params"] for m in recorded(record) if m.get("method") == "_session/steering"]
+
+
+def test_a_prompt_that_is_sent_while_a_turn_runs_steers_it(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, "steers", record=record, busy="steer")
+    send(ui, "steer")
+    until(ui, lambda: "Working on it." in text(ui))
+    send(ui, "use the other file")
+    until(ui, lambda: "Steered: use the other file" in text(ui))
+    # The turn took it in: no turn was started for it, and nothing is queued.
+    assert len(prompts(record)) == 1 and value(ui, f"{S}.queued") == []
+    assert state(ui) == "working" and "Queued" not in ui.message
+    (params,) = steers(record)
+    assert params["prompt"] == [{"type": "text", "text": "use the other file"}]
+    assert params["_meta"] == {"steering": {"idleBehavior": "promptRequired"}}
+    # It is shown in its place among what the turn says, marked as having steered it.
+    assert text(ui).split("\n\n", 1)[1] == (
+        "steer\n\nWorking on it.\n\nuse the other file\n\nSteered: use the other file\n\n"
+    )
+    assert steered(ui) == [("steer", False), ("use the other file", True)]
+    # The turn goes on, and ends as its own prompt's turn.
+    send(ui, "end")
+    wait_for(ui, "idle")
+    assert len(prompts(record)) == 1 and len(steers(record)) == 2
+
+
+def test_a_prompt_that_the_turn_did_not_take_in_starts_the_next_turn(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, "steers", record=record, busy="steer")
+    # This turn reads nothing until it ends, so the agent gives the prompt
+    # back, and Rig sends it as the next turn's, which has its own snapshot.
+    send(ui, "stream 0.5")
+    wait_for(ui, "working")
+    send(ui, "after")
+    until(ui, lambda: len(prompts(record)) == 2)
+    wait_for(ui, "idle")
+    assert len(steers(record)) == 1
+    shown = text(ui)
+    assert shown.index("The end.") < shown.index("after\n") < shown.index("You said: after")
+    assert steered(ui) == [("stream 0.5", False), ("after", False)]
+    assert value(ui, f"{S}.turn") == 2
+
+
+def test_a_prompt_can_wait_for_the_turn_instead_of_steering_it(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, "steers", record=record, busy="steer")
+    send(ui, "steer")
+    until(ui, lambda: "Working on it." in text(ui))
+    # M-<return> queues it, whatever the profile says.
+    ui.type("say later")
+    ui.keys("M-<return>")
+    assert "Queued until Scripted agent has finished" in ui.message
+    assert value(ui, f"len({S}.queued)") == 1 and steers(record) == []
+    # A prompt that the agent refuses to take in waits for the turn too.
+    send(ui, "fail")
+    until(ui, lambda: value(ui, f"len({S}.queued)") == 2)
+    ui.eval(f"{S}.flush()")
+    assert "did not take the prompt into the turn: The turn cannot take it" in text(ui)
+    # In the order in which they were submitted.
+    assert value(ui, f"[p.text for p in {S}.queued]") == ["say later", "fail"]
+    # Both are sent when the turn ends, each as a turn of its own.
+    send(ui, "end")
+    until(ui, lambda: len(prompts(record)) == 3)
+    wait_for(ui, "idle")
+    assert steered(ui)[-2:] == [("say later", False), ("fail", False)]
+
+
+def test_a_prompt_is_queued_for_an_agent_that_cannot_be_steered(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    record = tmp_path / "record"
+    start(ui, project, record=record, busy="steer")  # `plain` offers no steering
+    send(ui, "wait")
+    until(ui, lambda: "sleep 600  running" in text(ui))
+    send(ui, "say later")
+    assert "Queued until Scripted agent has finished" in ui.message
+    assert steers(record) == []
+
+
 # -- continuing a session (doc/ACP.md 14) ------------------------------------------------------
 
 

@@ -62,6 +62,14 @@ The login of stage 4: the script `signin` is signed in while the file that
 `ACPKIT_STATE` names is there.  `acpkit signin --login` makes the file and
 exits, as a vendor's sign-in in a terminal does, `authenticate` makes it
 too, and `logout` removes it.
+
+Steering (doc/ACP.md 9.3): the script `steers` offers `_session/steering`,
+as `claude-agent-acp` and `codex-acp` do.  Its turn `steer` works until it
+is cancelled, and takes in every prompt that steers it: it says `Steered:`
+and the prompt's text, ends the turn for the text `end`, and fails the
+request for the text `fail`.  Another turn does not read a prompt that
+steers it, which is answered when the turn has ended: `promptRequired` if
+the client asked for that, or else a turn of its own.
 """
 
 from __future__ import annotations
@@ -212,17 +220,17 @@ class Agent:
                 self._kept.append(message)
         return [answers[ident] for ident in idents]
 
-    def wait_for(self, method: str) -> dict[str, Any]:
-        """The next notification or request of METHOD.  What arrives before
-        it is kept."""
+    def wait_for(self, *methods: str) -> dict[str, Any]:
+        """The next notification or request of one of METHODS.  What
+        arrives before it is kept."""
         for index, message in enumerate(self._kept):
-            if message.get("method") == method:
+            if message.get("method") in methods:
                 return self._kept.pop(index)
         while True:
             message = self._line()
             if message is None:
                 raise SystemExit(0)
-            if message.get("method") == method:
+            if message.get("method") in methods:
                 return message
             self._kept.append(message)
 
@@ -296,7 +304,8 @@ COMMANDS = [
 ]
 
 
-def initialize(agent: Agent, message: dict[str, Any]) -> None:
+def initialize(agent: Agent, message: dict[str, Any], **meta: Any) -> None:
+    """Answer `initialize`.  META is laid over the answer's `_meta`."""
     agent.client = message.get("params") or {}
     agent.result(
         message,
@@ -322,7 +331,7 @@ def initialize(agent: Agent, message: dict[str, Any]) -> None:
             ],
             # The names of its variables and never their values: a test
             # looks here for a variable that must not have been passed on.
-            "_meta": {"environment": sorted(os.environ)},
+            "_meta": {"environment": sorted(os.environ), **meta},
         },
     )
 
@@ -961,6 +970,30 @@ def _turn_call(agent: Agent, rest: str) -> str:
     return "end_turn"
 
 
+def _text_of(message: dict[str, Any]) -> str:
+    blocks = message["params"].get("prompt") or []
+    return "".join(block.get("text", "") for block in blocks if block.get("type") == "text")
+
+
+def _turn_steer(agent: Agent, rest: str) -> str:
+    say(agent, "Working on it.")
+    while True:
+        message = agent.wait_for("_session/steering", "session/cancel")
+        if message["method"] == "session/cancel":
+            return "cancelled"
+        text = _text_of(message)
+        if text == "fail":
+            agent.error(message, -32603, "The turn cannot take it")
+            continue
+        agent.result(message, {"outcome": "injected"})
+        # A model takes a while to answer what it was told, and the client
+        # has shown the prompt by then, above the answer.
+        time.sleep(0.3)
+        if text == "end":
+            return "end_turn"
+        say(agent, f"Steered: {text}")
+
+
 TURNS: dict[str, Callable[[Agent, str], str]] = {
     "call": _turn_call,
     "say": _turn_say,
@@ -988,6 +1021,7 @@ TURNS: dict[str, Callable[[Agent, str], str]] = {
     "fail": _turn_fail,
     "stream": _turn_stream,
     "big": _turn_big,
+    "steer": _turn_steer,
 }
 
 
@@ -1153,8 +1187,7 @@ def _busy_prompt(agent: Agent, message: dict[str, Any]) -> None:
 
 def prompt(agent: Agent, message: dict[str, Any]) -> None:
     """Play the turn that the first word of the prompt names."""
-    blocks = message["params"].get("prompt") or []
-    text = "".join(block.get("text", "") for block in blocks if block.get("type") == "text")
+    text = _text_of(message)
     word, _, rest = text.partition(" ")
     turn = TURNS.get(word)
     try:
@@ -1163,6 +1196,21 @@ def prompt(agent: Agent, message: dict[str, Any]) -> None:
         agent.error(message, -32603, str(exc))
         return
     agent.result(message, {"stopReason": reason})
+
+
+def _steers_initialize(agent: Agent, message: dict[str, Any]) -> None:
+    initialize(agent, message, steering={"supported": True})
+
+
+def _steer_idle(agent: Agent, message: dict[str, Any]) -> None:
+    """A prompt that steers when no turn runs, or one that a turn did not
+    read before it ended."""
+    meta = message["params"].get("_meta") or {}
+    if (meta.get("steering") or {}).get("idleBehavior") == "promptRequired":
+        agent.result(message, {"outcome": "promptRequired", "reason": "noRunningTurn"})
+        return
+    agent.result(message, {"outcome": "startedNewTurn"})
+    _turn_echo(agent, _text_of(message))
 
 
 BASE: dict[str, Handler] = {
@@ -1384,6 +1432,8 @@ SCRIPTS: dict[str, dict[str, Handler]] = {
     "tools": {"session/new": _tools_session, "session/load": _tools_session},
     # An agent at work, which now and then waits for the user.
     "busy": {"session/prompt": _busy_prompt},
+    # An agent that takes a prompt into the turn that runs (doc/ACP.md 9.3).
+    "steers": {"initialize": _steers_initialize, "_session/steering": _steer_idle},
     # An agent that says what is left of its plan (doc/ACP.md 30).
     "quota": {"initialize": _quota_initialize, "quota/status": _quota_status},
 }

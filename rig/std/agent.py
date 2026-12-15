@@ -306,6 +306,8 @@ for _key, _name in {
 _keys = cast(Keymap, AgentInputMode.keymap)
 for _key, _name in {
     "<return>": "agent.send",
+    # While a turn runs, the prompt waits for it to end, and does not steer it.
+    "M-<return>": "agent.queue",
     "S-<return>": "newline",
     "C-j": "newline",
     # Files and pictures on the clipboard are attached (doc/ACP.md AT4).
@@ -1455,14 +1457,28 @@ def _choices(items: list[str]) -> Any:
 @command(name="agent.send")
 async def agent_send() -> None:
     """Send the prompt that the input cell holds.  Where there is no input
-    cell, ask for the prompt in the prompt area."""
+    cell, ask for the prompt in the prompt area.  While a turn runs, the
+    prompt steers it, waits for it to end or is sent at once, as the
+    agent's profile says (`busy`)."""
+    await _submit(queue=False)
+
+
+@command(name="agent.queue")
+async def agent_queue() -> None:
+    """Send the prompt that the input cell holds when the turn that runs
+    has ended, and not into that turn.  With no turn running, it is sent
+    at once."""
+    await _submit(queue=True)
+
+
+async def _submit(*, queue: bool) -> None:
     session = _here()
     if session.resting:
         await _restart(session)
         return
     cell = session.cell
     if not isinstance(cell, Minibuffer) or cell.closed:
-        await _prompt(session)
+        await _prompt(session, queue=queue)
         return
     if cell.candidates and cell.selected >= 0:
         # A candidate is highlighted: <return> takes it, and sends nothing yet.
@@ -1485,11 +1501,11 @@ async def agent_send() -> None:
     session.attachments.clear()
     cell.text = ""
     session.show_previews()
-    _send(session, prompt)
+    _send(session, prompt, queue=queue)
 
 
-def _send(session: Session, prompt: Prompt) -> None:
-    if not session.send(prompt):
+def _send(session: Session, prompt: Prompt, *, queue: bool = False) -> None:
+    if not session.send(prompt, queue=queue):
         ed.message(f"Queued until {session.title} has finished: agent.unqueue takes it back")
     from rig.std import agent_budget
 
@@ -1497,7 +1513,7 @@ def _send(session: Session, prompt: Prompt) -> None:
     agent_budget.boundary()
 
 
-async def _prompt(session: Session) -> None:
+async def _prompt(session: Session, *, queue: bool = False) -> None:
     session.check_ready()
     history.in_memory(ed).add(HISTORY)
     text = await ed.minibuffer.read(
@@ -1516,7 +1532,7 @@ async def _prompt(session: Session) -> None:
         session.attached.clear()
         session.attachments.clear()
         session.draft = ""
-        _send(session, prompt)
+        _send(session, prompt, queue=queue)
 
 
 @command(name="agent.prompt")

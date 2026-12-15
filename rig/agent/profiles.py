@@ -15,7 +15,7 @@ from rig.stability import provisional
 # In a value of `env`, this is replaced by the path of the program of `needs`.
 NEEDS = "{needs}"
 
-BUSY = ("queue", "send")
+BUSY = ("queue", "send", "steer")
 # The vendors whose hooks Rig knows (`rig.agent.hooks.VENDORS`).
 HOOKS = ("claude", "codex", "antigravity")
 
@@ -65,7 +65,9 @@ class Profile:
     providers: Mapping[str, str] = field(default_factory=dict[str, str])
     # The modes in which the agent asks no permission.  Rig never selects one.
     unguarded: tuple[str, ...] = ()
-    # What a prompt does while a turn is running: `queue` or `send`.
+    # What a prompt does while a turn is running: `queue`, `send`, or
+    # `steer`, which steers the turn where the agent offers it and queues
+    # the prompt where it does not (doc/ACP.md 9.3).
     busy: str = "queue"
     # The agent's commands that clear its context, by name and without the
     # slash.  A prompt that is one of them clears the conversation too.
@@ -97,7 +99,7 @@ BUILTIN: dict[str, Profile] = {
                 "CLAUDE_CODE_USE_FOUNDRY": "Foundry",
             },
             unguarded=("bypassPermissions",),
-            busy="queue",
+            busy="steer",
             clears=("clear",),
             hooks="claude",
         ),
@@ -114,7 +116,7 @@ BUILTIN: dict[str, Profile] = {
             sign_out=("codex", "logout"),
             per_token=("api-key",),
             unguarded=("agent-full-access",),
-            busy="queue",
+            busy="steer",
             hooks="codex",
         ),
         Profile(

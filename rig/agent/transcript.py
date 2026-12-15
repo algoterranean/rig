@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 
 PLAN = "▍Plan"
 QUEUED = "queued"  # what is said of a prompt that waits for the turn to end
+STEERED = "steered"  # what is said of a prompt that the running turn took in
 # The button at the right of a queued prompt's last line, which takes the
 # prompt out of the queue and back into the input cell (doc/ACP.md 9.3).
 UNQUEUE_TITLE = "Take this prompt out of the queue (C-c C-u)"
@@ -325,6 +326,8 @@ class Entry:
     # The pictures and PDFs that a tool call gave or read, or that an
     # agent's message is (doc/ACP.md 10.10).
     shown: tuple[Shown, ...] = ()
+    # A message of the user's that a turn took in while it ran (doc/ACP.md 9.3).
+    steered: bool = False
     # The counts of the comparison that was counted last, and what it was.
     _counted: tuple[acp.Diff, int, int] | None = None
 
@@ -482,12 +485,16 @@ class Transcript:
         sent: float | None = None,
         shown: Sequence[Shown] = (),
         marked: Sequence[tuple[int, int]] = (),
+        *,
+        steered: bool = False,
     ) -> Entry:
         """A prompt that was sent, at SENT, or now.  SHOWN are the pictures
         that were attached to it, drawn in miniature under its words
         (doc/ACP.md AT16).  MARKED are the parts of TEXT that are drawn as
-        a command or a reference, as they were in the input cell."""
-        entry = self._add(Entry("user", shown=tuple(shown), marked=tuple(marked)))
+        a command or a reference, as they were in the input cell.  A prompt
+        that STEERED a turn, which took it in while it ran, says so
+        (doc/ACP.md 9.3)."""
+        entry = self._add(Entry("user", shown=tuple(shown), marked=tuple(marked), steered=steered))
         entry.parts.append(text)
         entry.sent = time.time() if sent is None else sent
         return entry
@@ -1642,7 +1649,7 @@ def _plan(entry: Entry, owner: str = "") -> Drawn:
             if owner:
                 command = ["agent.unqueue", owner, str(key)]
                 button = {"command": command, "title": UNQUEUE_TITLE, "icon": "stop"}
-        marks += _said(body, start, queued=True, button=button)
+        marks += _said(body, start, tag=QUEUED, button=button)
         at += len(text[-1])
         above = True
     return Drawn("".join(text), tuple(spans), marks=tuple(marks))
@@ -1719,7 +1726,11 @@ def _user(entry: Entry, body: str, gap: str) -> Drawn:
             # A click on a picture's right half is a click after it, on the
             # space or the line's end, which the link takes in too.
             links.append((at, at + len(label) + 1, {LINK: ("picture", item.resource, item.name)}))
-    marks = [*_said(text, len(gap)), *pictures, *_references(entry, body, len(gap))]
+    marks = [
+        *_said(text, len(gap), tag=STEERED if entry.steered else None),
+        *pictures,
+        *_references(entry, body, len(gap)),
+    ]
     return Drawn(f"{gap}{text}\n", links=tuple(links), marks=tuple(marks))
 
 
@@ -1740,14 +1751,15 @@ def _references(entry: Entry, body: str, at: int) -> list[tuple[int, int, Mappin
 
 
 def _said(
-    body: str, at: int, *, queued: bool = False, button: Mapping[str, Any] | None = None
+    body: str, at: int, *, tag: str | None = None, button: Mapping[str, Any] | None = None
 ) -> list[tuple[int, int, Mapping[str, Any]]]:
     """The marks of a message of the user's, BODY, which starts at AT:
     every line on the ground of `FACE_USER_MESSAGE`, with room above its
     first line and below its last.  No dot begins it: the ground sets it
-    apart, which the owner decided on 2026-12-12 (doc/ACP.md 10.8).  A
-    prompt that is QUEUED says so after its last line.  BUTTON is drawn at
-    the right of its last line, inside the ground (ENGINE 4.3)."""
+    apart, which the owner decided on 2026-12-12 (doc/ACP.md 10.8).  TAG
+    is said after its last line: that the prompt is queued, or that it
+    steered a turn.  BUTTON is drawn at the right of its last line, inside
+    the ground (ENGINE 4.3)."""
     marks: list[tuple[int, int, Mapping[str, Any]]] = []
     starts = [at]
     for index, char in enumerate(body):
@@ -1775,9 +1787,9 @@ def _said(
         elif number in (0, last):
             row["corners"] = "top" if number == 0 else "bottom"
         marks.append((start, start, {"line": row}))
-    if queued:
+    if tag:
         end = at + len(body)
-        marks.append((end, end, {"after_text": f"  · {QUEUED}", "face": FACE_HEADER}))
+        marks.append((end, end, {"after_text": f"  · {tag}", "face": FACE_HEADER}))
     return marks
 
 
