@@ -24,13 +24,26 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, attention, connections, find, lines, login, quota, status, usage
-from rig.agent.context import PICTURES, Prompt, Selection, attached_files, name_of
+from rig.agent import (
+    acp,
+    attention,
+    connections,
+    filelinks,
+    find,
+    lines,
+    login,
+    quota,
+    status,
+    usage,
+)
+from rig.agent.context import PICTURES, Prompt, Selection, attached_files, marked, name_of
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.review import Review
 from rig.agent.transcript import (
     FACE_CLICKABLE,
+    FACE_LINK,
+    FACE_REFERENCE,
     FINISHED,
     LINK,
     NO_APPROVALS,
@@ -295,7 +308,12 @@ class Session:
         # The prompts that were submitted while a turn ran and wait for it
         # to end, oldest first (doc/ACP.md 9.3).
         self.queued: list[Prompt] = []
+        # The key of each queued prompt, in the same order.  A button names
+        # its prompt by its key, which stays when an earlier one is sent.
+        self.queued_keys: list[int] = []
+        self._next_key = 0
         self._turns = 0  # the prompts that the agent has not answered yet
+        self._steering = 0  # the prompts sent to steer a turn, with no answer yet
         self._turn_began: float | None = None  # when the turn that runs began (time.monotonic)
         # The snapshots of the turns, the files that were restored and the
         # comments that wait to be sent (doc/ACP.md 27).
@@ -315,6 +333,9 @@ class Session:
         # in the entry's text, in the same order.
         self._marks: dict[int, list[tuple[int, int, Any]]] = {}
         self._timer: asyncio.TimerHandle | None = None
+        # The names of files that are being looked for, by the serial number
+        # of the message that has them (doc/ACP.md 10.7, M5).
+        self._checking: set[tuple[int, str]] = set()
         self._written = 0.0  # when the buffer was last written, on the loop's clock
         # The views that the last write took to the end, each with the
         # viewport that it had before that write, by the view's identifier.
@@ -996,6 +1017,23 @@ class Session:
             found.append(item)
         return found
 
+    def marked(
+        self, text: str, selections: Mapping[str, Selection] | None = None
+    ) -> list[tuple[int, int]]:
+        """The parts of TEXT, a prompt, that stand for something: a command
+        that the agent offers, at the start, and each token that names a
+        file or one of SELECTIONS, which are the ones attached to the cell
+        unless they are given (doc/ACP.md 10.4)."""
+        names = {command.name for command in self.commands}
+        found = self.attached if selections is None else selections
+        return marked(text, self.root, found, names)
+
+    def faces(self, text: str) -> list[tuple[int, int, str]]:
+        """The faces of TEXT as it is typed, in the input cell or the
+        prompt area: what stands for something is drawn as such, so that
+        the user sees what will be sent (`Minibuffer.faces`)."""
+        return [(start, end, FACE_REFERENCE) for start, end in self.marked(text)]
+
     def cell_changed(self, text: str) -> None:
         """The text of the input cell changed: its previews follow it."""
         if self.cell is not None:
@@ -1021,10 +1059,16 @@ class Session:
         """Whether a turn is running."""
         return self.state in ("working", "asking")
 
+    @property
+    def steers(self) -> bool:
+        """Whether the agent takes a prompt into the turn that runs, with
+        the extension `_session/steering` (doc/ACP.md 9.3)."""
+        return self.initialized is not None and self.initialized.steering
+
     def check_ready(self) -> None:
         """Raise an error that says why a prompt cannot be submitted now.
-        One that is submitted while a turn runs is queued or is sent at
-        once, as the profile's `busy` says."""
+        One that is submitted while a turn runs is queued, steers the turn
+        or is sent at once, as the profile's `busy` says."""
         if self.state == "idle" or self.busy:
             return
         if self.state == "starting":
@@ -1035,45 +1079,118 @@ class Session:
             raise RigError(f"{self.title} has stopped: agent.restart starts it again")
         raise RigError(f"This session with {self.title} has ended")
 
-    def send(self, prompt: str | Prompt) -> bool:
+    def send(self, prompt: str | Prompt, *, queue: bool = False) -> bool:
         """Send PROMPT, which starts a turn.  A prompt that is only text
         carries the files that it names, and nothing else.
 
         While a turn runs, what happens is the profile's `busy`: with
-        `queue` the prompt is kept and is sent when the turn ends, and with
-        `send` it is sent at once, for the agent to make of it what it does.
-        False if the prompt was queued."""
+        `queue` the prompt is kept and is sent when the turn ends, with
+        `steer` it goes into the turn that runs where the agent offers that
+        and is kept where it does not, and with `send` it is sent at once,
+        for the agent to make of it what it does.  With QUEUE it is kept
+        whatever the profile says.  False if the prompt was queued."""
         if isinstance(prompt, str):
             prompt = Prompt(prompt)
         self.check_ready()
         if not prompt.text.strip() and not prompt.attached:
             raise RigError("There is nothing to send")
-        # A prompt that would steer a turn waits too while that turn's own
-        # prompt has not been sent, so that the two arrive in their order.
-        if self.busy and (self.profile.busy == "queue" or self._recording):
-            self.queued.append(prompt)
-            self._show_queue()
-            return False
+        if self.busy:
+            way = self.profile.busy
+            # A prompt that would steer a turn waits too while that turn's
+            # own prompt has not been sent, so that the two arrive in their
+            # order.
+            if queue or self._recording or (way == "steer" and not self.steers):
+                way = "queue"
+            if way == "queue":
+                self._enqueue(prompt)
+                return False
+            if way == "steer":
+                self._steering += 1
+                self.editor.start_task(
+                    self._steer(prompt, len(self.queued)),
+                    name=f"agent {self.label} steer",
+                    frame=self.frame,
+                    owner="rig.agent",
+                )
+                return True
         self._send(prompt)
         return True
 
-    def unqueue(self) -> Prompt | None:
-        """Take back the prompt that was queued last.  None if none is queued."""
-        if not self.queued:
+    async def _steer(self, prompt: Prompt, ahead: int) -> None:
+        """Send PROMPT into the turn that runs, when AHEAD prompts were
+        queued.  It is shown when the agent
+        has taken it, in its place among what the turn says, marked as a
+        prompt that steered.  When the turn has ended meanwhile, the agent
+        gives it back, and it is sent as the next turn's prompt: Rig starts
+        every turn, so that each has its snapshot (doc/ACP.md 27.1)."""
+        peer, session_id = self._peer, self.session_id
+        assert peer is not None and session_id is not None
+        try:
+            outcome = await acp.steer(peer, session_id, self.blocks(prompt))
+        except Gone:
+            # The process went: the prompt is kept, as a queued one is.
+            outcome = acp.PROMPT_REQUIRED
+        except RemoteError as exc:
+            self.note(
+                f"{self.title} did not take the prompt into the turn: {exc.message} "
+                f"({exc.code}). It is queued.",
+                "error",
+            )
+            outcome = acp.PROMPT_REQUIRED
+        finally:
+            self._steering -= 1
+        if outcome == acp.PROMPT_REQUIRED:
+            # It is queued in the order in which the prompts were submitted:
+            # after those that were queued before it, and before the others.
+            self._enqueue(prompt, ahead)
+            self._send_queued()
+            return
+        self._entry(prompt, steered=True)
+        self.flush()
+
+    def _enqueue(self, prompt: Prompt, at: int | None = None) -> None:
+        """Queue PROMPT, with a key of its own: last, or at place AT."""
+        at = len(self.queued) if at is None else min(at, len(self.queued))
+        self._next_key += 1
+        self.queued.insert(at, prompt)
+        self.queued_keys.insert(at, self._next_key)
+        self._show_queue()
+
+    def unqueue(self, key: int | None = None) -> Prompt | None:
+        """Take back the queued prompt whose key is KEY, or the one that was
+        queued last.  None if that prompt is not queued: it may have been
+        sent."""
+        if key is None:
+            index = len(self.queued) - 1
+        elif key in self.queued_keys:
+            index = self.queued_keys.index(key)
+        else:
+            index = -1
+        if index < 0:
             return None
-        prompt = self.queued.pop()
+        del self.queued_keys[index]
+        prompt = self.queued.pop(index)
         self._show_queue()
         return prompt
 
     def _show_queue(self) -> None:
-        self.transcript.queue([prompt.shown(self.root) for prompt in self.queued])
+        shown = [prompt.shown(self.root) for prompt in self.queued]
+        self.transcript.queue(shown, self.queued_keys)
         self._dirty()
 
-    def _send(self, prompt: Prompt) -> None:
-        restored = self.review.take_restored()
-        if restored:
-            # The agent still remembers what it wrote in them (doc/ACP.md 27.5).
-            prompt = replace(prompt, restored=(*prompt.restored, *restored))
+    def _send_queued(self) -> None:
+        """Send the oldest prompt that waits, if no turn runs.  The others
+        wait for its turn.  Nothing is sent while a prompt that was to
+        steer a turn has no answer: the agent may give it back, and it
+        then comes first."""
+        if self.state == "idle" and self.queued and not self._steering:
+            prompt = self.queued.pop(0)
+            del self.queued_keys[0]
+            self._show_queue()
+            self._send(prompt)
+
+    def _entry(self, prompt: Prompt, *, steered: bool = False) -> Entry:
+        """Show PROMPT in the conversation, as it is sent."""
         # The pictures that were attached are drawn in miniature, each
         # named as its preview over the cell was, and the line under the
         # words names the rest (doc/ACP.md AT16).
@@ -1083,10 +1200,26 @@ class Session:
             if kept is not None and kept[1] == "image":
                 pictured[path] = Shown(kept[0], path.name, kept[1])
         said = prompt.shown(self.root, pictured=pictured)
-        entry = self.transcript.user(said, shown=tuple(pictured.values()))
+        return self.transcript.user(
+            said,
+            shown=tuple(pictured.values()),
+            marked=self.marked(prompt.text, prompt.selections),
+            steered=steered,
+        )
+
+    def _send(self, prompt: Prompt) -> None:
+        restored = self.review.take_restored()
+        if restored:
+            # The agent still remembers what it wrote in them (doc/ACP.md 27.5).
+            prompt = replace(prompt, restored=(*prompt.restored, *restored))
         # A prompt that is sent while a turn runs steers that turn, and
         # starts none.
         starts = self._turns == 0
+        if starts and self.clears(prompt):
+            # The agent forgets the conversation, so it is not shown either:
+            # the prompt that cleared it is the first thing that is left.
+            self._reset()
+        entry = self._entry(prompt)
         if starts:
             self._turn_began = time.monotonic()
         self._turns += 1
@@ -1099,6 +1232,14 @@ class Session:
             frame=self.frame,
             owner="rig.agent",
         )
+
+    def clears(self, prompt: Prompt) -> bool:
+        """Whether PROMPT is a command that clears the agent's context: one
+        that the profile's `clears` names, alone, with nothing attached."""
+        words = prompt.text.split()
+        if len(words) != 1 or not words[0].startswith("/") or prompt.attached:
+            return False
+        return words[0][1:] in self.profile.clears
 
     def blocks(self, prompt: Prompt) -> list[dict[str, Any]]:
         """The content blocks that PROMPT is sent as (doc/ACP.md 12.1)."""
@@ -1177,11 +1318,7 @@ class Session:
             self.attention.ended = attention.now()
             agent_session_changed.run(self, "state")
         agent_turn_ended.run(self, reason)
-        if self.state == "idle" and self.queued:
-            # The oldest prompt that waited is sent, and the others wait for its turn.
-            prompt = self.queued.pop(0)
-            self._show_queue()
-            self._send(prompt)
+        self._send_queued()
 
     def cancel(self) -> bool:
         """Ask the agent to stop the turn.  False if no turn is running.
@@ -1214,6 +1351,8 @@ class Session:
         loading = self._loading is not None
         if isinstance(update, acp.AvailableCommands):
             self.commands = update.commands
+            if self.cell is not None and not self.cell.closed:
+                self.cell.restyle()  # a command typed already may be one now
         elif isinstance(update, acp.CurrentMode):
             self.modes = replace(self.modes or acp.Modes(update.mode_id), current=update.mode_id)
             self._write_header()
@@ -1753,6 +1892,8 @@ class Session:
         budget = MAX_WRITE
         for index, entry in enumerate(changed):
             drawn = self.transcript.draw(entry)
+            if drawn.marks:
+                drawn = replace(drawn, marks=self._file_links(entry, drawn.marks))
             length = self._length.get(entry.serial)
             # The plan is the last entry, and a new entry goes above it.
             plan = self._plan()
@@ -1797,6 +1938,46 @@ class Session:
                 self._later(changed[index:])
                 break
         self._trim()
+
+    def _file_links(
+        self, entry: Entry, marks: tuple[tuple[int, int, Mapping[str, Any]], ...]
+    ) -> tuple[tuple[int, int, Mapping[str, Any]], ...]:
+        """MARKS, of the agent's message ENTRY, with the names of files that
+        exist made links (doc/ACP.md 10.7, M5).  A name that has not been
+        looked for is looked for once, away from the loop, and the message is
+        drawn again when the answer comes."""
+        if not any(filelinks.FILE in props for _a, _b, props in marks):
+            return marks
+        wanted = filelinks.wanted(marks, entry.files)
+        if wanted:
+            loop = self.editor.loop
+            if loop is None:
+                entry.files.update(filelinks.check(self.root, wanted))
+            else:
+                self._check_files(loop, entry, wanted)
+        return tuple(filelinks.resolve(marks, entry.files, LINK, FACE_LINK, FACE_CLICKABLE))
+
+    def _check_files(self, loop: asyncio.AbstractEventLoop, entry: Entry, names: list[str]) -> None:
+        """Look for the files of NAMES, from the message ENTRY, in a thread."""
+        names = [name for name in names if (entry.serial, name) not in self._checking]
+        if not names:
+            return
+        self._checking.update((entry.serial, name) for name in names)
+
+        def done(future: asyncio.Future[dict[str, str | None]]) -> None:
+            self._checking.difference_update((entry.serial, name) for name in names)
+            found = (
+                future.result()
+                if not future.cancelled() and future.exception() is None
+                else dict.fromkeys(names)
+            )
+            entry.files.update(found)
+            if any(found.values()) and self._length.get(entry.serial) is not None:
+                self.transcript.touch(entry)
+                self._dirty()
+
+        future = loop.run_in_executor(None, filelinks.check, self.root, names)
+        future.add_done_callback(done)
 
     def _mark(
         self,

@@ -293,9 +293,10 @@ def test_a_diff_is_two_windows_with_what_differs_marked(ui: HeadlessUI, repo: Pa
     ]
     assert [h.split(" ")[1:3] for h in hunks] == [["-2", "+2"], ["-4", "+3,0"], ["-5,0", "+5,2"]]
     # The old version is no tab of the project's, nor a row in the sidebar:
-    # it is a tab of the window that shows it, for as long as it does.
+    # it is a tab of the window that shows it, for as long as it does.  That
+    # window was split off the other, so b.txt is its one other tab.
     assert value(ui, "[[b.name for b in w.tabs] for w in _f.windows()]") == [
-        ["a.txt", "b.txt", "*b.txt (staged)*"], ["a.txt", "b.txt"],
+        ["b.txt", "*b.txt (staged)*"], ["a.txt", "b.txt"],
     ]  # fmt: skip
     assert all("staged" not in b["name"] for w in ui.model.workspaces for b in w["buffers"])
     # The frontend is given a face for the whole row of a marked line.

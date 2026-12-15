@@ -358,6 +358,13 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "git" not in frame.sent_workbench or git != frame.sent_workbench["git"]:
         body.append(["git", git])
         frame.sent_workbench["git"] = git
+    # The Linear panel of the details sidebar, when the project names a team (5.8).
+    from rig import linear
+
+    tickets = linear.describe(frame)
+    if "linear" not in frame.sent_workbench or tickets != frame.sent_workbench["linear"]:
+        body.append(["linear", tickets])
+        frame.sent_workbench["linear"] = tickets
     # The outline of the options sidebar, while that is shown (section 5.6).
     from rig import outline
 

@@ -11,6 +11,7 @@
 
 import { type FileEntry, FileTree } from "./filetree.ts";
 import { GitPanel } from "./gitpanel.ts";
+import { LinearPanel } from "./linearpanel.ts";
 import { symbolElement } from "./icons.ts";
 import { ConnectionsPanel } from "./connectionspanel.ts";
 import { ContextPanel } from "./contextpanel.ts";
@@ -156,6 +157,10 @@ export class Workbench {
   readonly files: FileTree;
   /** The git panel, in the lower half. */
   readonly git: GitPanel;
+  /** The Linear panel, below the git panel while the project is connected to Linear (WORKSPACE 5.8). */
+  readonly linear: LinearPanel;
+  private readonly linearPane: HTMLDivElement;
+  private readonly linearDivider: HTMLDivElement;
   /** The outline, in the options sidebar. */
   readonly outline: Outline;
   /** How full the context of the conversation on show is, above the outline. */
@@ -232,6 +237,7 @@ export class Workbench {
     project.append(projectHeading, this.projectList);
 
     // The details sidebar is split at half its height: files above, git below.
+    // With the project connected to Linear, it is split in thirds, the Linear panel last (W3).
     const details = el("div", "rig-sidebar rig-details-sidebar", "Details sidebar");
     details.setAttribute("role", "complementary");
     this.files = new FileTree({
@@ -262,7 +268,22 @@ export class Workbench {
     const gitBody = el("div", "rig-pane-body");
     gitBody.append(this.git.element);
     git.append(gitHeading, gitBody);
-    details.append(files, el("div", "rig-pane-divider"), git);
+    this.linear = new LinearPanel({
+      command: (name, args) => host.command(name, args),
+      refocus: () => host.refocus(),
+      prompting: () => host.prompting(),
+    });
+    this.linearPane = el("div", "rig-details-pane rig-linear-pane", "Linear");
+    const linearHeading = this.heading("Linear");
+    linearHeading.classList.add("rig-pane-heading");
+    linearHeading.append(this.linear.tools);
+    const linearBody = el("div", "rig-pane-body");
+    linearBody.append(this.linear.element);
+    this.linearPane.append(linearHeading, linearBody);
+    this.linearDivider = el("div", "rig-pane-divider");
+    this.linearPane.hidden = true;
+    this.linearDivider.hidden = true;
+    details.append(files, el("div", "rig-pane-divider"), git, this.linearDivider, this.linearPane);
 
     const options = el("div", "rig-sidebar rig-options-sidebar", "Options sidebar");
     options.setAttribute("role", "complementary");
@@ -389,6 +410,11 @@ export class Workbench {
     this.updateStatus(frame.statusLeft, frame.statusRight);
     this.updateFiles(frame);
     this.git.update(frame.git, frame.workspaces.find((w) => w.current) ?? null);
+    // Shown only while the project names a Linear team: the engine says null otherwise.
+    const connected = frame.linear !== null;
+    this.linearPane.hidden = !connected;
+    this.linearDivider.hidden = !connected;
+    this.linear.update(frame.linear, frame.workspaces.find((w) => w.current)?.root ?? null);
     // The row that holds the cursor is marked from the cursor's line in the outlined window.
     const outlined = frame.outline === null ? undefined : frame.views.get(frame.outline.view);
     this.outline.update(frame.outline, outlined?.selections[outlined.primary]?.[2] ?? 0);
@@ -410,19 +436,30 @@ export class Workbench {
   /** Give the keyboard to the file tree (`view.focus_files`). */
   focusFiles(): void {
     this.git.setActive(false);
+    this.linear.setActive(false);
     this.files.setActive(true);
   }
 
   /** Give the keyboard to the git panel (`view.focus_git`). */
   focusGit(): void {
     this.files.setActive(false);
+    this.linear.setActive(false);
     this.git.setActive(true);
+  }
+
+  /** Give the keyboard to the Linear panel (`view.focus_linear`). */
+  focusLinear(): void {
+    this.files.setActive(false);
+    this.git.setActive(false);
+    this.outline.setActive(false);
+    this.linear.setActive(true);
   }
 
   /** Give the keyboard to the outline (`view.focus_outline`). */
   focusOutline(): void {
     this.files.setActive(false);
     this.git.setActive(false);
+    this.linear.setActive(false);
     this.outline.setActive(true);
   }
 
@@ -597,6 +634,8 @@ export class Workbench {
       statusPlain: this.statusBar.classList.contains("rig-status-plain"),
       files: rect(this.body.querySelector(".rig-files-pane") as Element),
       git: rect(this.body.querySelector(".rig-git-pane") as Element),
+      linear: rect(this.linearPane),
+      linearPanel: this.linear.snapshot(),
       tree: this.files.snapshot(),
       gitPanel: this.git.snapshot(),
       outline: this.outline.snapshot(),

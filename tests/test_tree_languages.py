@@ -3961,6 +3961,51 @@ def test_an_edit_inside_a_fence_is_seen_by_the_rest_of_the_fence() -> None:
     assert result["renamed"] == []  # `// */` is no comment in Python
 
 
+CONVERSATION = """
+import json
+import rig.editor
+from rig import modes
+from rig.agent.markup import FACE_CODE_BLOCK
+from rig.std.agent import LAYER, code_colours
+from rig.text.buffer import Buffer
+
+def faces(text, code):
+    buffer = Buffer("conversation", text)
+    buffer.options.tree_sitter = "always"
+    buffer.set_mode(modes.lookup("markdown"))
+    for line in code:  # the lines that the session says are an answer's code block
+        at = buffer.line_start(line)
+        buffer.layer(LAYER).add(at, at, line={"face": FACE_CODE_BLOCK})
+    assert buffer.syntax.tree is not None and buffer.syntax.tree.ensure() is not None
+    return [
+        sorted({d[2] for d in code_colours(buffer, buffer.line_start(n), buffer.line_end(n))})
+        for n in range(1, buffer.line_count)
+    ]
+
+answer = "# Words\\n\\nWith `c`.\\n\\n```python\\ndef f(): pass\\n```\\n\\n> quoted\\n"
+# A tool's output that holds a fence that nothing closes.
+output = "```sh\\nmake\\n\\nThe answer.\\n"
+print(json.dumps({"answer": faces(answer, (5, 6, 7)), "output": faces(output, ())}))
+"""
+
+
+def test_a_conversation_is_coloured_by_the_grammar_in_its_code_blocks_alone() -> None:
+    """Its answers' code is coloured as its language (doc/ACP.md 10.7), and
+    nothing else is: a fence in a tool's output does not make all that
+    follows it a string (ALG-225)."""
+    needs("markdown", "markdown_inline", "python")
+    done = subprocess.run(
+        [sys.executable, "-c", CONVERSATION], text=True, capture_output=True,
+        env={**os.environ, "PYTHON_GIL": "0"}, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr[-2000:]
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    answer = result["answer"]
+    assert answer[0] == answer[2] == answer[8] == []  # the session's faces draw these
+    assert {"keyword", "function"} <= set(answer[5])
+    assert all(line == [] for line in result["output"])
+
+
 # -- the languages added by ALG-7 -------------------------------------------------------------
 #
 # One sample for each, and all that the editor makes of it: which runs of each
