@@ -64,9 +64,10 @@ class Workspace:
         # The files unfolded to their hunks there: a section and a path each.
         self.git_unfolded: set[tuple[str, str]] = set()
         self.git_unfolds = 0  # how many times that was said
-        # Its buffers in the order they are listed: under it in the project
-        # sidebar, and as the tabs of its windows (WORKSPACE 7).  A buffer not
-        # in this yet comes after those that are, in the order it was opened.
+        # Its buffers in the order they are listed under it in the project
+        # sidebar.  (A window's tabs have an order of their own, WORKSPACE 7.)
+        # A buffer not in this yet comes after those that are, in the order
+        # it was opened.
         self.order: list[Buffer] = []
         # Its pinned buffers (WORKSPACE 7): first in that order, in the order
         # they were pinned, and left alone by the commands that close many tabs.
@@ -174,9 +175,10 @@ class Workspaces:
     @provisional("0.1")
     def listed(self, workspace: Workspace) -> list[Buffer]:
         """WORKSPACE's buffers as they are listed, in order: the rows under
-        it in the project sidebar, and the tabs of its windows, which are the
-        same.  The editor's own buffers (scratch, messages, help), which are
-        no project's, are listed under the default project."""
+        it in the project sidebar.  Each is a tab of one or more of its
+        windows, in the order of each.  The editor's own buffers (scratch,
+        messages, help), which are no project's, are listed under the
+        default project."""
         found: list[Buffer] = []
         for buffer in self.editor.buffers:
             if buffer.locals.get("unlisted"):
@@ -227,6 +229,14 @@ class Workspaces:
             workspace.pinned.remove(buffer)
         order.insert(len(workspace.pinned) - 1 if pinned else len(workspace.pinned), buffer)
         workspace.order = order
+        if not pinned:
+            # It goes first among the rest in each window that has it.
+            for frame in self.editor.frames.values():
+                for window in frame.windows():
+                    tabs = window._tabs  # pyright: ignore[reportPrivateUsage]
+                    if buffer in tabs:
+                        tabs.remove(buffer)
+                        tabs.insert(0, buffer)
         self.editor.update_frames()
 
     def pinned(self, buffer: Buffer) -> bool:

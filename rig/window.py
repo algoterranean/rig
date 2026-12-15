@@ -789,33 +789,47 @@ class View:
 @provisional("0.1")
 class Window(View):
     """A view in the frame's window tree.  It has a modeline, and tabs: the
-    buffers of the project it is in, of which it shows one (WORKSPACE 7)."""
+    buffers of its project that were shown in it, of which it shows one
+    (WORKSPACE 7)."""
 
     def __init__(self, frame: Frame, buffer: Buffer) -> None:
         super().__init__(frame, buffer)
-        # The buffers whose tabs were closed in this window alone, while
-        # another window still had them (`close_tab`).
-        self.closed_tabs: list[Buffer] = []
+        # Its own tabs, in its own order: each buffer shown in it, and those
+        # of its project that no window had (`Frame.place_tabs`).
+        self._tabs: list[Buffer] = [buffer]
+
+    def _listed_tabs(self) -> list[Buffer]:
+        """Its tabs that are its project's, in its order.  Those that are
+        not its project's any more (closed, say) are forgotten."""
+        frame = self.frame
+        frame.place_tabs(self)
+        workspace = frame.workspace_of(self)
+        known = {id(b) for b in frame.editor.workspaces.listed(workspace)}
+        self._tabs = [b for b in self._tabs if id(b) in known or b is self.buffer]
+        if workspace.pinned:
+            # The project's pinned tabs come first, in the order they were
+            # pinned (WORKSPACE 7); the rest keep this window's order.
+            place = {id(b): at for at, b in enumerate(workspace.pinned)}
+            self._tabs.sort(key=lambda b: place.get(id(b), len(place)))  # stable
+        return [b for b in self._tabs if id(b) in known]
 
     @property
     @provisional("0.1")
     def tabs(self) -> list[Buffer]:
-        """This window's tabs: the buffers listed under its project in the
-        project sidebar, in the same order, but for those whose tabs were
-        closed in this window alone.  A buffer it shows that is not among
-        them (one of the editor's own, in a project's window) comes last."""
-        frame = self.frame
-        listed = frame.editor.workspaces.listed(frame.workspace_of(self))
-        found = [b for b in listed if b not in self.closed_tabs]
+        """This window's tabs, in its own order: the buffers of its project
+        that were shown in it and not closed in it since.  A buffer it shows
+        that is not one of its project's (one of the editor's own, in a
+        project's window) comes last, and is a tab only while it shows it."""
+        found = self._listed_tabs()
         if self.buffer not in found:
             found.append(self.buffer)
         return found
 
     def show(self, buffer: Buffer) -> None:
-        """Display BUFFER here.  A tab of it that was closed in this window
-        is a tab again."""
-        if buffer in self.closed_tabs:
-            self.closed_tabs.remove(buffer)
+        """Display BUFFER here, which makes it one of this window's tabs: the
+        last, if it was not one already."""
+        if buffer not in self._tabs:
+            self._tabs.append(buffer)
         super().show(buffer)
 
     @provisional("0.1")
@@ -825,43 +839,59 @@ class Window(View):
         shows it, it shows the tab to the left, or to the right, or INSTEAD
         when there is no other."""
         self.forget(buffer, instead)
-        if buffer not in self.closed_tabs:
-            self.closed_tabs.append(buffer)
         self.frame.schedule_update()
 
     def forget(self, buffer: Buffer, instead: Buffer) -> None:
-        """BUFFER is going (killed, or gone to another project).  If this
-        window shows it, it shows the tab to its left, or to its right, or
-        INSTEAD when there is no other."""
-        if self.buffer is not buffer:
-            return
-        tabs = self.tabs
-        index = tabs.index(buffer)
-        # A neighbour that is the user's: not the log of messages, say, which
-        # is a tab in the default project but not what anyone was working on.
-        mine = [
-            tab
-            for tab in tabs
-            if tab is buffer or tab.file is not None or not tab.name.startswith("*")
-        ]
-        if buffer in mine:
-            index = mine.index(buffer)
-        others = [tab for tab in mine if tab is not buffer]
-        self.show(others[max(0, min(index, len(others)) - 1)] if others else instead)
+        """BUFFER's tab goes from this window: closed here, or the buffer is
+        going (killed, or gone to another project).  If this window shows
+        it, it shows the tab to its left, or to its right, or INSTEAD when
+        there is no other."""
+        if self.buffer is buffer:
+            tabs = self.tabs
+            index = tabs.index(buffer)
+            # A neighbour that is the user's: not the log of messages, say, which
+            # is a tab in the default project but not what anyone was working on.
+            mine = [
+                tab
+                for tab in tabs
+                if tab is buffer or tab.file is not None or not tab.name.startswith("*")
+            ]
+            if buffer in mine:
+                index = mine.index(buffer)
+            others = [tab for tab in mine if tab is not buffer]
+            self.show(others[max(0, min(index, len(others)) - 1)] if others else instead)
+        if buffer in self._tabs:
+            self._tabs.remove(buffer)
 
     @provisional("0.1")
     def move_tab(self, index: int, to: int) -> None:
-        """Move the tab at INDEX so that it is at TO.  The order is the
-        project's: its other windows and the project sidebar follow."""
+        """Move the tab at INDEX so that it is at TO.  The order is this
+        window's own: the other windows and the project sidebar keep theirs."""
         tabs = self.tabs
         if not (0 <= index < len(tabs) and 0 <= to < len(tabs)):
             raise IndexError(f"no such tab: {index} to {to}")
-        frame = self.frame
-        workspace = frame.workspace_of(self)
-        listed = frame.editor.workspaces.listed(workspace)
-        if tabs[index] not in listed:
+        mine = self._listed_tabs()
+        moving = tabs[index]
+        if moving not in mine:
             return  # shown here, but not one of the project's: it has no place to move from
-        frame.editor.workspaces.move_listed(workspace, tabs[index], min(to, len(listed) - 1))
+        # A pinned tab moves among the pinned, and any other after them. The
+        # order of the pinned is the project's, so a pinned tab's move is
+        # made there, and every window of the project follows.
+        pinned = self.frame.workspace_of(self).pinned
+        pins = sum(1 for b in mine if b in pinned)
+        if moving in pinned:
+            to = min(to, pins - 1)
+            target = mine[to]
+            if target is not moving:
+                pinned.remove(moving)
+                at = pinned.index(target)
+                pinned.insert(at + 1 if to > mine.index(moving) else at, moving)
+        else:
+            to = max(to, pins)
+            mine.remove(moving)
+            mine.insert(min(to, len(mine)), moving)
+            self._tabs = mine + [b for b in self._tabs if b not in mine]
+        self.frame.schedule_update()
 
     def info(self) -> dict[str, Any]:
         info = super().info()
@@ -1198,6 +1228,23 @@ class Frame:
 
     # -- the window tree (ENGINE 8.2) -------------------------------------------
 
+    def place_tabs(self, asking: Window) -> None:
+        """Give each buffer of the project on show that no window of the
+        main area has as a tab to the window with the keyboard: one opened
+        by a program and shown nowhere, say, or a tab of a window that was
+        closed (WORKSPACE 7).  ASKING is the window whose tabs are wanted:
+        nothing is done for one that is not on screen."""
+        if asking.id not in self.views:
+            return  # put away with its project
+        windows = self.windows()
+        if asking not in windows:
+            return  # not in the tree yet
+        held = {id(b) for window in windows for b in window._tabs}  # pyright: ignore[reportPrivateUsage]
+        lost = [b for b in self.editor.workspaces.listed(self.workspace) if id(b) not in held]
+        if lost:
+            target = self.window if self.window in windows else windows[0]
+            target._tabs.extend(lost)  # pyright: ignore[reportPrivateUsage]
+
     @provisional("0.1")
     def windows(self) -> list[Window]:
         """The windows of the main area, in reading order."""
@@ -1227,11 +1274,11 @@ class Frame:
     @provisional("0.1")
     def split(self, window: Window, direction: str = "v", *, focus: bool = True) -> Window:
         """Divide WINDOW in two, the new one below it ("v") or to its right
-        ("h"), showing the same buffer at the same place."""
+        ("h"), showing the same buffer at the same place.  That buffer is
+        the new window's one tab (WORKSPACE 7)."""
         if direction not in ("h", "v"):
             raise ValueError(f"not a direction: {direction}")
         new = Window(self, window.buffer)
-        new.closed_tabs = list(window.closed_tabs)  # the same tabs as the window it came from
         new.selections.set(window.selections.ranges(), window.selections.primary_index)
         new.viewport = window.viewport
         new.at_end = window.at_end

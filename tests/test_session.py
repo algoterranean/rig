@@ -109,9 +109,11 @@ def lay_out(ui: HeadlessUI, tree: Path) -> None:
     ui.call("project.switch", "alpha")
 
 
-# Both windows have the project's three buffers as their tabs; each shows its own.
-ALL = ["one.txt", "two.txt", "three.txt"]
-ALPHA = [(ALL, "two.txt", (7, 3)), (ALL, "three.txt", (20, 0))]
+# Each window has its own tabs: the left the two shown in it, the right the
+# one it was split off with and the one shown in it after.
+LEFT = ["one.txt", "two.txt"]
+RIGHT = ["two.txt", "three.txt"]
+ALPHA = [(LEFT, "two.txt", (7, 3)), (RIGHT, "three.txt", (20, 0))]
 
 
 def test_projects_files_windows_tabs_and_cursors_come_back(tmp_path: Path, tree: Path) -> None:
@@ -135,14 +137,14 @@ def test_projects_files_windows_tabs_and_cursors_come_back(tmp_path: Path, tree:
         assert ui.model.regions["project"]["shown"] is False
         assert ui.model.regions["options"]["outline_folded"] is True
         # The frontend was told of it as of any layout: two windows, with their tabs.
-        assert [tab["title"] for tab in ui.view.info["tabs"]] == ALL
+        assert [tab["title"] for tab in ui.view.info["tabs"]] == RIGHT
         # A tab that was not showing has the cursor it had: the split gave
         # the new window the place the old one was at.
         ui.keys("s-{")
-        assert state(ui)["windows"][1] == (ALL, "two.txt", (7, 3))
+        assert state(ui)["windows"][1] == (RIGHT, "two.txt", (7, 3))
         ui.eval("_f.focus_view(_f.windows()[0])")
         ui.keys("s-{")
-        assert state(ui)["windows"][0] == (ALL, "one.txt", (1, 0))
+        assert state(ui)["windows"][0] == (LEFT, "one.txt", (1, 0))
         # The project that was not showing has its layout too.
         ui.call("project.switch", "beta")
         assert state(ui)["windows"] == [(["one.txt"], "one.txt", (3, 5))]
@@ -186,7 +188,7 @@ def test_what_has_gone_is_left_out_and_named_once(tmp_path: Path, tree: Path) ->
         # shows the first of those there are.
         assert now["windows"] == [
             (["one.txt", "two.txt"], "two.txt", (7, 3)),
-            (["one.txt", "two.txt"], "one.txt", (1, 0)),
+            (["two.txt"], "two.txt", (7, 3)),
         ]
         assert ui.message.startswith("No longer there, and not opened again: ")
         assert str(tree / "beta") in ui.message and str(tree / "alpha" / "three.txt") in ui.message
@@ -220,7 +222,8 @@ def test_a_frontend_with_one_window_gets_the_one_that_had_the_keyboard(
         lay_out(ui, tree)
         stop(ui)
     with engine(data, attach={"capabilities": []}) as ui:
-        assert state(ui)["windows"] == [(ALL, "three.txt", (20, 0))]
+        # one.txt was a tab of the other window alone: it is given to this one.
+        assert state(ui)["windows"] == [(["two.txt", "three.txt", "one.txt"], "three.txt", (20, 0))]
 
 
 def test_each_frame_gets_its_own_layout_back(tmp_path: Path, tree: Path) -> None:
@@ -361,6 +364,14 @@ def test_the_keyboard_goes_back_to_its_window_though_a_file_has_gone(
             ui.open(tree / "alpha" / name)
             if name != "three.txt":
                 ui.keys("C-x", "3")
+        # Each window has the three as its tabs, and shows its own.
+        ui.eval(
+            "_bs = [ed.buffers.get(n) for n in ('one.txt', 'two.txt', 'three.txt')]\n"
+            "for _w, _b in zip(_f.windows(), _bs):\n"
+            "    for _t in _bs:\n"
+            "        _w.show(_t)\n"
+            "    _w.show(_b)"
+        )
         ui.eval("_f.focus_view(_f.windows()[1])")
         assert [w[1] for w in state(ui)["windows"]] == ["one.txt", "two.txt", "three.txt"]
         assert state(ui)["focus"] == "two.txt"

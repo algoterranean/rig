@@ -5194,7 +5194,7 @@ export async function runSmoke(
       const first = (await windows())[0] as Shown;
       const strip = await js<number[]>(`(() => { const r = document.querySelector('.rig-window-tabs').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
       const stripRole = await js<string | null>("document.querySelector('.rig-window-tabs').getAttribute('role')");
-      // The same buffers, in the same order, as are listed under the project in the project sidebar.
+      // The buffers shown in it, which with one window are those listed under the project in the project sidebar.
       const listedUnder = async () =>
         ((await js<{ workbench: { projects: { name: string; buffers: { name: string; active: boolean }[] }[] } }>("window.rigDebug.snapshot()")).workbench.projects.find((p) => p.name === "tabbed")?.buffers ?? []).map((b) =>
           b.active ? `[${b.name}]` : b.name,
@@ -5258,7 +5258,7 @@ export async function runSmoke(
       check(
         "tabs.dragging_a_tab_moves_it",
         JSON.stringify(pulled.drawn) === '["two.txt","three.txt","[one.txt]"]' && pulled.engine === "['two.txt', 'three.txt', 'one.txt']" &&
-          JSON.stringify(pulled.sidebar) === JSON.stringify(pulled.drawn), // the sidebar follows the order
+          JSON.stringify(pulled.sidebar) === '["[one.txt]","two.txt","three.txt"]', // the order is the window's: the sidebar keeps its own
         pulled,
       );
 
@@ -5315,16 +5315,17 @@ export async function runSmoke(
         { closed, middled, keyed },
       );
 
-      // Each window of a project has the project's tabs, and shows its own; a click on a tab takes the keyboard there.
+      // Each window has its own tabs: those shown in it, and a split-off window the one it was split with
+      // (WORKSPACE 7, ALG-218).  A click on a tab takes the keyboard there.
       await control.eval("_tw.show(ed.buffers.visit(_td / 'one.txt'))\n_tw2 = _tw.frame.split(_tw, 'h')\n_tw2.show(ed.buffers.visit(_td / 'two.txt'))");
       await settle();
       const both = [await drawn(0), await drawn(1)];
       await mouseAt(...mid((await tabAt("three.txt", 0)).rect));
       const there = { drawn: [await drawn(0), await drawn(1)], focus: await pyText("_tw.frame.focus is _tw"), activeIsRoot: (await js<{ activeIsRoot: boolean }>("window.rigDebug.snapshot()")).activeIsRoot };
       check(
-        "tabs.each_window_of_a_project_has_its_tabs",
-        JSON.stringify(both) === '[["three.txt","[one.txt]","two.txt"],["three.txt","one.txt","[two.txt]"]]' &&
-          JSON.stringify(there.drawn) === '[["[three.txt]","one.txt","two.txt"],["three.txt","one.txt","[two.txt]"]]' && there.focus === "True" && there.activeIsRoot,
+        "tabs.each_window_has_its_own_tabs",
+        JSON.stringify(both) === '[["three.txt","[one.txt]"],["one.txt","[two.txt]"]]' &&
+          JSON.stringify(there.drawn) === '[["[three.txt]","one.txt"],["one.txt","[two.txt]"]]' && there.focus === "True" && there.activeIsRoot,
         { both, there },
       );
 

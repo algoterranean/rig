@@ -1,9 +1,9 @@
 """Standard commands: the tabs of a window (WORKSPACE 7).
 
-A window's tabs are the open buffers of the project it is in, the same as
-are listed under that project in the project sidebar, in the same order.  A
-frontend that draws the workbench shows them as a strip above the window;
-the commands work in any frontend.
+A window's tabs are the buffers of its project that were shown in it, in an
+order of its own: a buffer is a tab of the windows that showed it, not of
+every window.  A frontend that draws the workbench shows them as a strip
+above the window; the commands work in any frontend.
 """
 
 from __future__ import annotations
@@ -288,7 +288,7 @@ def _move(delta: int) -> None:
 @command(name="tabs.move_left")
 def move_tab_left() -> None:
     """Move the window's tab one place to the left.  The order is the
-    project's: the project sidebar lists its buffers the same way."""
+    window's own: the other windows and the project sidebar keep theirs."""
     _move(-1)
 
 
