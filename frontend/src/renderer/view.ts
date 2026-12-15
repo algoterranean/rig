@@ -1,7 +1,7 @@
 // One view in the DOM (FRONTEND 5.1, 5.4): only the lines near the viewport
 // exist as elements; the rest is a spacer of estimated height.
 
-import { type BelowAction, type BelowBlock, belowOf, hasBelow } from "./below.ts";
+import { type BelowAction, type BelowBlock, belowOf, hasBelow, lineButtonOf } from "./below.ts";
 import { commandOf, fieldOf, type InfoItem, type Preview } from "./field.ts";
 import { isHidden, nearestShown, shownBetween, stepShown } from "./folds.ts";
 import { Geometry } from "./geometry.ts";
@@ -181,7 +181,7 @@ function isTable(value: unknown): value is Table {
 
 /**
  * A run of a block below a line that a click runs a command on, such as the
- * button that copies a turn's answer.  It is drawn as its icon, if it has one
+ * button that copies a turn's answer, or the button at the right of a line.  It is drawn as its icon, if it has one
  * that is known, and as its text otherwise.  The press is its own: it is
  * not a press in the text, which would move the cursor.
  */
@@ -818,6 +818,14 @@ export class ViewElement {
     if (em(attrs["spacing_before"])) content.style.paddingTop = em(attrs["spacing_before"]);
     if (em(attrs["spacing_after"])) content.style.paddingBottom = em(attrs["spacing_after"]);
     for (const run of line[1]) content.append(runSpan(run, ViewElement.host));
+    // A button at the right of the row, inside its ground, after its text:
+    // the one that takes a queued prompt out of the queue (doc/ACP.md 9.3).
+    const button = lineButtonOf(attrs);
+    if (button) {
+      const made = belowButton(button.title, 0, button, ViewElement.host);
+      made.classList.add("rig-line-button");
+      content.append(made);
+    }
     el.append(content);
     for (const column of this.gutterColumns("right")) el.append(this.gutterCell(line, column));
     if (blocks.length > 0) {

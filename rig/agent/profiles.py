@@ -67,6 +67,9 @@ class Profile:
     unguarded: tuple[str, ...] = ()
     # What a prompt does while a turn is running: `queue` or `send`.
     busy: str = "queue"
+    # The agent's commands that clear its context, by name and without the
+    # slash.  A prompt that is one of them clears the conversation too.
+    clears: tuple[str, ...] = ()
     # Whose hooks the program of `needs` has, when it runs in the terminal
     # panel (section 15): one of `HOOKS`, or empty if it reports nothing.
     hooks: str = ""
@@ -95,6 +98,7 @@ BUILTIN: dict[str, Profile] = {
             },
             unguarded=("bypassPermissions",),
             busy="queue",
+            clears=("clear",),
             hooks="claude",
         ),
         Profile(
@@ -134,7 +138,16 @@ BUILTIN: dict[str, Profile] = {
 }
 
 _TEXTS = ("title", "needs", "needs_version", "install", "needs_install")
-_LISTS = ("command", "remove", "keep", "sign_in", "sign_out", "per_token", "unguarded")
+_LISTS = (
+    "command",
+    "remove",
+    "keep",
+    "sign_in",
+    "sign_out",
+    "per_token",
+    "unguarded",
+    "clears",
+)
 _TABLES = ("env", "providers")
 FIELDS = (*_TEXTS, *_LISTS, *_TABLES, "busy", "hooks")
 

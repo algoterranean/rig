@@ -244,6 +244,11 @@ export const SYMBOLS: Record<string, string[]> = {
   float: ["M2.5 6.5h7.5v6.5H2.5z", "M6 6.5V3h7.5v6.5H10"],
   // A frame with its bottom part marked off: dock the panel at the bottom.
   "dock-bottom": ["M2.5 3h11v10h-11z", "M2.5 10h11"],
+  // A pushpin, its point down: a pinned tab.
+  pin: ["M5.5 2.5h5", "M6.5 2.5v4L4.5 9h7l-2-2.5v-4", "M8 9v4.5"],
+  // A square in a circle: stop what was sent from going on, such as a
+  // queued prompt from being sent.
+  stop: ["M14 8a6 6 0 1 1-12 0a6 6 0 1 1 12 0", "M6 6h4v4H6z"],
   // Two sheets, one over the other.
   copy: ["M5.5 5.5h7v8h-7z", "M3.5 10.5v-8h7"],
   // Four corners pointing out: show it larger, in front of everything.
