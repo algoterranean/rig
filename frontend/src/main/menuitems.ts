@@ -82,3 +82,32 @@ export function aboutMenu(): MenuItemConstructorOptions[] {
     { label: "Window", submenu: [{ role: "close" }] },
   ];
 }
+
+/**
+ * The template of a menu at the pointer (`rig:context-menu`) from the items
+ * the page gives: each an id and a label, with the key of its command and
+ * whether it can be chosen now, or a line between groups.  CHOOSE is told the
+ * id of the item clicked.
+ */
+export function contextMenuTemplate(items: unknown[], mac: boolean, choose: (id: string) => void): MenuItemConstructorOptions[] {
+  const template: MenuItemConstructorOptions[] = [];
+  for (const item of items) {
+    const { id, label, key, enabled, separator } = (item ?? {}) as Record<string, unknown>;
+    if (separator === true) {
+      // No line at the top, and never two together.
+      if (template.length > 0 && template[template.length - 1]?.type !== "separator") template.push({ type: "separator" });
+      continue;
+    }
+    if (typeof id !== "string" || typeof label !== "string" || id === "") continue;
+    const shown = accelerator(typeof key === "string" ? key : undefined, mac);
+    template.push({
+      label,
+      enabled: enabled !== false,
+      // Shown beside the item; the key itself is the engine's to handle.
+      ...(shown ? { accelerator: shown, registerAccelerator: false } : {}),
+      click: () => choose(id),
+    });
+  }
+  if (template[template.length - 1]?.type === "separator") template.pop();
+  return template;
+}

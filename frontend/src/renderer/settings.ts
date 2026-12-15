@@ -27,6 +27,8 @@ export interface SettingEntry {
   maximum?: number;
   /** What code (init.py) set, where that is not what the User file says. */
   code?: SettingValue;
+  /** A key or a password: its field hides what is typed. */
+  secret?: boolean;
 }
 
 export interface SettingsScope {
@@ -447,7 +449,9 @@ export class SettingsView {
     }
     if (entry.kind === "string") {
       const field = el("input", "rig-setting-text");
-      field.type = "text";
+      // A key or a password is not shown as it is typed (doc/SETTINGS.md S13).
+      field.type = entry.secret === true ? "password" : "text";
+      if (entry.secret === true) field.autocomplete = "off";
       field.spellcheck = false;
       field.value = typeof value === "string" ? value : display(value);
       field.dataset["shown"] = field.value;
@@ -484,7 +488,9 @@ export class SettingsView {
       });
       const adder = el("div", "rig-setting-add");
       const field = el("input", "rig-setting-text");
-      field.type = "text";
+      // A key or a password is not shown as it is typed (doc/SETTINGS.md S13).
+      field.type = entry.secret === true ? "password" : "text";
+      if (entry.secret === true) field.autocomplete = "off";
       field.spellcheck = false;
       field.placeholder = "Add an item";
       field.setAttribute("aria-label", `Add to ${entry.title}`);

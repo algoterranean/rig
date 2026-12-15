@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { belowOf, hasBelow } from "../src/renderer/below.ts";
+import { belowOf, hasBelow, lineButtonOf } from "../src/renderer/below.ts";
 
 test("a line with no blocks has none", () => {
   assert.deepEqual(belowOf({}), []);
@@ -78,4 +78,13 @@ test("a run that a click runs a command on has its action, and one with no comma
       space: 0.6,
     },
   ]);
+});
+
+test("a line's button names a command, or the line has none", () => {
+  const does = { command: ["agent.unqueue", "kit-1", "2"], title: "Take this prompt out of the queue", icon: "stop" };
+  assert.deepEqual(lineButtonOf({ button: does }), does);
+  assert.deepEqual(lineButtonOf({ button: { command: ["agent.unqueue"] } }), { command: ["agent.unqueue"], title: "", icon: "" });
+  assert.equal(lineButtonOf({}), null);
+  assert.equal(lineButtonOf({ button: { command: [] } }), null);
+  assert.equal(lineButtonOf({ button: { command: ["agent.unqueue", 2] } }), null);
 });

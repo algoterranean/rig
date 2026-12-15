@@ -803,8 +803,14 @@ class Window(View):
         not its project's any more (closed, say) are forgotten."""
         frame = self.frame
         frame.place_tabs(self)
-        known = {id(b) for b in frame.editor.workspaces.listed(frame.workspace_of(self))}
+        workspace = frame.workspace_of(self)
+        known = {id(b) for b in frame.editor.workspaces.listed(workspace)}
         self._tabs = [b for b in self._tabs if id(b) in known or b is self.buffer]
+        if workspace.pinned:
+            # The project's pinned tabs come first, in the order they were
+            # pinned (WORKSPACE 7); the rest keep this window's order.
+            place = {id(b): at for at, b in enumerate(workspace.pinned)}
+            self._tabs.sort(key=lambda b: place.get(id(b), len(place)))  # stable
         return [b for b in self._tabs if id(b) in known]
 
     @property
@@ -868,9 +874,23 @@ class Window(View):
         moving = tabs[index]
         if moving not in mine:
             return  # shown here, but not one of the project's: it has no place to move from
-        mine.remove(moving)
-        mine.insert(min(to, len(mine)), moving)
-        self._tabs = mine + [b for b in self._tabs if b not in mine]
+        # A pinned tab moves among the pinned, and any other after them. The
+        # order of the pinned is the project's, so a pinned tab's move is
+        # made there, and every window of the project follows.
+        pinned = self.frame.workspace_of(self).pinned
+        pins = sum(1 for b in mine if b in pinned)
+        if moving in pinned:
+            to = min(to, pins - 1)
+            target = mine[to]
+            if target is not moving:
+                pinned.remove(moving)
+                at = pinned.index(target)
+                pinned.insert(at + 1 if to > mine.index(moving) else at, moving)
+        else:
+            to = max(to, pins)
+            mine.remove(moving)
+            mine.insert(min(to, len(mine)), moving)
+            self._tabs = mine + [b for b in self._tabs if b not in mine]
         self.frame.schedule_update()
 
     def info(self) -> dict[str, Any]:
@@ -889,6 +909,8 @@ class Window(View):
                     "modified": bool(buffer.modified),
                     "active": buffer is self.buffer,
                 }
+                if frame.editor.workspaces.pinned(buffer):
+                    tab["pinned"] = True
                 if buffer.file is not None:
                     tab["path"] = str(buffer.file)
                     state = filetree.state_of(frame.editor, buffer)

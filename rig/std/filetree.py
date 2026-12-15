@@ -180,6 +180,19 @@ def copy_path(path: str = "") -> None:
     ed.message(f"Copied {target}")
 
 
+@command(name="files.copy_relative_path")
+def copy_relative_path(path: str = "") -> None:
+    """Copy a file's path from the root of its project: of the buffer's
+    file, unless one is given.  A file outside the project gives its full
+    path."""
+    target = _file(path)
+    project = ed.workspaces.containing(target)
+    root = project.root if project is not None else None
+    shown = target.relative_to(root) if root is not None else target
+    ed.kill_ring.push([str(shown)], ed.frame, source="copy")
+    ed.message(f"Copied {shown}")
+
+
 @command(name="files.refresh")
 def refresh() -> None:
     """Read the file tree again from the disk."""

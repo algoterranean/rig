@@ -28,13 +28,21 @@ from datetime import datetime
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from rig import modes
 from rig.agent import acp, markup
+from rig.agent.attention import cut
+from rig.syntax.highlight import highlight_text
 
 if TYPE_CHECKING:
     from rig.display.resources import Resources
 
 PLAN = "▍Plan"
 QUEUED = "queued"  # what is said of a prompt that waits for the turn to end
+# The button at the right of a queued prompt's last line, which takes the
+# prompt out of the queue and back into the input cell (doc/ACP.md 9.3).
+UNQUEUE_TITLE = "Take this prompt out of the queue (C-c C-u)"
+# The mark over a queued prompt: its key in the session's queue.
+QUEUED_KEY = "queued_key"
 THINKING = "Thinking"
 NO_APPROVALS = "no approvals"
 
@@ -46,6 +54,10 @@ FACE_USER_MESSAGE = "agent-user-message"
 FACE_AGENT = "agent-agent"
 FACE_THOUGHT = "agent-thought"
 FACE_TOOL = "agent-tool"
+# The tool of a tool call's line, which is what a reader looks for there:
+# its verb, or, for a tool of the kind `other`, the tool's own name; and
+# each verb of the line of a group (ALG-234).
+FACE_TOOL_NAME = "agent-tool-name"
 # What is literal in a conversation, which is otherwise in a font of varying
 # widths: a tool's output, and the command or the quoted words of a tool's
 # line (doc/ACP.md 10.8).
@@ -65,7 +77,8 @@ FACE_LINK = "link"
 
 # The name, among the properties of a span, of what a click or <return> on
 # it does: `("answer", OPTION)`, `("diff",)`, `("output",)`, `("expand",)`,
-# `("collapse",)`, `("group",)`, `("tool",)` or `("open",)`.
+# `("collapse",)`, `("group",)`, `("tool",)`, `("open",)`, or `("file", FILE,
+# LINE, COLUMN)` for a file named in an agent's message.
 LINK = "agent_link"
 
 # The plan is one entry, and it is after every other (doc/ACP.md 10.2).
@@ -121,10 +134,18 @@ BOX = {"face": FACE_BOX, "indent": ROOM, "indent_right": ROOM}
 # The sign of an entry of the plan, by its status.
 PLAN_SIGNS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 
+# The mode whose highlighting colours a command that a tool call runs, and
+# the longest command that is coloured (doc/ACP.md 10.8).
+COMMAND_MODE = "shell"
+COMMAND_COLOURS = 10_000
 # A line of a tool's output is cut at this many characters while the output
 # is folded, and at the second number when it is open.
 PREVIEW_WIDTH = 100
 OUTPUT_WIDTH = 1000
+# A tool call's line is cut at this many characters of its title, about two
+# lines of a conversation, until it is opened (INTERFACE T6): a long command
+# is read whole in the opened line.
+TITLE_WIDTH = 160
 # What a conversation shows of a file in its place (doc/ACP.md 10.10): a
 # picture, by its type, and a PDF.  SVG is not a picture here: it is a
 # document, which may hold scripts.
@@ -245,6 +266,8 @@ class Entry:
     # The prompts that wait for the turn to end, which are shown after the
     # plan and are a part of its entry: both stay above the input cell.
     queued: tuple[str, ...] = ()
+    # The key of each of them in the session's queue, if it has one.
+    queued_keys: tuple[int, ...] = ()
     # A header of a session whose agent does not ask before it acts.
     unguarded: bool = False
     # The files that a tool call changed under a buffer with unsaved text
@@ -271,6 +294,12 @@ class Entry:
     # Where the text of an agent's message was cut into chunks when it was
     # drawn last, so that drawing it again looks only at what arrived since.
     chunks: markup.Chunks | None = field(default=None, compare=False, repr=False)
+    # The files that the names in an agent's message name, by the name as
+    # it was written, without its line; None for a name that names no file.
+    # Each is looked for once, away from the loop (doc/ACP.md 10.7, M5).
+    files: dict[str, str | None] = field(
+        default_factory=dict[str, "str | None"], compare=False, repr=False
+    )
     # The last entry of a turn that ended: how long the turn took, in
     # seconds, and when it ended, as `time.time` gives it.  A line below
     # the entry says so; it is drawn, and is not in the text.
@@ -560,15 +589,17 @@ class Transcript:
         self.touch(entry)
         return entry
 
-    def queue(self, prompts: Sequence[str]) -> Entry | None:
+    def queue(self, prompts: Sequence[str], keys: Sequence[int] = ()) -> Entry | None:
         """PROMPTS are the prompts that wait for the turn to end, in the
         order in which they will be sent (doc/ACP.md 9.3).  They are shown
         after everything else, because what the turn still says goes above
-        them."""
+        them.  KEYS are their keys in the session's queue: each that has one
+        has a button that takes it out of the queue."""
         if not prompts and self._plan is None:
             return None
         entry = self._foot()
         entry.queued = tuple(prompts)
+        entry.queued_keys = tuple(keys)
         self.touch(entry)
         return entry
 
@@ -882,6 +913,7 @@ class Transcript:
             show_thoughts=self.show_thoughts,
             output_lines=self.output_lines,
             copy=copy,
+            owner=self.owner,
         )
 
     def answer(self, serial: int) -> str:
@@ -1110,6 +1142,12 @@ def _wants(entry: Entry) -> bool:
 def summary(members: Sequence[Entry]) -> str:
     """What a group of tool calls did, in a few words: "Created, read and
     edited demo.txt, ran 3 commands"."""
+    return "".join(text for text, _ in summary_pieces(members))
+
+
+def summary_pieces(members: Sequence[Entry]) -> list[tuple[str, str | None]]:
+    """The words of `summary` as pieces, each verb in the face of a tool's
+    name and the rest in the text's."""
     files: dict[str, list[str]] = {}
     counted = {"execute": 0, "search": 0, "fetch": 0, "think": 0, "other": 0}
     for member in members:
@@ -1127,37 +1165,52 @@ def summary(members: Sequence[Entry]) -> str:
                 verbs.append(verb)
         else:
             counted[kind if kind in counted else "other"] += 1
-    clauses: list[str] = []
+    clauses: list[list[tuple[str, str | None]]] = []
     if len(files) == 1:
         [(name, verbs)] = files.items()
-        clauses.append(f"{_and(verbs)} {name}")
+        clauses.append([*_and(verbs), (f" {name}", None)])
     elif files:
         order: list[str] = []
         for verbs in files.values():
             order += [verb for verb in verbs if verb not in order]
         for verb in order:
             names = [name for name, verbs in files.items() if verb in verbs]
-            clauses.append(f"{verb} {names[0] if len(names) == 1 else f'{len(names)} files'}")
+            said_of = names[0] if len(names) == 1 else f"{len(names)} files"
+            clauses.append([(verb, FACE_TOOL_NAME), (f" {said_of}", None)])
     said = {
-        "execute": ("ran a command", "ran {} commands"),
-        "search": ("searched once", "searched {} times"),
-        "fetch": ("fetched a page", "fetched {} pages"),
-        "other": ("used a tool", "used {} tools"),
+        "execute": ("ran", "a command", "{} commands"),
+        "search": ("searched", "once", "{} times"),
+        "fetch": ("fetched", "a page", "{} pages"),
+        "other": ("used", "a tool", "{} tools"),
     }
-    for kind, (one, many) in said.items():
+    for kind, (verb, one, many) in said.items():
         number = counted[kind]
         if number:
-            clauses.append(one if number == 1 else many.format(number))
+            what = one if number == 1 else many.format(number)
+            clauses.append([(verb, FACE_TOOL_NAME), (f" {what}", None)])
     if not clauses and counted["think"]:
-        clauses.append("thought")
-    words = ", ".join(clauses)
-    return words[:1].upper() + words[1:]
+        clauses.append([("thought", FACE_TOOL_NAME)])
+    pieces: list[tuple[str, str | None]] = []
+    for clause in clauses:
+        if pieces:
+            pieces.append((", ", None))
+        pieces += clause
+    if pieces:
+        text, face = pieces[0]
+        pieces[0] = (text[:1].upper() + text[1:], face)
+    return pieces
 
 
-def _and(words: list[str]) -> str:
-    if len(words) <= 2:
-        return " and ".join(words)
-    return ", ".join(words[:-1]) + ", and " + words[-1]
+def _and(verbs: list[str]) -> list[tuple[str, str | None]]:
+    """VERBS joined by commas and "and", each in the face of a tool's name."""
+    pieces: list[tuple[str, str | None]] = []
+    for at, verb in enumerate(verbs):
+        if at and at == len(verbs) - 1:
+            pieces.append((", and " if at > 1 else " and ", None))
+        elif at:
+            pieces.append((", ", None))
+        pieces.append((verb, FACE_TOOL_NAME))
+    return pieces
 
 
 def _worst(members: Sequence[Entry]) -> str:
@@ -1190,10 +1243,13 @@ class _Rows:
         line: Mapping[str, Any] | None = None,
         link: Mapping[str, Any] | None = None,
         sign: str = "",
+        plain: bool = False,
     ) -> int:
         """A line of PIECES, each a text and its face or faces.  LINE is the
         row's attributes, LINK what a click on it does, and SIGN is drawn
-        before it.  Where it starts is returned."""
+        before it.  A PLAIN line is not Markdown, and the colours of the
+        conversation's mode are not laid under it.  Where it starts is
+        returned."""
         start = self.at
         for piece, faces in pieces:
             if piece and faces:
@@ -1209,6 +1265,8 @@ class _Rows:
             self.marks.append((start, start, {"before_text": sign, "face": FACE_CLICKABLE}))
         if line is not None:
             self.marks.append((start, start, {"line": dict(line)}))
+        if plain and self.at > start:
+            self.marks.append((start, self.at, {"plain": True}))
         self.add("\n")
         return start
 
@@ -1228,26 +1286,57 @@ def _counts(found: tuple[int, int] | None) -> list[tuple[str, str | Sequence[str
     return pieces
 
 
-def _words(entry: Entry) -> list[tuple[str, str | Sequence[str] | None]]:
+def _words(entry: Entry, *, whole: bool) -> list[tuple[str, str | Sequence[str] | None]]:
     """The line of a tool call as pieces: its verb, what it worked on, which
-    is literal for a command, the counts of its change and its status."""
+    is literal for a command, the counts of its change and its status.
+    What it worked on is cut at `TITLE_WIDTH` unless the line is WHOLE.
+
+    The tool is in the face of a tool's name: its verb, or, where the verb
+    is only "Used", the tool's own name, which is its title."""
     target = _target(entry)
-    literal = FACE_LITERAL if entry.tool_kind == "execute" else None
-    pieces: list[tuple[str, str | Sequence[str] | None]] = [(_verb(entry), FACE_TOOL)]
+    if not whole:
+        target = cut(target, TITLE_WIDTH)
+    named = entry.tool_kind == "other" and bool(target)
+    pieces: list[tuple[str, str | Sequence[str] | None]] = [
+        (_verb(entry), FACE_TOOL if named else FACE_TOOL_NAME)
+    ]
     if target:
         pieces.append((" ", None))
-        at = 0
-        if literal is None:
+        plain = FACE_TOOL_NAME if named else None
+        if entry.tool_kind == "execute":
+            pieces += command_pieces(target)
+        else:
             # The words in quotes are literal.
+            at = 0
             for found in _QUOTED.finditer(target):
-                pieces += [(target[at : found.start()], None), (found.group(), FACE_LITERAL)]
+                quoted = (FACE_TOOL_NAME, FACE_LITERAL) if named else FACE_LITERAL
+                pieces += [(target[at : found.start()], plain), (found.group(), quoted)]
                 at = found.end()
-        pieces.append((target[at:], literal))
+            pieces.append((target[at:], plain))
     pieces += _counts(entry.counts)
     status = _status(entry)
     if status:
         pieces += [("  ", None), (status, FACE_ASKING if entry.options else FACE_TOOL)]
     return pieces
+
+
+def command_pieces(command: str) -> list[tuple[str, str | Sequence[str] | None]]:
+    """A command that a tool call runs, as pieces: all of it literal, and in
+    the faces of the shell's syntax where the shell's mode gives them
+    (doc/ACP.md 10.8).  A command longer than `COMMAND_COLOURS` is not
+    coloured."""
+    pieces: list[tuple[str, str | Sequence[str] | None]] = []
+    mode = modes.lookup(COMMAND_MODE) if len(command) <= COMMAND_COLOURS else None
+    at = 0
+    if mode is not None:
+        for start, end, face in highlight_text(command, mode):
+            pieces += [
+                (command[at:start], FACE_LITERAL),
+                (command[start:end], (FACE_LITERAL, face)),
+            ]
+            at = end
+    pieces.append((command[at:], FACE_LITERAL))
+    return [piece for piece in pieces if piece[0]]
 
 
 def _tool(entry: Entry, output_lines: int) -> Drawn:
@@ -1269,17 +1358,17 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
         if entry.after not in (None, "tool"):
             rows.add("\n")
         if len(members) == 1:
-            pieces = _words(entry)
+            pieces = _words(entry, whole=opened)
         else:
             totals = [member.counts for member in members if member.counts is not None]
             found = (sum(a for a, _ in totals), sum(b for _, b in totals)) if totals else None
             # What a click opens is in the text's colour (doc/CONSISTENCY.md stage 2).
-            pieces = [(summary(members), None), *_counts(found)]
+            pieces = [*summary_pieces(members), *_counts(found)]
             status = _worst(members)
             if status:
                 face = FACE_ASKING if status == ASKING else FACE_TOOL
                 pieces += [("  ", None), (status, face)]
-        rows.row(pieces, link={LINK: ("group",)}, sign=OPENED if opened else CLOSED)
+        rows.row(pieces, link={LINK: ("group",)}, sign=OPENED if opened else CLOSED, plain=True)
         if not opened:
             # A closed group shows the pictures and PDFs of its tool calls.
             for member in members:
@@ -1292,7 +1381,13 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
         if not leads:
             line["rule"] = "top"
         sign = OPENED if details_open(entry) else CLOSED
-        rows.row(_words(entry), line=line, link={LINK: ("tool",)}, sign=sign)
+        rows.row(
+            _words(entry, whole=details_open(entry)),
+            line=line,
+            link={LINK: ("tool",)},
+            sign=sign,
+            plain=True,
+        )
     if len(members) == 1 or details_open(entry):
         _details(entry, rows, output_lines)
     _show(rows, entry.shown, indent="    ", line=BOX)
@@ -1500,10 +1595,11 @@ def _output(entry: Entry, rows: _Rows, indent: str, output_lines: int) -> None:
         )
 
 
-def _plan(entry: Entry) -> Drawn:
+def _plan(entry: Entry, owner: str = "") -> Drawn:
     """The plan: a heading and one line for each of its entries.  A plan
     with no entries is nothing.  The prompts that are queued are after it,
-    each under a heading that says that it waits."""
+    each of which says that it waits.  Of the conversation OWNER, each that
+    has a key has a button that runs `agent.unqueue` on it."""
     text: list[str] = []
     spans: list[tuple[int, int, str]] = []
     at = 0
@@ -1518,12 +1614,21 @@ def _plan(entry: Entry) -> Drawn:
         at += len(text[-1])
         above = True
     marks: list[tuple[int, int, Mapping[str, Any]]] = []
-    for prompt in entry.queued:
+    for index, prompt in enumerate(entry.queued):
         gap = "\n" if above else ""
         body = prompt.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
         text.append(f"{gap}{body}\n")
         start = at + len(gap)
-        marks += _said(body, start, queued=True)
+        key = entry.queued_keys[index] if index < len(entry.queued_keys) else None
+        button: dict[str, Any] | None = None
+        if key is not None:
+            # From its first character to its last line's end: where the
+            # cursor is on it (doc/ACP.md 9.3).
+            marks.append((start, start + len(body) + 1, {QUEUED_KEY: key}))
+            if owner:
+                command = ["agent.unqueue", owner, str(key)]
+                button = {"command": command, "title": UNQUEUE_TITLE, "icon": "stop"}
+        marks += _said(body, start, queued=True, button=button)
         at += len(text[-1])
         above = True
     return Drawn("".join(text), tuple(spans), marks=tuple(marks))
@@ -1604,12 +1709,15 @@ def _user(entry: Entry, body: str, gap: str) -> Drawn:
     return Drawn(f"{gap}{text}\n", links=tuple(links), marks=tuple(marks))
 
 
-def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, Mapping[str, Any]]]:
+def _said(
+    body: str, at: int, *, queued: bool = False, button: Mapping[str, Any] | None = None
+) -> list[tuple[int, int, Mapping[str, Any]]]:
     """The marks of a message of the user's, BODY, which starts at AT:
     every line on the ground of `FACE_USER_MESSAGE`, with room above its
     first line and below its last.  No dot begins it: the ground sets it
     apart, which the owner decided on 2026-12-12 (doc/ACP.md 10.8).  A
-    prompt that is QUEUED says so after its last line."""
+    prompt that is QUEUED says so after its last line.  BUTTON is drawn at
+    the right of its last line, inside the ground (ENGINE 4.3)."""
     marks: list[tuple[int, int, Mapping[str, Any]]] = []
     starts = [at]
     for index, char in enumerate(body):
@@ -1630,6 +1738,8 @@ def _said(body: str, at: int, *, queued: bool = False) -> list[tuple[int, int, M
             row["spacing_before"] = ROOM_SMALL
         if number == last:
             row["spacing_after"] = ROOM_SMALL
+            if button is not None:
+                row["button"] = dict(button)
         if last == 0:
             row["corners"] = "all"
         elif number in (0, last):
@@ -1648,12 +1758,14 @@ def draw(
     show_thoughts: bool = False,
     output_lines: int = 10,
     copy: Sequence[str] = (),
+    owner: str = "",
 ) -> Drawn:
     """ENTRY as text and faces, as `_draw` gives them, and below its last
     line, if a turn ended at it, how long the turn took.  COPY is the
     command, with its arguments, that copies the turn's answer: it is a
-    button at the right of that line."""
-    drawn = _draw(entry, title, show_thoughts=show_thoughts, output_lines=output_lines)
+    button at the right of that line.  OWNER is the label of the
+    conversation, which the buttons of its queued prompts name."""
+    drawn = _draw(entry, title, show_thoughts=show_thoughts, output_lines=output_lines, owner=owner)
     took = entry.took
     if entry.kind == "tool" and took is None and entry.group in (None, entry):
         if not group_open(entry):
@@ -1697,7 +1809,12 @@ def elapsed(seconds: float) -> str:
 
 
 def _draw(
-    entry: Entry, title: str, *, show_thoughts: bool = False, output_lines: int = 10
+    entry: Entry,
+    title: str,
+    *,
+    show_thoughts: bool = False,
+    output_lines: int = 10,
+    owner: str = "",
 ) -> Drawn:
     """ENTRY as text and faces.  TITLE is what the agent is called.
     SHOW_THOUGHTS shows the agent's reasoning and not one line for it, and
@@ -1714,7 +1831,7 @@ def _draw(
     if kind == "form":
         return _form(entry)
     if kind == "plan":
-        return _plan(entry)
+        return _plan(entry, owner)
     if kind == "shown":
         rows = _Rows()
         if entry.after is not None:

@@ -623,12 +623,15 @@ def test_the_terminal_frontend_draws_the_menu_over_its_last_rows(ui: HeadlessUI)
     ui.keys("C-;", "b")
     grid = ui.grid()
     assert len(grid) == len(before)
-    assert grid[-5:] == [
+    assert grid[-8:] == [
         " Main › Buffers",
-        " Navigate          Open          Edit        Discard",
-        " b  list           m  messages   s  save     k  kill",
-        " ]  next tab                     r  revert   c  close tab",
-        " [  previous tab                             o  close other tabs",
+        " Navigate          Open          Edit                  Discard",
+        " b  list           m  messages   s  save               k  kill",
+        " ]  next tab                     r  revert             c  close tab",
+        " [  previous tab                 p  pin or unpin tab   o  close other tabs",
+        "                                                       <  close tabs to the left",
+        "                                                       >  close tabs to the right",
+        "                                                       a  close all tabs",
     ]
     assert grid[0] == before[0]  # the text above it is still there
     ui.keys("q")
