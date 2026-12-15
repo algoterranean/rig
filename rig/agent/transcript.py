@@ -28,7 +28,9 @@ from datetime import datetime
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from rig import modes
 from rig.agent import acp, markup
+from rig.syntax.highlight import highlight_text
 
 if TYPE_CHECKING:
     from rig.display.resources import Resources
@@ -126,6 +128,10 @@ BOX = {"face": FACE_BOX, "indent": ROOM, "indent_right": ROOM}
 # The sign of an entry of the plan, by its status.
 PLAN_SIGNS = {"completed": "✓", "in_progress": "▸", "pending": "·"}
 
+# The mode whose highlighting colours a command that a tool call runs, and
+# the longest command that is coloured (doc/ACP.md 10.8).
+COMMAND_MODE = "shell"
+COMMAND_COLOURS = 10_000
 # A line of a tool's output is cut at this many characters while the output
 # is folded, and at the second number when it is open.
 PREVIEW_WIDTH = 100
@@ -1200,10 +1206,13 @@ class _Rows:
         line: Mapping[str, Any] | None = None,
         link: Mapping[str, Any] | None = None,
         sign: str = "",
+        plain: bool = False,
     ) -> int:
         """A line of PIECES, each a text and its face or faces.  LINE is the
         row's attributes, LINK what a click on it does, and SIGN is drawn
-        before it.  Where it starts is returned."""
+        before it.  A PLAIN line is not Markdown, and the colours of the
+        conversation's mode are not laid under it.  Where it starts is
+        returned."""
         start = self.at
         for piece, faces in pieces:
             if piece and faces:
@@ -1219,6 +1228,8 @@ class _Rows:
             self.marks.append((start, start, {"before_text": sign, "face": FACE_CLICKABLE}))
         if line is not None:
             self.marks.append((start, start, {"line": dict(line)}))
+        if plain and self.at > start:
+            self.marks.append((start, self.at, {"plain": True}))
         self.add("\n")
         return start
 
@@ -1242,22 +1253,42 @@ def _words(entry: Entry) -> list[tuple[str, str | Sequence[str] | None]]:
     """The line of a tool call as pieces: its verb, what it worked on, which
     is literal for a command, the counts of its change and its status."""
     target = _target(entry)
-    literal = FACE_LITERAL if entry.tool_kind == "execute" else None
     pieces: list[tuple[str, str | Sequence[str] | None]] = [(_verb(entry), FACE_TOOL)]
     if target:
         pieces.append((" ", None))
-        at = 0
-        if literal is None:
+        if entry.tool_kind == "execute":
+            pieces += command_pieces(target)
+        else:
             # The words in quotes are literal.
+            at = 0
             for found in _QUOTED.finditer(target):
                 pieces += [(target[at : found.start()], None), (found.group(), FACE_LITERAL)]
                 at = found.end()
-        pieces.append((target[at:], literal))
+            pieces.append((target[at:], None))
     pieces += _counts(entry.counts)
     status = _status(entry)
     if status:
         pieces += [("  ", None), (status, FACE_ASKING if entry.options else FACE_TOOL)]
     return pieces
+
+
+def command_pieces(command: str) -> list[tuple[str, str | Sequence[str] | None]]:
+    """A command that a tool call runs, as pieces: all of it literal, and in
+    the faces of the shell's syntax where the shell's mode gives them
+    (doc/ACP.md 10.8).  A command longer than `COMMAND_COLOURS` is not
+    coloured."""
+    pieces: list[tuple[str, str | Sequence[str] | None]] = []
+    mode = modes.lookup(COMMAND_MODE) if len(command) <= COMMAND_COLOURS else None
+    at = 0
+    if mode is not None:
+        for start, end, face in highlight_text(command, mode):
+            pieces += [
+                (command[at:start], FACE_LITERAL),
+                (command[start:end], (FACE_LITERAL, face)),
+            ]
+            at = end
+    pieces.append((command[at:], FACE_LITERAL))
+    return [piece for piece in pieces if piece[0]]
 
 
 def _tool(entry: Entry, output_lines: int) -> Drawn:
@@ -1289,7 +1320,7 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
             if status:
                 face = FACE_ASKING if status == ASKING else FACE_TOOL
                 pieces += [("  ", None), (status, face)]
-        rows.row(pieces, link={LINK: ("group",)}, sign=OPENED if opened else CLOSED)
+        rows.row(pieces, link={LINK: ("group",)}, sign=OPENED if opened else CLOSED, plain=True)
         if not opened:
             # A closed group shows the pictures and PDFs of its tool calls.
             for member in members:
@@ -1302,7 +1333,7 @@ def _tool(entry: Entry, output_lines: int) -> Drawn:
         if not leads:
             line["rule"] = "top"
         sign = OPENED if details_open(entry) else CLOSED
-        rows.row(_words(entry), line=line, link={LINK: ("tool",)}, sign=sign)
+        rows.row(_words(entry), line=line, link={LINK: ("tool",)}, sign=sign, plain=True)
     if len(members) == 1 or details_open(entry):
         _details(entry, rows, output_lines)
     _show(rows, entry.shown, indent="    ", line=BOX)
