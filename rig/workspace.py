@@ -64,10 +64,14 @@ class Workspace:
         # The files unfolded to their hunks there: a section and a path each.
         self.git_unfolded: set[tuple[str, str]] = set()
         self.git_unfolds = 0  # how many times that was said
-        # Its buffers in the order they are listed: under it in the project
-        # sidebar, and as the tabs of its windows (WORKSPACE 7).  A buffer not
-        # in this yet comes after those that are, in the order it was opened.
+        # Its buffers in the order they are listed under it in the project
+        # sidebar.  (A window's tabs have an order of their own, WORKSPACE 7.)
+        # A buffer not in this yet comes after those that are, in the order
+        # it was opened.
         self.order: list[Buffer] = []
+        # Its pinned buffers (WORKSPACE 7): first in that order, in the order
+        # they were pinned, and left alone by the commands that close many tabs.
+        self.pinned: list[Buffer] = []
         # The command line of its last build (ENGINE 11.4).
         self.build_line = ""
 
@@ -171,9 +175,10 @@ class Workspaces:
     @provisional("0.1")
     def listed(self, workspace: Workspace) -> list[Buffer]:
         """WORKSPACE's buffers as they are listed, in order: the rows under
-        it in the project sidebar, and the tabs of its windows, which are the
-        same.  The editor's own buffers (scratch, messages, help), which are
-        no project's, are listed under the default project."""
+        it in the project sidebar.  Each is a tab of one or more of its
+        windows, in the order of each.  The editor's own buffers (scratch,
+        messages, help), which are no project's, are listed under the
+        default project."""
         found: list[Buffer] = []
         for buffer in self.editor.buffers:
             if buffer.locals.get("unlisted"):
@@ -187,6 +192,10 @@ class Workspaces:
             found.sort(
                 key=lambda b: placed.get(id(b), len(placed))
             )  # stable: the rest stay as opened
+        if workspace.pinned:
+            workspace.pinned = [b for b in workspace.pinned if b in found]
+            pinned = {id(b) for b in workspace.pinned}
+            found.sort(key=lambda b: id(b) not in pinned)  # stable: pinned first
         return found
 
     @provisional("0.1")
@@ -195,10 +204,45 @@ class Workspaces:
         order = self.listed(workspace)
         if buffer not in order or not 0 <= to < len(order):
             raise IndexError(f"no such place among {workspace.name}'s buffers: {to}")
+        # A pinned buffer stays among the pinned, and any other after them.
+        pins = len(workspace.pinned)
+        to = min(to, pins - 1) if buffer in workspace.pinned else max(to, pins)
         order.remove(buffer)
         order.insert(to, buffer)
         workspace.order = order
         self.editor.update_frames()
+
+    @provisional("0.1")
+    def pin(self, workspace: Workspace, buffer: Buffer, pinned: bool = True) -> None:
+        """Pin BUFFER among WORKSPACE's listed buffers, or unpin it when
+        PINNED is false.  A buffer that is pinned goes after those pinned
+        before it; one that is unpinned goes first among the rest."""
+        order = self.listed(workspace)
+        if buffer not in order:
+            raise ValueError(f"{buffer.name} is not one of {workspace.name}'s buffers")
+        if (buffer in workspace.pinned) == pinned:
+            return
+        order.remove(buffer)
+        if pinned:
+            workspace.pinned.append(buffer)
+        else:
+            workspace.pinned.remove(buffer)
+        order.insert(len(workspace.pinned) - 1 if pinned else len(workspace.pinned), buffer)
+        workspace.order = order
+        if not pinned:
+            # It goes first among the rest in each window that has it.
+            for frame in self.editor.frames.values():
+                for window in frame.windows():
+                    tabs = window._tabs  # pyright: ignore[reportPrivateUsage]
+                    if buffer in tabs:
+                        tabs.remove(buffer)
+                        tabs.insert(0, buffer)
+        self.editor.update_frames()
+
+    def pinned(self, buffer: Buffer) -> bool:
+        """Whether BUFFER is pinned in the project it is listed under."""
+        owner = self.of(buffer) or self.meta
+        return buffer in owner.pinned
 
     @provisional("0.1")
     def unsaved(self, workspace: Workspace) -> list[Buffer]:

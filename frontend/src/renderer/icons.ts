@@ -244,6 +244,12 @@ export const SYMBOLS: Record<string, string[]> = {
   float: ["M2.5 6.5h7.5v6.5H2.5z", "M6 6.5V3h7.5v6.5H10"],
   // A frame with its bottom part marked off: dock the panel at the bottom.
   "dock-bottom": ["M2.5 3h11v10h-11z", "M2.5 10h11"],
+  // A pushpin, its point down: a pinned tab.
+  pin: ["M5.5 2.5h5", "M6.5 2.5v4L4.5 9h7l-2-2.5v-4", "M8 9v4.5"],
+  // A square in a circle: stop what was sent from going on, such as a
+  // queued prompt from being sent, or what runs, such as a background task
+  // (doc/ACP.md 32.4).
+  stop: ["M14 8a6 6 0 1 1-12 0a6 6 0 1 1 12 0", "M6 6h4v4H6z"],
   // Two sheets, one over the other.
   copy: ["M5.5 5.5h7v8h-7z", "M3.5 10.5v-8h7"],
   // Four corners pointing out: show it larger, in front of everything.
@@ -261,8 +267,6 @@ export const SYMBOLS: Record<string, string[]> = {
   "tool-fetch": ["M14 8a6 6 0 1 1-12 0a6 6 0 1 1 12 0", "M2 8h12", "M8 2c-2.2 2.2-2.2 9.8 0 12", "M8 2c2.2 2.2 2.2 9.8 0 12"],
   "tool-switch_mode": ["M3 5.5h9", "M10 3.5l2 2-2 2", "M13 10.5H4", "M6 8.5l-2 2 2 2"],
   "tool-other": ["M10.5 8a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0"],
-  // A square: stop what runs (a background task, doc/ACP.md 32.4).
-  stop: ["M4.5 4.5h7v7h-7z"],
   // A speech bubble: a conversation with an agent.
   conversation: ["M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H7.5L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z"],
 };

@@ -11,6 +11,13 @@ from rig.ownership import caller_module, ownership
 from rig.stability import provisional
 
 
+def key_of(command: str, keymaps: list[Keymap]) -> str | None:
+    """The key that runs COMMAND in the first of KEYMAPS that binds it, as a
+    menu shows it beside the item, or None."""
+    key = next((k for k in (m.where_is(command) for m in keymaps) if k), None)
+    return keys_module.describe(key) if key else None
+
+
 @provisional("0.1")
 class Menu:
     def __init__(self) -> None:
@@ -49,11 +56,10 @@ class Menu:
                     found = {"label": parent, "children": []}
                     level.append(found)
                 level = found["children"]
-            key = next((k for k in (m.where_is(command) for m in keymaps) if k), None)
             item: dict[str, Any] = {
                 "label": label,
                 "command": command,
-                "key": keys_module.describe(key) if key else None,
+                "key": key_of(command, keymaps),
                 "enabled": command in commands,
             }
             level.append(item)

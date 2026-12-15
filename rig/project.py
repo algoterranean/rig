@@ -170,6 +170,20 @@ class Projects:
             )
         return project
 
+    def general(self, root: Path) -> dict[str, Any]:
+        """The values that the settings file of the project at ROOT gives
+        every buffer: none if it has no file (WORKSPACE 5.8 reads the
+        project's Linear team so)."""
+        held = self._loaded.get(root)
+        if held is None:
+            try:
+                if not (root / DIRECTORY / FILE).is_file():
+                    return {}
+            except OSError:
+                return {}
+            held = self.load(root)
+        return held.general
+
     def apply(self, buffer: Buffer) -> None:
         """Give BUFFER the values of the project its file is in."""
         root = root_for(buffer.file) if buffer.file is not None else None

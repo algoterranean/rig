@@ -187,6 +187,8 @@ class Editor:
         self.git_asked: dict[int, int] = {}
         # Git's last answer for each project root, for what is drawn without waiting.
         self.git_known: dict[Any, Any] = {}
+        # The Linear panels (WORKSPACE 5.8): a `rig.linear.Linear`, made when first asked for.
+        self.linear: Any = None
         # Global option values that came from the application's settings file.
         self.meta_values: dict[str, Any] = {}
         from rig.ext.registry import Extensions

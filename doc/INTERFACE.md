@@ -236,7 +236,9 @@ has several sizes between these steps (section 13). When you touch one of
 them, move it to the nearest step.
 
 **T3. Two weights.** Regular is for everything. Bold is for headings, the
-active tab, and a count that needs attention (WORKSPACE 5.3). Weight is not
+active tab, a count that needs attention (WORKSPACE 5.3), and the tool of
+a conversation's line of a tool call, and the verbs of a group's line
+(ACP 10.9): what a reader scans a run of tool calls for. Weight is not
 used for emphasis in the chrome otherwise, and italic is used only for the
 theme's own faces, such as `comment`.
 
@@ -361,7 +363,7 @@ is.**
 | meta bar | The search of everything; the toggles of the regions. | Status; messages; the tools of one view. |
 | project sidebar | The projects, each with its own marks (unsaved buffers, sessions that wait). | Files; anything of one buffer. |
 | details sidebar | What belongs to the project: the file tree and git. | What belongs to the focused buffer. |
-| options sidebar | What belongs to the focused buffer: the outline. | What belongs to the project, except the background tasks of the agents (ACP 32.4), which are of every project: the owner put them there on 2026-12-14. |
+| options sidebar | What belongs to the focused buffer: the outline. | What belongs to the project, except two panels that the owner put there on 2026-12-14: the background tasks of the agents (ACP 32.4), which are of every project, and the connections panel (WORKSPACE 5.6). |
 | status bar | At the left, what belongs to the frame and the project. In the middle, the latest message. At the right, what belongs to the focused window. | A long message; a control that is used often. |
 | modeline | What belongs to one window, so that two windows can be told apart. | What belongs to the frame. |
 | main area | The windows and the panels. | Chrome that is always on. |
@@ -649,10 +651,13 @@ used.
 | key | shortcut, hotkey, keybinding (in the interface) |
 | command | action (in a label) |
 | the meta bar, the status bar | the title bar, the footer |
+| ticket (of Linear, WORKSPACE 5.8) | issue, task |
 
 **W3. Labels are in sentence case.** "Stage all", "Search everything",
-"No symbols". The application menu is the exception: it uses title case,
-as each platform's menus do ("Save As…", "Revert File").
+"No symbols". The application menu and the native context menus are the
+exception: they use title case, as each platform's menus do ("Save As…",
+"Revert File", "Close to the Right"). A context menu that the page draws
+itself is not native, and uses sentence case.
 
 **W4. A label is short, and says what the user gets.** A button is a verb
 (X7). A heading is a noun ("Changes", "Staged"). A label does not repeat

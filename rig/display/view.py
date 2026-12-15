@@ -138,6 +138,26 @@ def object_faces(shown: dict[str, Any]) -> set[int]:
     return {p[1] for row in rows for cell in row for p in cell if isinstance(p, list)}
 
 
+def _outside(
+    pieces: list[tuple[int, int, int, dict[str, Any]]], plain: list[tuple[int, int]]
+) -> list[tuple[int, int, int, dict[str, Any]]]:
+    """PIECES without what of them is inside a range of PLAIN: the faces of
+    highlighting, cut away where a span says that its text is plain."""
+    for a, b in plain:
+        kept: list[tuple[int, int, int, dict[str, Any]]] = []
+        for piece in pieces:
+            p_start, p_end, priority, props = piece
+            if p_end <= a or p_start >= b:
+                kept.append(piece)
+                continue
+            if p_start < a:
+                kept.append((p_start, a, priority, props))
+            if p_end > b:
+                kept.append((b, p_end, priority, props))
+        pieces = kept
+    return pieces
+
+
 def build_line(
     buffer: Buffer,
     line: int,
@@ -183,12 +203,16 @@ def build_line(
             for d_start, d_end, face, priority in provider(buffer, line_start, lit):
                 if d_start < lit and d_end > start:
                     pieces.append((max(d_start, start), min(d_end, lit), priority, {"face": face}))
+    provided = len(pieces)
+    plain: list[tuple[int, int]] = []  # where the providers' faces are not shown
     for layer in buffer.layers:
         for span in layer.overlapping(line_start, line_end):
             props = span.props
             wanted = props.get("typeset")
             if wanted is not None and bool(wanted) != typeset:
                 continue
+            if props.get("plain"):
+                plain.append((span.start, span.end))
             line_props = props.get("line")
             if line_props and span.start >= line_start:
                 attrs.update(line_props)
@@ -201,6 +225,8 @@ def build_line(
                     gutter[column] = (priority, [mark.get("text", ""), face_id])
             if span.start <= end and span.end >= start:  # in the piece that is built
                 pieces.append((max(span.start, start), min(span.end, end), span.priority, props))
+    if plain and provided:
+        pieces[:provided] = _outside(pieces[:provided], plain)
     if gutter:
         attrs["gutter"] = {column: mark for column, (_, mark) in gutter.items()}
     if isinstance(attrs.get("face"), str):

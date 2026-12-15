@@ -374,6 +374,9 @@ one of them uses the word as it is here.
 | Model | The model that answers. | — |
 | Effort | How hard the model thinks. | reasoning, thinking level |
 | Background task | A command that an agent started and that still runs, with every program that it started (ACP 32). | job, process (in the interface), terminal |
+| Connections | The agents' sign-ins and MCP servers, in the options sidebar (WORKSPACE 5.6). | integrations, API connections |
+| queued | Said of a prompt that waits for the turn that runs to end. | pending, waiting |
+| steered | Said of a prompt that the turn that ran took in. | injected, interrupted |
 
 ## 8. Risks
 

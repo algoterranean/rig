@@ -237,6 +237,17 @@ def describe_background(frame: Frame) -> dict[str, Any] | None:
     return sampler.describe(frame.workspace) if sampler is not None else None
 
 
+def describe_connections(frame: Frame) -> dict[str, Any] | None:
+    """What the connections panel of the options sidebar shows
+    (doc/WORKSPACE.md 5.6): the sign-ins and MCP servers of the agents of
+    the current project.  None while the options sidebar is hidden."""
+    if not frame.draws_workbench or not frame.regions.get("options", {}).get("shown"):
+        return None
+    from rig.agent import connections
+
+    return connections.of_project(frame.editor, frame.workspace)
+
+
 def give_up_questions(frame: Frame) -> None:
     """The user has turned to something else with the mouse: a question that
     was being asked is given up.  A prompt left open with the keyboard
@@ -358,6 +369,13 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "git" not in frame.sent_workbench or git != frame.sent_workbench["git"]:
         body.append(["git", git])
         frame.sent_workbench["git"] = git
+    # The Linear panel of the details sidebar, when the project names a team (5.8).
+    from rig import linear
+
+    tickets = linear.describe(frame)
+    if "linear" not in frame.sent_workbench or tickets != frame.sent_workbench["linear"]:
+        body.append(["linear", tickets])
+        frame.sent_workbench["linear"] = tickets
     # The outline of the options sidebar, while that is shown (section 5.6).
     from rig import outline
 
@@ -376,6 +394,14 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "background" not in frame.sent_workbench or background != frame.sent_workbench["background"]:
         body.append(["background", background])
         frame.sent_workbench["background"] = background
+    # The connections panel at the bottom of the options sidebar (section 5.6).
+    connected = describe_connections(frame)
+    if (
+        "connections" not in frame.sent_workbench
+        or connected != frame.sent_workbench["connections"]
+    ):
+        body.append(["connections", connected])
+        frame.sent_workbench["connections"] = connected
     status = describe_status(frame)
     if status != frame.sent_workbench.get("status"):
         body.append(["status", status[0], status[1]])

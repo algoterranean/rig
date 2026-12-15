@@ -319,6 +319,8 @@ def describe(frame: Frame) -> dict[str, Any]:
             "project": bool(option.project),
             "values": {},
         }
+        if option.secret:
+            entry["secret"] = True  # its field hides what is typed (S13)
         choices = option.allowed()
         if choices is not None:
             entry["choices"] = [_plain(choice)[1] for choice in choices]

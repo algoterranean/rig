@@ -15,6 +15,9 @@ from rig.agent.transcript import (
     LINK,
     OPEN_LINES,
     PREVIEW_WIDTH,
+    QUEUED_KEY,
+    TITLE_WIDTH,
+    UNQUEUE_TITLE,
     Shown,
     Transcript,
     counts,
@@ -24,6 +27,7 @@ from rig.agent.transcript import (
     option_keys,
     stop_reason,
     summary,
+    summary_pieces,
     tool_line,
     turn_took,
 )
@@ -129,9 +133,14 @@ def test_a_tool_call_is_one_line_that_is_drawn_again_when_it_changes() -> None:
     # that says what they did, and what of them wants the user's eye.
     assert whole(transcript) == "I will look.\n\nRead git.py:12, ran a command  failed\n"
     drawn = transcript.draw(call)
-    # The words that a click opens are in the text's colour; the status is
-    # only said, and is dim (doc/CONSISTENCY.md stage 2).
-    assert [(drawn.text[a:b], face) for a, b, face in drawn.spans] == [("failed", "agent-tool")]
+    # The words that a click opens are in the text's colour, with each verb
+    # bold (ALG-234); the status is only said, and is dim (doc/CONSISTENCY.md
+    # stage 2).
+    assert [(drawn.text[a:b], face) for a, b, face in drawn.spans] == [
+        ("Read", "agent-tool-name"),
+        ("ran", "agent-tool-name"),
+        ("failed", "agent-tool"),
+    ]
     assert [entry.ident for entry in transcript.take_changed()] == ["t1", "t2"]
 
 
@@ -343,7 +352,7 @@ def test_the_options_of_a_request_are_under_its_tool_call() -> None:
         ("r Reject", ("answer", "reject")),
         ("Allow for this file", ("answer", "file")),
     ]
-    assert faces(transcript, 0) == [("Edit", "agent-tool"), ("needs you", "agent-asking")]
+    assert faces(transcript, 0) == [("Edit", "agent-tool-name"), ("needs you", "agent-asking")]
     assert {key: option.id for key, option in option_keys(OPTIONS).items()} == {
         "a": "allow",
         "A": "always",
@@ -488,8 +497,10 @@ def test_what_is_literal_in_a_tool_call_is_in_a_face_of_fixed_widths() -> None:
     transcript.toggle_details(first)
     # The command that is run, and the output.
     assert faces(transcript, 0) == [
+        ("Ran", "agent-tool-name"),
+        ("fetched", "agent-tool-name"),
         ("waiting", "agent-tool"),
-        ("Ran", "agent-tool"),
+        ("Ran", "agent-tool-name"),
         ("ls -l", "agent-literal"),
         ("a", "agent-tool"),
         ("a", "agent-literal"),
@@ -501,6 +512,87 @@ def test_what_is_literal_in_a_tool_call_is_in_a_face_of_fixed_widths() -> None:
         ('"games today"', "agent-literal"),
         ("`notes`", "agent-literal"),
     ]
+
+
+def test_a_long_command_is_cut_until_its_line_is_opened() -> None:
+    command = " && ".join(f"step{n} --flag" for n in range(40))
+    transcript = Transcript("A")
+    alone = transcript.apply(acp.ToolCall("t1", command, kind="execute", status="completed"))
+    assert alone is not None
+    # Closed, a group of one is the call's line, cut at its end (INTERFACE T6).
+    line = whole(transcript).split("\n")[0]
+    assert line == "Ran " + command[: TITLE_WIDTH - 1] + "…"
+    # Opened, the line is the whole command.
+    transcript.toggle_group(alone)
+    assert whole(transcript).split("\n")[0] == "Ran " + command
+    # In a group of several, a call's row is cut until the row is opened.
+    transcript.apply(acp.ToolCall("t2", "date", kind="execute", status="completed"))
+    row = whole(transcript).split("\n")[1]
+    assert row == "Ran " + command[: TITLE_WIDTH - 1] + "…"
+    transcript.toggle_details(alone)
+    assert whole(transcript).split("\n")[1] == "Ran " + command
+    # A short command is never cut.
+    assert whole(transcript).split("\n")[-2] == "Ran date"
+    # A command that a request waits on is read whole before it is allowed.
+    asked = Transcript("A")
+    asked.apply(acp.ToolCall("t1", command, kind="execute"))
+    asked.ask(acp.ToolCallUpdate("t1"), OPTIONS)
+    assert whole(asked).split("\n")[0] == "Run " + command + "  needs you"
+
+
+def test_a_command_is_coloured_as_the_shell_would_colour_it() -> None:
+    transcript = Transcript("A")
+    transcript.apply(acp.ToolCall("t1", "echo 'a `b` c' # done", kind="execute"))
+    drawn = transcript.draw(transcript.entries[0])
+    found: dict[str, list[str]] = {}
+    for start, end, face in drawn.spans:
+        found.setdefault(drawn.text[start:end], []).append(face)
+    # Each piece of the command is literal, and its strings and comments are
+    # in the faces of the syntax over that.
+    assert found["'a `b` c'"] == ["agent-literal", "string"]
+    assert found["# done"] == ["agent-literal", "comment"]
+    command = range(drawn.text.index("echo"), drawn.text.index("done") + 4)
+    literal = {at for a, b, face in drawn.spans if face == "agent-literal" for at in range(a, b)}
+    assert set(command) <= literal
+
+
+def test_a_tool_calls_line_is_not_coloured_as_markdown() -> None:
+    from rig.display.faces import FaceTable
+    from rig.display.view import build_line
+    from rig.modes.docs import MarkdownMode
+    from rig.text.buffer import Buffer
+
+    transcript = Transcript("A")
+    transcript.apply(acp.ToolCall("t1", "ls **a** *b*", kind="execute"))
+    transcript.apply(chunk("Then `c`.\n"))
+    transcript.apply(acp.ToolCall("t2", "Read `d`", kind="read"))
+    buffer = Buffer("c", whole(transcript))
+    buffer.set_mode(MarkdownMode)
+    layer = buffer.layer("x")
+    for entry in transcript.entries:
+        drawn = transcript.draw(entry)
+        base = buffer.text.index(drawn.text)
+        for start, end, face in drawn.spans:
+            layer.add(base + start, base + end, face=face)
+        for start, end, props in drawn.marks:
+            layer.add(base + start, base + end, **props)
+    faces = FaceTable()
+    string = faces.attrs(faces.id_for("string"))["fg"]
+    lines = buffer.text.split("\n")
+    for line, text in enumerate(lines, 1):
+        _, runs = build_line(buffer, line, faces, list(buffer.providers))
+        marked = [
+            run[1]
+            for run in runs
+            if faces.attrs(run[2]).get("fg") == string
+            or {"weight", "slant"} & set(faces.attrs(run[2]))
+        ]
+        # The agent's message is Markdown, and a tool call's line is not: on
+        # it, only the tool's name is bold, in a face of its own (ALG-234).
+        tool = text.split(" ", 1)[0] if text.startswith(("Run", "Read")) else None
+        assert [run for run in marked if run != tool] == (
+            ["c"] if text.startswith("Then") else []
+        ), text
 
 
 def test_a_folded_output_is_short_and_an_open_one_is_whole() -> None:
@@ -680,6 +772,21 @@ def test_turns_that_begin_alike_say_when_each_was_sent() -> None:
     ]
 
 
+def test_a_prompt_that_steered_a_turn_says_so_after_its_words() -> None:
+    transcript = Transcript("Scripted agent")
+    sent = transcript.user("first")
+    transcript.apply(chunk("Working"))
+    steered = transcript.user("use the other file", steered=True)
+    # It is in its place among what the turn says, drawn as the user's words are.
+    assert transcript.entries[-1] is steered and steered.kind == "user"
+    assert transcript.draw(steered).text == "\nuse the other file\n"
+    tags = [(a, m) for a, _, m in transcript.draw(steered).marks if "after_text" in m]
+    assert tags == [(19, {"after_text": "  · steered", "face": "dim"})]
+    assert any(m.get("line", {}).get("face") for _, _, m in transcript.draw(steered).marks)
+    # A prompt that started its turn says nothing of the kind.
+    assert not any("after_text" in m for _, _, m in transcript.draw(sent).marks)
+
+
 def test_queued_prompts_are_after_the_plan_and_after_what_arrives_later() -> None:
     transcript = Transcript("Scripted agent")
     assert transcript.queue([]) is None  # nothing is queued, and nothing is made for it
@@ -710,6 +817,36 @@ def test_queued_prompts_are_after_the_plan_and_after_what_arrives_later() -> Non
     assert whole(transcript).endswith("\nsecond\n\n▍Plan\n  · Read the file\n")
     # The plan alone is in the outline.
     assert [name for _, name, _, _ in transcript.outline()][-1] == "Plan"
+
+
+def test_a_queued_prompt_has_a_button_that_takes_it_out_of_the_queue() -> None:
+    # (doc/ACP.md 9.3, ALG-219.)
+    transcript = Transcript("Scripted agent")
+    transcript.owner = "kit-1"
+    transcript.user("first")
+    foot = transcript.queue(["second\nline", "third"], [4, 7])
+    assert foot is not None
+    drawn = transcript.draw(foot)
+    assert drawn.text == "\nsecond\nline\n\nthird\n"
+    rows = [(at, m["line"]) for at, _, m in drawn.marks if "line" in m]
+    # The button is on the last row of each, the one that says it waits.
+    buttons = [(at, row["button"]["command"]) for at, row in rows if "button" in row]
+    assert buttons == [(8, ["agent.unqueue", "kit-1", "4"]), (14, ["agent.unqueue", "kit-1", "7"])]
+    assert all(
+        row["button"]["icon"] == "stop" and row["button"]["title"] == UNQUEUE_TITLE
+        for _, row in rows
+        if "button" in row
+    )
+    # Each prompt is marked with its key, from its first character to the
+    # end of its last line, where the cursor can be.
+    keys = [(a, b, m[QUEUED_KEY]) for a, b, m in drawn.marks if QUEUED_KEY in m]
+    assert keys == [(1, 13, 4), (14, 20, 7)]
+    # A prompt that has no key, or a conversation with no label, has no button.
+    transcript.queue(["second"])
+    assert not any("button" in m.get("line", {}) for _, _, m in transcript.draw(foot).marks)
+    transcript.owner = ""
+    transcript.queue(["second"], [4])
+    assert not any("button" in m.get("line", {}) for _, _, m in transcript.draw(foot).marks)
 
 
 def test_an_edit_under_unsaved_text_is_said_under_the_tool_call() -> None:
@@ -924,8 +1061,12 @@ def test_tool_calls_that_follow_one_another_are_a_group_that_opens() -> None:
     # its changes, with a sign that it opens.
     assert whole(transcript) == "go\n\nCreated, read, and edited demo.txt, ran 2 commands  +3\n"
     head = transcript.draw(transcript.entries[1])
-    # The sign is before the line, as the file tree has it.
-    assert head.marks == ((1, 1, {"before_text": "▸ ", "face": "clickable"}),)
+    # The sign is before the line, as the file tree has it.  The line is
+    # not Markdown.
+    assert head.marks == (
+        (1, 1, {"before_text": "▸ ", "face": "clickable"}),
+        (1, 55, {"plain": True}),
+    )
     # Open: a line for each, in a box with a rule between them.  The box is
     # rounded at its top and its bottom.
     transcript.toggle_group(transcript.entries[3])  # any of them opens it
@@ -990,6 +1131,49 @@ def test_what_a_group_of_tool_calls_says_that_it_did() -> None:
         "Searched 2 times, fetched a page, used a tool"
     )
     assert summary([tool("think")]) == "Thought"
+    # Each verb is bold, and nothing else is (ALG-234).
+    three = [
+        tool("edit", path="/a/x.py", new=True),
+        tool("read", path="/a/x.py"),
+        tool("edit", path="/a/x.py"),
+        tool("execute"),
+        tool("execute"),
+    ]
+    assert summary(three) == "Created, read, and edited x.py, ran 2 commands"
+    assert [text for text, face in summary_pieces(three) if face == "agent-tool-name"] == [
+        "Created",
+        "read",
+        "edited",
+        "ran",
+    ]
+    assert {face for _, face in summary_pieces(three)} == {"agent-tool-name", None}
+
+
+def test_the_tool_of_a_tool_calls_line_is_bold() -> None:
+    def spans(title: str, kind: str) -> list[tuple[str, Any]]:
+        transcript = Transcript("A")
+        transcript.apply(acp.ToolCall("t", title, kind=kind, status="completed"))
+        return faces(transcript, 0)
+
+    # A verb that says what the tool did is the tool.
+    assert spans("rg -n pattern", "execute") == [
+        ("Ran", "agent-tool-name"),
+        ("rg -n pattern", "agent-literal"),
+    ]
+    assert spans("notes.txt", "read") == [("Read", "agent-tool-name")]
+    # "Used" says nothing, so the tool's own name is bold, and "Used" is dim.
+    assert spans("ToolSearch", "other") == [
+        ("Used", "agent-tool"),
+        ("ToolSearch", "agent-tool-name"),
+    ]
+    assert spans('Skill "review"', "other") == [
+        ("Used", "agent-tool"),
+        ("Skill ", "agent-tool-name"),
+        ('"review"', "agent-tool-name"),
+        ('"review"', "agent-literal"),
+    ]
+    # With no name, the verb is the tool.
+    assert spans("", "other") == [("Used", "agent-tool-name")]
 
 
 def test_a_group_whose_leader_was_dropped_is_led_by_the_next() -> None:
@@ -1247,3 +1431,29 @@ def test_a_picture_in_an_agents_message_is_an_entry_of_its_own() -> None:
     transcript.apply(acp.AgentMessageChunk(acp.Image(PNG, "image/png"), "m1"))
     assert [entry.kind for entry in transcript.entries] == ["agent", "shown"]
     assert whole(transcript) == "Here it is:\n\n[image]\n"
+
+
+def test_a_prompt_draws_its_command_and_references_as_the_cell_did() -> None:
+    # The parts are where they are in the text that was sent, and the
+    # message's first lines, which are left out, do not move them (ACP 10.4).
+    transcript = Transcript("A")
+    transcript.header(["A · /work"])
+    text = "\n/review @rig/git.py.\nthen @notes.txt"
+    transcript.user(text, marked=[(1, 8), (9, 20), (27, 37)])
+    drawn = transcript.draw(transcript.entries[1])
+    shown = [
+        drawn.text[start:end]
+        for start, end, props in drawn.marks
+        if props.get("face") == "agent-reference"
+    ]
+    assert shown == ["/review", "@rig/git.py", "@notes.txt"]
+    # Each is after the ground, so that its face is drawn over it.
+    faces = [props.get("face") or props["line"]["face"] for _, _, props in drawn.marks]
+    assert faces.index("agent-reference") > faces.index("agent-user-message")
+
+
+def test_a_prompt_with_nothing_marked_has_no_reference_marks() -> None:
+    transcript = Transcript("A")
+    transcript.user("@nothing here")
+    drawn = transcript.draw(transcript.entries[0])
+    assert all(props.get("face") != "agent-reference" for _, _, props in drawn.marks)

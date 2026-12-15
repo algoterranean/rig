@@ -291,7 +291,8 @@ A profile is a frozen data class. Three are built in.
 | `per_token` | `console-login` | `api-key` | `gemini-api-key` |
 | `providers` | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` | none | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_GENAI_USE_ENTERPRISE` |
 | `unguarded` | `bypassPermissions` | `agent-full-access` | none: no mode of it asks no permission (26.1) |
-| `busy` | `queue` | `queue` | `send` |
+| `busy` | `steer` | `steer` | `send` |
+| `clears` | `clear` | none | none |
 
 - `command` is the program and its arguments. `needs` names the vendor's own
   program that the adapter runs, and `env` points the adapter at the copy
@@ -312,7 +313,13 @@ A profile is a frozen data class. Three are built in.
   cloud provider to the provider's name. Section 8 uses both.
 - `unguarded` lists the modes in which the agent asks no permission. Rig
   never selects such a mode, and marks a session that is in one (section 13).
-- `busy` says what a prompt does while a turn is running (section 9.3).
+- `busy` says what a prompt does while a turn is running (section 9.3):
+  `queue`, `steer` or `send`. A profile that does not say has `queue`.
+- `clears` names the agent's commands that clear its context, without the
+  slash. A prompt that is one of them clears the conversation too (section
+  9.3). Claude's adapter does not offer `/clear` among its commands, and runs
+  it all the same; it says nothing when the context is cleared, so Rig knows
+  it by the prompt.
 - The title is plain text. Anthropic does not allow "Claude Code" in the name
   of another product's feature, so no command, option or heading in Rig uses
   it.
@@ -480,9 +487,44 @@ runs and while none does.
 
 A prompt that is submitted while a turn runs depends on the profile's `busy`
 field. With `queue`, the prompt is kept and shown as "queued", and is sent
-when the turn ends. `agent.unqueue` takes it back into the input cell. With
+when the turn ends. `agent.unqueue` takes it back into the input cell: the
+queued prompt that the cursor is on, or else the one that was queued last.
+In the Electron frontend each queued prompt has a button with the sign of
+stop at the lower right corner of its ground, on the row that says
+"· queued", which runs `agent.unqueue` on that prompt (ALG-219, asked for
+by the owner). A prompt that has been sent has no button. The terminal
+frontend draws no button, and the key does the same there. With
 `send`, the prompt is sent at once, which the Antigravity CLI treats as
-steering of the running turn.
+steering of the running turn. With `steer`, which Claude and Codex have, the
+prompt steers the running turn (ALG-220):
+
+- The agent must offer the extension `_session/steering`, with
+  `_meta.steering.supported` in its answer to `initialize`. `claude-agent-acp`
+  0.114.0 and `codex-acp` 2.14.1 do. Where an agent does not, the prompt is
+  queued.
+- The request `_session/steering` carries `sessionId` and `prompt`, with the
+  same content blocks as `session/prompt`, attachments included. It asks for
+  `_meta.steering.idleBehavior = "promptRequired"`.
+- When the answer is `injected`, the turn has taken the prompt in. It is
+  shown then, as a message of the user's, in its place among what the turn
+  says, with "· steered" after its words, where a queued prompt has
+  "· queued". No turn is started for it, and it has no snapshot (27.1).
+- When the answer is `promptRequired`, the turn ended before it could take
+  the prompt in. The prompt is queued, in the order in which the prompts were
+  submitted, and is sent as the next turn's prompt. So Rig starts every turn,
+  and each turn has its snapshot. An error queues it too, with a note that
+  says so.
+- Claude Code takes in a steered prompt only after an open permission request
+  is answered.
+- `M-<return>` (`agent.queue`) in the input cell queues the prompt whatever
+  the profile says. With no turn running, it sends it at once.
+
+A prompt that is a command named by the profile's `clears`, alone and with
+nothing attached, such as `/clear` to Claude, clears the agent's context. Rig
+clears the conversation when it sends that prompt, if no turn runs: the
+header stays, the prompt is the first entry under it, and the outline of the
+options sidebar has that one turn. What the agent no longer remembers is not
+shown (ALG-233). With words after it, the prompt is sent like any other.
 
 `agent.cancel` sends `session/cancel`. Rig then answers every waiting
 permission request of that session with the outcome `cancelled`, which the
@@ -602,13 +644,35 @@ being typed.
   as `yank` does (section 31).
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
-  It is kept in memory only. `rig/history.py` writes every named history to
+  So do the arrows, as at a shell's prompt (ALG-232): `<up>` on the cell's
+  first row goes back a prompt, and `<down>` on its last row comes forward
+  one. Elsewhere in the cell they move by a row. A prompt that is brought
+  back has the cursor at the end of its first line, so that the next `<up>`
+  goes on to the one before. Past the newest prompt is what was being typed
+  when `<up>` or `M-p` was first pressed, so that a draft is not lost. While
+  the cell holds a prompt as it was brought back, the arrows go on through
+  the prompts even where it has candidates, as `/compact` does; once it is
+  changed, they choose among the candidates again.
+  The list is kept in memory only. `rig/history.py` writes every named history to
   `history.json` while `history_persist` is on, which is the default, and a
   prompt is part of a conversation (A10). Section 17 describes the change
   that keeps this list out of the file. The prompt area uses the same list,
   so the same holds there.
 - The completer offers the agent's commands after a `/` at the start, and
   the project's files after an `@`.
+- A command and a reference are drawn in the face `agent-reference`, bold
+  on a tint above the cell's ground, as they are typed (ALG-224). The
+  command is a `/` at the very start and the rest of its word, and only a
+  command that the agent offers (`available_commands_update`) is drawn so.
+  The references are the tokens that name a file or a kept selection,
+  read by `Prompt.references`, which is what the content blocks are made
+  from: what is drawn is what is sent (section 26.5). A `/` or an `@` that
+  names nothing is sent as words, and is drawn as words. The faces are
+  worked out again from the whole text on each change (`Minibuffer.faces`),
+  and again when the agent's commands change. The prompt area, where there
+  is no cell, draws them in the same way, and the user's message in the
+  conversation keeps them where they were (`Entry.marked`). The owner chose
+  each of these on 2026-12-14.
 - `C-c C-c` cancels the turn, and the keys of section 11 answer a permission
   request, so that neither needs the cursor to leave the cell.
 - In a frontend that cannot draw an embedded minibuffer, and whenever
@@ -627,10 +691,11 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.new` | `C-c i n` outside a conversation too | Asks which agent, and starts a session in this project. |
 | `agent.show` | `C-c i s` outside a conversation too | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
 | `agent.next_waiting` | `C-c i a` outside a conversation too | Goes to the session that has waited longest, in whatever project it is (`doc/SUPERVISION.md`, section 5). |
-| `agent.send` | `<return>` in the input cell | Sends the prompt. |
+| `agent.send` | `<return>` in the input cell | Sends the prompt. While a turn runs, it steers the turn, is queued or is sent at once, as the profile's `busy` says (9.3). |
+| `agent.queue` | `M-<return>` in the input cell | Sends the prompt when the turn that runs has ended. |
 | `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
 | `agent.cancel` | `C-c C-c` | Cancels the turn. |
-| `agent.unqueue` | `C-c C-u` | Takes the queued prompt back into the input cell. |
+| `agent.unqueue` | `C-c C-u` | Takes a queued prompt back into the input cell: the one that the cursor is on, or else the last. The button of a queued prompt runs it on that prompt. |
 | `agent.allow`, `agent.allow_always` | `a`, `A`; `C-c C-a` in the cell | Answers the oldest permission request. |
 | `agent.reject`, `agent.reject_always` | `r`, `R`; `C-c C-r` in the cell | Answers the oldest permission request. |
 | `agent.answer` | `C-c i y` outside a conversation too | Asks about the oldest permission request in the prompt area, from any buffer. |
@@ -696,7 +761,7 @@ are drawn as they are.
 | M2 | The parser is that of the preview, `rig/markdown.py`. A piece of text that it gives has its line and its offset, so everything on a line of a paragraph or a heading that is not in such a piece is markup, and is hidden. | No second parser to keep. CommonMark's rules for emphasis are not simple, and a parser of its own here would differ from the preview's. |
 | M3 | Bold, italic, struck-out text, code, headings, links, lists, task lists, quotes, rules and code blocks are drawn. A table and maths in TeX are typeset by a frontend that can (M12, M13). HTML is left as it was written. | A table whose pipes were hidden would lose its columns, so a table is drawn whole or as written, and never in between. |
 | M4 | A list keeps its indent and its numbers. A bullet `-`, `*` or `+` is drawn as `•`, a task's box as `☐` or `☑`, a quote's `>` as `▎`, and a rule as a line of `─`. A heading's `#`s and the fences of a code block are hidden, but for the name of the block's language. | What is hidden takes no room, and what stands for a mark takes one column, so the text stays where it was written in the line. |
-| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it is a hand (the face `clickable`, which every theme has, sets `pointer`) and shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`; any other address is refused with a message. A right click shows a menu: open the link, copy its address, copy its text. | The user asked for both (section 24, question 10). The agent chooses the address, so only a web address is opened: a `file:` address, a `javascript:` one or an application's own scheme is not. |
+| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it is a hand (the face `clickable`, which every theme has, sets `pointer`) and shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`. A right click shows a menu: open the link in the browser, copy its address, copy its text. A name of a file is a link to the file when the file exists, and is otherwise left as it was written (`rig/agent/filelinks.py`). The names are those in code (`` `doc/ACP.md` ``) and the addresses of Markdown links that are not web addresses (`[the doc](doc/ACP.md)`). A relative name is looked up in the session's directory, the project's root or the session's worktree. An absolute name, or one that begins with `~`, is looked up where it says. A directory is not a link. A name may end in a line, and a column: `rig/window.py:160`, `rig/window.py:160:5`, or `#L160` in an address. Such a link is drawn as a web address is, with the file's path in `help`. A click, or `<return>`, opens the file in Rig at that line, and a right click shows the menu for a file: open the file, copy its path, copy the text. Each item of the two menus is also a command, which acts on the link at the cursor: `agent.open`, `agent.copy_link_address` (the address, or the file's path) and `agent.copy_link_text` (doc/INTERFACE.md X16). A name is looked up once, when its line has ended, away from the loop. The answer is kept with the message, and the message is drawn again when a file is found. Any other address, such as `file:`, `javascript:` or an application's own scheme, is refused with a message. | The user asked for both kinds of link (section 24, question 10). The agent chooses the address, so the system runs nothing that it names: a web address goes to the browser, and a file is only read, into a buffer of the editor. A `file:` address is still refused, because it could name a program. A name is looked up once, because a message is drawn again as each piece of it arrives (M10). A file that the agent makes after it names the file is not linked: the user chose that (section 24, question 10). |
 | M6 | A picture is not drawn. Its description is shown between brackets in the face `link`. | As M5: no address is fetched. |
 | M7 | A message is cut into **chunks** at blank lines, and each chunk is parsed on its own and remembered, by its text. A blank line in a fenced code block does not cut, nor does one before an indented line, which may go on with the list above it. | A message arrives in pieces and is drawn again for each (10.3). A piece changes the last chunk alone, so the cost of drawing is that of the last chunk, and not of the whole message. |
 | M8 | Where a message was cut is kept with its entry (`Entry.chunks`), and only the lines that arrived since are looked at. | A message of megabytes is not looked at whole for each piece (F15). |
@@ -715,7 +780,14 @@ of the lines of a code block, a `line` face), `agent-quote`,
 selected or searched in place (M12). A link is not followed (M5).
 The code in a code block is coloured by the Markdown grammar's injections
 where the grammar is built, and not otherwise. The mode is still derived
-from `MarkdownMode`, so the grammar's colours are laid under these faces.
+from `MarkdownMode`, so the grammar's colours are laid under these faces,
+but only on the lines of an answer's code block (`code_colours` in
+`rig/std/agent.py`). Nothing else in the conversation has the colours of
+the grammar or of the scanner, which parse the whole conversation as one
+Markdown file: a fence in a prompt, a command or a tool's output that
+nothing closed made all that followed it a code block, in the face
+`string` (ALG-225). So code in a line, and a code block where the grammar
+is not built, are in `agent-code` and `agent-code-block` alone.
 
 ### 10.8 How a conversation looks in the Electron frontend
 
@@ -733,6 +805,15 @@ for by the user, after the Markdown of 10.7.
   in a tool's line the command that is run or the words in quotes. A
   face's `family` may name a generic family, such as `system-ui` or
   `monospace`, which is then not quoted.
+- **A command is coloured as a shell script.** The command of a tool call
+  that runs one is in the faces that the mode `shell` gives it, over
+  `agent-literal`: its strings, comments, variables and builtins in the
+  theme's faces of syntax, from the parse tree of `bash` where the grammar
+  can be loaded and from the mode's table otherwise. The user asked for it
+  in ALG-231. A command longer than 10,000 characters is not coloured
+  (`COMMAND_COLOURS`). A tool call's line is not Markdown: its span is
+  `plain` (ENGINE 5.4), so the colours of the mode's Markdown are not laid
+  under it, and the backticks and stars of a command are not code or bold.
 - **No headings and no dots.** A message has no line that names who said
   it, and nothing is drawn before it. The user's messages are on a ground
   of their own, which sets them apart. Each message once began with a
@@ -787,7 +868,8 @@ manner, in a section below the parent".
   drawn before the text and is not in the buffer; a click on it is a click
   on the line. The line is in the text's colour, as what a click opens is;
   a status after it is dim, as what is only said is (doc/CONSISTENCY.md
-  stage 2).
+  stage 2). Each verb of the line is bold, in the face `agent-tool-name`,
+  so that what the tools did is found at a glance: "▸ **Ran** 2 commands".
   The verbs are those of the tool calls that have finished. Where a group
   worked on one file, the line names it; where on several, it counts them.
   Commands, searches, pages fetched and other tools are counted. A status
@@ -797,9 +879,20 @@ manner, in a section below the parent".
 - **Open**, with a click on its line or `<return>` there, it is the line
   and under it a box, on the ground of the face `agent-tool-box`, rounded
   at its top and its bottom, with a rule between its rows. Each tool call is
-  a row of the box: "▸ Edited demo.txt +2", its verb dim and the rest in
-  the text's colour. A command is in the font of
+  a row of the box: "▸ Edited demo.txt +2", its verb bold, in the face
+  `agent-tool-name`, and the rest in the text's colour. The bold word is
+  the tool: its verb, or, for a tool of the kind `other`, whose verb is
+  only "Used", the tool's own name, which is its title, and "Used" is dim:
+  "Used **ToolSearch**". A command is in the font of
   fixed widths, as are the words in quotes of another title.
+- **A long title is cut.** The user asked for this: "I don't need to see
+  the full command in the main chat unless I click on it to expand and view
+  the entire command; trim the initial displayed command to 1 or 2 lines"
+  (ALG-230). A tool call's line, the line of a group of one or a row of a
+  box, shows at most 160 characters of its title, about two lines, and
+  ends in "…" where it is cut (doc/INTERFACE.md T6). Opened, it shows the
+  whole title. A tool call that a request waits on is open, so the whole
+  command is read before it is allowed.
 - **A tool call's row opens** its details, under it in the box: the
   options of a request that waits on it, the file it worked on (a click
   opens the file at the line), the files it changed under unsaved text,
@@ -1468,8 +1561,6 @@ date.
   token first, and an agent is not given the token (ENGINE.md section 4.1).
   That section also lists what the token does not protect against.
 - **Checks after a turn**, with the failures offered to the agent.
-- **Steering** a running turn of Claude or Codex. Their adapters have an
-  extension for it, `_session/steering`, whose parameters were not read.
 - **Subagents** shown as sessions of their own, and plans with identifiers.
 - **Several agents at work in one project at once**, each in a git worktree,
   were not in this plan. Section 29 is their design (ALG-58).
@@ -1515,7 +1606,16 @@ Each has the default that this document was written with.
     user: "clicking on a link provided by the model should open a browser
     to that URL", and "right clicking on a URL should open a context menu
     with some options (like copy URL)". Only `http` and `https` addresses
-    are opened.
+    are opened. On 2026-12-14 (ALG-223) the user asked that a file named in
+    an agent's message be a link: "literal references in model responses
+    that refer to a file should be hyperlinked so that the user can click
+    on the files and view them. verify the file exists to determine that
+    there should be a hyperlink." The user chose the names in code and in
+    the addresses of Markdown links, and not bare names in the text. A name
+    is looked up in the session's directory, and an absolute name wherever it
+    is. It is looked up once, when the message is drawn. A line is part of a
+    name. A right click shows a menu for the file. A directory is not a
+    link.
 
 ## 25. Sources
 
@@ -1628,7 +1728,8 @@ removed in these runs.
   category `collaboration_mode`, which the schema does not list. Both are
   read without an error.
 - Claude advertises `_meta.claudeCode.promptQueueing`, which agrees with
-  `busy: queue` in its profile. Antigravity sends its capabilities under
+  `busy: queue` in its profile, which was its value until ALG-220 made it
+  `steer` (9.3). Antigravity sends its capabilities under
   both `sessionCapabilities` and `session_capabilities`.
 - `agy acp` has the flag `--dangerously-skip-permissions`. Rig never passes
   it (section 7.3).
@@ -2360,6 +2461,9 @@ the text, the selections that were kept, and which files exist.
 - A name with white space in it is written between double quotes, as in
   `@"my notes.txt"`. Both commands and the completer of the input cell write
   it so.
+- `Prompt.references` reads the tokens, and the content blocks, the
+  previews over the input cell (section 31.5) and the face of a reference in
+  the cell (section 10.4) are all made from what it finds.
 - `agent.add_selection` puts a token such as `@rig/git.py:10-20` in the
   input cell, and the session keeps the text under that token. The text is
   sent if the token is still in the prompt. A token of that form that was
@@ -2429,8 +2533,17 @@ and the marks in the gutter up to date.
 plan. An entry is only ever added at the end of a conversation, and what a
 turn still says must go above a prompt that waits.
 
-- Several prompts can be queued. `agent.unqueue` takes back the one that was
-  queued last, and puts it in front of what is typed in the input cell.
+- Several prompts can be queued. `agent.unqueue` takes back the one that the
+  cursor is on in the conversation, or else the one that was queued last,
+  and puts it in front of what is typed in the input cell. Each queued
+  prompt has a key, which `Session.queued_keys` holds in the order of
+  `Session.queued`. The button of a prompt names the conversation and the
+  key, not the place in the queue, so a click that arrives after an earlier
+  prompt was sent still takes the prompt that it was on; a click on a
+  prompt that has been sent says so and takes nothing (ALG-219).
+- The prompt is put back into the input cell and is not thrown away, so
+  that a click by mistake loses neither the words nor the attachments
+  (AT14). P7 asks for this: undo is better than a question.
 - The oldest queued prompt is sent when the turn ends, whatever the stop
   reason was, and the others wait for its turn. A turn that the user
   cancelled also ends, so `agent.unqueue` comes before `agent.cancel` for a
@@ -2769,8 +2882,8 @@ Rig's own repository and about 0.4 seconds in a repository of a hundred
 thousand files, because nothing is read that did not change. `agent.cancel`
 during the wait ends the turn before the prompt is sent.
 
-A prompt that is sent while a turn runs (`busy = send`) steers that turn,
-and no snapshot is made for it. The option `agent_snapshot`, which is on by
+A prompt that is sent while a turn runs (`busy = send`, or `steer` where the
+turn took it in) steers that turn, and no snapshot is made for it. The option `agent_snapshot`, which is on by
 default, turns the snapshots off. A project's settings file cannot set it:
 a repository must not be able to turn off what lets its changes be taken
 back.
@@ -2979,7 +3092,7 @@ decided while building.
   snapshot. The list says which file git could not read.
 - **A repository inside the project that is not a submodule** is left out
   of a snapshot. It has its own history.
-- **A prompt that would steer a turn** (`busy = send`) is queued while that
+- **A prompt that would steer a turn** (`busy = send` or `steer`) is queued while that
   turn still waits for its snapshot, so that the two prompts arrive in
   their order.
 - **The list is shown with the role `output`**, as `agent.list` was until
