@@ -33,6 +33,7 @@ from rig.std import (
     help,  # noqa: A004
     keymenus,
     killring,
+    linear,
     lines,
     links,
     lsp,
@@ -95,6 +96,7 @@ __all__ = [
     "help",
     "keymenus",
     "killring",
+    "linear",
     "lines",
     "links",
     "lsp",

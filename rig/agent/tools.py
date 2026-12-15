@@ -558,6 +558,9 @@ async def respond(session: Session, request: Mapping[str, Any]) -> dict[str, Any
         elif method == "tools/list":
             # The agent has started the server and offers its tools (28.6).
             session.has_tools = True
+            # The connections panel says so (doc/WORKSPACE.md 5.6).
+            for frame in getattr(getattr(session, "editor", None), "frames", {}).values():
+                frame.schedule_update()
             result = {"tools": TOOLS}
         elif method == "tools/call":
             result = await call(session, params)

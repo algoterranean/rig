@@ -114,6 +114,20 @@ def signed_out(title: str, offered: Sequence[Way]) -> str:
     return "\n".join(rows)
 
 
+def sign_in(auth: acp.AuthStatus | None, launch: Launch | None) -> list[str]:
+    """What is known of how the agent is signed in, and what bills it: the
+    words of a conversation's header and of the connections panel
+    (doc/WORKSPACE.md 5.6).  Never a key."""
+    said: list[str] = []
+    if auth is not None and auth.state == "authenticated":
+        said.append(f"Signed in: {auth.label}" if auth.label else "Signed in")
+    elif auth is not None and auth.state == "unauthenticated":
+        said.append("Not signed in")
+    if launch is not None and launch.provider:
+        said.append(f"Billed through {launch.provider}")
+    return said
+
+
 def billing(
     title: str,
     launch: Launch | None,
@@ -134,13 +148,9 @@ def billing(
         rows.append(f"Not passed to {title}: {', '.join(launch.removed)}")
     if launch.kept:
         rows.append(f"Passed to {title}: {', '.join(launch.kept)}")
-    said: list[str] = []
-    if auth is not None and auth.state == "authenticated":
-        said.append(f"Signed in: {auth.label}" if auth.label else "Signed in")
-    elif auth is not None and auth.state == "unauthenticated":
-        said.append("Not signed in")
+    said = sign_in(auth, launch)
     if launch.provider:
-        said.append(f"Billed through {launch.provider}")
+        pass  # `sign_in` said what bills the session
     elif not says_plan:
         pass
     elif plan is not None:

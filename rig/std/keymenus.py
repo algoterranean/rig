@@ -99,11 +99,15 @@ MENUS: dict[str, tuple[str, bool, dict[str, list[Any]]]] = {
             "Edit": [
                 ("s", "files.save", "save"),
                 ("r", "files.revert", "revert"),
+                ("p", "tabs.toggle_pin", "pin or unpin tab"),
             ],
             "Discard": [
                 ("k", "buffers.kill", "kill"),
                 ("c", "tabs.close", "close tab"),
                 ("o", "tabs.close_others", "close other tabs"),
+                ("<", "tabs.close_left", "close tabs to the left"),
+                (">", "tabs.close_right", "close tabs to the right"),
+                ("a", "tabs.close_all", "close all tabs"),
             ],
         },
     ),

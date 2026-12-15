@@ -161,6 +161,7 @@ def describe_workspaces(frame: Frame) -> list[dict[str, Any]]:
 # Tasks that are the editor's own business.
 _QUIET = (
     "timer ",
+    "background tasks of agents",
     "clipboard",
     "exit of ",
     "git status",
@@ -227,6 +228,27 @@ def describe_context(frame: Frame) -> dict[str, Any] | None:
     give: Any = described_view(frame).buffer.locals.get("context_info")
     found: Any = give() if callable(give) else None
     return cast("dict[str, Any]", found) if isinstance(found, dict) else None
+
+
+def describe_background(frame: Frame) -> dict[str, Any] | None:
+    """What the panel of background tasks shows (doc/ACP.md 32.4): None
+    while the options sidebar is hidden, and while no session is alive and
+    no task is followed."""
+    if not frame.draws_workbench or not frame.regions.get("options", {}).get("shown"):
+        return None
+    sampler: Any = frame.editor.kept.get("agent background tasks")
+    return sampler.describe(frame.workspace) if sampler is not None else None
+
+
+def describe_connections(frame: Frame) -> dict[str, Any] | None:
+    """What the connections panel of the options sidebar shows
+    (doc/WORKSPACE.md 5.6): the sign-ins and MCP servers of the agents of
+    the current project.  None while the options sidebar is hidden."""
+    if not frame.draws_workbench or not frame.regions.get("options", {}).get("shown"):
+        return None
+    from rig.agent import connections
+
+    return connections.of_project(frame.editor, frame.workspace)
 
 
 def give_up_questions(frame: Frame) -> None:
@@ -357,6 +379,13 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "pulls" not in frame.sent_workbench or listed != frame.sent_workbench["pulls"]:
         body.append(["pulls", listed])
         frame.sent_workbench["pulls"] = listed
+    # The Linear panel of the details sidebar, when the project names a team (5.8).
+    from rig import linear
+
+    tickets = linear.describe(frame)
+    if "linear" not in frame.sent_workbench or tickets != frame.sent_workbench["linear"]:
+        body.append(["linear", tickets])
+        frame.sent_workbench["linear"] = tickets
     # The outline of the options sidebar, while that is shown (section 5.6).
     from rig import outline
 
@@ -370,6 +399,19 @@ def sync(frame: Frame, body: list[Any]) -> None:
     if "context" not in frame.sent_workbench or context != frame.sent_workbench["context"]:
         body.append(["context", context])
         frame.sent_workbench["context"] = context
+    # The panel of background tasks under the outline (doc/ACP.md 32.4).
+    background = describe_background(frame)
+    if "background" not in frame.sent_workbench or background != frame.sent_workbench["background"]:
+        body.append(["background", background])
+        frame.sent_workbench["background"] = background
+    # The connections panel at the bottom of the options sidebar (section 5.6).
+    connected = describe_connections(frame)
+    if (
+        "connections" not in frame.sent_workbench
+        or connected != frame.sent_workbench["connections"]
+    ):
+        body.append(["connections", connected])
+        frame.sent_workbench["connections"] = connected
     status = describe_status(frame)
     if status != frame.sent_workbench.get("status"):
         body.append(["status", status[0], status[1]])

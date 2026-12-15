@@ -618,7 +618,199 @@ body {
 .rig-context-colour-4 { background: #6aa3e0; }
 .rig-context-colour-5 { background: #a3b85c; }
 
+/* The connections panel at the bottom of the options sidebar (WORKSPACE 5.6):
+   as tall as its rows up to a third of the sidebar, and at the bottom while
+   the outline is folded. */
+.rig-connections-pane {
+  flex: none;
+  margin-top: auto;
+  max-height: 33%;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rig-divider);
+}
+
+.rig-connections-body {
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: var(--rig-space-2);
+  font-size: 0.9em;
+}
+
+.rig-connections-agent,
+.rig-connections-empty {
+  padding: var(--rig-space-1) var(--rig-space-3) 0;
+  color: var(--rig-dim);
+}
+
+/* Every row is as tall as a target for a click (INTERFACE S3, K7). */
+.rig-connections-row {
+  display: flex;
+  align-items: center;
+  gap: var(--rig-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 24px;
+  padding: 0 var(--rig-space-3);
+  white-space: nowrap;
+}
+
+.rig-connections-action {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.rig-connections-action:hover {
+  background: var(--rig-hover);
+}
+
+.rig-connections-action:focus-visible {
+  outline: 1px solid var(--rig-accent);
+  outline-offset: -1px;
+}
+
+.rig-connections-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+}
+
+.rig-connections-added { background: var(--rig-added); }
+.rig-connections-error { background: var(--rig-error); }
+.rig-connections-warning { background: var(--rig-warning); }
+.rig-connections-ring { border: 1px solid var(--rig-dim); }
+
+.rig-connections-name,
+.rig-connections-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rig-connections-name {
+  flex: 1 1 auto;
+}
+
+.rig-connections-detail {
+  flex: 0 1 auto;
+  color: var(--rig-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 /* A pane's heading with its buttons at the right. */
+/* The panel of background tasks under the outline (ACP 32.4): as tall as
+   its rows, up to a third of the sidebar, and it scrolls beyond that.  Its
+   figures are secondary (C5) and change, so they are dim, small and in
+   tabular figures (T2, T4).  The bar's fill is `info`: how far a task has
+   come is neither good nor bad (C4). */
+.rig-background-pane {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 33%;
+  border-top: 1px solid var(--rig-divider);
+}
+
+.rig-background-count {
+  color: var(--rig-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.rig-background-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--rig-space-2) var(--rig-space-2);
+  font-size: 0.9em;
+}
+
+.rig-background-gpu,
+.rig-background-session,
+.rig-background-detail,
+.rig-background-empty {
+  color: var(--rig-dim);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Their text is in line with the command's, which is inside its button. */
+.rig-background-gpu,
+.rig-background-session,
+.rig-background-empty {
+  padding-inline: var(--rig-space-1);
+}
+
+.rig-background-gpu {
+  text-align: right;
+}
+
+.rig-background-session {
+  margin-top: var(--rig-space-2);
+}
+
+.rig-background-empty {
+  padding-block: var(--rig-space-1);
+}
+
+.rig-background-task {
+  padding: var(--rig-space-1) 0;
+}
+
+.rig-background-line {
+  display: flex;
+  align-items: center;
+  gap: var(--rig-space-1);
+}
+
+.rig-background-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 var(--rig-space-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.rig-background-name:hover {
+  background: var(--rig-hover);
+}
+
+.rig-background-stop {
+  flex: none;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.rig-background-detail {
+  padding: 0 var(--rig-space-1);
+}
+
+.rig-background-bar {
+  height: 3px;
+  margin: var(--rig-space-1) var(--rig-space-1) 0;
+  background: var(--rig-divider);
+}
+
+.rig-background-fill {
+  display: block;
+  height: 100%;
+  background: var(--rig-info);
+}
+
 .rig-pane-heading {
   display: flex;
   align-items: center;
@@ -963,6 +1155,103 @@ body {
 
 .rig-git-count {
   opacity: 0.6;
+}
+
+/* The Linear panel (WORKSPACE 5.8): the open tickets of the project's Linear
+   team, one section for each state.  A line is a row of fixed height (S3, K7):
+   the identifier, the title cut at its end, and the priority at the right. */
+.rig-linear-panel {
+  user-select: none;
+  -webkit-user-select: none;
+  padding: 0 0 var(--rig-space-2);
+}
+.rig-linear-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--rig-space-2);
+}
+.rig-linear-hint-button {
+  font: inherit;
+  color: var(--rig-button-fg);
+  background: var(--rig-button);
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 0 var(--rig-space-2);
+  min-height: 24px;
+  cursor: pointer;
+}
+.rig-linear-hint-button[hidden] {
+  display: none;
+}
+.rig-linear-section + .rig-linear-section {
+  margin-top: var(--rig-space-1);
+}
+.rig-linear-line {
+  display: flex;
+  align-items: center;
+  gap: var(--rig-space-2);
+  min-height: 24px;
+  padding: 0 var(--rig-space-2) 0 var(--rig-space-1);
+  white-space: pre;
+  cursor: pointer;
+}
+.rig-linear-line:hover {
+  background: var(--rig-hover);
+}
+.rig-linear-panel.rig-keyboard .rig-linear-line.rig-point {
+  color: var(--rig-list-selected-fg, inherit);
+  background: var(--rig-list-selected);
+  outline: 1px solid var(--rig-accent);
+  outline-offset: -1px;
+}
+.rig-linear-ticket {
+  padding-left: calc(var(--rig-space-1) + 1.1em);
+}
+/* The heading's sign and words, as close together as the git panel's. */
+.rig-linear-line.rig-linear-heading {
+  gap: 0;
+}
+.rig-linear-twist {
+  flex: none;
+  display: inline-block;
+  width: 1.1em;
+  text-align: center;
+  line-height: 1;
+  opacity: 0.7;
+}
+.rig-linear-state {
+  color: var(--rig-sidebar-heading);
+  font-weight: bold;
+}
+.rig-linear-count {
+  color: var(--rig-dim);
+  font-variant-numeric: tabular-nums;
+}
+/* The identifier is secondary to the title (INTERFACE C5). */
+.rig-linear-id {
+  flex: none;
+  color: var(--rig-dim);
+  font-variant-numeric: tabular-nums;
+}
+.rig-linear-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rig-linear-priority {
+  flex: none;
+  color: var(--rig-dim);
+  font-size: 0.85em;
+}
+/* Urgent needs attention soon (C4); the word tells it without the colour (C2). */
+.rig-linear-priority.rig-linear-urgent {
+  color: var(--rig-warning);
+}
+.rig-linear-list[hidden],
+.rig-linear-pane[hidden] {
+  display: none;
 }
 
 /* `Head:` and `Merge:`, in a column so that what follows them lines up. */
@@ -1903,6 +2192,7 @@ body {
 }
 
 .rig-tab-close,
+.rig-tab-pin,
 .rig-tab-tool {
   opacity: 0.6;
   padding: 0 0.3ch;
@@ -1910,6 +2200,7 @@ body {
 }
 
 .rig-tab-close:hover,
+.rig-tab-pin:hover,
 .rig-tab-tool:hover {
   opacity: 1;
   background: var(--rig-border);
@@ -1977,7 +2268,8 @@ body {
   display: inline;
 }
 
-.rig-window-tabs .rig-tab-modified:not(:hover) .rig-tab-close {
+.rig-window-tabs .rig-tab-modified:not(:hover) .rig-tab-close,
+.rig-window-tabs .rig-tab-modified:not(:hover) .rig-tab-pin {
   display: none;
 }
 
@@ -2247,6 +2539,13 @@ body {
   flex-basis: 1px;
 }
 
+/* A row whose ground fits its text, such as a line of the user's message,
+   does not grow, so 1px would be its width: a letter to a line.  It starts as
+   wide as its text, and the block, at 100%, still wraps under it. */
+.rig-line.rig-has-below > .rig-content.rig-fit {
+  flex-basis: auto;
+}
+
 .rig-below {
   flex: 0 0 100%;
   box-sizing: border-box;
@@ -2289,6 +2588,13 @@ body {
 
 .rig-symbol.rig-below-icon {
   display: block;
+}
+
+/* The button at the right of a row, inside its ground: the one of a queued
+   prompt, at the lower right corner of the prompt. */
+.rig-below-button.rig-line-button {
+  float: right;
+  margin-left: var(--rig-space-3);
 }
 
 .rig-below-text {
@@ -3527,6 +3833,7 @@ body {
 .rig-inline-info-button,
 .rig-attachment-remove,
 .rig-tab-close,
+.rig-tab-pin,
 .rig-tab-tool,
 .rig-meta-toggle,
 .rig-pane-tool,
@@ -3539,6 +3846,7 @@ body {
 .rig-inline-info-button::before,
 .rig-attachment-remove::before,
 .rig-tab-close::before,
+.rig-tab-pin::before,
 .rig-tab-tool::before,
 .rig-meta-toggle::before,
 .rig-pane-tool::before,
@@ -3567,6 +3875,7 @@ body {
    grip that resizes a panel at the bottom lies over the top 3 pixels of its
    strip: they are padding, so that the grip does not cover the controls. */
 .rig-tab-close,
+.rig-tab-pin,
 .rig-tab-tool {
   display: inline-flex;
   align-items: center;

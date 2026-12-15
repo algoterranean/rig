@@ -2,8 +2,9 @@
 
 Status: stages 1 to 6 of 7 are built (ALG-47 to ALG-52). Stage 7 is cancelled
 (ALG-53), because none of the three agents calls the methods that it would
-answer (section 16). The buffer tools over MCP (ALG-55) are section 28, and
-a git worktree for each session (ALG-58) is section 29.
+answer (section 16). The buffer tools over MCP (ALG-55) are section 28,
+a git worktree for each session (ALG-58) is section 29, and the background
+tasks of agents (ALG-227) are section 32.
 Section 26 says how what was built differs from what is
 described before it, what the vendors' agents did when the tool of stage 1
 was run against them, and what stage 2 measured. Section 20 names the ticket
@@ -290,7 +291,8 @@ A profile is a frozen data class. Three are built in.
 | `per_token` | `console-login` | `api-key` | `gemini-api-key` |
 | `providers` | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` | none | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_GENAI_USE_ENTERPRISE` |
 | `unguarded` | `bypassPermissions` | `agent-full-access` | none: no mode of it asks no permission (26.1) |
-| `busy` | `queue` | `queue` | `send` |
+| `busy` | `steer` | `steer` | `send` |
+| `clears` | `clear` | none | none |
 
 - `command` is the program and its arguments. `needs` names the vendor's own
   program that the adapter runs, and `env` points the adapter at the copy
@@ -311,7 +313,13 @@ A profile is a frozen data class. Three are built in.
   cloud provider to the provider's name. Section 8 uses both.
 - `unguarded` lists the modes in which the agent asks no permission. Rig
   never selects such a mode, and marks a session that is in one (section 13).
-- `busy` says what a prompt does while a turn is running (section 9.3).
+- `busy` says what a prompt does while a turn is running (section 9.3):
+  `queue`, `steer` or `send`. A profile that does not say has `queue`.
+- `clears` names the agent's commands that clear its context, without the
+  slash. A prompt that is one of them clears the conversation too (section
+  9.3). Claude's adapter does not offer `/clear` among its commands, and runs
+  it all the same; it says nothing when the context is cleared, so Rig knows
+  it by the prompt.
 - The title is plain text. Anthropic does not allow "Claude Code" in the name
   of another product's feature, so no command, option or heading in Rig uses
   it.
@@ -479,9 +487,44 @@ runs and while none does.
 
 A prompt that is submitted while a turn runs depends on the profile's `busy`
 field. With `queue`, the prompt is kept and shown as "queued", and is sent
-when the turn ends. `agent.unqueue` takes it back into the input cell. With
+when the turn ends. `agent.unqueue` takes it back into the input cell: the
+queued prompt that the cursor is on, or else the one that was queued last.
+In the Electron frontend each queued prompt has a button with the sign of
+stop at the lower right corner of its ground, on the row that says
+"· queued", which runs `agent.unqueue` on that prompt (ALG-219, asked for
+by the owner). A prompt that has been sent has no button. The terminal
+frontend draws no button, and the key does the same there. With
 `send`, the prompt is sent at once, which the Antigravity CLI treats as
-steering of the running turn.
+steering of the running turn. With `steer`, which Claude and Codex have, the
+prompt steers the running turn (ALG-220):
+
+- The agent must offer the extension `_session/steering`, with
+  `_meta.steering.supported` in its answer to `initialize`. `claude-agent-acp`
+  0.114.0 and `codex-acp` 2.14.1 do. Where an agent does not, the prompt is
+  queued.
+- The request `_session/steering` carries `sessionId` and `prompt`, with the
+  same content blocks as `session/prompt`, attachments included. It asks for
+  `_meta.steering.idleBehavior = "promptRequired"`.
+- When the answer is `injected`, the turn has taken the prompt in. It is
+  shown then, as a message of the user's, in its place among what the turn
+  says, with "· steered" after its words, where a queued prompt has
+  "· queued". No turn is started for it, and it has no snapshot (27.1).
+- When the answer is `promptRequired`, the turn ended before it could take
+  the prompt in. The prompt is queued, in the order in which the prompts were
+  submitted, and is sent as the next turn's prompt. So Rig starts every turn,
+  and each turn has its snapshot. An error queues it too, with a note that
+  says so.
+- Claude Code takes in a steered prompt only after an open permission request
+  is answered.
+- `M-<return>` (`agent.queue`) in the input cell queues the prompt whatever
+  the profile says. With no turn running, it sends it at once.
+
+A prompt that is a command named by the profile's `clears`, alone and with
+nothing attached, such as `/clear` to Claude, clears the agent's context. Rig
+clears the conversation when it sends that prompt, if no turn runs: the
+header stays, the prompt is the first entry under it, and the outline of the
+options sidebar has that one turn. What the agent no longer remembers is not
+shown (ALG-233). With words after it, the prompt is sent like any other.
 
 `agent.cancel` sends `session/cancel`. Rig then answers every waiting
 permission request of that session with the outcome `cancelled`, which the
@@ -601,13 +644,35 @@ being typed.
   as `yank` does (section 31).
   Section 17 describes the small change to `Minibuffer` that this needs.
 - The history list is `agent`, so `M-p` and `M-n` bring back earlier prompts.
-  It is kept in memory only. `rig/history.py` writes every named history to
+  So do the arrows, as at a shell's prompt (ALG-232): `<up>` on the cell's
+  first row goes back a prompt, and `<down>` on its last row comes forward
+  one. Elsewhere in the cell they move by a row. A prompt that is brought
+  back has the cursor at the end of its first line, so that the next `<up>`
+  goes on to the one before. Past the newest prompt is what was being typed
+  when `<up>` or `M-p` was first pressed, so that a draft is not lost. While
+  the cell holds a prompt as it was brought back, the arrows go on through
+  the prompts even where it has candidates, as `/compact` does; once it is
+  changed, they choose among the candidates again.
+  The list is kept in memory only. `rig/history.py` writes every named history to
   `history.json` while `history_persist` is on, which is the default, and a
   prompt is part of a conversation (A10). Section 17 describes the change
   that keeps this list out of the file. The prompt area uses the same list,
   so the same holds there.
 - The completer offers the agent's commands after a `/` at the start, and
   the project's files after an `@`.
+- A command and a reference are drawn in the face `agent-reference`, bold
+  on a tint above the cell's ground, as they are typed (ALG-224). The
+  command is a `/` at the very start and the rest of its word, and only a
+  command that the agent offers (`available_commands_update`) is drawn so.
+  The references are the tokens that name a file or a kept selection,
+  read by `Prompt.references`, which is what the content blocks are made
+  from: what is drawn is what is sent (section 26.5). A `/` or an `@` that
+  names nothing is sent as words, and is drawn as words. The faces are
+  worked out again from the whole text on each change (`Minibuffer.faces`),
+  and again when the agent's commands change. The prompt area, where there
+  is no cell, draws them in the same way, and the user's message in the
+  conversation keeps them where they were (`Entry.marked`). The owner chose
+  each of these on 2026-12-14.
 - `C-c C-c` cancels the turn, and the keys of section 11 answer a permission
   request, so that neither needs the cursor to leave the cell.
 - In a frontend that cannot draw an embedded minibuffer, and whenever
@@ -626,10 +691,11 @@ verify, and the prompt area is the fallback if it does not hold.
 | `agent.new` | `C-c i n` outside a conversation too | Asks which agent, and starts a session in this project. |
 | `agent.show` | `C-c i s` outside a conversation too | Shows this project's conversation, asking which when there are several, and starting one when there is none. |
 | `agent.next_waiting` | `C-c i a` outside a conversation too | Goes to the session that has waited longest, in whatever project it is (`doc/SUPERVISION.md`, section 5). |
-| `agent.send` | `<return>` in the input cell | Sends the prompt. |
+| `agent.send` | `<return>` in the input cell | Sends the prompt. While a turn runs, it steers the turn, is queued or is sent at once, as the profile's `busy` says (9.3). |
+| `agent.queue` | `M-<return>` in the input cell | Sends the prompt when the turn that runs has ended. |
 | `agent.prompt` | `i` | Moves to the input cell, or asks in the prompt area. |
 | `agent.cancel` | `C-c C-c` | Cancels the turn. |
-| `agent.unqueue` | `C-c C-u` | Takes the queued prompt back into the input cell. |
+| `agent.unqueue` | `C-c C-u` | Takes a queued prompt back into the input cell: the one that the cursor is on, or else the last. The button of a queued prompt runs it on that prompt. |
 | `agent.allow`, `agent.allow_always` | `a`, `A`; `C-c C-a` in the cell | Answers the oldest permission request. |
 | `agent.reject`, `agent.reject_always` | `r`, `R`; `C-c C-r` in the cell | Answers the oldest permission request. |
 | `agent.answer` | `C-c i y` outside a conversation too | Asks about the oldest permission request in the prompt area, from any buffer. |
@@ -695,7 +761,7 @@ are drawn as they are.
 | M2 | The parser is that of the preview, `rig/markdown.py`. A piece of text that it gives has its line and its offset, so everything on a line of a paragraph or a heading that is not in such a piece is markup, and is hidden. | No second parser to keep. CommonMark's rules for emphasis are not simple, and a parser of its own here would differ from the preview's. |
 | M3 | Bold, italic, struck-out text, code, headings, links, lists, task lists, quotes, rules and code blocks are drawn. A table and maths in TeX are typeset by a frontend that can (M12, M13). HTML is left as it was written. | A table whose pipes were hidden would lose its columns, so a table is drawn whole or as written, and never in between. |
 | M4 | A list keeps its indent and its numbers. A bullet `-`, `*` or `+` is drawn as `•`, a task's box as `☐` or `☑`, a quote's `>` as `▎`, and a rule as a line of `─`. A heading's `#`s and the fences of a code block are hidden, but for the name of the block's language. | What is hidden takes no room, and what stands for a mark takes one column, so the text stays where it was written in the line. |
-| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it is a hand (the face `clickable`, which every theme has, sets `pointer`) and shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`; any other address is refused with a message. A right click shows a menu: open the link, copy its address, copy its text. | The user asked for both (section 24, question 10). The agent chooses the address, so only a web address is opened: a `file:` address, a `javascript:` one or an application's own scheme is not. |
+| M5 | A link is drawn in the face `link` and its address is hidden. The span has `help`, which is the address, and the pointer over it is a hand (the face `clickable`, which every theme has, sets `pointer`) and shows the address. A click, or `<return>` on it, opens the address in the system's browser (`browse_url`, `rig/std/links.py`) if its scheme is `http` or `https`. A right click shows a menu: open the link in the browser, copy its address, copy its text. A name of a file is a link to the file when the file exists, and is otherwise left as it was written (`rig/agent/filelinks.py`). The names are those in code (`` `doc/ACP.md` ``) and the addresses of Markdown links that are not web addresses (`[the doc](doc/ACP.md)`). A relative name is looked up in the session's directory, the project's root or the session's worktree. An absolute name, or one that begins with `~`, is looked up where it says. A directory is not a link. A name may end in a line, and a column: `rig/window.py:160`, `rig/window.py:160:5`, or `#L160` in an address. Such a link is drawn as a web address is, with the file's path in `help`. A click, or `<return>`, opens the file in Rig at that line, and a right click shows the menu for a file: open the file, copy its path, copy the text. Each item of the two menus is also a command, which acts on the link at the cursor: `agent.open`, `agent.copy_link_address` (the address, or the file's path) and `agent.copy_link_text` (doc/INTERFACE.md X16). A name is looked up once, when its line has ended, away from the loop. The answer is kept with the message, and the message is drawn again when a file is found. Any other address, such as `file:`, `javascript:` or an application's own scheme, is refused with a message. | The user asked for both kinds of link (section 24, question 10). The agent chooses the address, so the system runs nothing that it names: a web address goes to the browser, and a file is only read, into a buffer of the editor. A `file:` address is still refused, because it could name a program. A name is looked up once, because a message is drawn again as each piece of it arrives (M10). A file that the agent makes after it names the file is not linked: the user chose that (section 24, question 10). |
 | M6 | A picture is not drawn. Its description is shown between brackets in the face `link`. | As M5: no address is fetched. |
 | M7 | A message is cut into **chunks** at blank lines, and each chunk is parsed on its own and remembered, by its text. A blank line in a fenced code block does not cut, nor does one before an indented line, which may go on with the list above it. | A message arrives in pieces and is drawn again for each (10.3). A piece changes the last chunk alone, so the cost of drawing is that of the last chunk, and not of the whole message. |
 | M8 | Where a message was cut is kept with its entry (`Entry.chunks`), and only the lines that arrived since are looked at. | A message of megabytes is not looked at whole for each piece (F15). |
@@ -714,7 +780,14 @@ of the lines of a code block, a `line` face), `agent-quote`,
 selected or searched in place (M12). A link is not followed (M5).
 The code in a code block is coloured by the Markdown grammar's injections
 where the grammar is built, and not otherwise. The mode is still derived
-from `MarkdownMode`, so the grammar's colours are laid under these faces.
+from `MarkdownMode`, so the grammar's colours are laid under these faces,
+but only on the lines of an answer's code block (`code_colours` in
+`rig/std/agent.py`). Nothing else in the conversation has the colours of
+the grammar or of the scanner, which parse the whole conversation as one
+Markdown file: a fence in a prompt, a command or a tool's output that
+nothing closed made all that followed it a code block, in the face
+`string` (ALG-225). So code in a line, and a code block where the grammar
+is not built, are in `agent-code` and `agent-code-block` alone.
 
 ### 10.8 How a conversation looks in the Electron frontend
 
@@ -732,6 +805,15 @@ for by the user, after the Markdown of 10.7.
   in a tool's line the command that is run or the words in quotes. A
   face's `family` may name a generic family, such as `system-ui` or
   `monospace`, which is then not quoted.
+- **A command is coloured as a shell script.** The command of a tool call
+  that runs one is in the faces that the mode `shell` gives it, over
+  `agent-literal`: its strings, comments, variables and builtins in the
+  theme's faces of syntax, from the parse tree of `bash` where the grammar
+  can be loaded and from the mode's table otherwise. The user asked for it
+  in ALG-231. A command longer than 10,000 characters is not coloured
+  (`COMMAND_COLOURS`). A tool call's line is not Markdown: its span is
+  `plain` (ENGINE 5.4), so the colours of the mode's Markdown are not laid
+  under it, and the backticks and stars of a command are not code or bold.
 - **No headings and no dots.** A message has no line that names who said
   it, and nothing is drawn before it. The user's messages are on a ground
   of their own, which sets them apart. Each message once began with a
@@ -786,7 +868,8 @@ manner, in a section below the parent".
   drawn before the text and is not in the buffer; a click on it is a click
   on the line. The line is in the text's colour, as what a click opens is;
   a status after it is dim, as what is only said is (doc/CONSISTENCY.md
-  stage 2).
+  stage 2). Each verb of the line is bold, in the face `agent-tool-name`,
+  so that what the tools did is found at a glance: "▸ **Ran** 2 commands".
   The verbs are those of the tool calls that have finished. Where a group
   worked on one file, the line names it; where on several, it counts them.
   Commands, searches, pages fetched and other tools are counted. A status
@@ -796,9 +879,20 @@ manner, in a section below the parent".
 - **Open**, with a click on its line or `<return>` there, it is the line
   and under it a box, on the ground of the face `agent-tool-box`, rounded
   at its top and its bottom, with a rule between its rows. Each tool call is
-  a row of the box: "▸ Edited demo.txt +2", its verb dim and the rest in
-  the text's colour. A command is in the font of
+  a row of the box: "▸ Edited demo.txt +2", its verb bold, in the face
+  `agent-tool-name`, and the rest in the text's colour. The bold word is
+  the tool: its verb, or, for a tool of the kind `other`, whose verb is
+  only "Used", the tool's own name, which is its title, and "Used" is dim:
+  "Used **ToolSearch**". A command is in the font of
   fixed widths, as are the words in quotes of another title.
+- **A long title is cut.** The user asked for this: "I don't need to see
+  the full command in the main chat unless I click on it to expand and view
+  the entire command; trim the initial displayed command to 1 or 2 lines"
+  (ALG-230). A tool call's line, the line of a group of one or a row of a
+  box, shows at most 160 characters of its title, about two lines, and
+  ends in "…" where it is cut (doc/INTERFACE.md T6). Opened, it shows the
+  whole title. A tool call that a request waits on is open, so the whole
+  command is read before it is allowed.
 - **A tool call's row opens** its details, under it in the box: the
   options of a request that waits on it, the file it worked on (a click
   opens the file at the line), the files it changed under unsaved text,
@@ -1467,8 +1561,6 @@ date.
   token first, and an agent is not given the token (ENGINE.md section 4.1).
   That section also lists what the token does not protect against.
 - **Checks after a turn**, with the failures offered to the agent.
-- **Steering** a running turn of Claude or Codex. Their adapters have an
-  extension for it, `_session/steering`, whose parameters were not read.
 - **Subagents** shown as sessions of their own, and plans with identifiers.
 - **Several agents at work in one project at once**, each in a git worktree,
   were not in this plan. Section 29 is their design (ALG-58).
@@ -1514,7 +1606,16 @@ Each has the default that this document was written with.
     user: "clicking on a link provided by the model should open a browser
     to that URL", and "right clicking on a URL should open a context menu
     with some options (like copy URL)". Only `http` and `https` addresses
-    are opened.
+    are opened. On 2026-12-14 (ALG-223) the user asked that a file named in
+    an agent's message be a link: "literal references in model responses
+    that refer to a file should be hyperlinked so that the user can click
+    on the files and view them. verify the file exists to determine that
+    there should be a hyperlink." The user chose the names in code and in
+    the addresses of Markdown links, and not bare names in the text. A name
+    is looked up in the session's directory, and an absolute name wherever it
+    is. It is looked up once, when the message is drawn. A line is part of a
+    name. A right click shows a menu for the file. A directory is not a
+    link.
 
 ## 25. Sources
 
@@ -1627,7 +1728,8 @@ removed in these runs.
   category `collaboration_mode`, which the schema does not list. Both are
   read without an error.
 - Claude advertises `_meta.claudeCode.promptQueueing`, which agrees with
-  `busy: queue` in its profile. Antigravity sends its capabilities under
+  `busy: queue` in its profile, which was its value until ALG-220 made it
+  `steer` (9.3). Antigravity sends its capabilities under
   both `sessionCapabilities` and `session_capabilities`.
 - `agy acp` has the flag `--dangerously-skip-permissions`. Rig never passes
   it (section 7.3).
@@ -2359,6 +2461,9 @@ the text, the selections that were kept, and which files exist.
 - A name with white space in it is written between double quotes, as in
   `@"my notes.txt"`. Both commands and the completer of the input cell write
   it so.
+- `Prompt.references` reads the tokens, and the content blocks, the
+  previews over the input cell (section 31.5) and the face of a reference in
+  the cell (section 10.4) are all made from what it finds.
 - `agent.add_selection` puts a token such as `@rig/git.py:10-20` in the
   input cell, and the session keeps the text under that token. The text is
   sent if the token is still in the prompt. A token of that form that was
@@ -2428,8 +2533,17 @@ and the marks in the gutter up to date.
 plan. An entry is only ever added at the end of a conversation, and what a
 turn still says must go above a prompt that waits.
 
-- Several prompts can be queued. `agent.unqueue` takes back the one that was
-  queued last, and puts it in front of what is typed in the input cell.
+- Several prompts can be queued. `agent.unqueue` takes back the one that the
+  cursor is on in the conversation, or else the one that was queued last,
+  and puts it in front of what is typed in the input cell. Each queued
+  prompt has a key, which `Session.queued_keys` holds in the order of
+  `Session.queued`. The button of a prompt names the conversation and the
+  key, not the place in the queue, so a click that arrives after an earlier
+  prompt was sent still takes the prompt that it was on; a click on a
+  prompt that has been sent says so and takes nothing (ALG-219).
+- The prompt is put back into the input cell and is not thrown away, so
+  that a click by mistake loses neither the words nor the attachments
+  (AT14). P7 asks for this: undo is better than a question.
 - The oldest queued prompt is sent when the turn ends, whatever the stop
   reason was, and the others wait for its turn. A turn that the user
   cancelled also ends, so `agent.unqueue` comes before `agent.cancel` for a
@@ -2768,8 +2882,8 @@ Rig's own repository and about 0.4 seconds in a repository of a hundred
 thousand files, because nothing is read that did not change. `agent.cancel`
 during the wait ends the turn before the prompt is sent.
 
-A prompt that is sent while a turn runs (`busy = send`) steers that turn,
-and no snapshot is made for it. The option `agent_snapshot`, which is on by
+A prompt that is sent while a turn runs (`busy = send`, or `steer` where the
+turn took it in) steers that turn, and no snapshot is made for it. The option `agent_snapshot`, which is on by
 default, turns the snapshots off. A project's settings file cannot set it:
 a repository must not be able to turn off what lets its changes be taken
 back.
@@ -2978,7 +3092,7 @@ decided while building.
   snapshot. The list says which file git could not read.
 - **A repository inside the project that is not a submodule** is left out
   of a snapshot. It has its own history.
-- **A prompt that would steer a turn** (`busy = send`) is queued while that
+- **A prompt that would steer a turn** (`busy = send` or `steer`) is queued while that
   turn still waits for its snapshot, so that the two prompts arrive in
   their order.
 - **The list is shown with the role `output`**, as `agent.list` was until
@@ -4249,3 +4363,291 @@ saying 'attached:pasted-1.png'".
   `tests/test_agent_transcript.py` for the drawing and a loaded prompt,
   and `tests/test_agent.py` for what the frontend is told and for a click
   that enlarges a picture.
+
+## 32. Background tasks of agents
+
+The owner asked on 2026-12-14 (ALG-227): "have the agent mode display a
+progress bar for background tasks. preferably with information on their
+cpu/gpu/ram consumption and ETA. we need visibility into all background
+tasks."
+
+An agent often starts work that goes on after its tool call has ended: a
+test suite, a build, the smoke test, a server. Today the conversation shows
+such work only as a tool call's line, such as "Ran 2 commands". The user
+cannot see what runs, how far it has come, what it costs the machine, or
+when it will end.
+
+Status: built (ALG-227), in the four stages of 32.11. 32.13 says how what
+was built differs from what is described before it.
+
+### 32.1 Decisions
+
+The owner answered the questions of ALG-227 on 2026-12-14. BT1 to BT5 are
+those answers. The others are my defaults, which the owner has not
+confirmed.
+
+| # | Decision | Reason |
+|---|---|---|
+| BT1 | The tasks are listed in a panel of the options sidebar, under the outline. Each task that Rig can tie to a tool call also has a line under that tool call in the conversation. | The owner's answer. The panel is the one place that lists every task. The line is where the user looks while they read the conversation. |
+| BT2 | Rig finds the tasks in the processes under each agent's process. It does not offer the ACP capability `terminal`, and does not run the agents' commands itself. | The owner's answer. The agents keep their own tools for commands, and `client_capabilities` is not changed (32.2). |
+| BT3 | The time left is guessed from how long the same command took before, when its own output does not say how far it has come. A task whose output says so has a bar from that. | The owner's answer. Most commands print nothing that Rig can read, and most of an agent's commands run many times. |
+| BT4 | Each task has a button that stops it. | The owner's answer. |
+| BT5 | The GPU is shown as the whole machine's use, once, at the top of the panel. | The owner left the default. The use of the GPU by one process cannot be read on macOS without the rights of the administrator. |
+| BT6 | The panel lists the tasks of every session of every project, grouped by session. A group's heading names the session and, when it is not the current project's, the project. | The owner asked for "all background tasks". |
+| BT7 | A task is a shell that an agent started with `-c` (`sh`, `bash`, `zsh`, `dash`, `fish`), with every process under it. Its figures are the sums over those processes. A task is listed once it has run for a second. | Claude Code and Codex both run each command in a shell with `-c` (32.2). A command that ends within a second is not worth a row (INTERFACE F5), and a hook of Rig's own ends within that. |
+| BT8 | A task that Rig has seen is followed while its process lives, even when it is no longer under the agent's process: after its session has ended, for example. | A server that outlives its session is a task that the user most needs to see. |
+| BT9 | Stopping a task asks nothing. The message after it says what was stopped. | A command can be run again, so nothing is lost that cannot be had back (INTERFACE F6, P7). |
+| BT10 | Rig reads the processes with `ps`, and the GPU with `ioreg` on macOS and `nvidia-smi` on Linux. It adds no package to its dependencies. On Windows the panel says that Rig cannot list the processes there. | `pyproject.toml` has no dependencies, and `psutil` would be the first, with code that is compiled. `ps -A` takes 40 ms on the owner's machine. |
+| BT11 | The word is "background task", added to the glossary of CONSISTENCY 7. The panel's heading is "Background tasks". | The owner's own words. "Command" means a command of Rig's in the interface, and "process" speaks of Rig's workings (INTERFACE W7). |
+
+### 32.2 How Rig finds the tasks
+
+Rig starts each agent as a child process (`Session.pid`). Under it are the
+agent's own program, its MCP servers, and a shell for each command that it
+runs. On the owner's machine the tree of a Claude session is this:
+
+```
+node claude-agent-acp                 Session.pid
+└── claude --output-format stream-json …
+    ├── /bin/zsh -c source …/snapshot-zsh-….sh … && eval 'npm test' < /dev/null && pwd -P >| …
+    │   └── node …/npm test
+    │       └── …
+    └── node some-mcp-server
+```
+
+`codex-acp` runs a command as `bash -lc 'npm test'`, inside `sandbox-exec`
+on macOS.
+
+- **Sampling.** Every two seconds, while any session is alive or a task is
+  followed (BT8), Rig runs `ps -A -o pid=,ppid=,pcpu=,rss=,etime=,time=,args=`
+  in the background and reads its output. A line that does not begin with
+  the six numbers continues the line before it, because a command's
+  arguments can hold a newline.
+- **The tasks.** Under each live session's process, the topmost processes
+  that are shells with `-c` are the tasks (BT7). A process under a task is a
+  part of it, even when it is a shell too.
+- **The command.** The command is read back out of the shell's arguments:
+  the word after `eval` for Claude Code, and what follows `-c` (or `-lc`)
+  otherwise, unquoted with `shlex`. A task is named by its command.
+- **The tool call.** A task is tied to a tool call of its session whose kind
+  is `execute` and whose title, without the backticks that
+  `claude-agent-acp` puts around it, is the task's command. The latest such
+  call is taken. Once a task is tied, it stays tied. A task that is tied to
+  no tool call is still listed.
+- **Its output.** When the tool call's text says `Output is being written
+  to: PATH`, which Claude Code says of a command that it runs in the
+  background, Rig reads the last 4 KiB of that file at each sample. For a
+  tool call of `codex-acp`, the output is what the tool call's updates sent
+  (`Entry.terminal`).
+- **The end.** A task ends when its shell is no longer in the table.
+
+### 32.3 The figures
+
+| Figure | How it is worked out | Written |
+|---|---|---|
+| CPU | The CPU time (`time`) of each process of the task, less what it was at the sample before, over the time between the samples, summed over the task. A process that is new since the last sample counts with its `pcpu`. One core is 100%. | "CPU 140%" |
+| Memory | The resident memory (`rss`) of the processes of the task, summed. | "312 MB", "1.2 GB" |
+| Time run | The shell's `etime`. | "1m 20s", as `transcript.elapsed` writes the length of a turn. |
+| Progress | The last of these in the last five lines of the output: a percentage, `[ 45%]` or `45%`, or else a count between brackets, `[12/40]` or `(12/40)`. A bare `12/40` is not read, because a date or a path has that shape. | "45%" |
+| Time left | From the progress, when there is one and the task has run 5 seconds: the time run times (1 − p) / p. Otherwise from the earlier runs (BT3): the median of the last five runs of the same command, less the time run. | "about 40s left" |
+| GPU | The whole machine's: `Device Utilization %` of `ioreg -r -d 1 -c IOAccelerator` on macOS; `nvidia-smi --query-gpu=utilization.gpu` on Linux, or `gpu_busy_percent` of a card in `/sys/class/drm`. Read at each sample. | "GPU 23%" |
+
+- **The earlier runs.** When a task ends, its time run is kept under its
+  command, with the spaces in the command made single. The last five runs
+  of each command are kept, for the 200 commands that ran last, in
+  `agent-tasks.json` in Rig's cache directory (`paths.cache_dir()`), which
+  is written at most once in ten seconds.
+- **The bar.** A task with progress has a bar of that share. A task with
+  earlier runs and no progress has a bar of the time run over the median,
+  which stops at 99%: the bar is a guess, and the words say so ("about").
+  A task that has run longer than the median says "longer than the usual
+  2m", and its bar stays at 99%. A task with neither has no bar, and says
+  only how long it has run.
+
+### 32.4 The panel
+
+The panel is in the options sidebar, under the outline (WORKSPACE 5.6). It
+is shown while any session is alive or any task is followed, and hidden
+otherwise. The terminal frontend has no sidebars, and lists the tasks with
+`agent.background_tasks` (32.7).
+
+From the top:
+
+1. The heading "Background tasks", with a count of the tasks at its right
+   in `dim` while there is one (T3: the count is not bold, because it does
+   not need attention).
+2. "GPU 23%", at the right of a line of its own, in `dim`, with the tooltip
+   "The whole machine's use of the GPU". Left out where the GPU cannot be
+   read, and while there is no task.
+3. A group for each session that has a task, in the order of the
+   sessions: a heading in `dim`, "claude<2>", or "claude<2> · other-project"
+   for a session of another project. A task that is followed after its
+   session ended (BT8) is in a group "Ended sessions".
+4. Two lines for each task:
+   - its command, cut at its end, with the whole command in its tooltip
+     (T6), and at its right a button with the icon `stop` and the tooltip
+     "Stop npm test";
+   - its figures in `dim`, small, with tabular figures (T4): "CPU 140% ·
+     312 MB · 1m 20s · about 40s left". Under them is its bar, when it has
+     one: 3 pixels high, its track in `divider`, its fill in `info`.
+5. With no task: "No background tasks" (INTERFACE X5).
+
+On Windows the only line is "Rig cannot list processes on Windows".
+
+A click on a task's command shows its conversation, with the cursor on its
+tool call (`agent.show_background_task`). A click on the stop button runs
+`agent.stop_background_task` with the task's process (32.5). The panel is
+as tall as its rows, up to a third of the sidebar, and scrolls beyond that.
+
+### 32.5 Stopping
+
+`agent.stop_background_task` sends `SIGTERM` to every process of the task,
+from the shell down, and `SIGKILL` to those that still live three seconds
+later. The message says "Stopped npm test". The engine stops only a process
+that is a task in its last sample, so that a frontend cannot name any
+other. Given no process, the command asks for a task in the prompt area,
+with each task's command as a choice. That is the way from the keyboard and
+from the terminal frontend (INTERFACE P2).
+
+The agent sees its command end as if it had failed. Claude Code says so in
+its next turn, and the user's message is the place to say why.
+
+### 32.6 The line under a tool call
+
+A tool call that a task is tied to has a line under it while the task
+runs: "Running · CPU 140% · 312 MB · 1m 20s · about 40s left". It is drawn
+as the line that says how long a turn took (`Entry.took`), above that line
+when there is one, and is not in the conversation's text. It goes when the
+task ends. Under the line of a group of tool calls that is folded, each
+task of the group has a line that names its command: "Running npm test ·
+CPU 140% · …".
+
+### 32.7 The protocol and the commands
+
+Engine to frontend, in `redraw`:
+
+`["background", {"heading", "count", "gpu", "gpu_title", "groups", "empty"} or null]`
+
+- `groups` is a list of `{"title", "rows"}`, and a row is `{"id", "name",
+  "title", "detail", "bar", "stop", "session", "tool"}`. `id` is the shell's
+  process, `name` the command as the row shows it and `title` the whole of
+  it, `detail` the line of figures, `bar` a share from 0 to 1 or `null`,
+  and `stop` the stop button's tooltip. `session` and `tool` name the
+  conversation and the tool call that a click shows, or are `null`.
+- `empty` is "No background tasks", or the line for Windows, while there is
+  no task, and `null` otherwise.
+- The event is `null` while the options sidebar is hidden, and while no
+  session is alive and no task is followed. It is sent again when the
+  sample changes it, which is at most every two seconds.
+
+Commands:
+
+| Command | Does |
+|---|---|
+| `agent.background_tasks` | Lists every task, with its figures, as the choices of the prompt area, in both frontends. The one chosen is shown in its conversation. |
+| `agent.stop_background_task` | Stops a task (32.5). |
+| `agent.show_background_task` | Shows a task's tool call in its conversation: what a click on a row runs. |
+
+### 32.8 Changes elsewhere
+
+- `rig/agent/background.py`, new: the reading of `ps`, `ioreg` and
+  `nvidia-smi`, the tasks, the figures, the earlier runs, and the sampler.
+  Everything but the sampler is a pure function, tested without a process.
+- `rig/std/agent.py`: the commands, and the start of the sampler with the
+  first session.
+- `rig/workbench.py`: the event `background`.
+- `rig/agent/transcript.py` and `rig/agent/session.py`: the line under a
+  tool call (32.6).
+- The Electron frontend: `backgroundpanel.ts`, with a pure function that
+  works out the rows; the symbol `stop` in `icons.ts`, which the set did
+  not have.
+- `doc/WORKSPACE.md` 5.6 and the table of redraw events,
+  `doc/INTERFACE.md` L1 (the options sidebar now holds something of every
+  project), and the glossary of `doc/CONSISTENCY.md` 7.
+
+### 32.9 Limits
+
+- A command that an agent runs in some other way than through a shell with
+  `-c` is not found. Claude Code's own search (`rg`) is such a command, and
+  it ends within a second.
+- An MCP server that an agent starts through a shell with `-c` is listed
+  as a task. None of the servers that the owner uses starts so.
+- A task is tied to its tool call by its command. Two tool calls with the
+  same command, of which the earlier still runs, cannot be told apart, and
+  the later is taken.
+- The figures are two seconds old at most. A task that ends within two
+  seconds of its first second may not be seen.
+- The time left from earlier runs is wrong for a command whose length
+  changes with its input, such as a test run of one file and then of all.
+  The command is the same only when its words are.
+
+### 32.10 Facts to verify
+
+| # | Fact | How |
+|---|---|---|
+| F27 | `claude-agent-acp` titles a Bash tool call with its command in backticks. | A session that runs a command; the log of the session. |
+| F28 | Claude Code's answer to a command run in the background names its output file with `Output is being written to:`. | The same session, with a command that runs in the background. |
+| F29 | `codex-acp` runs a command in a shell with `-c` that is under its own process. | A Codex session that runs `sleep 30`, and `ps`. |
+| F30 | `ps -A -o …,time=,args=` gives the same columns on Linux (procps) as on macOS. | The CI's runner, by the test of the reading of `ps`. |
+
+### 32.11 Stages
+
+1. This design. Changes to WORKSPACE 5.6, INTERFACE L1 and CONSISTENCY 7.
+2. The engine: `rig/agent/background.py`, the event, and the commands,
+   with unit tests of the reading and the figures, and an integration test
+   of the event with a session whose agent runs `sleep`.
+3. The panel in the Electron frontend, with its unit test and a smoke
+   check that it is under the outline.
+4. The line under a tool call (32.6).
+
+### 32.12 How it is checked
+
+- Unit: the reading of `ps` (with a line that a newline split, and the
+  formats of `etime` and `time` on both systems), the topmost shells, the
+  command read back from Claude Code's and Codex's shells, the progress in
+  output, the time left from progress and from earlier runs, the words of
+  the figures, and the rows that the frontend draws.
+- Integration: a session of the scripted agent that starts `sleep 30` in a
+  shell; the event lists it under its session, and
+  `agent.stop_background_task` ends it.
+- End to end: the smoke test shows the panel under the outline, with a
+  task, and a click on its stop button ends it.
+
+### 32.13 As built
+
+- `rig/agent/background.py` holds everything of 32.2 and 32.3. Its pure
+  functions are `processes` (the reading of `ps`), `clock`, `children`,
+  `subtree`, `shell_command`, `tasks_under`, `progress_of`, `outlook`,
+  `memory`, `gpu_of`, `tie` and `output_file`. `Sampler` keeps the tasks:
+  `take` brings them up to date from one table of processes, `describe`
+  gives the event, `stop` stops a task, and `sample` runs `ps` and reads
+  the GPU. A process whose id was a task's, with other arguments, is
+  another task, and the earlier one has ended.
+- `rig/std/agent.py` keeps one `Sampler` (`background_tasks()`). The hook
+  `agent_session_changed` starts its loop, a task of the engine named
+  "background tasks of agents", which the status bar does not list. The
+  loop ends when no session is alive and no task is followed, and the next
+  session starts it again.
+- `Entry.running` holds the command and the figures that are said below a
+  tool call (32.6). `Session.redraw` draws an entry again; the loop calls
+  it for each tool call whose line changed in a sample.
+- `rig/workbench.py` sends `background` from the sampler as it sends
+  `context`, only when it has changed.
+- The Electron frontend draws the panel in `backgroundpanel.ts`. The
+  command's name and the stop button are buttons, so that each is a stop of
+  the keyboard's focus; the bar has the role `progressbar`. The panel's
+  border at its top is `divider` (SH2).
+- Tests: `tests/test_agent_background.py` (the reading, the figures, the
+  sampler, stopping), `tests/test_agent_transcript.py` (the line below a
+  tool call and below a closed group), the test of the panel in
+  `tests/test_agent.py` with the scripted agent's turn `background`, which
+  runs `sleep` in a shell as Claude Code does, and
+  `frontend/test/backgroundpanel.test.ts`. The smoke test checks that the
+  panel is under the outline with a stop button of at least 24 pixels, and
+  that a click on it ends the task.
+- F28 is verified: on 2026-12-14, Claude Code answered a command that it
+  ran in the background with "Output is being written to:
+  /private/tmp/claude-501/…/tasks/bi0jy2b5b.output". F27, F29 and F30 are
+  not verified yet.
+- Not built: the terminal panel's agents (doc/ACP.md 15) are not sampled,
+  because Rig did not start their processes. Their tasks are not listed.

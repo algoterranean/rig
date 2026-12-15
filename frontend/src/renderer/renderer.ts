@@ -49,7 +49,7 @@ interface Host {
   pathsOf(files: File[]): string[];
   chooseDirectory(): Promise<string | null>;
   chooseFiles(title: string): Promise<string[] | null>;
-  contextMenu(items: { id: string; label: string }[]): Promise<string | null>;
+  contextMenu(items: { id: string; label: string; key?: string; enabled?: boolean; separator?: boolean }[]): Promise<string | null>;
   reveal(path: string): void;
   bell(): void;
   platform: string;
@@ -514,16 +514,20 @@ rpc.onRequest("layout.viewport", (view) => withView(view, (v) => Promise.resolve
 // -- what only the main process can do (FRONTEND 8.4, 10) --------------------------
 
 // A menu at the pointer that the engine asks for, such as a link's in a
-// conversation: its items are an id and a label, and the answer is the id of
-// the one chosen, or null.
+// conversation or a tab's: its items are an id and a label, with the key that
+// runs the same command and whether it can be chosen now, or a line between
+// groups.  The answer is the id of the one chosen, or null.
 rpc.onRequest("ui.context_menu", (items) => {
-  const offered = Array.isArray(items)
-    ? (items as unknown[]).flatMap((item) => {
-        const { id, label } = (item ?? {}) as { id?: unknown; label?: unknown };
-        return typeof id === "string" && typeof label === "string" ? [{ id, label }] : [];
+  type Item = { id: string; label: string; key?: string; enabled?: boolean; separator?: boolean };
+  const offered: Item[] = Array.isArray(items)
+    ? (items as unknown[]).flatMap((item): Item[] => {
+        const { id, label, key, enabled, separator } = (item ?? {}) as Record<string, unknown>;
+        if (separator === true) return [{ id: "", label: "", separator: true }];
+        if (typeof id !== "string" || typeof label !== "string") return [];
+        return [{ id, label, ...(typeof key === "string" ? { key } : {}), ...(enabled === false ? { enabled: false } : {}) }];
       })
     : [];
-  return offered.length > 0 ? host.contextMenu(offered) : Promise.resolve(null);
+  return offered.some((item) => !item.separator) ? host.contextMenu(offered) : Promise.resolve(null);
 });
 
 rpc.onNotification("clipboard.set", (which, content) => {
@@ -561,6 +565,7 @@ rpc.onNotification("ui.focus", (what) => {
   if (what === "git") workbench.focusGit();
   if (what === "pulls") workbench.focusPulls();
   if (what === "outline") workbench.focusOutline();
+  if (what === "linear") workbench.focusLinear();
 });
 // `view.fold_outline_rows`: the rows at the top of the outline fold, or unfold.
 rpc.onNotification("ui.fold_outline_rows", () => workbench.outline.foldTopRows());
@@ -569,7 +574,7 @@ input.intercept = (event) => {
   if (mediaOverlay.key(event)) return true;
   const settingsKey = settingsView.key(event);
   if (settingsKey !== false) return settingsKey;
-  return workbench.git.key(event) || workbench.pulls.key(event) || workbench.files.key(event) || workbench.outline.key(event);
+  return workbench.git.key(event) || workbench.pulls.key(event) || workbench.linear.key(event) || workbench.files.key(event) || workbench.outline.key(event);
 };
 // A press of the mouse anywhere is the end of both.  (A click in either
 // gives it the keyboard again: that comes after the press.)
@@ -579,6 +584,7 @@ window.addEventListener(
     workbench.files.setActive(false);
     workbench.git.setActive(false);
     workbench.pulls.setActive(false);
+    workbench.linear.setActive(false);
     workbench.outline.setActive(false);
   },
   true,

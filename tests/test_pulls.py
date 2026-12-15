@@ -138,11 +138,14 @@ def test_gh_is_looked_for_where_homebrew_puts_it(
     assert pulls.find_gh() == str(program)
 
 
-def test_the_shares_of_the_height_are_three_numbers_above_nothing() -> None:
-    assert details_split([2, 1, 1]) == [1.5, 0.75, 0.75]
-    assert details_split([1, 1, 1]) == [1.0, 1.0, 1.0]
-    for wrong in (None, [1, 1], [1, 0, 1], [1, -1, 1], ["a", 1, 1], 5, [float("inf"), 1, 1]):
-        assert details_split(wrong) == [1.0, 1.0, 1.0]
+def test_the_shares_of_the_height_are_four_numbers_above_nothing() -> None:
+    # One for each pane of the details sidebar: files, git, pull requests, Linear.
+    assert details_split([2, 1, 1, 0]) == [1.0, 1.0, 1.0, 1.0]
+    assert details_split([5, 1, 1, 1]) == [2.5, 0.5, 0.5, 0.5]
+    assert details_split([1, 1, 1, 1]) == [1.0, 1.0, 1.0, 1.0]
+    for wrong in (None, [1, 1, 1], [1, 0, 1, 1], [1, -1, 1, 1], ["a", 1, 1, 1], 5):
+        assert details_split(wrong) == [1.0, 1.0, 1.0, 1.0]
+    assert details_split([float("inf"), 1, 1, 1]) == [1.0, 1.0, 1.0, 1.0]
 
 
 # -- integration -----------------------------------------------------------------------

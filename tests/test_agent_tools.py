@@ -34,7 +34,7 @@ from test_agent import (
     wait_for,
 )
 
-from rig.agent import mcp, tools
+from rig.agent import connections, mcp, tools
 from rig.testing import running_engine
 from rig.testing.headless import HeadlessUI
 
@@ -484,3 +484,54 @@ def test_the_option_keeps_the_tools_from_an_agent(
     new = next(m for m in recorded(record) if m.get("method") == "session/new")
     assert new["params"] == {"cwd": str(project), "mcpServers": []}
     assert value(ui, "ed.kept.get('agent tool server')") is None
+
+
+# -- the connections panel (doc/WORKSPACE.md 5.6) ---------------------------------------------
+
+
+def rig_row(ui: HeadlessUI) -> dict[str, Any]:
+    ui.idle()
+    assert ui.model.connections is not None
+    (group,) = ui.model.connections["groups"]
+    assert group["title"] == "Scripted agent"
+    return next(row for row in group["rows"] if row["name"] == "rig")
+
+
+def test_the_connections_panel_says_that_the_agent_took_rig_s_tools(
+    ui: HeadlessUI, project: Path, tmp_path: Path
+) -> None:
+    ui.idle()
+    # Nothing is worked out while the options sidebar is hidden.
+    assert ui.model.connections is None
+    ui.call("view.toggle_options_sidebar")
+    ui.idle()
+    assert ui.model.connections == {"groups": [], "empty": connections.EMPTY}
+    start(ui, project, "tools", record=tmp_path / "record")
+    row = rig_row(ui)
+    count = len(tools.TOOLS)
+    assert (row["state"], row["detail"]) == ("connected", f"Rig · connected · {count} tools")
+    assert "command" not in row
+    ui.call("view.toggle_options_sidebar")
+    ui.idle()
+    assert ui.model.connections is None
+
+
+def test_a_server_that_the_agent_says_failed_is_failed_and_says_why(
+    ui: HeadlessUI, project: Path
+) -> None:
+    ui.call("view.toggle_options_sidebar")
+    start(ui, project)
+    assert rig_row(ui)["state"] == "starting"
+    send(ui, "mcpfail rig")
+    wait_for(ui, "idle")
+    row = rig_row(ui)
+    assert (row["state"], row["detail"]) == ("failed", "Rig · failed")
+    # A click runs the command that the row names, which says what the agent said.
+    ui.call(row["command"], *row["args"])
+    ui.idle()
+    said = [text for text, _ in ui.model.messages if "Connection closed" in text]
+    assert said and said[-1].startswith("Scripted agent: Rig's server of buffer tools")
+    # A session that is started again has not been told yet.
+    ui.eval(f"{S}.restart()")
+    wait_for(ui, "idle")
+    assert rig_row(ui)["state"] == "starting"

@@ -11,6 +11,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Control, type Engine, LineSocket, startEngine } from "./engine.ts";
 import { type EngineMenuItem, install as installMenu } from "./menu.ts";
+import { contextMenuTemplate } from "./menuitems.ts";
 import { DEFAULT as DEFAULT_BOUNDS, fit as fitBounds, read as readBounds, write as writeBounds } from "./bounds.ts";
 import { byteRange } from "./range.ts";
 import { QuitGuard } from "./closing.ts";
@@ -399,13 +400,13 @@ ipcMain.handle("rig:choose-files", async (event, title: unknown) => {
 ipcMain.handle("rig:context-menu", (event, items: unknown) => {
   const state = stateOf(event.sender);
   if (!state || !Array.isArray(items)) return null;
+  let chosen: string | null = null;
+  const template = contextMenuTemplate(items, process.platform === "darwin", (id) => (chosen = id));
   const offered = (items as { id?: unknown; label?: unknown }[])
-    .filter((item) => typeof item.id === "string" && typeof item.label === "string")
+    .filter((item) => typeof item.id === "string" && typeof item.label === "string" && item.id !== "")
     .map((item) => ({ id: item.id as string, label: item.label as string }));
   if (shell.answerContextMenu) return shell.answerContextMenu(offered);
   return new Promise<string | null>((resolve) => {
-    let chosen: string | null = null;
-    const template = offered.map((item) => ({ label: item.label, click: () => (chosen = item.id) }));
     // `callback` runs when the menu closes, whether or not anything was chosen.
     Menu.buildFromTemplate(template).popup({ window: state.window, callback: () => setTimeout(() => resolve(chosen), 0) });
   });

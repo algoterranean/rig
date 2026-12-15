@@ -88,30 +88,40 @@ export function pointAfter(pulls: Pull[], number: number | null, index: number):
 }
 
 /** The shares of the height at first, and for a project that kept none: a third each. */
-export const EVEN_SPLIT: readonly [number, number, number] = [1, 1, 1];
+/** The details sidebar's panes, top to bottom: the file tree, git, the pull requests and Linear. */
+export const PANES = 4;
+export const EVEN_SPLIT: readonly number[] = Array.from({ length: PANES }, () => 1);
 
-/** SHARES as the engine kept them, or the even split if they are not three numbers above nothing. */
-export function sharesOf(shares: readonly number[] | undefined): [number, number, number] {
-  if (shares === undefined || shares.length !== 3 || !shares.every((share) => Number.isFinite(share) && share > 0)) {
+/** SHARES as the engine kept them, or the even split if they are not one number above nothing for each pane. */
+export function sharesOf(shares: readonly number[] | undefined): number[] {
+  if (shares === undefined || shares.length !== PANES || !shares.every((share) => Number.isFinite(share) && share > 0)) {
     return [...EVEN_SPLIT];
   }
-  return [shares[0] as number, shares[1] as number, shares[2] as number];
+  return [...shares];
 }
 
 /**
- * The shares after the line below pane ABOVE is dragged by DELTA pixels.
- * HEIGHTS are the panes' heights in pixels as they are drawn; the two panes
- * beside the line keep their share between them and divide it as the drag
- * says, and neither is made lower than LEAST pixels.  The third pane's share
- * is left as it was.
+ * The shares after a line between pane ABOVE and pane BELOW is dragged by
+ * DELTA pixels.  The two are the nearest panes on each side of the line that
+ * take height: a pane that is folded or not shown between them is passed
+ * over.  HEIGHTS are the panes' heights in pixels as they are drawn; the two
+ * panes keep their share between them and divide it as the drag says, and
+ * neither is made lower than LEAST pixels.  The other panes' shares are left
+ * as they were.
  */
-export function dragShares(shares: readonly number[], heights: readonly number[], above: number, delta: number, least: number): [number, number, number] {
+export function dragShares(
+  shares: readonly number[],
+  heights: readonly number[],
+  above: number,
+  below: number,
+  delta: number,
+  least: number,
+): number[] {
   const out = sharesOf(shares);
-  const below = above + 1;
   const top = heights[above] ?? 0;
   const bottom = heights[below] ?? 0;
   const both = top + bottom;
-  if (above < 0 || below > 2 || both <= 0) return out;
+  if (above < 0 || below <= above || below >= out.length || both <= 0) return out;
   const floor = Math.min(least, both / 2);
   const moved = Math.max(floor, Math.min(both - floor, top + delta));
   const pair = (out[above] as number) + (out[below] as number);

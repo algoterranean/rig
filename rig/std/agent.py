@@ -32,7 +32,10 @@ from rig import session as session_file
 from rig.agent import (
     acp,
     attention,
+    background,
+    connections,
     context,
+    filelinks,
     find,
     hook,
     hooks,
@@ -45,9 +48,17 @@ from rig.agent import (
 from rig.agent import worktree as worktrees
 from rig.agent.context import Prompt, Selection
 from rig.agent.jsonrpc import Gone, RemoteError
+from rig.agent.markup import FACE_CODE_BLOCK
 from rig.agent.profiles import Profile
-from rig.agent.session import EFFORT, KEPT_OPTIONS, Asking, Session, agent_session_changed
-from rig.agent.transcript import LINK, Entry, one_line, option_keys
+from rig.agent.session import (
+    EFFORT,
+    KEPT_OPTIONS,
+    LAYER,
+    Asking,
+    Session,
+    agent_session_changed,
+)
+from rig.agent.transcript import LINK, QUEUED_KEY, Entry, one_line, option_keys
 from rig.commands import Ask, command
 from rig.completion import Candidate, Part
 from rig.editor import ed
@@ -65,6 +76,7 @@ from rig.std import files, links
 from rig.std import media as media_commands
 from rig.std import mouse as mouse_commands
 from rig.std import terminal as terminal_commands
+from rig.syntax import highlight
 from rig.text.buffer import Buffer, about_to_save, buffer_killed
 from rig.window import Frame, View, Window
 from rig.workspace import Workspace, workspace_changed, workspaces_changed
@@ -228,6 +240,25 @@ FACE_PROSE = "agent-prose"
 MARGIN = 1.2
 
 
+def code_colours(buffer: Buffer, start: int, end: int) -> list[highlight.Decoration]:
+    """The colours of the line [START, END) of a conversation: those of the
+    Markdown grammar, on a line of a code block of an answer, and none
+    elsewhere (doc/ACP.md 10.7).
+
+    The grammar and the scanner parse the whole conversation as one Markdown
+    file.  A fence that nothing closes, in a command, a tool's output or a
+    prompt, would make all that follows it a code block, in the face
+    `string`.  The session's spans draw the Markdown of each answer, and of
+    nothing else, so they mark which lines are code."""
+    if buffer.syntax.tree is None:
+        return []
+    for span in buffer.layer(LAYER).overlapping(start, start):
+        line: dict[str, Any] = span.get("line") or {}
+        if span.start == start and line.get("face") == FACE_CODE_BLOCK:
+            return highlight.from_tree(buffer, start, end) or []
+    return []
+
+
 class AgentMode(MarkdownMode):
     """The mode of a conversation with an agent.  The agent's words are
     Markdown.  Only the session writes here, so a plain key is a command."""
@@ -241,6 +272,7 @@ class AgentMode(MarkdownMode):
 
     def enable(self, buffer: Buffer) -> None:
         super().enable(buffer)
+        highlight.install(buffer, code_colours)
         # The conversation is prose, in a font of varying widths.  What is
         # literal, code and a tool's output, has faces of fixed width
         # (doc/ACP.md 10.8).
@@ -305,11 +337,14 @@ for _key, _name in {
 _keys = cast(Keymap, AgentInputMode.keymap)
 for _key, _name in {
     "<return>": "agent.send",
+    # While a turn runs, the prompt waits for it to end, and does not steer it.
+    "M-<return>": "agent.queue",
     "S-<return>": "newline",
     "C-j": "newline",
     # Files and pictures on the clipboard are attached (doc/ACP.md AT4).
     "C-y": "agent.yank",
-    # The keys of a list of candidates, which move by a line when there is none.
+    # The keys of a list of candidates.  With none, they move by a line, and
+    # from the first and the last go through the earlier prompts (ALG-232).
     "<up>": "minibuffer.previous",
     "<down>": "minibuffer.next",
     "C-p": "minibuffer.previous",
@@ -331,6 +366,39 @@ for _key, _name in {
 def sessions() -> list[Session]:
     """Every session that has a conversation, oldest first."""
     return keep("agent sessions", list[Session])
+
+
+def background_tasks() -> background.Sampler:
+    """The background tasks of every session (doc/ACP.md 32)."""
+    return keep("agent background tasks", background.Sampler)
+
+
+def _sample_tasks(session: Any, what: str) -> None:
+    """A session came, went or changed: the processes are read every two
+    seconds while one is alive or a task is followed (ACP 32.2)."""
+    sampler = background_tasks()
+    if sampler.running or not isinstance(session, Session):
+        return
+    sampler.running = True
+    ed.start_task(_sampling(sampler), name="background tasks of agents")
+
+
+async def _sampling(sampler: background.Sampler) -> None:
+    try:
+        while True:
+            if await sampler.sample(ed, sessions()):
+                ed.update_frames()
+            for session, entry in sampler.touched:
+                if isinstance(session, Session):
+                    session.redraw(entry)
+            if not sampler.live and not sampler.tasks:
+                return
+            await asyncio.sleep(background.EVERY)
+    finally:
+        sampler.running = False
+
+
+agent_session_changed.add(_sample_tasks)
 
 
 def session_of(buffer: Buffer) -> Session | None:
@@ -723,6 +791,7 @@ def _add_cell(
         history=HISTORY,
         mode=AgentInputMode,
         initial=initial,
+        faces=session.faces,
     )
     cell.buffer.locals["agent_session"] = session
     cell.on_change.add(session.cell_changed)
@@ -1452,14 +1521,28 @@ def _choices(items: list[str]) -> Any:
 @command(name="agent.send")
 async def agent_send() -> None:
     """Send the prompt that the input cell holds.  Where there is no input
-    cell, ask for the prompt in the prompt area."""
+    cell, ask for the prompt in the prompt area.  While a turn runs, the
+    prompt steers it, waits for it to end or is sent at once, as the
+    agent's profile says (`busy`)."""
+    await _submit(queue=False)
+
+
+@command(name="agent.queue")
+async def agent_queue() -> None:
+    """Send the prompt that the input cell holds when the turn that runs
+    has ended, and not into that turn.  With no turn running, it is sent
+    at once."""
+    await _submit(queue=True)
+
+
+async def _submit(*, queue: bool) -> None:
     session = _here()
     if session.resting:
         await _restart(session)
         return
     cell = session.cell
     if not isinstance(cell, Minibuffer) or cell.closed:
-        await _prompt(session)
+        await _prompt(session, queue=queue)
         return
     if cell.candidates and cell.selected >= 0:
         # A candidate is highlighted: <return> takes it, and sends nothing yet.
@@ -1482,11 +1565,11 @@ async def agent_send() -> None:
     session.attachments.clear()
     cell.text = ""
     session.show_previews()
-    _send(session, prompt)
+    _send(session, prompt, queue=queue)
 
 
-def _send(session: Session, prompt: Prompt) -> None:
-    if not session.send(prompt):
+def _send(session: Session, prompt: Prompt, *, queue: bool = False) -> None:
+    if not session.send(prompt, queue=queue):
         ed.message(f"Queued until {session.title} has finished: agent.unqueue takes it back")
     from rig.std import agent_budget
 
@@ -1494,7 +1577,7 @@ def _send(session: Session, prompt: Prompt) -> None:
     agent_budget.boundary()
 
 
-async def _prompt(session: Session) -> None:
+async def _prompt(session: Session, *, queue: bool = False) -> None:
     session.check_ready()
     history.in_memory(ed).add(HISTORY)
     text = await ed.minibuffer.read(
@@ -1502,6 +1585,7 @@ async def _prompt(session: Session) -> None:
         history=HISTORY,
         completer=_Completer(session),
         initial=session.draft,
+        faces=session.faces,
     )
     # What was typed is kept until it has been sent or queued: the question
     # about unsaved buffers may be left, and a save may fail.
@@ -1512,7 +1596,7 @@ async def _prompt(session: Session) -> None:
         session.attached.clear()
         session.attachments.clear()
         session.draft = ""
-        _send(session, prompt)
+        _send(session, prompt, queue=queue)
 
 
 @command(name="agent.prompt")
@@ -1710,13 +1794,27 @@ def agent_add_selection() -> None:
 
 
 @command(name="agent.unqueue")
-def agent_unqueue() -> None:
-    """Take the prompt that was queued last back into the input cell, in
-    front of what is typed there.  A prompt is queued when it is sent while
-    the agent works, and is sent when the turn ends."""
-    session = _here()
-    prompt = session.unqueue()
+def agent_unqueue(conversation: str = "", key: str = "") -> None:
+    """Take a queued prompt back into the input cell, in front of what is
+    typed there: the one that the cursor is on, or else the one that was
+    queued last.  A prompt is queued when it is sent while the agent works,
+    and is sent when the turn ends.  The button of a queued prompt names
+    its CONVERSATION and its KEY (doc/ACP.md 9.3)."""
+    if conversation:
+        found = next((s for s in sessions() if s.label == conversation), None)
+        if found is None:
+            raise RigError(f"There is no conversation {conversation}")
+        session = found
+    else:
+        session = _here()
+    if key:
+        chosen: int | None = int(key) if key.isdigit() else -1
+    else:
+        chosen = _queued_at(session)
+    prompt = session.unqueue(chosen)
     if prompt is None:
+        if chosen is not None:
+            raise RigError("That prompt is no longer queued: it has been sent")
         raise RigError(f"No prompt is queued for {session.title}")
     session.attached.update(prompt.selections)
     session.attachments[:0] = [path for path in prompt.attached if path not in session.attachments]
@@ -1731,6 +1829,20 @@ def agent_unqueue() -> None:
     typed = cell.text
     cell.text = f"{prompt.text}\n{typed}" if typed.strip() else prompt.text
     frame.focus_view(cell.view)
+
+
+def _queued_at(session: Session) -> int | None:
+    """The key of the queued prompt that the cursor is on, in the view of
+    the conversation of SESSION that has the keyboard.  None if it is on
+    none."""
+    view = _conversation(session)
+    if view is None:
+        return None
+    for span in session.buffer.layer("agent").at(view.cursor.pos):
+        found = span.get(QUEUED_KEY)
+        if isinstance(found, int):
+            return found
+    return None
 
 
 @command(name="agent.cancel")
@@ -1838,13 +1950,17 @@ def _address_at(session: Session, pos: int) -> tuple[str, int, int] | None:
 def _follow(session: Session, pos: int) -> bool:
     """Do what the link at POS of the conversation does.  False if no link
     is there.  A link in an agent's message opens its address in the
-    browser, if it is a web address (doc/ACP.md 10.7, M5)."""
+    browser, if it is a web address, and a file that the message names in
+    Rig (doc/ACP.md 10.7, M5)."""
     what = _link_at(session, pos)
     if what is None:
         found = _address_at(session, pos)
         if found is None:
             return False
         links.browse(found[0])
+        return True
+    if what[0] == filelinks.OPEN:
+        _open_named(session, what[1], int(what[2]), int(what[3]))
         return True
     if what[0] == "picture":
         # Shown enlarged where the frontend can (doc/ACP.md 10.10, I6).  In
@@ -1981,6 +2097,16 @@ def _show_output(session: Session, entry: Entry) -> None:
     ed.show(buffer, "output", focus=True)
 
 
+def _open_named(session: Session, file: str, line: int, column: int) -> None:
+    """Open FILE, which an agent's message names, at LINE and COLUMN, where
+    0 is none (doc/ACP.md 10.7, M5).  It was there when the message was
+    drawn, and may have gone since."""
+    if not Path(file).is_file():
+        raise RigError(f"There is no file {paths.abbreviate(Path(file))}")
+    _elsewhere(session)
+    open_location(file, line or 1, max(0, column - 1))
+
+
 def _open_tool(session: Session, entry: Entry) -> None:
     """Open the file that the tool call ENTRY works at, at its line."""
     found = entry.diff
@@ -2047,8 +2173,9 @@ def agent_diff() -> None:
 async def agent_open() -> None:
     """Open what is at the cursor of a conversation: the file of a tool
     call, at its line; an answer to a permission request; all of a tool's
-    output; a picture or a PDF, enlarged.  Anywhere else, move to the input
-    cell."""
+    output; a picture or a PDF, enlarged; a link in an agent's message, in
+    the browser, or the file that the message names.  Anywhere else, move to
+    the input cell."""
     session = _here()
     view = _conversation(session)
     if view is not None:
@@ -2096,11 +2223,17 @@ def agent_drag() -> None:
     mouse_commands.drag()
 
 
-# What the menu of a link in an agent's message offers.
+# What the menu of a link in an agent's message offers, and of a file that
+# the message names.  Labels are in sentence case (doc/INTERFACE.md W3).
 LINK_MENU = [
-    {"id": "open", "label": "Open Link in Browser"},
-    {"id": "copy", "label": "Copy Link Address"},
-    {"id": "copy_text", "label": "Copy Link Text"},
+    {"id": "open", "label": "Open link in browser"},
+    {"id": "copy", "label": "Copy link address"},
+    {"id": "copy_text", "label": "Copy link text"},
+]
+FILE_MENU = [
+    {"id": "open", "label": "Open file"},
+    {"id": "copy", "label": "Copy path"},
+    {"id": "copy_text", "label": "Copy link text"},
 ]
 
 
@@ -2108,7 +2241,8 @@ LINK_MENU = [
 async def agent_context_menu() -> None:
     """Show the menu of what is where the mouse was pressed in a
     conversation: for a link in an agent's message, to open it in the
-    browser, or to copy its address or its text."""
+    browser, or to copy its address or its text, and for a file that the
+    message names, to open it, or to copy its path or the text."""
     found = mouse_commands.target()
     if found is None:
         return
@@ -2119,14 +2253,51 @@ async def agent_context_menu() -> None:
     link = _address_at(session, pos)
     if link is None:
         return
-    address, start, end = link
-    chosen = await links.menu(view.frame, LINK_MENU)
+    named = _link_at(session, pos)
+    named = named if named is not None and named[0] == filelinks.OPEN else None
+    chosen = await links.menu(view.frame, FILE_MENU if named is not None else LINK_MENU)
     if chosen == "open":
-        links.browse(address)
-    elif chosen == "copy":
-        links.copy(address)
-    elif chosen == "copy_text":
+        _follow(session, pos)
+    elif chosen in ("copy", "copy_text"):
+        _copy_link(session, pos, text=chosen == "copy_text")
+
+
+def _copy_link(session: Session, pos: int, *, text: bool) -> None:
+    """Copy the link in an agent's message at POS of the conversation: its
+    address, or the path of the file that it opens, or with TEXT its text as
+    it is shown."""
+    link = _address_at(session, pos)
+    if link is None:
+        raise RigError("There is no link here")
+    address, start, end = link
+    if text:
         links.copy(_shown(session.buffer, start, end))
+        return
+    named = _link_at(session, pos)
+    links.copy(named[1] if named is not None and named[0] == filelinks.OPEN else address)
+
+
+def _cursor_of(session: Session) -> int:
+    view = _conversation(session)
+    if view is None:
+        raise RigError("The conversation is not shown")
+    return view.cursor.pos
+
+
+@command(name="agent.copy_link_address")
+def agent_copy_link_address() -> None:
+    """Copy the address of the link at the cursor of a conversation, or the
+    path of the file that it opens (doc/ACP.md 10.7, M5)."""
+    session = _here()
+    _copy_link(session, _cursor_of(session), text=False)
+
+
+@command(name="agent.copy_link_text")
+def agent_copy_link_text() -> None:
+    """Copy the text of the link at the cursor of a conversation, as it is
+    shown, without its markup (doc/ACP.md 10.7, M5)."""
+    session = _here()
+    _copy_link(session, _cursor_of(session), text=True)
 
 
 def _shown(buffer: Buffer, start: int, end: int) -> str:
@@ -2164,6 +2335,77 @@ def _step(direction: int) -> None:
         target = found[-2]
     view.selections.set([(target, target)])
     view.reveal(target, "nearest")
+
+
+# -- background tasks (doc/ACP.md 32) ---------------------------------------------------
+
+
+async def _task(label: str, given: int) -> background.Task:
+    """The background task whose shell is GIVEN, or the one that the user
+    chooses, by its line, when GIVEN is 0."""
+    sampler = background_tasks()
+    if given:
+        found = sampler.tasks.get(given)
+        if found is None:
+            raise RigError("That background task has ended")
+        return found
+    shown = sampler.shown()
+    if not shown:
+        raise RigError(background.UNLISTED if sampler.unlisted else background.EMPTY)
+    lines = {sampler.line(task): task for task in shown}
+    ranked = [Candidate(line) for line in lines]
+
+    def found_lines(text: str) -> list[Candidate]:
+        return [c for c in ranked if completion.matches(c.text, text, "substring")]
+
+    chosen = await ed.minibuffer.read(
+        label, completer=completion.FunctionCompleter(found_lines), submit_selects=True
+    )
+    task = lines.get(chosen)
+    if task is None:
+        raise RigError(f"There is no background task {chosen!r}")
+    return task
+
+
+@command(name="agent.background_tasks")
+async def agent_background_tasks() -> None:
+    """List what the agents' commands still run, with the CPU, the memory
+    and the time of each.  The one chosen is shown in its conversation."""
+    task = await _task("Background task: ", 0)
+    _show_task(task)
+
+
+@command(name="agent.show_background_task")
+async def agent_show_background_task(task: int = 0) -> None:
+    """Show the tool call that started a background task, in its
+    conversation.  TASK is the process of its shell."""
+    _show_task(await _task("Show background task: ", task))
+
+
+def _show_task(task: background.Task) -> None:
+    session = task.session
+    if not isinstance(session, Session) or session not in sessions():
+        name = background.first_line(task.command)
+        raise RigError(f"The conversation that started {name} has ended")
+    _show(session)
+    place = session.place_of(task.entry) if task.entry is not None else None
+    if place is None:
+        return
+    view = ed.show(session.buffer, ROLE, focus=True)
+    view.selections.set([(place, place)])
+    view.reveal(place, "nearest")
+
+
+@command(name="agent.stop_background_task")
+async def agent_stop_background_task(task: int = 0) -> None:
+    """Stop a background task of an agent, and every program that it
+    started.  TASK is the process of its shell; without it, which is asked."""
+    chosen = await _task("Stop background task: ", task)
+    loop = asyncio.get_running_loop()
+    stopped = background_tasks().stop(chosen.pid, loop.call_later)
+    if stopped is None:
+        raise RigError("Rig cannot stop processes on Windows")
+    ed.message(f"Stopped {background.first_line(stopped.command)}")
 
 
 @command(name="agent.next")
@@ -2346,6 +2588,24 @@ async def agent_quota() -> None:
         items.append({"id": "again", "label": "Ask again"})
     if await links.menu(frame, items) == "again":
         await session.ask_quota()
+
+
+@command(name="agent.connections")
+async def agent_connections(name: str | None = None) -> None:
+    """Say how the agents of this project are signed in, and which MCP
+    servers they have, as the connections panel of the options sidebar does
+    (doc/WORKSPACE.md 5.6): in a menu of lines where the frontend shows one,
+    and as a message where it does not.  Given a server's NAME, say what is
+    known of that server alone, which is what a click on its row does."""
+    frame = _frame()
+    described = connections.of_project(frame.editor, frame.workspace)
+    said = connections.lines(described, name)
+    if not said:
+        raise RigError(f"No agent of this project has an MCP server called {name}")
+    if name is not None or not frame.draws_menus:
+        ed.message("; ".join(said))
+        return
+    await links.menu(frame, [{"id": f"line-{i}", "label": text} for i, text in enumerate(said)])
 
 
 def _plan_changed(profile: str) -> None:

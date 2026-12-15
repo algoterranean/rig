@@ -4,6 +4,9 @@
 // A text run, or an inline object standing for buffer text (an image, a minibuffer).
 import type { GitInfo } from "./gitpanel.ts";
 import type { PullInfo } from "./pulllines.ts";
+import type { BackgroundInfo } from "./backgroundpanel.ts";
+import type { ConnectionsInfo } from "./connectionspanel.ts";
+import type { LinearInfo } from "./linearpanel.ts";
 import type { ContextInfo } from "./contextpanel.ts";
 import type { OutlineInfo } from "./outlinerows.ts";
 import type { KeyMenuDescription } from "./keymenu.ts";
@@ -13,10 +16,22 @@ import type { PreviewAction, PreviewDoc } from "./preview.ts";
 import { type Scope, scopesOf } from "./sticky.ts";
 
 export type Run = [offset: number | null, text: string, face: number];
-export type ObjectRun = [offset: number | null, object: Record<string, unknown>];
-export type LineAttrs = { gutter?: Record<string, [string, number]>; hidden?: boolean; [key: string]: unknown };
+export type ObjectRun = [
+  offset: number | null,
+  object: Record<string, unknown>,
+];
+export type LineAttrs = {
+  gutter?: Record<string, [string, number]>;
+  hidden?: boolean;
+  [key: string]: unknown;
+};
 export type Line = [attrs: LineAttrs, runs: Run[]];
-export type Selection = [anchorLine: number, anchorOffset: number, headLine: number, headOffset: number];
+export type Selection = [
+  anchorLine: number,
+  anchorOffset: number,
+  headLine: number,
+  headOffset: number,
+];
 export type FaceAttrs = Record<string, unknown>;
 export type RedrawEvent = [name: string, ...args: unknown[]];
 
@@ -25,7 +40,13 @@ export interface ViewInfo {
   line_count: number;
   wrap: boolean;
   tab_width: number;
-  gutter: { id: string; kind: string; side?: string; mode?: string; width?: number }[];
+  gutter: {
+    id: string;
+    kind: string;
+    side?: string;
+    mode?: string;
+    width?: number;
+  }[];
   margins?: { left: number; right: number };
   max_width?: number | null;
   /** The same cap in columns of the window's face (`ch`), for a font of varying widths. */
@@ -53,6 +74,8 @@ export interface TabInfo {
   name?: string;
   modified: boolean;
   active: boolean;
+  /** Pinned (WORKSPACE 7): it comes first, and the commands that close many tabs leave it. */
+  pinned?: boolean;
   path?: string;
   /** What git says of its file, when it has changed: as its row in the project sidebar has it. */
   git?: string;
@@ -116,7 +139,8 @@ export class ViewModel {
     } else {
       const lo = Math.max(first, this.first);
       const hi = Math.min(last, this.last);
-      this.lines = lo <= hi ? this.lines.slice(lo - this.first, hi - this.first + 1) : [];
+      this.lines =
+        lo <= hi ? this.lines.slice(lo - this.first, hi - this.first + 1) : [];
       this.first = lo;
     }
     this.observer?.replaced();
@@ -127,7 +151,8 @@ export class ViewModel {
     if (typeof payload === "number") {
       added = payload;
       // Never touches held lines: either wholly above them, or below.
-      if (this.lines.length > 0 && first + removed <= this.first) this.first += added - removed;
+      if (this.lines.length > 0 && first + removed <= this.first)
+        this.first += added - removed;
     } else {
       added = payload.length;
       if (this.lines.length === 0) {
@@ -136,7 +161,9 @@ export class ViewModel {
         this.observer?.replaced();
       } else if (first < this.first) {
         if (first + removed < this.first) {
-          throw new ProtocolError(`lines at ${first} would leave a gap before ${this.first}`);
+          throw new ProtocolError(
+            `lines at ${first} would leave a gap before ${this.first}`,
+          );
         }
         const drop = first + removed - this.first;
         this.lines.splice(0, drop, ...payload);
@@ -145,7 +172,9 @@ export class ViewModel {
       } else {
         const index = first - this.first;
         if (index > this.lines.length) {
-          throw new ProtocolError(`lines at ${first} would leave a gap after ${this.last}`);
+          throw new ProtocolError(
+            `lines at ${first} would leave a gap after ${this.last}`,
+          );
         }
         const gone = Math.min(removed, this.lines.length - index);
         this.lines.splice(index, removed, ...payload);
@@ -155,7 +184,8 @@ export class ViewModel {
     if (first + removed <= this.topLine) {
       // Lines changed above the viewport: stay on the same text.  The one
       // exception is a viewport at the very top, which stays at the top.
-      if (!(this.topLine === 1 && this.topOffset === 0)) this.topLine += added - removed;
+      if (!(this.topLine === 1 && this.topOffset === 0))
+        this.topLine += added - removed;
     } else if (first <= this.topLine) {
       // The top line itself was replaced.  Stay on whatever is there now; the
       // offset into it is clamped to its new height when it is laid out.
@@ -205,7 +235,15 @@ export interface WorkspaceInfo {
   details_split?: number[];
   /** Its open buffers, by name: `active` is the one the focused window shows. */
   /** Its open buffers.  `kind` is `agent` for the conversation of a session with an agent. */
-  buffers?: { name: string; title?: string; modified: boolean; active: boolean; path?: string; git?: string; kind?: string }[];
+  buffers?: {
+    name: string;
+    title?: string;
+    modified: boolean;
+    active: boolean;
+    path?: string;
+    git?: string;
+    kind?: string;
+  }[];
 }
 
 /** An item of the status bar.  One with a `command` runs it when clicked. */
@@ -241,13 +279,22 @@ export class FrameModel {
   git: GitInfo | null = null;
   /** The current project's open pull requests on GitHub; null when it has no remote there (WORKSPACE 5.5.2). */
   pulls: PullInfo | null = null;
+  /** The project's open Linear tickets; null when it names no Linear team (WORKSPACE 5.8). */
+  linear: LinearInfo | null = null;
   /** The symbols of the buffer in the focused window, while the options sidebar is shown (WORKSPACE 5.6). */
   outline: OutlineInfo | null = null;
   /** How full the context of the conversation on show is, while the options sidebar is shown (ACP 30.5). */
   context: ContextInfo | null = null;
+  /** The agents' background tasks, under the outline, while the options sidebar is shown (ACP 32.4). */
+  background: BackgroundInfo | null = null;
+  /** The agents' sign-ins and MCP servers, while the options sidebar is shown (WORKSPACE 5.6). */
+  connections: ConnectionsInfo | null = null;
   faces = new Map<number, FaceAttrs>();
   // Images and other resources by id.  Drawing them is stage F3.
-  resources = new Map<number, { kind: string; source: Record<string, unknown> }>();
+  resources = new Map<
+    number,
+    { kind: string; source: Record<string, unknown> }
+  >();
   // Resources that the engine no longer defines, until the page has let go of what it kept for them.
   forgotten: number[] = [];
   uiFaces: Record<string, number> = {};
@@ -259,11 +306,22 @@ export class FrameModel {
   title = "";
   resets = 0;
   // Chrome the engine describes (FRONTEND 5.6).  Drawing it is stage F2 and F3.
-  minibuffers = new Map<number, { host: Record<string, unknown>; options: Record<string, unknown> }>();
+  minibuffers = new Map<
+    number,
+    { host: Record<string, unknown>; options: Record<string, unknown> }
+  >();
   /** `doc` is text shown beside the list, or alone when there are no items (doc/LSP.md 7). */
-  popup: { items: [string, string][]; selected: number; view: number; line: number; offset: number; doc: string } | null = null;
+  popup: {
+    items: [string, string][];
+    selected: number;
+    view: number;
+    line: number;
+    offset: number;
+    doc: string;
+  } | null = null;
   /** The latest message.  A notice has buttons, each [its label, the command it runs]. */
-  message: { text: string; kind: string; buttons: [string, string][] } | null = null;
+  message: { text: string; kind: string; buttons: [string, string][] } | null =
+    null;
   keys = "";
   menu: unknown[] = [];
 
@@ -290,7 +348,8 @@ export class FrameModel {
   /** Every view the layout mentions: windows and the tabs of panels. */
   layoutViews(): Set<number> {
     const found = new Set(this.windows());
-    for (const panel of this.layout?.panels ?? []) for (const tab of panel.tabs ?? []) found.add(tab.view);
+    for (const panel of this.layout?.panels ?? [])
+      for (const tab of panel.tabs ?? []) found.add(tab.view);
     return found;
   }
 
@@ -301,7 +360,8 @@ export class FrameModel {
   get mainView(): ViewModel | null {
     const windows = this.windows();
     if (windows.length === 0) return null;
-    if (this.lastWindow === null || !windows.includes(this.lastWindow)) this.lastWindow = windows[0] ?? null;
+    if (this.lastWindow === null || !windows.includes(this.lastWindow))
+      this.lastWindow = windows[0] ?? null;
     return this.lastWindow === null ? null : this.view(this.lastWindow);
   }
 
@@ -338,11 +398,20 @@ export class FrameModel {
         case "pulls":
           this.pulls = a[0] as PullInfo | null;
           break;
+        case "linear":
+          this.linear = a[0] as LinearInfo | null;
+          break;
         case "outline":
           this.outline = a[0] as OutlineInfo | null;
           break;
         case "context":
           this.context = a[0] as ContextInfo | null;
+          break;
+        case "background":
+          this.background = a[0] as BackgroundInfo | null;
+          break;
+        case "connections":
+          this.connections = a[0] as ConnectionsInfo | null;
           break;
         case "files_changed":
           this.filesChanged += 1;
@@ -369,7 +438,8 @@ export class FrameModel {
           // A view that was in the layout and no longer is has been closed.
           const now = this.layoutViews();
           for (const id of before) if (!now.has(id)) this.views.delete(id);
-          if (this.focus !== null && this.windows().includes(this.focus)) this.lastWindow = this.focus;
+          if (this.focus !== null && this.windows().includes(this.focus))
+            this.lastWindow = this.focus;
           break;
         }
         case "title":
@@ -379,7 +449,10 @@ export class FrameModel {
           this.bells += 1;
           break;
         case "media_show":
-          this.pendingMediaShown.push({ resource: a[0] as number, name: typeof a[1] === "string" ? a[1] : "" });
+          this.pendingMediaShown.push({
+            resource: a[0] as number,
+            name: typeof a[1] === "string" ? a[1] : "",
+          });
           break;
         case "focus":
           this.focus = a[0] as number;
@@ -392,7 +465,11 @@ export class FrameModel {
           this.view(a[0] as number).hold(a[1] as number, a[2] as number);
           break;
         case "lines":
-          this.view(a[0] as number).splice(a[1] as number, a[2] as number, a[3] as Line[] | number);
+          this.view(a[0] as number).splice(
+            a[1] as number,
+            a[2] as number,
+            a[3] as Line[] | number,
+          );
           break;
         case "selections": {
           const view = this.view(a[0] as number);
@@ -407,7 +484,10 @@ export class FrameModel {
           view.modelineRight = (a[2] as Run[] | undefined) ?? [];
           break;
         case "minibuffer_show":
-          this.minibuffers.set(a[0] as number, { host: a[1] as Record<string, unknown>, options: a[2] as Record<string, unknown> });
+          this.minibuffers.set(a[0] as number, {
+            host: a[1] as Record<string, unknown>,
+            options: a[2] as Record<string, unknown>,
+          });
           break;
         case "minibuffer_hide":
           this.minibuffers.delete(a[0] as number);
@@ -429,7 +509,12 @@ export class FrameModel {
         case "message": {
           const text = (a[0] as Run[]).map((run) => run[1]).join("");
           if (a[1] === "keys") this.keys = text;
-          else this.message = { text, kind: a[1] as string, buttons: Array.isArray(a[2]) ? (a[2] as [string, string][]) : [] };
+          else
+            this.message = {
+              text,
+              kind: a[1] as string,
+              buttons: Array.isArray(a[2]) ? (a[2] as [string, string][]) : [],
+            };
           break;
         }
         case "menu":
@@ -439,19 +524,30 @@ export class FrameModel {
           this.view(a[0] as number).scopes = scopesOf(a[1]);
           break;
         case "reveal":
-          this.view(a[0] as number).pendingReveal = [a[1] as number, a[2] as number, a[3] as string];
+          this.view(a[0] as number).pendingReveal = [
+            a[1] as number,
+            a[2] as number,
+            a[3] as string,
+          ];
           break;
         case "media_action":
-          this.view(a[0] as number).pendingMediaActions.push(a[1] as MediaAction);
+          this.view(a[0] as number).pendingMediaActions.push(
+            a[1] as MediaAction,
+          );
           break;
         case "preview":
           this.view(a[0] as number).preview = a[1] as PreviewDoc | null;
           break;
         case "preview_action":
-          this.view(a[0] as number).pendingPreviewActions.push(a.slice(1) as PreviewAction);
+          this.view(a[0] as number).pendingPreviewActions.push(
+            a.slice(1) as PreviewAction,
+          );
           break;
         case "resource_define":
-          this.resources.set(a[0] as number, { kind: a[1] as string, source: a[2] as Record<string, unknown> });
+          this.resources.set(a[0] as number, {
+            kind: a[1] as string,
+            source: a[2] as Record<string, unknown>,
+          });
           break;
         case "resource_forget":
           this.resources.delete(a[0] as number);

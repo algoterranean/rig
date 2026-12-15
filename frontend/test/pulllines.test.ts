@@ -51,24 +51,28 @@ test("the point stays on its pull request, or at its place when that has gone", 
   assert.equal(pointAfter([], 7, 3), 0);
 });
 
-test("the shares are three numbers above nothing, or a third each", () => {
-  assert.deepEqual(sharesOf([2, 0.5, 0.5]), [2, 0.5, 0.5]);
-  assert.deepEqual(sharesOf(undefined), [1, 1, 1]);
-  assert.deepEqual(sharesOf([1, 1]), [1, 1, 1]);
-  assert.deepEqual(sharesOf([1, 0, 1]), [1, 1, 1]);
-  assert.deepEqual(sharesOf([1, Number.NaN, 1]), [1, 1, 1]);
+test("the shares are a number above nothing for each of the four panes, or the same for each", () => {
+  assert.deepEqual(sharesOf([2, 0.5, 0.5, 1]), [2, 0.5, 0.5, 1]);
+  assert.deepEqual(sharesOf(undefined), [1, 1, 1, 1]);
+  assert.deepEqual(sharesOf([1, 1, 1]), [1, 1, 1, 1]);
+  assert.deepEqual(sharesOf([1, 0, 1, 1]), [1, 1, 1, 1]);
+  assert.deepEqual(sharesOf([1, Number.NaN, 1, 1]), [1, 1, 1, 1]);
 });
 
-test("a drag moves height between the two panes beside the line, and leaves the third", () => {
-  // Three panes of 300 pixels: the line below git is dragged up by 100.
-  assert.deepEqual(dragShares([1, 1, 1], [300, 300, 300], 1, -100, 60), [1, 0.6667, 1.3333]);
+test("a drag moves height between the two panes beside the line, and leaves the others", () => {
+  // The line below git, up by 100.
+  assert.deepEqual(dragShares([1, 1, 1, 1], [300, 300, 300, 300], 1, 2, -100, 60), [1, 0.6667, 1.3333, 1]);
   // The line below the files, down by 150.
-  assert.deepEqual(dragShares([1, 1, 1], [300, 300, 300], 0, 150, 60), [1.5, 0.5, 1]);
+  assert.deepEqual(dragShares([1, 1, 1, 1], [300, 300, 300, 300], 0, 1, 150, 60), [1.5, 0.5, 1, 1]);
+  // The line above Linear while the pull requests are folded: git gives the height.
+  assert.deepEqual(dragShares([1, 1, 1, 1], [300, 300, 20, 300], 1, 3, 150, 60), [1, 1.5, 1, 0.5]);
 });
 
 test("a drag leaves each pane at least its least height", () => {
-  assert.deepEqual(dragShares([1, 1, 1], [300, 300, 300], 0, 1000, 60), [1.8, 0.2, 1]);
-  assert.deepEqual(dragShares([1, 1, 1], [300, 300, 300], 0, -1000, 60), [0.2, 1.8, 1]);
+  assert.deepEqual(dragShares([1, 1, 1, 1], [300, 300, 300, 300], 0, 1, 1000, 60), [1.8, 0.2, 1, 1]);
+  assert.deepEqual(dragShares([1, 1, 1, 1], [300, 300, 300, 300], 0, 1, -1000, 60), [0.2, 1.8, 1, 1]);
   // Panes too low for the least height share what there is evenly.
-  assert.deepEqual(dragShares([1, 1, 1], [40, 40, 300], 0, 30, 60), [1, 1, 1]);
+  assert.deepEqual(dragShares([1, 1, 1, 1], [40, 40, 300, 300], 0, 1, 30, 60), [1, 1, 1, 1]);
+  // A line with no pane below it moves nothing.
+  assert.deepEqual(dragShares([1, 1, 1, 1], [300, 300, 300, 300], 3, 4, 30, 60), [1, 1, 1, 1]);
 });
