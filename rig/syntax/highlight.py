@@ -284,6 +284,46 @@ def _rules(mode: type[Any], which: str) -> list[tuple[re.Pattern[str], str | dic
     return compiled
 
 
+# How many texts `highlight_text` remembers the faces of.
+TEXT_CACHE = 256
+
+
+@functools.lru_cache(maxsize=TEXT_CACHE)
+def highlight_text(text: str, mode: type[Any]) -> tuple[tuple[int, int, str], ...]:
+    """The faces that a buffer of TEXT in MODE shows, as (start, end, face)
+    in order and apart: from a parse tree where there is one, and from the
+    mode's table otherwise.  Where two faces would overlap, the one of the
+    higher priority is shown, and of two with the same priority, the later.
+    For text that is not in a buffer, such as a command in a conversation.
+
+    The mode is not enabled, so that nothing that a mode starts, such as a
+    language server, starts for this text."""
+    from rig.text.buffer import Buffer
+
+    if not getattr(mode, "highlight", False):
+        return ()
+    buffer = Buffer(" *highlight*", text)
+    buffer.mode = mode()
+    buffer.mode.buffer = buffer
+    provider = ScannerHighlighter(buffer)
+    found: list[Decoration] = []
+    for line in range(1, buffer.line_count + 1):
+        found += provider(buffer, buffer.line_start(line), buffer.line_end(line))
+    faces: list[str | None] = [None] * len(text)
+    for start, end, face, _ in sorted(found, key=lambda decoration: decoration[3]):
+        faces[start:end] = [face] * (end - start)
+    runs: list[tuple[int, int, str]] = []
+    at = 0
+    while at < len(text):
+        face, end = faces[at], at + 1
+        while end < len(text) and faces[end] == face:
+            end += 1
+        if face is not None and face != "default":
+            runs.append((at, end, face))
+        at = end
+    return tuple(runs)
+
+
 def install(buffer: Buffer, provider: Any = None) -> None:
     """Give BUFFER the scanner's highlighting, or PROVIDER's in its place.
     `uninstall` takes either away."""

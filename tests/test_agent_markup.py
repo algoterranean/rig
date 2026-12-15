@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from rig.agent import markup
+from rig.agent.filelinks import FILE
 from rig.agent.markup import (
     BULLET,
     QUOTE_BAR,
@@ -249,3 +250,34 @@ def test_text_after_a_block_of_maths_on_its_last_line_is_kept() -> None:
     text = "$$a\nb$$ so"
     found = _typeset(marks(text), True)
     assert found[-1] == (4, 7, {"invisible": True, "typeset": True})
+
+
+def named(text: str, streaming: bool = False) -> dict[str, str]:
+    """The names in TEXT that are marked as files', by the text that they
+    are on (doc/ACP.md 10.7, M5)."""
+    found = marks(text, streaming=streaming)
+    return {text[a:b]: props[FILE] for a, b, props in found if FILE in props}
+
+
+def test_a_name_in_code_or_a_links_address_may_be_a_files() -> None:
+    text = "See `doc/ACP.md:160`, `CLAUDE.md`, `True`, `f(x)` and [the doc](doc/My%20File.md#L4)."
+    assert named(text) == {
+        "doc/ACP.md:160": "doc/ACP.md:160",
+        "CLAUDE.md": "CLAUDE.md",
+        "the doc": "doc/My File.md#L4",
+    }
+    # A web address is not a file's name, nor is `file:` one.
+    assert named("[a](https://example.com/a.md) and [b](file:///etc/passwd)") == {}
+    # Code in a link is the link's: it is not a name of its own.
+    assert named("[`a.md`](https://example.com/)") == {}
+    # Nor is code in a code block.
+    assert named("```\ndoc/ACP.md\n```") == {}
+
+
+def test_a_name_is_a_files_only_once_its_line_has_ended() -> None:
+    # The end of a message that is still arriving: the name may go on.
+    assert named("See `doc/AC", streaming=True) == {}
+    assert named("See `doc/ACP.md`", streaming=True) == {}
+    assert named("See [x](doc/AC", streaming=True) == {}
+    assert named("See `doc/ACP.md`\nand", streaming=True) == {"doc/ACP.md": "doc/ACP.md"}
+    assert named("See `doc/ACP.md`") == {"doc/ACP.md": "doc/ACP.md"}

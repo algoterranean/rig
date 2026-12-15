@@ -151,3 +151,35 @@ def test_a_mode_is_named_to_the_user_by_its_label(made: list[str]) -> None:
 
     made.append("sample-label")
     assert Sample.display() == "C++" and modes.lookup("python").display() == "Python"
+
+
+def test_text_that_is_not_in_a_buffer_is_coloured_as_its_mode_would_colour_it() -> None:
+    from rig.modes.shells import ShellMode
+    from rig.syntax.highlight import highlight_text
+
+    text = "cd /tmp && echo 'a b' # done"
+    found = {text[start:end]: face for start, end, face in highlight_text(text, ShellMode)}
+    # A parse tree, where there is one, may colour more than the table does.
+    assert found["'a b'"] == "string"
+    assert found["# done"] == "comment"
+    runs = highlight_text(text, ShellMode)
+    assert all(a[1] <= b[0] for a, b in zip(runs, runs[1:], strict=False))
+    assert highlight_text("", ShellMode) == ()
+
+
+def test_colouring_text_that_is_not_in_a_buffer_does_not_enable_its_mode() -> None:
+    from rig.hooks import mode_enabled
+    from rig.modes.shells import ShellMode
+    from rig.syntax.highlight import highlight_text
+
+    enabled: list[object] = []
+
+    def seen(buffer: object, mode: object) -> None:
+        enabled.append(mode)
+
+    mode_enabled.add(seen)
+    try:
+        assert highlight_text("echo 'not enabled'", ShellMode)
+    finally:
+        mode_enabled.remove(seen)
+    assert enabled == []

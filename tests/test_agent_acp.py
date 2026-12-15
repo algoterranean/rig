@@ -71,6 +71,18 @@ def test_an_agent_that_says_only_its_version() -> None:
             acp.initialized(bad)
 
 
+def test_steering_is_offered_in_the_answers_own_meta() -> None:
+    # As `claude-agent-acp` and `codex-acp` offer it, beside `agentCapabilities`.
+    offered = {"protocolVersion": 1, "_meta": {"steering": {"supported": True}}}
+    assert acp.initialized(offered).steering is True
+    assert acp.initialized({"protocolVersion": 1}).steering is False
+    for meta in ({"steering": {"supported": "yes"}}, {"steering": True}, []):
+        assert acp.initialized({"protocolVersion": 1, "_meta": meta}).steering is False
+    # Under `agentCapabilities` it is not the extension that Rig knows.
+    caps = {"protocolVersion": 1, "agentCapabilities": {"steering": {"supported": True}}}
+    assert acp.initialized(caps).steering is False
+
+
 def test_what_rig_says_that_it_can_do() -> None:
     found = acp.client_capabilities()
     assert "fs" not in found and "terminal" not in found
@@ -530,6 +542,28 @@ def test_what_each_session_method_sends() -> None:
             ("logout", {}),
         ]
         assert agent.notified == [("session/cancel", {"sessionId": "abc"})]
+
+    asyncio.run(go())
+
+
+def test_a_prompt_that_steers_asks_to_be_given_back_when_no_turn_runs() -> None:
+    async def go() -> None:
+        agent = Agent(_session__steering={"outcome": "injected"})
+        blocks = [acp.text_block("Use the other file")]
+        assert await acp.steer(agent.client, "abc", blocks) == acp.INJECTED
+        assert agent.calls == [
+            (
+                "_session/steering",
+                {
+                    "sessionId": "abc",
+                    "prompt": [{"type": "text", "text": "Use the other file"}],
+                    "_meta": {"steering": {"idleBehavior": "promptRequired"}},
+                },
+            )
+        ]
+        given_back = {"outcome": "promptRequired", "reason": "noRunningTurn"}
+        agent = Agent(_session__steering=given_back)
+        assert await acp.steer(agent.client, "abc", blocks) == acp.PROMPT_REQUIRED
 
     asyncio.run(go())
 

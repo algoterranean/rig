@@ -232,6 +232,9 @@ class Initialized:
     agent: Implementation | None = None
     capabilities: Capabilities = field(default_factory=Capabilities)
     auth_methods: tuple[AuthMethod, ...] = ()
+    # The extension `_session/steering`, which the answer's own `_meta`
+    # offers, and not `agentCapabilities` (doc/ACP.md 9.3).
+    steering: bool = False
 
 
 def _implementation(raw: Any) -> Implementation | None:
@@ -292,6 +295,7 @@ def initialized(raw: Any) -> Initialized:
         agent=_implementation(found.get("agentInfo")),
         capabilities=capabilities(found.get("agentCapabilities")),
         auth_methods=tuple(methods),
+        steering=_table(_table(found.get("_meta")).get("steering")).get("supported") is True,
     )
 
 
@@ -1337,6 +1341,27 @@ async def prompt(peer: Peer, session_id: str, blocks: Sequence[Mapping[str, Any]
     params = {"sessionId": session_id, "prompt": [dict(block) for block in blocks]}
     found = _table(await peer.request("session/prompt", params))
     return PromptResult(_text(found, "stopReason", "end_turn"), _table(found.get("_meta")))
+
+
+# What `_session/steering` answers: the running turn took the prompt, the
+# agent started a turn of its own for it, or there is no turn to take it and
+# the client is to send it with `session/prompt`.
+INJECTED, STARTED_NEW_TURN, PROMPT_REQUIRED = "injected", "startedNewTurn", "promptRequired"
+
+
+async def steer(peer: Peer, session_id: str, blocks: Sequence[Mapping[str, Any]]) -> str:
+    """Send a prompt into the turn that runs, and give what the agent did
+    with it.  Only an agent whose answer to `initialize` offers steering
+    has this.  With no turn running, the agent is asked to give the prompt
+    back (`promptRequired`) and not to start a turn itself, so that every
+    turn is one that Rig started (doc/ACP.md 9.3)."""
+    params = {
+        "sessionId": session_id,
+        "prompt": [dict(block) for block in blocks],
+        "_meta": {"steering": {"idleBehavior": PROMPT_REQUIRED}},
+    }
+    found = _table(await peer.request("_session/steering", params))
+    return _text(found, "outcome")
 
 
 def cancel(peer: Peer, session_id: str) -> None:

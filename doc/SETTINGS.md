@@ -37,6 +37,7 @@ editor is another way to write those two files.
 | S10 | The view is in the main area, over the window tree, one to a frame. It is not a buffer and not a tab. | It is a form, not text. A tab is a buffer of the project (WORKSPACE 7). |
 | S11 | A change is written as it is made: a box when it is ticked, a number or a text when the field is left or Enter is pressed. There is no Save. | As VS Code. |
 | S12 | Settings for one mode (`[mode.NAME.options]`) are kept and not shown. | A third axis in the view; left for later. |
+| S13 | An option may be `secret`, as `linear_api_key` is (WORKSPACE 5.8). Its field in the view is a field of a password, and the help of an option says only whether it is set. | ALG-222. A key that is shown in full can be read over the user's shoulder, or copied with the help's text. |
 
 ## 3. What an option says of itself
 
@@ -68,6 +69,8 @@ Option(
   is called and a heading, and the drop-down then lists the choices under
   their headings (`choices_shown` in the description; `doc/THEMES.md` 7).
 - `minimum`, `maximum`: for a number.
+- `secret`: its value is a password or a key. The view hides it as it is
+  typed (S13).
 - `group`: the heading it is listed under. One an extension declares
   without a group is under "Extensions".
 
@@ -116,7 +119,7 @@ frame whenever it changes, as the regions and the project list are.
 
 | Command | Key | Does |
 |---|---|---|
-| `settings.open` | `s-,` | Show the settings view; in a frontend that draws none, visit the User file. |
+| `settings.open` | `s-,` | Show the settings view; in a frontend that draws none, visit the User file. With the name of a setting, show that setting, as the search of everything does (`doc/SEARCH.md` 7). |
 | `settings.close` | | Hide it. |
 | `settings.open_file` | | Visit the User file, or with the argument `project` the project's. |
 

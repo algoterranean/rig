@@ -24,6 +24,8 @@ from rig.agent.acp import text_block
 # A token is an `@` at the start of a word, and the rest of the word.  A
 # name with white space in it is between double quotes: `@"my notes.txt"`.
 TOKEN = re.compile(r'(?<!\S)@(?:"([^"\n]+)"|(\S+))')
+# A command of the agent's: a `/` at the very start, and the rest of the word.
+COMMAND = re.compile(r"/(\S+)")
 # What may end a sentence after a token, and is not part of the file's name.
 AFTER = ".,;:!?)]}'\""
 # A picture that is sent with its bytes, by the ending of its name (doc/ACP.md AT3).
@@ -116,23 +118,15 @@ class Prompt:
             if piece.strip():
                 found.append(text_block(piece))
 
-        for match in TOKEN.finditer(self.text):
-            start, end = match.span()
-            quoted, word = match.group(1), match.group(2)
-            what = self._named(root, quoted, exact=True) if quoted else self._named(root, word)
-            if what is None:
-                continue  # an `@` that names nothing is a part of the words
-            if isinstance(what[0], Path) and what[0] in linked:
+        for start, end, named_by in self.references(root):
+            if isinstance(named_by, Path) and named_by in linked:
                 continue  # a file that is sent already is named in the words
             words(start)
-            named_by, length = what
             if isinstance(named_by, Selection):
                 found.append(selection_block(named_by, embedded=embedded))
             else:
                 linked.add(named_by)
                 found.append(file_block(named_by, name_of(named_by, root), images=images))
-            if not quoted:
-                end = start + 1 + length  # what ends the sentence is not the name's
             at = end
         words(len(self.text))
         for path in self.files:
@@ -140,6 +134,22 @@ class Prompt:
                 linked.add(path)
                 found.append(link_block(path, name_of(path, root)))
         found += [selection_block(selection, embedded=embedded) for selection in self.extra]
+        return found
+
+    def references(self, root: Path) -> list[tuple[int, int, Selection | Path]]:
+        """The tokens of the text that name something, in order: where each
+        starts and ends, and the selection or the file that it names.  An
+        `@` that names nothing is a part of the words, and is not here.
+        What ends a sentence after a token is not a part of it."""
+        found: list[tuple[int, int, Selection | Path]] = []
+        for match in TOKEN.finditer(self.text):
+            start, end = match.span()
+            quoted, word = match.group(1), match.group(2)
+            what = self._named(root, quoted, exact=True) if quoted else self._named(root, word)
+            if what is None:
+                continue
+            named_by, length = what
+            found.append((start, end if quoted else start + 1 + length, named_by))
         return found
 
     def _named(
@@ -195,19 +205,30 @@ def attached_files(text: str, root: Path) -> list[tuple[str, Path]]:
     with its token as it is written: what the previews above the input cell
     show for words that name a file (doc/ACP.md 31.5).  A selection's token
     is not a file's."""
-    prompt = Prompt(text)
     found: list[tuple[str, Path]] = []
     seen: set[Path] = set()
-    for match in TOKEN.finditer(text):
-        quoted, word = match.group(1), match.group(2)
-        what = prompt._named(root, quoted, exact=True) if quoted else prompt._named(root, word)  # pyright: ignore[reportPrivateUsage]
-        if what is None:
-            continue
-        path, length = what
+    for start, end, path in Prompt(text).references(root):
         if not isinstance(path, Path) or path in seen:
             continue  # a selection, or a file listed already
         seen.add(path)
-        found.append((match.group(0) if quoted else "@" + word[:length], path))
+        found.append((text[start:end], path))
+    return found
+
+
+def marked(
+    text: str, root: Path, selections: Mapping[str, Selection], commands: Collection[str]
+) -> list[tuple[int, int]]:
+    """The parts of TEXT that stand for something, which are drawn in a face
+    of their own (doc/ACP.md 10.4): a command of the agent's, one of
+    COMMANDS, that the text starts with, and each token that names a file
+    of the project in ROOT or one of SELECTIONS.  A `/` or an `@` that
+    names nothing is sent as words, and is not here.  The tokens are read
+    as `Prompt.blocks` reads them, so what is drawn is what is sent."""
+    found: list[tuple[int, int]] = []
+    command = COMMAND.match(text)
+    if command is not None and command.group(1) in commands:
+        found.append(command.span())
+    found += [(start, end) for start, end, _ in Prompt(text, selections).references(root)]
     return found
 
 

@@ -168,6 +168,11 @@ def describe_option_named(name: str) -> None:
     if origin == "project" and ed.buffer.project_file is not None:
         origin = f"the project file {ed.buffer.project_file}"
 
+    shown = repr(value)
+    if option.secret:
+        # A key is not put in a buffer, where it could be copied or read out (SETTINGS S13).
+        shown = "(set, not shown)" if value else "(not set)"
+
     def write(buffer: Buffer) -> None:
         heading(buffer, option.name)
         kinds = option.type if isinstance(option.type, tuple) else (option.type,)
@@ -175,7 +180,7 @@ def describe_option_named(name: str) -> None:
             len(buffer),
             f"\n{option.doc or 'Not documented.'}\n\n"
             f"Type: {' or '.join(k.__name__ for k in kinds)}\n"
-            f"Value here: {value!r}  (from {origin})\n"
+            f"Value here: {shown}  (from {origin})\n"
             f"Default: {option.default!r}\n",
         )
 

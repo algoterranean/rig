@@ -324,9 +324,10 @@ now. In `base`: `bg` on `fg-dim`; `fg` on `bg-raised`; `fg` bold; `fg-dim`;
 | `toast` | A notice. | `fg` on `bg-raised` |
 | `shadow` (new) | Under what floats. | fg `shadow` |
 
-A conversation with an agent (doc/ACP.md 17) has seven faces. In `base`
-each is the same as another face, so a theme that defines none of them
-shows its own colours.
+A conversation with an agent (doc/ACP.md 17) has eight faces. In `base`
+each but `agent-reference` is the same as another face, so a theme that
+defines none of them shows its own colours. `agent-reference` adds no hue:
+it is bold, on a tint worked out from the theme's own colours.
 
 | Face | For | In `base` |
 |---|---|---|
@@ -334,9 +335,11 @@ shows its own colours.
 | `agent-agent` | The heading of the agent's answer, of the plan, and of a question of a form. | the same as `heading` |
 | `agent-thought` | The agent's reasoning. | the same as `comment` |
 | `agent-tool` | A tool call and its output. | the same as `dim` |
+| `agent-tool-name` | The tool of a tool call's line: its verb, or the tool's own name where the verb is "Used"; and each verb of the line of a group of tool calls. | bold, in the colour of the text around it |
 | `agent-asking` | The status of a tool call that a permission request waits on, and of the question of a form that is asked, and the number of sessions that wait on a project's row of the project sidebar. | the same as `warning` |
 | `agent-notice` | A notice, and a line that is neither side's words. | the same as `warning` |
 | `agent-unguarded` | The header and the status bar's item of an agent that does not ask before it acts. | the same as `error` |
+| `agent-reference` (new) | A command of the agent's and a reference to a file or a selection, in the input cell, the prompt area and the user's message (ACP 10.4). | bold, bg `blend(fg, bg-raised, 0.12)` |
 
 ### 5.6 The settings view and the media view
 

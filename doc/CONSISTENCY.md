@@ -373,6 +373,8 @@ one of them uses the word as it is here.
 | Mode | How the agent asks before it acts. | permission mode |
 | Model | The model that answers. | — |
 | Effort | How hard the model thinks. | reasoning, thinking level |
+| queued | Said of a prompt that waits for the turn that runs to end. | pending, waiting |
+| steered | Said of a prompt that the turn that ran took in. | injected, interrupted |
 
 ## 8. Risks
 
