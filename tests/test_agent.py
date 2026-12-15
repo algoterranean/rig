@@ -1598,9 +1598,9 @@ def test_a_link_in_an_agents_message_opens_in_the_browser(engine: Any, project: 
         top = "ed.kill_ring.top.text"
         right_click("docs")
         assert [item["label"] for item in asked[0]] == [
-            "Open Link in Browser",
-            "Copy Link Address",
-            "Copy Link Text",
+            "Open link in browser",
+            "Copy link address",
+            "Copy link text",
         ]
         assert value(ui, top) == "https://example.com/d"
         right_click("the **docs**")  # the text as it is shown, without its markup
@@ -1612,6 +1612,75 @@ def test_a_link_in_an_agents_message_opens_in_the_browser(engine: Any, project: 
         # Elsewhere there is no menu.
         right_click("See")
         assert len(asked) == 4
+
+
+def test_a_file_named_in_an_agents_message_opens_in_rig(engine: Any, project: Path) -> None:
+    (project / "doc").mkdir()
+    (project / "doc" / "a.md").write_text("one\ntwo\nthree\n")
+    drawing = {"capabilities": [*WORKBENCH["capabilities"], "context_menu"]}
+    with HeadlessUI(engine, rows=24, cols=90, attach=drawing) as ui:
+        prepare(ui)
+        ui.call("project.add", str(project))
+        start(ui, project)
+        ui.eval(
+            f"_t = {S}.transcript\n"
+            "_t.apply(_acp.AgentMessageChunk(_acp.Text("
+            "'Read `doc/a.md:2`, not `doc/none.md`, or [the doc](doc/a.md).\\nAnd'), 'm1'))\n"
+            f"{S}.flush()"
+        )
+        in_conversation(ui)
+
+        def opens(words: str) -> Any:
+            at = text(ui).index(words)
+            spans = f"{S}.buffer.layer('agent').at({at})"
+            return value(
+                ui, f"next((s.get('agent_link') for s in {spans} if s.get('agent_link')), None)"
+            )
+
+        # The files are looked for away from the loop once the names' line
+        # has ended, and the message is drawn again when the answer comes: a
+        # name of a file that exists is a link, and one that names no file is
+        # not (doc/ACP.md 10.7, M5).
+        until(ui, lambda: opens("doc/a.md:2") is not None)
+        file = str(project / "doc" / "a.md")
+        assert opens("doc/a.md:2") == ("file", file, 2, 0)
+        assert opens("the doc") == ("file", file, 0, 0)
+        assert opens("doc/none.md") is None
+        # A click opens the file, at its line.
+        click(ui, "doc/a.md:2")
+        assert value(ui, "(_f.focus.buffer.file.name, _f.focus.cursor.pos)") == ("a.md", 4)
+
+        # A right click shows the menu of a file, and does what is chosen.
+        ui.call("agent.show")
+        asked: list[Any] = []
+        answers = iter(["copy", "copy_text"])
+
+        def answer(items: Any) -> Any:
+            asked.append(items)
+            return next(answers)
+
+        ui.client.request_handlers["ui.context_menu"] = answer
+        shown = text(ui)
+        at = shown.index("the doc")
+        line, offset = shown.count("\n", 0, at) + 1, at - shown.rfind("\n", 0, at) - 1
+        view = value(ui, f"next(w.id for w in _f.windows() if w.buffer is {S}.buffer)")
+        right_click = ("input.mouse", 3, "press", 1, "", view, "text", line, offset + 1)
+        ui.client.notify(*right_click)
+        ui.idle()
+        assert [item["label"] for item in asked[0]] == ["Open file", "Copy path", "Copy link text"]
+        assert value(ui, "ed.kill_ring.top.text") == file
+        ui.client.notify(*right_click)
+        ui.idle()
+        assert value(ui, "ed.kill_ring.top.text") == "the doc"
+        # What the menu does, a command does at the cursor (doc/INTERFACE.md X16).
+        ui.eval(
+            f"_w = next(w for w in _f.windows() if w.buffer is {S}.buffer)\n"
+            f"_f.focus_view(_w); _w.selections.set([({at}, {at})])"
+        )
+        ui.call("agent.copy_link_address")
+        assert value(ui, "ed.kill_ring.top.text") == file
+        ui.call("agent.copy_link_text")
+        assert value(ui, "ed.kill_ring.top.text") == "the doc"
 
 
 def test_below_a_turn_is_how_long_it_took_and_when_it_ended(ui: HeadlessUI, project: Path) -> None:

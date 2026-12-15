@@ -33,6 +33,7 @@ from rig.agent import (
     acp,
     attention,
     context,
+    filelinks,
     find,
     hook,
     hooks,
@@ -1867,13 +1868,17 @@ def _address_at(session: Session, pos: int) -> tuple[str, int, int] | None:
 def _follow(session: Session, pos: int) -> bool:
     """Do what the link at POS of the conversation does.  False if no link
     is there.  A link in an agent's message opens its address in the
-    browser, if it is a web address (doc/ACP.md 10.7, M5)."""
+    browser, if it is a web address, and a file that the message names in
+    Rig (doc/ACP.md 10.7, M5)."""
     what = _link_at(session, pos)
     if what is None:
         found = _address_at(session, pos)
         if found is None:
             return False
         links.browse(found[0])
+        return True
+    if what[0] == filelinks.OPEN:
+        _open_named(session, what[1], int(what[2]), int(what[3]))
         return True
     if what[0] == "picture":
         # Shown enlarged where the frontend can (doc/ACP.md 10.10, I6).  In
@@ -2010,6 +2015,16 @@ def _show_output(session: Session, entry: Entry) -> None:
     ed.show(buffer, "output", focus=True)
 
 
+def _open_named(session: Session, file: str, line: int, column: int) -> None:
+    """Open FILE, which an agent's message names, at LINE and COLUMN, where
+    0 is none (doc/ACP.md 10.7, M5).  It was there when the message was
+    drawn, and may have gone since."""
+    if not Path(file).is_file():
+        raise RigError(f"There is no file {paths.abbreviate(Path(file))}")
+    _elsewhere(session)
+    open_location(file, line or 1, max(0, column - 1))
+
+
 def _open_tool(session: Session, entry: Entry) -> None:
     """Open the file that the tool call ENTRY works at, at its line."""
     found = entry.diff
@@ -2076,8 +2091,9 @@ def agent_diff() -> None:
 async def agent_open() -> None:
     """Open what is at the cursor of a conversation: the file of a tool
     call, at its line; an answer to a permission request; all of a tool's
-    output; a picture or a PDF, enlarged.  Anywhere else, move to the input
-    cell."""
+    output; a picture or a PDF, enlarged; a link in an agent's message, in
+    the browser, or the file that the message names.  Anywhere else, move to
+    the input cell."""
     session = _here()
     view = _conversation(session)
     if view is not None:
@@ -2125,11 +2141,17 @@ def agent_drag() -> None:
     mouse_commands.drag()
 
 
-# What the menu of a link in an agent's message offers.
+# What the menu of a link in an agent's message offers, and of a file that
+# the message names.  Labels are in sentence case (doc/INTERFACE.md W3).
 LINK_MENU = [
-    {"id": "open", "label": "Open Link in Browser"},
-    {"id": "copy", "label": "Copy Link Address"},
-    {"id": "copy_text", "label": "Copy Link Text"},
+    {"id": "open", "label": "Open link in browser"},
+    {"id": "copy", "label": "Copy link address"},
+    {"id": "copy_text", "label": "Copy link text"},
+]
+FILE_MENU = [
+    {"id": "open", "label": "Open file"},
+    {"id": "copy", "label": "Copy path"},
+    {"id": "copy_text", "label": "Copy link text"},
 ]
 
 
@@ -2137,7 +2159,8 @@ LINK_MENU = [
 async def agent_context_menu() -> None:
     """Show the menu of what is where the mouse was pressed in a
     conversation: for a link in an agent's message, to open it in the
-    browser, or to copy its address or its text."""
+    browser, or to copy its address or its text, and for a file that the
+    message names, to open it, or to copy its path or the text."""
     found = mouse_commands.target()
     if found is None:
         return
@@ -2148,14 +2171,51 @@ async def agent_context_menu() -> None:
     link = _address_at(session, pos)
     if link is None:
         return
-    address, start, end = link
-    chosen = await links.menu(view.frame, LINK_MENU)
+    named = _link_at(session, pos)
+    named = named if named is not None and named[0] == filelinks.OPEN else None
+    chosen = await links.menu(view.frame, FILE_MENU if named is not None else LINK_MENU)
     if chosen == "open":
-        links.browse(address)
-    elif chosen == "copy":
-        links.copy(address)
-    elif chosen == "copy_text":
+        _follow(session, pos)
+    elif chosen in ("copy", "copy_text"):
+        _copy_link(session, pos, text=chosen == "copy_text")
+
+
+def _copy_link(session: Session, pos: int, *, text: bool) -> None:
+    """Copy the link in an agent's message at POS of the conversation: its
+    address, or the path of the file that it opens, or with TEXT its text as
+    it is shown."""
+    link = _address_at(session, pos)
+    if link is None:
+        raise RigError("There is no link here")
+    address, start, end = link
+    if text:
         links.copy(_shown(session.buffer, start, end))
+        return
+    named = _link_at(session, pos)
+    links.copy(named[1] if named is not None and named[0] == filelinks.OPEN else address)
+
+
+def _cursor_of(session: Session) -> int:
+    view = _conversation(session)
+    if view is None:
+        raise RigError("The conversation is not shown")
+    return view.cursor.pos
+
+
+@command(name="agent.copy_link_address")
+def agent_copy_link_address() -> None:
+    """Copy the address of the link at the cursor of a conversation, or the
+    path of the file that it opens (doc/ACP.md 10.7, M5)."""
+    session = _here()
+    _copy_link(session, _cursor_of(session), text=False)
+
+
+@command(name="agent.copy_link_text")
+def agent_copy_link_text() -> None:
+    """Copy the text of the link at the cursor of a conversation, as it is
+    shown, without its markup (doc/ACP.md 10.7, M5)."""
+    session = _here()
+    _copy_link(session, _cursor_of(session), text=True)
 
 
 def _shown(buffer: Buffer, start: int, end: int) -> str:

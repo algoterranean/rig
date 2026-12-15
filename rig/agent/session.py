@@ -24,13 +24,14 @@ from typing import TYPE_CHECKING, Any
 
 import rig
 from rig import paths
-from rig.agent import acp, attention, find, lines, login, quota, status, usage
+from rig.agent import acp, attention, filelinks, find, lines, login, quota, status, usage
 from rig.agent.context import PICTURES, Prompt, Selection, attached_files, name_of
 from rig.agent.jsonrpc import INVALID_PARAMS, Gone, Peer, RemoteError
 from rig.agent.profiles import Profile
 from rig.agent.review import Review
 from rig.agent.transcript import (
     FACE_CLICKABLE,
+    FACE_LINK,
     FINISHED,
     LINK,
     NO_APPROVALS,
@@ -314,6 +315,9 @@ class Session:
         # in the entry's text, in the same order.
         self._marks: dict[int, list[tuple[int, int, Any]]] = {}
         self._timer: asyncio.TimerHandle | None = None
+        # The names of files that are being looked for, by the serial number
+        # of the message that has them (doc/ACP.md 10.7, M5).
+        self._checking: set[tuple[int, str]] = set()
         self._written = 0.0  # when the buffer was last written, on the loop's clock
         # The views that the last write took to the end, each with the
         # viewport that it had before that write, by the view's identifier.
@@ -1760,6 +1764,8 @@ class Session:
         budget = MAX_WRITE
         for index, entry in enumerate(changed):
             drawn = self.transcript.draw(entry)
+            if drawn.marks:
+                drawn = replace(drawn, marks=self._file_links(entry, drawn.marks))
             length = self._length.get(entry.serial)
             # The plan is the last entry, and a new entry goes above it.
             plan = self._plan()
@@ -1804,6 +1810,46 @@ class Session:
                 self._later(changed[index:])
                 break
         self._trim()
+
+    def _file_links(
+        self, entry: Entry, marks: tuple[tuple[int, int, Mapping[str, Any]], ...]
+    ) -> tuple[tuple[int, int, Mapping[str, Any]], ...]:
+        """MARKS, of the agent's message ENTRY, with the names of files that
+        exist made links (doc/ACP.md 10.7, M5).  A name that has not been
+        looked for is looked for once, away from the loop, and the message is
+        drawn again when the answer comes."""
+        if not any(filelinks.FILE in props for _a, _b, props in marks):
+            return marks
+        wanted = filelinks.wanted(marks, entry.files)
+        if wanted:
+            loop = self.editor.loop
+            if loop is None:
+                entry.files.update(filelinks.check(self.root, wanted))
+            else:
+                self._check_files(loop, entry, wanted)
+        return tuple(filelinks.resolve(marks, entry.files, LINK, FACE_LINK, FACE_CLICKABLE))
+
+    def _check_files(self, loop: asyncio.AbstractEventLoop, entry: Entry, names: list[str]) -> None:
+        """Look for the files of NAMES, from the message ENTRY, in a thread."""
+        names = [name for name in names if (entry.serial, name) not in self._checking]
+        if not names:
+            return
+        self._checking.update((entry.serial, name) for name in names)
+
+        def done(future: asyncio.Future[dict[str, str | None]]) -> None:
+            self._checking.difference_update((entry.serial, name) for name in names)
+            found = (
+                future.result()
+                if not future.cancelled() and future.exception() is None
+                else dict.fromkeys(names)
+            )
+            entry.files.update(found)
+            if any(found.values()) and self._length.get(entry.serial) is not None:
+                self.transcript.touch(entry)
+                self._dirty()
+
+        future = loop.run_in_executor(None, filelinks.check, self.root, names)
+        future.add_done_callback(done)
 
     def _mark(
         self,
