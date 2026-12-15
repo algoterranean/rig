@@ -202,6 +202,9 @@ class Minibuffer:
         self.view.selections.primary.move_to(len(self.buffer))
         self._waiters: list[asyncio.Future[str]] = []
         self._history_index: int | None = None
+        # What was typed before the history was stepped into, given back when
+        # it is stepped out of at its end.
+        self._draft = ""
         self._completion: asyncio.Task[None] | None = None
         # The input and the place of the cursor that the candidates were found for.
         self._completed: tuple[str, int] | None = None
@@ -432,14 +435,32 @@ class Minibuffer:
 
     # -- history ------------------------------------------------------------------
 
-    def history_step(self, delta: int) -> None:
+    def history_step(self, delta: int) -> bool:
+        """Replace the input with the entry DELTA steps on in this prompt's
+        history, back when DELTA is negative.  Past the newest entry is what
+        was typed before the history was stepped into.  False if there is no
+        entry there to go to."""
         entries = self.frame.editor.histories.get(self.history or "", [])
         if not entries:
-            return
-        index = len(entries) if self._history_index is None else self._history_index
-        index = max(0, min(len(entries), index + delta))
+            return False
+        at = len(entries) if self._history_index is None else min(self._history_index, len(entries))
+        index = max(0, min(len(entries), at + delta))
+        if index == at:
+            return False
+        if at == len(entries):
+            self._draft = self.text
         self._history_index = index
-        self.text = entries[index] if index < len(entries) else ""
+        self.text = entries[index] if index < len(entries) else self._draft
+        return True
+
+    @property
+    @provisional("0.1")
+    def recalled(self) -> bool:
+        """Whether the input is an entry of the history that was stepped to,
+        as it was brought back."""
+        entries = self.frame.editor.histories.get(self.history or "", [])
+        index = self._history_index
+        return index is not None and index < len(entries) and self.text == entries[index]
 
     # -- completion ---------------------------------------------------------------
 

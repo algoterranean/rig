@@ -18,7 +18,9 @@ table in a font of fixed widths and the TeX as it was written.
 `marks(text)` is a pure function of the text.  Its marks are
 `(start, end, properties)` in that text, with the properties of a span
 (ENGINE 5.4): `face`, `invisible`, `before_text`, `display`, `line` and
-`typeset`.
+`typeset`.  A name that may be a file's, in code or as a link's address,
+has the property `filelinks.FILE` too, which the session turns into a link
+if the file exists (`rig.agent.filelinks`).
 
 A message arrives in pieces, and is drawn again each time that a piece
 arrives (doc/ACP.md 10.3).  Two things follow.
@@ -40,7 +42,9 @@ import bisect
 import re
 from collections.abc import Iterator
 from typing import Any, NamedTuple, cast
+from urllib.parse import unquote
 
+from rig.agent import filelinks
 from rig.markdown import parse
 
 # The faces of what Markdown marks (doc/ACP.md 17).  The theme `base`
@@ -345,6 +349,9 @@ def _chunk_marks(text: str, open_end: bool) -> Iterator[Mark]:
     for line in lines:
         starts.append(starts[-1] + len(line) + 1)
     drawn = _Drawn(lines, starts, text, maths)
+    # A name on the last line of a message that is still arriving may not
+    # have ended: it is not a file's name until its line has (M5).
+    drawn.names_from = len(lines) if open_end else len(lines) + 1
     for block in blocks:
         drawn.block(block, ())
     drawn.math()
@@ -368,6 +375,8 @@ class _Drawn:
         # piece whose text is not that of the source (an entity).
         self.covered: dict[int, list[tuple[int, int]]] = {}
         self.heading_lines: set[int] = set()
+        # The lines from which a name is not marked as a file's.
+        self.names_from = len(lines) + 1
 
     def pos(self, line: int, offset: int) -> int:
         return self.starts[line - 1] + offset
@@ -578,6 +587,8 @@ class _Drawn:
                 self.text(node, faces, link)
             elif kind == "code":
                 self.inlines(node[1], (*faces, FACE_CODE), link)
+                if link is None:
+                    self.file_name(node[1])
             elif kind == "strong":
                 self.inlines(node[1], (*faces, FACE_STRONG), link)
             elif kind == "em":
@@ -594,6 +605,18 @@ class _Drawn:
                     at = self.pos(line, offset)
                     said = node[2] or "picture"
                     self.marks.append((at, at, {"before_text": f"[{said}]", "face": FACE_LINK}))
+
+    def file_name(self, nodes: list[Any]) -> None:
+        """Mark the code of NODES as a name that may be a file's, if it is in
+        one piece of one line and looks like one (`filelinks.target`)."""
+        if len(nodes) != 1 or nodes[0][0] != "t":
+            return
+        name, line, offset = nodes[0][1], nodes[0][2], nodes[0][3]
+        if not 0 < line < self.names_from or not self.text_of(line).startswith(name, offset):
+            return
+        if filelinks.target(name) is not None:
+            start = self.pos(line, offset)
+            self.marks.append((start, start + len(name), {filelinks.FILE: name}))
 
     def text(self, node: list[Any], faces: tuple[str, ...], link: str | None) -> None:
         text, line, offset = node[1], node[2], node[3]
@@ -621,7 +644,12 @@ class _Drawn:
             self.marks.append((start, stop, {"face": face}))
         if link is not None:
             # The pointer over a link is a hand (doc/ACP.md 10.7, M5).
-            self.marks.append((start, stop, {"help": link, "face": FACE_CLICKABLE}))
+            followed: dict[str, Any] = {"help": link, "face": FACE_CLICKABLE}
+            # An address that is a file's name opens the file, if there is one.
+            name = unquote(link)
+            if line < self.names_from and filelinks.target(name) is not None:
+                followed[filelinks.FILE] = name
+            self.marks.append((start, stop, followed))
 
     # -- what is hidden -------------------------------------------------------------
 

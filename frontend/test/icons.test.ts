@@ -68,7 +68,7 @@ test("every kind of tool call that a conversation's outline names has a symbol o
     assert.ok((SYMBOLS[`tool-${kind}`] ?? []).length > 0, kind);
   }
   // And the chrome's own: no tool is left to a glyph of a font.
-  for (const name of ["plus", "minus", "close", "check", "refresh", "new-folder", "fold-all", "float", "dock-bottom", "copy", "search", "conversation"]) {
+  for (const name of ["plus", "minus", "close", "check", "refresh", "new-folder", "fold-all", "float", "dock-bottom", "copy", "stop", "search", "conversation"]) {
     assert.ok((SYMBOLS[name] ?? []).every((d) => d.startsWith("M")) && (SYMBOLS[name] ?? []).length > 0, name);
   }
 });
