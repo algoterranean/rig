@@ -7,6 +7,9 @@ So the `PATH` of the user's login shell is asked for, once.
 
 `npm install -g` puts the adapters in a directory that is often not on any
 `PATH`, so a program that is not on the `PATH` is also looked for there.
+Last, it is looked for among the programs that Rig.app brings with it, the
+adapters and the vendors' programs of Claude and Codex (doc/DISTRIBUTION.md
+3.3), so that the user need not install them.
 
 `environment`, `program`, `version` and `launch` may run a program and wait
 for it, for as long as `LIMIT` seconds.  The engine calls them from a worker
@@ -145,15 +148,26 @@ def npm_bin(environment: Mapping[str, str]) -> str | None:
     return _npm[key]
 
 
+def bundled_bin() -> str:
+    """The directory of the programs that Rig.app brings with it, in the
+    engine's own environment (doc/DISTRIBUTION.md 3.3).  It is there only
+    in the app: the build puts it there."""
+    return os.path.join(sys.prefix, "share", "rig", "agents", "bin")
+
+
 def program(name: str, environment: Mapping[str, str]) -> str | None:
     """The path of the program NAME, or None.  It is looked for on the
-    `PATH` of ENVIRONMENT, and then among npm's global programs, because the
-    directory of those is often on no `PATH`."""
+    `PATH` of ENVIRONMENT, then among npm's global programs, because the
+    directory of those is often on no `PATH`, and last among the programs
+    that the app brings, so that a copy that the user installed is the one
+    that runs (decisions A7 and R1)."""
     found = shutil.which(name, path=environment.get("PATH", os.defpath))
     if found is None and not os.path.dirname(name):
         directory = npm_bin(environment)
         if directory is not None:
             found = shutil.which(name, path=directory)
+        if found is None:
+            found = shutil.which(name, path=bundled_bin())
     return found
 
 

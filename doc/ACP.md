@@ -76,7 +76,7 @@ from them or from the vendors' terms.
 | A4 | A conversation is a buffer shown in an ordinary window of the main area. The role `agent` in the `placement` option says so, and a user may move it to a panel. | The user's choice. No new widget is needed, and both frontends can show it. |
 | A5 | A second way to run an agent is planned: the vendor's own program in the terminal panel, which reports to Rig through the vendor's hooks. | The user's choice. If a vendor stops counting ACP as use of a subscription, this way still works. Anthropic announced such a change in May 2026 and then paused it. |
 | A6 | Rig never handles a login. It reads no credential, stores none, and shows no sign-in form of its own. A person signs in with the vendor's program, in the terminal panel. | Anthropic and Google forbid a third party to collect, keep or pass on the login. OpenAI permits nothing else in writing. |
-| A7 | Rig runs the programs that the user installed. It downloads no agent and no adapter. When a program is missing, Rig says which command installs it. | GRAMMARS G3 and EXTENSIONS X10: nothing is fetched unless the user asks. The vendors' terms speak of the unmodified program. |
+| A7 | Rig runs the programs that the user installed. It downloads no agent and no adapter. When a program is missing, Rig says which command installs it. Rig.app brings its own copies of `claude-agent-acp`, `codex-acp`, `claude` and `codex`, unmodified, and a copy runs only where the user has installed none (ALG-239, 2026-12-18; DISTRIBUTION 3.3). | GRAMMARS G3 and EXTENSIONS X10: nothing is fetched unless the user asks. The vendors' terms speak of the unmodified program. |
 | A8 | A variable that holds an API key is removed from the environment of an agent that Rig starts, unless the user asks to keep it. | Claude Code uses `ANTHROPIC_API_KEY` whenever it is set, and then bills per token without asking. The other two agents have variables of the same kind. |
 | A9 | Each session has its own agent process. Closing a conversation stops its process. | A crash, a sign-in or a restart then affects one conversation. ACP allows several sessions on one process, and section 24 names this as a choice to revisit. |
 | A10 | Rig keeps no copy of a conversation on disk. It keeps the session's identifier, and asks the agent for the conversation again. | The vendor's program already stores the conversation. A second copy would hold code and prompts with no more protection than a file mode (ENGINE 11.1). |
@@ -284,7 +284,7 @@ A profile is a frozen data class. Three are built in.
 | `needs` | `claude`, 2.1.328 or newer | `codex` | `agy`, a version that has `agy acp` |
 | `install` | `npm install -g @agentclientprotocol/claude-agent-acp` | `npm install -g @agentclientprotocol/codex-acp` | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` |
 | `needs_install` | `curl -fsSL https://claude.ai/install.sh \| bash` | `npm install -g @openai/codex` | none: `needs` is the program of `command` |
-| `env` | `CLAUDE_CODE_EXECUTABLE` is the user's `claude`. `CLAUDE_AGENT_ACP_PROTOCOL` is `v1`. | `CODEX_PATH` is the user's `codex`. | none |
+| `env` | `CLAUDE_CODE_EXECUTABLE` is the `claude` that was found: the user's, or else the app's. `CLAUDE_AGENT_ACP_PROTOCOL` is `v1`. | `CODEX_PATH` is the `codex` that was found: the user's, or else the app's. | none |
 | `remove` | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` | `OPENAI_API_KEY`, `CODEX_API_KEY` | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_AI_API_KEY` |
 | `sign_in` | `claude auth login` | `codex login` | `agy acp --login` |
 | `sign_out` | `claude auth logout` | `codex logout` | none: `agy` has no such command (26.4) |
@@ -353,7 +353,12 @@ user's shell, and the adapters are scripts that need `node` on the `PATH`.
   program that is not there is looked for in the directory that
   `npm prefix -g` names, because `npm install -g` puts the adapters there
   and that directory is often on no `PATH`. The user decided this on
-  2026-12-04.
+  2026-12-04. A program that is in neither place is looked for last in
+  `find.bundled_bin()`, which is `share/rig/agents/bin` under the engine's
+  `sys.prefix`. Only Rig.app has that directory: it holds the app's own
+  `claude-agent-acp`, `codex-acp`, `claude` and `codex` (DISTRIBUTION
+  3.3). A copy that the user installed is found first and is the one that
+  runs (A7, R1).
 - `find.version(program)` runs `program --version` with a limit of 5 seconds
   and reads the first number of the form `1.2.3` from the output.
 - `find.cleaned(environment, profile)` removes the variables in
@@ -363,7 +368,9 @@ user's shell, and the adapters are scripts that need `node` on the `PATH`.
 Before a session starts, Rig checks that the program of `command` and the
 program of `needs` exist, and that the version of `needs` is new enough.
 When one is missing, the conversation says which, and shows `install` as
-text that can be copied. Rig does not run the installation (A7).
+text that can be copied. Rig does not run the installation (A7). In
+Rig.app nothing that Claude or Codex needs is missing, because the app
+brings it.
 
 ### 7.3 The process
 
@@ -1579,7 +1586,8 @@ Each has the default that this document was written with.
 1. **Sending a prompt.** `<return>` sends and `S-<return>` starts a new line,
    as chat programs do. Rig's other multi-line fields send with
    `C-<return>`. Default: `<return>` sends.
-2. **Installing.** Rig never installs an agent or an adapter (A7). The
+2. **Installing.** Rig never installs an agent or an adapter (A7), though
+   Rig.app brings Claude and Codex with it. The
    alternative is a command that installs from the ACP registry after
    asking, as grammars are fetched. Default: never. The user confirmed
    the default on 2026-12-04.
