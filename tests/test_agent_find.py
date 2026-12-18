@@ -16,13 +16,20 @@ from rig.agent.profiles import BUILTIN, Profile, ProfileError
 needs_sh = pytest.mark.skipif(sys.platform == "win32", reason="the programs are shell scripts")
 
 NPM_BIN = find.npm_bin
+BUNDLED_BIN = find.bundled_bin
 
 
 @pytest.fixture(autouse=True)
-def no_npm(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test asks the `npm` of the machine that it runs on, which would
-    make what is found depend on that machine."""
-    monkeypatch.setattr(find, "npm_bin", lambda environment: None)
+def no_npm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """No test asks the `npm` of the machine that it runs on, or finds the
+    adapters of an app that it runs in, which would make what is found
+    depend on that machine."""
+
+    def no_npm_bin(environment: object) -> None:
+        return None
+
+    monkeypatch.setattr(find, "npm_bin", no_npm_bin)
+    monkeypatch.setattr(find, "bundled_bin", lambda: str(tmp_path / "no-app"))
 
 
 def script(directory: Path, name: str, body: str) -> Path:
@@ -191,6 +198,36 @@ def test_a_program_that_npm_installed_is_found_off_the_path(
     find.refresh()
     assert find.program("trial-acp", env) == str(adapter) and asked.read_text() == "x\nx\n"
     find.refresh()
+
+
+@needs_sh
+def test_an_adapter_that_the_app_brings_is_found_last(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = tmp_path / "app"
+    monkeypatch.setattr(find, "bundled_bin", lambda: str(app))
+    brought = script(app, "trial-acp", "true")
+    env = {"PATH": str(tmp_path / "bin")}
+    assert find.program("trial-acp", env) == str(brought)
+    found = find.launch(adapter_profile(needs="", env={}), env)
+    assert found.missing == "" and found.argv == (str(brought), "--stdio")
+    # A copy that npm installed comes before it, and one on the PATH first.
+    from_npm = script(tmp_path / "npm", "trial-acp", "true")
+
+    def npm_bin(environment: object) -> str:
+        return str(from_npm.parent)
+
+    monkeypatch.setattr(find, "npm_bin", npm_bin)
+    assert find.program("trial-acp", env) == str(from_npm)
+    on_path = script(tmp_path / "bin", "trial-acp", "true")
+    assert find.program("trial-acp", env) == str(on_path)
+    # A path names one program, and the app's copy does not stand in for it.
+    assert find.program(str(tmp_path / "elsewhere" / "trial-acp"), env) is None
+
+
+def test_the_apps_adapters_are_in_the_engines_environment() -> None:
+    # Where packaging/macos/build-app.sh puts them.
+    assert BUNDLED_BIN() == os.path.join(sys.prefix, "share", "rig", "agents", "bin")
 
 
 @needs_sh

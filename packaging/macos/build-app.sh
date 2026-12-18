@@ -10,7 +10,9 @@
 # (RIG_BUILD_PYTHON, by default `python3.15t`), and needs it to stay where
 # it is: the app does not yet bring its own runtime, as P2 of the design
 # says that it will.  The optional grammars' bindings (tree-sitter) are
-# copied from the checkout's .venv, if it has them.
+# copied from the checkout's .venv, if it has them.  The adapters of Claude
+# and Codex are installed into that environment by `npm ci` from
+# packaging/agents, so the build needs npm and the network.
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -26,6 +28,7 @@ command -v "$python" >/dev/null 2>&1 || { say "no $python: set RIG_BUILD_PYTHON 
   || { say "$python is not a free-threaded Python 3.15 or newer"; exit 1; }
 shell="$root/frontend/node_modules/electron/dist/Electron.app"
 [ -d "$shell" ] || { say "no Electron in frontend/node_modules: run npm ci in frontend/"; exit 1; }
+command -v npm >/dev/null 2>&1 || { say "no npm, which installs the adapters"; exit 1; }
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/pyproject.toml" | head -n 1)
 commit=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -78,6 +81,30 @@ if [ -x "$dev" ]; then
   done
 fi
 "$res/.venv/bin/python" -m compileall -q --invalidation-mode unchecked-hash "$site" >/dev/null || true
+
+say "the adapters of Claude and Codex"
+# The versions of packaging/agents/package-lock.json, without the vendors'
+# own programs, which are optional dependencies: Rig points each adapter at
+# the user's `claude` or `codex` (doc/DISTRIBUTION.md 3.3).  They run on the
+# app's Electron as Node, through its helper, which has no icon in the Dock.
+agents="$res/.venv/share/rig/agents"
+mkdir -p "$agents/bin"
+cp "$root/packaging/agents/package.json" "$root/packaging/agents/package-lock.json" "$root/packaging/agents/run.mjs" "$agents/"
+(cd "$agents" && npm ci --omit=optional --no-audit --no-fund --loglevel=error >/dev/null) \
+  || { say "npm ci failed in $agents"; exit 1; }
+helper="Frameworks/Electron Helper.app/Contents/MacOS/Electron Helper"
+[ -x "$app/Contents/$helper" ] || { say "no $helper in the shell"; exit 1; }
+for adapter in claude-agent-acp codex-acp; do
+  # From bin/ to Contents/ is six steps up: agents, rig, share, .venv, Resources.
+  cat >"$agents/bin/$adapter" <<EOF
+#!/bin/sh
+# $adapter, as Rig.app brings it, run on the app's Electron as Node.
+here=\$(cd "\$(dirname "\$0")" && pwd -P)
+ELECTRON_RUN_AS_NODE=1 exec "\$here/../../../../../../$helper" "\$here/../run.mjs" \\
+  "\$here/../node_modules/@agentclientprotocol/$adapter/dist/index.js" "\$@"
+EOF
+  chmod +x "$agents/bin/$adapter"
+done
 
 say "the name and the icon"
 plist="$app/Contents/Info.plist"
