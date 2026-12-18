@@ -3280,7 +3280,7 @@
   {
    "name": "rig.window.View.embed",
    "kind": "method",
-   "signature": "(self, minibuffer: 'Minibuffer', pos: 'int') -> 'None'",
+   "signature": "(self, minibuffer: 'Minibuffer', pos: 'int', *, dock: 'bool' = False) -> 'None'",
    "tier": "provisional",
    "since": "0.1"
   },

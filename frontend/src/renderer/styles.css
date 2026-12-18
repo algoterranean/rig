@@ -8,6 +8,9 @@
   /* A picture in miniature: a preview over the input cell, and a picture
      in a prompt that was sent (doc/ACP.md AT8, AT16). */
   --rig-attachment-size: 3.5em;
+  /* The width of a scroll bar, which the text of a view is beside: the
+     width that the rule for the scroll bars gives them. */
+  --rig-scrollbar-width: 10px;
 }
 
 html,
@@ -2622,6 +2625,25 @@ body {
 
 .rig-inline-minibuffer .rig-view {
   display: block;
+}
+
+/* A field docked at the bottom of a view, under its text, such as the input
+   cell of a conversation (doc/ACP.md 10.4): it stays in view as the text is
+   scrolled.  It is in the text's column, inside the text's margins, which
+   the view sets with the scroll bar's width added at the right. */
+.rig-docked-field {
+  flex: none;
+  padding-bottom: var(--rig-space-2);
+}
+
+.rig-docked-field[hidden] {
+  display: none;
+}
+
+.rig-capped .rig-docked-field-column {
+  max-width: var(--rig-max-width);
+  margin-left: auto;
+  margin-right: auto;
 }
 
 /* A field of several lines is as wide as the text that it is in. */

@@ -825,6 +825,38 @@ def test_an_embedded_field_says_its_width_and_its_row_of_information(ui: Headles
     ui.eval("_mb.info = ('c', 'd')")  # a field that is closed has no line
 
 
+def test_a_docked_field_is_drawn_under_the_text_and_not_in_its_line(ui: HeadlessUI) -> None:
+    # A field docked at the end of the text is in the buffer as any other,
+    # and the view says what its line says of it, so that a frontend draws
+    # it at the bottom of the view, in view however the text is scrolled.
+    ui.eval(
+        "from rig.minibuffer import Minibuffer\n"
+        f"_f = ed.frames[{ui.frame_id}]\n"
+        "_f.window.buffer.insert(0, 'one\\ntwo\\n')\n"
+        "_mb = Minibuffer(_f, multiline=True, min_lines=2, width=60, info=('left', 'right'))\n"
+        "_f.window.embed(_mb, len(_f.window.buffer), dock=True)"
+    )
+    view = int(ui.client.eval("_mb.view.id"))
+    said = {
+        "minibuffer": view,
+        "dock": "bottom",
+        "lines": [2, 10],
+        "width": 60,
+        "info": ["left", "right"],
+    }
+    assert ui.view.lines[2][1][0] == [0, {**said, "covers": 0}]
+    assert ui.view.info["dock"] == said
+    # A change of its row reaches the view's information too.
+    ui.eval("_mb.info = ('', 'other')")
+    assert ui.view.info["dock"] == {**said, "info": ["", "other"]}
+    # A field that is not docked is not in the view's information.
+    ui.eval("_mb.close()")
+    assert "dock" not in ui.view.info
+    ui.eval("_mb = Minibuffer(_f, multiline=True); _f.window.embed(_mb, 0)")
+    assert "dock" not in ui.view.info
+    ui.eval("_mb.close()")
+
+
 def test_a_minibuffer_takes_a_mode(ui: HeadlessUI) -> None:
     # A multi-line field starts a new line with <return>.  One that is given
     # a mode has that mode's keys: here <return> submits and C-j starts a line.

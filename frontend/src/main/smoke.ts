@@ -2568,7 +2568,7 @@ export async function runSmoke(
       await frames(30);
       await settle();
       const fromEnd = () =>
-        js<number | null>(`(() => { const cell = document.querySelector('.rig-inline-minibuffer'); const w = cell && cell.closest('.rig-scroller'); return w ? w.scrollHeight - w.clientHeight - w.scrollTop : null; })()`);
+        js<number | null>(`(() => { const cell = document.querySelector('.rig-docked-field .rig-inline-minibuffer'); const w = cell && cell.closest('.rig-view')?.querySelector(':scope > .rig-scroller'); return w ? w.scrollHeight - w.clientHeight - w.scrollTop : null; })()`);
       const before = await fromEnd();
       const beforeLines = await pyText("(_as.buffer.line_count, _as.state)");
       await control.eval(
@@ -2583,8 +2583,9 @@ export async function runSmoke(
       }
       await settle();
       const tail = await js<{ cell: boolean; picture: number; scroll: number } | null>(
-        `(() => { const cell = document.querySelector('.rig-inline-minibuffer'); const window = cell && cell.closest('.rig-scroller'); if (!window) return null;
-          const box = window.getBoundingClientRect(); const c = cell.getBoundingClientRect();
+        `(() => { const cell = document.querySelector('.rig-docked-field .rig-inline-minibuffer'); const view = cell && cell.closest('.rig-view');
+          const window = view && view.querySelector(':scope > .rig-scroller'); if (!window) return null;
+          const box = view.getBoundingClientRect(); const c = cell.getBoundingClientRect();
           const img = [...document.querySelectorAll('img.rig-image')].find((i) => i.alt === 'tall.png');
           return { cell: c.top >= box.top - 1 && c.bottom <= box.bottom + 1, picture: img ? img.getBoundingClientRect().height : 0,
             scroll: window.scrollHeight - window.clientHeight - window.scrollTop }; })()`,
@@ -2600,8 +2601,9 @@ export async function runSmoke(
       // its cell stays in view at the bottom of the window throughout.
       const cellPlace = () =>
         js<{ cell: boolean; scroll: number } | null>(
-          `(() => { const cell = document.querySelector('.rig-inline-minibuffer'); const window = cell && cell.closest('.rig-scroller'); if (!window) return null;
-            const box = window.getBoundingClientRect(); const c = cell.getBoundingClientRect();
+          `(() => { const cell = document.querySelector('.rig-docked-field .rig-inline-minibuffer'); const view = cell && cell.closest('.rig-view');
+            const window = view && view.querySelector(':scope > .rig-scroller'); if (!window) return null;
+            const box = view.getBoundingClientRect(); const c = cell.getBoundingClientRect();
             return { cell: c.top >= box.top - 1 && c.bottom <= box.bottom + 1, scroll: Math.round(window.scrollHeight - window.clientHeight - window.scrollTop) }; })()`,
         );
       await control.eval(
@@ -2633,6 +2635,27 @@ export async function runSmoke(
         burst !== null && burst.cell && burst.scroll <= 1,
         { burst, during, lines: await pyText("_as.buffer.line_count") },
       );
+      // The cell is at the bottom of the window, not of the conversation: scrolled to the
+      // top, the conversation shows its first lines, and the cell is still in view under
+      // them, the last thing in the window (ALG-240, doc/ACP.md 10.4).
+      await js<void>(`(() => { const w = document.querySelector('.rig-docked-field .rig-inline-minibuffer')?.closest('.rig-view')?.querySelector(':scope > .rig-scroller'); if (w) w.scrollTop = 0; })()`);
+      await frames(6);
+      await settle();
+      const scrolledUp = await js<{ cell: boolean; under: boolean; last: number; top: number } | null>(
+        `(() => { const cell = document.querySelector('.rig-docked-field .rig-inline-minibuffer'); const view = cell && cell.closest('.rig-view');
+          const window = view && view.querySelector(':scope > .rig-scroller'); if (!window) return null;
+          const box = window.getBoundingClientRect(); const c = cell.getBoundingClientRect(); const v = view.getBoundingClientRect();
+          const modeline = view.querySelector(':scope > .rig-modeline'); const end = modeline ? modeline.getBoundingClientRect().top : v.bottom;
+          return { cell: c.top >= v.top && c.bottom <= end + 1, under: c.top >= box.bottom - 1, last: Math.round(end - c.bottom), top: Math.round(window.scrollTop) }; })()`,
+      );
+      await shot("6-agent-cell-docked-scrolled-up");
+      check(
+        "agent.the_cell_stays_at_the_bottom_of_the_window_when_scrolled_up",
+        scrolledUp !== null && scrolledUp.cell && scrolledUp.under && scrolledUp.top <= 1 && scrolledUp.last >= 0 && scrolledUp.last < 60,
+        scrolledUp,
+      );
+      await control.eval(`next(w for w in ${fr}.windows() if w.buffer is _as.buffer).reveal(len(_as.buffer), 'bottom')`);
+      await settle();
       // An agent's questions are asked in the prompt: the question, its title and its
       // choices are read as prose, in the system's font (INTERFACE T1, doc/ACP.md 26.3).
       await control.eval("_as.send('questions')");

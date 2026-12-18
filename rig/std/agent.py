@@ -772,8 +772,9 @@ session_file.register(KIND, _brought_back)
 def _add_cell(
     session: Session, frame: Frame, view: View, initial: str = "", *, focus: bool = True
 ) -> None:
-    """Embed the input cell at the end of the conversation, and give it the
-    keyboard unless FOCUS is false."""
+    """Embed the input cell at the end of the conversation, drawn at the
+    bottom of the window so that it stays in view as the conversation is
+    scrolled (ALG-240), and give it the keyboard unless FOCUS is false."""
     # Named before anything is put in the list, so that no prompt is written
     # to the file of histories.
     history.in_memory(ed).add(HISTORY)
@@ -795,7 +796,7 @@ def _add_cell(
     )
     cell.buffer.locals["agent_session"] = session
     cell.on_change.add(session.cell_changed)
-    view.embed(cell, len(session.buffer))
+    view.embed(cell, len(session.buffer), dock=True)
     session.cell = cell
     if focus:
         frame.focus_view(cell.view)

@@ -1026,8 +1026,11 @@ def test_what_is_typed_is_not_disturbed_while_text_arrives(ui: HeadlessUI, proje
     assert value(ui, f"(_f.focus.id, {S}.cell.view.cursor.pos)") == (cell, 21)
     shown = text(ui)
     assert shown.endswith("\nThe end.\n\n") and shown.count("word1 ") == 1
-    # The cell is still at the end of the conversation, after the rule.
+    # The cell is still at the end of the conversation, after the rule, and
+    # is drawn at the bottom of the window, whatever is scrolled into view (ALG-240).
     assert value(ui, f"{S}.cell.host[2].start") == len(shown)
+    conversation = ui.view_showing(value(ui, f"{S}.buffer.name"))
+    assert conversation is not None and conversation.info["dock"]["minibuffer"] == cell
     # Undo in the cell undoes what was typed there, and nothing of the conversation.
     ui.keys("C-/")
     assert value(ui, f"{S}.cell.text") != "the \nnext \nquestion \n" and text(ui) == shown
@@ -1848,6 +1851,7 @@ def test_the_input_cell_says_how_it_is_drawn(ui: HeadlessUI, project: Path) -> N
     cell = value(ui, f"{S}.cell.view.id")
     assert told() == {
         "minibuffer": cell,
+        "dock": "bottom",  # drawn under the conversation, in view as it scrolls (ALG-240)
         "lines": [2, 12],
         "width": 90,  # the column (doc/CONSISTENCY.md stage 4)
         "info": row("Default", "Large", "Medium"),
