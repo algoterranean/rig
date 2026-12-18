@@ -225,6 +225,25 @@ def test_an_adapter_that_the_app_brings_is_found_last(
     assert find.program(str(tmp_path / "elsewhere" / "trial-acp"), env) is None
 
 
+@needs_sh
+def test_the_vendors_program_that_the_app_brings_is_the_one_the_adapter_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = tmp_path / "app"
+    monkeypatch.setattr(find, "bundled_bin", lambda: str(app))
+    script(app, "trial-acp", "true")
+    brought = script(app, "trial", "echo 2.1.400")
+    env = {"PATH": str(tmp_path / "bin")}
+    found = find.launch(adapter_profile(), env)
+    assert found.missing == "" and found.needs == str(brought)
+    assert found.version == "2.1.400"
+    assert found.environment["TRIAL_EXECUTABLE"] == str(brought)
+    assert find.own(adapter_profile(), env).argv == (str(brought),)
+    # The user's own copy of it comes first.
+    own = script(tmp_path / "bin", "trial", "echo 2.1.400")
+    assert find.launch(adapter_profile(), env).environment["TRIAL_EXECUTABLE"] == str(own)
+
+
 def test_the_apps_adapters_are_in_the_engines_environment() -> None:
     # Where packaging/macos/build-app.sh puts them.
     assert BUNDLED_BIN() == os.path.join(sys.prefix, "share", "rig", "agents", "bin")

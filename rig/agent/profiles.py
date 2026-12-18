@@ -45,7 +45,8 @@ class Profile:
     install: str = ""
     needs_install: str = ""
     # Variables that the program is given.  `{needs}` in a value is the path
-    # of the user's own copy of `needs`, which the adapter is pointed at (R1).
+    # of the copy of `needs` that was found, which the adapter is pointed at:
+    # the user's own, or else the one that Rig.app brings (R1).
     env: Mapping[str, str] = field(default_factory=dict[str, str])
     # Variables that hold an API key.  They are removed, so that a session
     # is billed to the subscription (decision A8), unless `keep` names them.

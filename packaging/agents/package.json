@@ -2,10 +2,12 @@
   "name": "rig-agents",
   "version": "0.0.0",
   "private": true,
-  "description": "The ACP adapters that Rig.app brings with it (doc/DISTRIBUTION.md 3.3)",
+  "description": "The ACP adapters of Claude and Codex, and the vendors' programs that they run, which Rig.app brings with it (doc/DISTRIBUTION.md 3.3)",
   "license": "MIT",
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.118.1",
-    "@agentclientprotocol/codex-acp": "2.16.1"
+    "@agentclientprotocol/codex-acp": "2.16.1",
+    "@anthropic-ai/claude-agent-sdk": "0.3.347",
+    "@openai/codex": "0.178.0"
   }
 }

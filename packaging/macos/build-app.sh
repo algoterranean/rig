@@ -10,9 +10,10 @@
 # (RIG_BUILD_PYTHON, by default `python3.15t`), and needs it to stay where
 # it is: the app does not yet bring its own runtime, as P2 of the design
 # says that it will.  The optional grammars' bindings (tree-sitter) are
-# copied from the checkout's .venv, if it has them.  The adapters of Claude
-# and Codex are installed into that environment by `npm ci` from
-# packaging/agents, so the build needs npm and the network.
+# copied from the checkout's .venv, if it has them.  The agents Claude and
+# Codex, their adapters and the vendors' programs, are installed into that
+# environment by `npm ci` from packaging/agents, so the build needs npm and
+# the network.
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -82,15 +83,16 @@ if [ -x "$dev" ]; then
 fi
 "$res/.venv/bin/python" -m compileall -q --invalidation-mode unchecked-hash "$site" >/dev/null || true
 
-say "the adapters of Claude and Codex"
-# The versions of packaging/agents/package-lock.json, without the vendors'
-# own programs, which are optional dependencies: Rig points each adapter at
-# the user's `claude` or `codex` (doc/DISTRIBUTION.md 3.3).  They run on the
-# app's Electron as Node, through its helper, which has no icon in the Dock.
+say "the agents Claude and Codex"
+# The versions of packaging/agents/package-lock.json: the adapters, and the
+# vendors' own programs `claude` and `codex`, which are optional
+# dependencies of which npm installs those for this Mac alone
+# (doc/DISTRIBUTION.md 3.3).  The adapters run on the app's Electron as
+# Node, through its helper, which has no icon in the Dock.
 agents="$res/.venv/share/rig/agents"
 mkdir -p "$agents/bin"
 cp "$root/packaging/agents/package.json" "$root/packaging/agents/package-lock.json" "$root/packaging/agents/run.mjs" "$agents/"
-(cd "$agents" && npm ci --omit=optional --no-audit --no-fund --loglevel=error >/dev/null) \
+(cd "$agents" && npm ci --no-audit --no-fund --loglevel=error >/dev/null) \
   || { say "npm ci failed in $agents"; exit 1; }
 helper="Frameworks/Electron Helper.app/Contents/MacOS/Electron Helper"
 [ -x "$app/Contents/$helper" ] || { say "no $helper in the shell"; exit 1; }
@@ -103,8 +105,31 @@ here=\$(cd "\$(dirname "\$0")" && pwd -P)
 ELECTRON_RUN_AS_NODE=1 exec "\$here/../../../../../../$helper" "\$here/../run.mjs" \\
   "\$here/../node_modules/@agentclientprotocol/$adapter/dist/index.js" "\$@"
 EOF
-  chmod +x "$agents/bin/$adapter"
 done
+# The vendors' programs, by their paths under node_modules, which name this
+# Mac's processor.
+native() {
+  found=$(cd "$agents" && ls -d $1 2>/dev/null | head -n 1)
+  [ -n "$found" ] && [ -x "$agents/$found" ] || { say "npm installed no $1" >&2; exit 1; }
+  printf '%s\n' "$found"
+}
+claude=$(native 'node_modules/@anthropic-ai/claude-agent-sdk-darwin-*/claude')
+codex=$(native 'node_modules/@openai/codex-darwin-*/vendor/*/bin/codex')
+# The app's copy of `claude` is updated with the app, and does not update
+# itself: an update would install another copy outside the app.
+cat >"$agents/bin/claude" <<EOF
+#!/bin/sh
+# claude, as Rig.app brings it.
+here=\$(cd "\$(dirname "\$0")" && pwd -P)
+DISABLE_AUTOUPDATER=1 exec "\$here/../$claude" "\$@"
+EOF
+cat >"$agents/bin/codex" <<EOF
+#!/bin/sh
+# codex, as Rig.app brings it.
+here=\$(cd "\$(dirname "\$0")" && pwd -P)
+exec "\$here/../$codex" "\$@"
+EOF
+chmod +x "$agents/bin/"*
 
 say "the name and the icon"
 plist="$app/Contents/Info.plist"

@@ -74,7 +74,7 @@ Rig.app  (or the equivalent directory on Linux and Windows)
     ├── site-packages/     the rig wheel and its dependencies, precompiled
     ├── bin/uv             pinned
     ├── fonts/             if bundled (section 9)
-    ├── agents/            the ACP adapters of Claude and Codex (3.3)
+    ├── agents/            Claude and Codex: their adapters and programs (3.3)
     └── licenses/          third-party notices
 ```
 
@@ -87,19 +87,23 @@ Rig.app  (or the equivalent directory on Linux and Windows)
   files, so nothing is written into the application directory at run time
   and startup does not stat sources.
 
-### 3.3 The adapters of the agents
+### 3.3 The agents Claude and Codex
 
-The app brings the two adapters that are npm packages, `claude-agent-acp`
-and `codex-acp`, so that a user need not run `npm install` to talk to Claude
-or Codex (ALG-239). The vendors' own programs, `claude` and `codex`, are not
-brought: the user installs them, and each adapter is pointed at the user's
-copy (ACP 7.1). Antigravity's `agy` has no adapter of its own to bring.
+The app brings what Claude and Codex need, so that a user need not install
+anything to talk to either (ALG-239). That is the two adapters, which are
+npm packages, `claude-agent-acp` and `codex-acp`, and the vendors' own
+programs that they run, `claude` and `codex`. Those come from the npm
+packages `@anthropic-ai/claude-agent-sdk` and `@openai/codex`, unmodified,
+with the vendors' own signatures (ACP R1). The owner asked for the vendors'
+programs too on 2026-12-18. Antigravity's `agy` is not brought.
 
-- **Versions.** `packaging/agents/package.json` names one version of each,
-  and its `package-lock.json` pins the rest. The build installs them with
-  `npm ci --omit=optional`. The optional dependencies are the vendors'
-  programs for each platform, about 370 MB for each adapter, which Rig does
-  not run. What is left is about 83 MB.
+- **Versions.** `packaging/agents/package.json` names one version of each
+  of the four packages, and its `package-lock.json` pins the rest. The two
+  of the vendors are the versions that the adapters ask for, so that there
+  is one copy of each. The build installs them with `npm ci`. A vendor's
+  program for each platform is an optional dependency, and npm installs
+  only the one for the Mac that builds. The whole is about 760 MB, of which
+  the two programs are about 735 MB.
 - **Runtime.** No Node.js is brought. The adapters run on the app's
   Electron, as Node (`ELECTRON_RUN_AS_NODE=1`), through its helper program,
   which shows no icon in the Dock. Electron 45 is Node 24, and
@@ -108,10 +112,15 @@ copy (ACP 7.1). Antigravity's `agy` has no adapter of its own to bring.
   an agent starts does not run as Node too.
 - **Where.** In the local build of section 13 they are in
   `share/rig/agents` of the engine's environment, with a launcher for each
-  in `bin/`. The engine looks there last (ACP 7.2), so a copy that the user
-  installed is the one that runs.
-- **Updates.** A new version of an adapter is a change to
-  `packaging/agents` and a new build of the app.
+  of the four programs in `bin/`. The engine looks there last (ACP 7.2), so
+  a copy that the user installed is the one that runs, and each adapter is
+  pointed at the user's `claude` or `codex` where there is one. The app's
+  copies are used where the user has none, for a session, for signing in
+  and in the terminal panel.
+- **Updates.** A new version of any of them is a change to
+  `packaging/agents` and a new build of the app. The app's `claude` is run
+  with `DISABLE_AUTOUPDATER=1`: an update of its own would install another
+  copy outside the app.
 
 ## 4. Platforms
 
@@ -253,13 +262,14 @@ engine lifecycle work deferred in ENGINE.md.
   window (FRONTEND.md section 8.5). As of ALG-22 that window shows the
   notices of Rig, its themes and Electron. The notices of CPython, `uv`
   and the fonts must be added to it when those are bundled. So must those
-  of the adapters (3.3) and their dependencies, which are in the bundle, in
+  of the agents (3.3) and their dependencies, which are in the bundle, in
   each package's folder, and are not yet shown.
-- **The Claude Agent SDK.** `claude-agent-acp` depends on
-  `@anthropic-ai/claude-agent-sdk`, which is not open source: it is under
-  Anthropic's own terms. **To verify** before P1, that those terms allow a
-  copy of it to be shipped inside the app to other people. The local build
-  of section 13 is not shipped to anyone.
+- **Claude.** `@anthropic-ai/claude-agent-sdk`, and the program `claude`
+  that it holds, are not open source: they are under Anthropic's own
+  terms. **To verify** before P1, that those terms allow a copy to be
+  shipped inside the app to other people. `@openai/codex` is under the
+  Apache License 2.0. The local build of section 13 is not shipped to
+  anyone.
 - Nothing from Emacs is included (ENGINE D15).
 
 ## 10. Build pipeline
@@ -334,8 +344,9 @@ the app will. The bundle has an ad-hoc signature, which is enough to run it
 on the machine that built it. The app finds the engine as the checkout
 does (`main.ts`, `pythonPath`): `RIG_PYTHON`, or else `.venv` beside the
 frontend's folder, which in the bundle is the one in `Resources`.
-The environment also holds the adapters of Claude and Codex (3.3), which
-`npm ci` installs, so the build needs npm and the network.
+The environment also holds Claude and Codex, their adapters and the
+vendors' programs (3.3), which `npm ci` installs, so the build needs npm
+and the network.
 
 **P1: unsigned app.** Bundle the Python runtime and engine with the Electron
 shell (FRONTEND F0); directories per section 5; packaged smoke test.
@@ -364,6 +375,7 @@ restart, nightly channel, package-manager recipes.
 | Electron security updates arrive often | A stale bundled Chromium | Nightly builds track Electron; stable releases follow its supported lines. |
 | Socket path too long in an unusual environment | Engine cannot listen | Length check with the `/tmp` fallback (section 5). |
 | Signing in P2 turns off Electron's `RunAsNode` fuse, as hardening guides advise | The adapters cannot run (3.3) | Leave that fuse on, or bring a Node.js runtime for the adapters. |
+| Notarisation in P2 refuses the vendors' programs inside the app, or the app's signature must replace theirs | The app's `claude` and `codex` cannot be shipped (3.3) | Check in P2 with the packaged app; at worst, bring the adapters alone and ask the user to install the programs. |
 
 ## 15. Open questions
 
