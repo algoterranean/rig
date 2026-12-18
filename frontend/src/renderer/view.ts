@@ -55,8 +55,12 @@ export interface Hit {
 
 const MAX_IMAGE = 4096; // pixels, either way
 
-/** An inline object standing for buffer text: an image, or an embedded minibuffer (ENGINE 4.3). */
-function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
+/**
+ * An inline object standing for buffer text: an image, or an embedded minibuffer (ENGINE 4.3).
+ * A minibuffer that is docked is drawn under the text, so its line has an empty
+ * span in its place, and the field is made only where `docked` says it is drawn.
+ */
+function objectSpan(run: Run, host: ViewHost | null, docked = false): HTMLSpanElement {
   const span = document.createElement("span");
   const object = run[1] as unknown as Record<string, unknown>;
   span.className = "rig-object";
@@ -92,6 +96,9 @@ function objectSpan(run: Run, host: ViewHost | null): HTMLSpanElement {
     } else {
       span.textContent = alt ? `[${alt}]` : "\u25af";
     }
+  } else if (typeof minibuffer === "number" && object["dock"] !== undefined && !docked) {
+    // Its place in the line is empty: the field is drawn under the text.
+    span.classList.add("rig-docked-place");
   } else if (typeof minibuffer === "number") {
     span.classList.add("rig-inline-minibuffer");
     span.dataset["minibuffer"] = String(minibuffer);
@@ -379,6 +386,10 @@ export class ViewElement {
   private modelineEl: HTMLDivElement;
   /** The rows that sticky scroll pins (FRONTEND 5.7): at the top of the scroller, over the text. */
   private stickyEl: HTMLDivElement;
+  /** Under the scroller: a minibuffer docked at the bottom of the view (`info.dock`), and what it was drawn from. */
+  private dockEl: HTMLDivElement;
+  private dockKey = "";
+  private dockObserver: ResizeObserver | null = null;
   private stickyEls = new Map<Line, HTMLDivElement>();
   private pinnedLines: number[] = [];
   private frame: FrameModel;
@@ -454,8 +465,11 @@ export class ViewElement {
     // Selections are drawn under the text and cursors over it.  The pinned
     // rows are first and have no height, so they take no room from the text.
     this.scroller.append(this.stickyEl, this.spacer, this.selectionLayer, this.linesEl, this.cursorLayer);
+    this.dockEl = document.createElement("div");
+    this.dockEl.className = "rig-docked-field";
+    this.dockEl.hidden = true;
     this.root.append(this.scroller);
-    if (!mini) this.root.append(this.modelineEl);
+    if (!mini) this.root.append(this.dockEl, this.modelineEl);
     this.geometry = new Geometry(this);
     this.heights = new HeightIndex(model, 20);
     model.observer = this.heights;
@@ -528,6 +542,8 @@ export class ViewElement {
 
   destroy(): void {
     if (this.model.observer === this.heights) this.model.observer = null;
+    this.dockObserver?.disconnect();
+    this.dockObserver = null;
     // A sound that was playing in it stops with it.
     this.media?.dispose();
     this.media = null;
@@ -954,6 +970,44 @@ export class ViewElement {
     this.root.classList.toggle("rig-capped", max !== "");
   }
 
+  /**
+   * Draw the minibuffer that is docked at the bottom of the view, under the
+   * text, in the text's column (doc/ACP.md 10.4): it stays in view however
+   * the text is scrolled.  Its height comes out of the scroller's, so a
+   * change of it, as the field grows with what is typed, lays the text out again.
+   */
+  private syncDock(): void {
+    const dock = this.mini ? undefined : this.model.info.dock;
+    const lines = this.linesEl;
+    const key = dock ? `${JSON.stringify(dock)}|${lines.dataset["face"] ?? ""}|${lines.style.paddingLeft}|${lines.style.paddingRight}` : "";
+    // Every window that shows the text has the field, and its element is in
+    // one of them: the one that drew it last.  It is taken back only when it
+    // is in none, as when that window has gone, so that two do not take it in turn.
+    const id = dock ? Number(dock["minibuffer"]) : NaN;
+    const shown = Number.isFinite(id) && document.querySelector(`.rig-docked-field .rig-inline-minibuffer[data-minibuffer="${id}"] > .rig-view`) !== null;
+    if (key === this.dockKey && (!dock || shown)) return;
+    this.dockKey = key;
+    this.dockEl.hidden = !dock;
+    if (!dock) {
+      this.dockEl.replaceChildren();
+      return;
+    }
+    const column = document.createElement("div");
+    column.className = "rig-docked-field-column";
+    const face = lines.dataset["face"];
+    if (face) column.classList.add(face);
+    // The text's margins are around its column, as they are around the lines,
+    // and the scroll bar is beside the lines and not beside this.
+    this.dockEl.style.paddingLeft = lines.style.paddingLeft || "0px";
+    this.dockEl.style.paddingRight = `calc(${lines.style.paddingRight || "0px"} + var(--rig-scrollbar-width))`;
+    column.append(objectSpan([null, dock as unknown as string, 0], ViewElement.host, true));
+    this.dockEl.replaceChildren(column);
+    if (!this.dockObserver) {
+      this.dockObserver = new ResizeObserver(() => this.requestRender());
+      this.dockObserver.observe(this.dockEl);
+    }
+  }
+
   /** The viewer of a file that is looked at, over the text, while the engine says this view shows one (doc/MEDIA.md). */
   media: MediaView | null = null;
 
@@ -1036,6 +1090,7 @@ export class ViewElement {
     this.root.setAttribute("aria-current", this.focused ? "true" : "false");
     this.linesEl.style.tabSize = String(Math.max(1, info.tab_width));
     this.applyPresentation();
+    this.syncDock();
 
     // A change of width re-wraps everything, and a change of faces can change
     // every size: either way the measured heights are stale.

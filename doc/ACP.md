@@ -616,6 +616,14 @@ the conversation with `view.embed`. It has its own buffer, so it has its own
 undo history, and what the session writes above it cannot disturb what is
 being typed.
 
+- The cell is drawn at the bottom of the window, not at the bottom of the
+  conversation (ALG-240): it is docked (`view.embed` with `dock`), so it
+  stays in view, and the keys and the row under what is typed can be
+  reached, however far up the conversation is scrolled. The text scrolls
+  above it, and the cell grows upwards into the window as lines are typed.
+  It is still at the end of the conversation's buffer, so what the engine
+  knows of it is the same.
+
 - The cell is two lines tall while it holds fewer, and grows to twelve. It
   is as wide as the conversation's column, 90 columns of its font at most
   (`COLUMN`, sent as the window's `max_columns`), and its left edge is the

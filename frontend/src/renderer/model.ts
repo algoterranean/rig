@@ -65,6 +65,12 @@ export interface ViewInfo {
   grid?: { rows: number; wheel?: boolean };
   /** The most rows that sticky scroll pins (FRONTEND 5.7): absent when it is off for the view. */
   sticky?: number;
+  /**
+   * A minibuffer embedded in the text that is drawn at the bottom of the view,
+   * under the text, as the input cell of a conversation is (doc/ACP.md 10.4):
+   * what its line says of it, which that line then does not draw (ENGINE 4.3).
+   */
+  dock?: Record<string, unknown>;
 }
 
 export interface TabInfo {

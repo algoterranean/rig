@@ -314,7 +314,7 @@ decides how it looks on screen.
 | `["resource_define", id, kind, source]` | An image or other binary resource. `source` is `{"path": ...}` when the UI can read the file itself, otherwise `{"mime": ..., "data": base64}`. Local frontends should always get a path. |
 | `["resource_forget", id]` | The resource is no longer defined: the UI lets go of what it kept for it. The id is not used again. A notebook sends this for the pictures of a cell that was run again (doc/NOTEBOOKS.md). |
 | `["layout", {"main": tree, "panels": panels}]` | `tree` is the window tree: `["split", id, "h" or "v", ratios, children]` and `["win", id]`. The UI turns ratios into pixels. `panels` is described below. |
-| `["win_info", win, info]` | Per-window facts the UI needs: `line_count` (for the scroll bar), `wrap` mode, buffer name, and the presentation settings described below: `gutter`, `margins`, `max_width`, `tab_width`, and `face`, a face for all of the text under the faces of its runs, which a buffer sets in its locals (doc/ACP.md 10.8). |
+| `["win_info", win, info]` | Per-window facts the UI needs: `line_count` (for the scroll bar), `wrap` mode, buffer name, and the presentation settings described below: `gutter`, `margins`, `max_width`, `tab_width`, and `face`, a face for all of the text under the faces of its runs, which a buffer sets in its locals (doc/ACP.md 10.8). `dock`, when the buffer has a minibuffer docked at the bottom of its views, is the object that the line of that minibuffer has (4.3). |
 | `["lines", win, first, removed, lines]` | Splice: replace `removed` lines starting at line `first` with `lines`, which is either a list of lines or, when the frontend is not to hold them, just a count. See "What a frontend holds" below. |
 | `["held", win, first, last]` | Keep only lines `first` to `last` of what is held and forget the rest; `first` greater than `last` means forget everything. Sent when the view shows another buffer, jumps far away, or is holding far more than it needs. |
 | `["selections", win, primary, ranges, shape]` | Every selection in the window as `[anchor_line, anchor_offset, head_line, head_offset]`, in buffer order. The UI draws a cursor of the given shape (`block`, `bar`, `hollow`, `hidden`) at each head and highlights from anchor to head. `primary` is the index of the primary selection. Sent separately from `lines`, so moving or selecting does not re-send text. |
@@ -381,7 +381,13 @@ marks (`gutter`, below). Each run is one of:
   colour: `unknown` (grey, with no arc), `warning` or `error`. A field may
   also have `"below"`, a side of items as `info` has, which the frontend
   draws under the field's border at its right: the ring of a plan's limits
-  is there (`doc/ACP.md` 30.4). Sent only to a frontend that claims the
+  is there (`doc/ACP.md` 30.4). A field may have `"dock": "bottom"`: it is
+  embedded at the end of the text, but drawn at the bottom of the view,
+  under the text, so that it stays in view however the text is scrolled
+  (`View.embed` with `dock`; the input cell of a conversation, `doc/ACP.md`
+  10.4). Its line then draws nothing in its place, and `win_info.dock` says
+  the same of it, so that a frontend can draw it when its line is not held.
+  Sent only to a frontend that claims the
   capability `typeset` are `{"math": tex}`, maths in TeX, with `"block":
   true` for maths that is a block of its own, and `{"table": {"align",
   "rows"}}`, a table whose first row is its header (`doc/ACP.md` M12 and

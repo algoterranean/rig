@@ -171,6 +171,10 @@ class Minibuffer:
         # and the view is on screen: the input cell of a conversation, for
         # the questions of its agent (doc/ACP.md 26.3).
         self.anchor = anchor
+        # Embedded at the end of a buffer's text, but drawn at the bottom of
+        # each window that shows that text, whatever is scrolled into view
+        # (`View.embed` with DOCK): the input cell of a conversation.
+        self.docked = False
         self.host: tuple[Any, ...] = ()
         self.candidates: list[Candidate] = []
         # How many candidates are kept of those the completer finds.
@@ -297,6 +301,8 @@ class Minibuffer:
         """What the line that this is embedded in says of it to a frontend
         (ENGINE 4.3)."""
         display: dict[str, Any] = {"minibuffer": self.view.id}
+        if self.docked:
+            display["dock"] = "bottom"
         if self.multiline:
             # A frontend is told how many lines a prompt may have when the
             # prompt is shown.  An embedded minibuffer is shown by the line

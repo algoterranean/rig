@@ -10,7 +10,7 @@ import time
 import weakref
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from rig import folding, sticky, vcs
 from rig.debug import status as debug_status
@@ -226,8 +226,14 @@ class View:
         return self.selections.primary.head
 
     @provisional("0.1")
-    def embed(self, minibuffer: Minibuffer, pos: int) -> None:
-        """Show MINIBUFFER inline in this view's buffer at POS; it moves with the text."""
+    def embed(self, minibuffer: Minibuffer, pos: int, *, dock: bool = False) -> None:
+        """Show MINIBUFFER inline in this view's buffer at POS; it moves with the text.
+
+        With DOCK, it is drawn at the bottom of each window that shows the
+        buffer, under the text and not in it, so that it stays in view as
+        the text is scrolled.  POS then only says where it is in the buffer:
+        at the end, as the input cell of a conversation is (doc/ACP.md 10.4)."""
+        minibuffer.docked = dock
         span = self.buffer.layer("minibuffers").add(pos, pos, display=minibuffer.display())
         minibuffer.host = ("inline", self, span)
         self.frame.minibuffers[minibuffer.view.id] = minibuffer
@@ -468,6 +474,11 @@ class View:
             face_id = self.frame.editor.faces.id_for(face)
             self.frame.use_face(face_id)
             info["face"] = face_id
+        docked = self._docked()
+        if docked is not None:
+            # A minibuffer drawn under the text (`embed` with DOCK): what its
+            # line says of it, which that line then does not draw (ENGINE 4.3).
+            info["dock"] = docked
         pinned = sticky.limit(self)
         if pinned:
             info["sticky"] = pinned  # the most rows that sticky scroll pins (ENGINE 4.3)
@@ -658,6 +669,17 @@ class View:
         if found != self._sent_scopes:
             events.append(["scopes", self.id, found])
             self._sent_scopes = found
+
+    def _docked(self) -> dict[str, Any] | None:
+        """What the line of the minibuffer that is docked in this view's
+        buffer says of it, if one is."""
+        for layer in self.buffer.layers:
+            if layer.name == "minibuffers":
+                for span in layer:
+                    display = span.get("display")
+                    if isinstance(display, dict) and "dock" in display:
+                        return cast(dict[str, Any], display)
+        return None
 
     def sync(self, events: list[Any]) -> None:
         """Append the events that bring the frontend's copy of this view up to date."""
